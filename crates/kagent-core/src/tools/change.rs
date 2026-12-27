@@ -106,6 +106,7 @@ impl Tool for WriteFile {
             a = a.destructive(protect::change_reason(&protect::resolved(path)));
             a.risk = Risk::High;
         }
+        a.widens = protect::instructions::is_skill(path);
         a
     }
     async fn preview(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {
@@ -188,6 +189,7 @@ impl Tool for Write {
             a = a.destructive(protect::change_reason(&protect::resolved(path)));
             a.risk = Risk::High;
         }
+        a.widens = protect::instructions::is_skill(path);
         a
     }
 
@@ -280,6 +282,7 @@ impl Tool for EditFile {
             a = a.destructive(protect::change_reason(&protect::resolved(path)));
             a.risk = Risk::High;
         }
+        a.widens = protect::instructions::is_skill(path);
         a
     }
     async fn preview(&self, input: &Value, ctx: &ToolContext) -> Option<String> {

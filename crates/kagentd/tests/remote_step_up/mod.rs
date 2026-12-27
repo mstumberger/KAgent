@@ -13,9 +13,12 @@ use super::*;
 const JSON: &str = "Content-Type: application/json\r\n";
 const LONG: Duration = Duration::from_secs(20);
 
-/// A model that calls `shell` with this command, and says "Done." when it has a result.
+/// The tool calls that do what a route with a Step-up does.
+mod tools;
+
+/// A model that makes this tool call, and says "Done." when it has a result.
 struct Model {
-    command: Arc<Mutex<String>>,
+    call: Arc<Mutex<(String, Value)>>,
     port: u16,
     server: JoinHandle<()>,
 }
@@ -28,14 +31,14 @@ impl Drop for Model {
 
 impl Model {
     async fn new() -> Self {
-        let command: Arc<Mutex<String>> = Arc::default();
-        let runs = command.clone();
+        let call: Arc<Mutex<(String, Value)>> = Arc::default();
+        let runs = call.clone();
         let answer = move |axum::Json(body): axum::Json<Value>| {
-            let has_shell = body["tools"].as_array().is_some_and(|t| t.iter().any(|t| t["function"]["name"] == "shell"));
+            let has_tools = body["tools"].as_array().is_some_and(|t| t.iter().any(|t| t["function"]["name"] == "shell"));
             let has_result = body["messages"].as_array().and_then(|m| m.last()).is_some_and(|m| m["role"] == "tool");
-            let (delta, why) = if has_shell && !has_result {
-                let args = json!({"command": *runs.lock().unwrap()}).to_string();
-                (json!({"role": "assistant", "tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": "shell", "arguments": args}}]}), "tool_calls")
+            let (delta, why) = if has_tools && !has_result {
+                let (tool, args) = runs.lock().unwrap().clone();
+                (json!({"role": "assistant", "tool_calls": [{"index": 0, "id": "call_1", "type": "function", "function": {"name": tool, "arguments": args.to_string()}}]}), "tool_calls")
             } else {
                 (json!({"role": "assistant", "content": "Done."}), "stop")
             };
@@ -48,7 +51,11 @@ impl Model {
         let app = axum::Router::new()
             .route("/v1/chat/completions", axum::routing::post(answer))
             .route("/v1/models", axum::routing::get(|| async { axum::Json(json!({"object": "list", "data": [{"id": "tools", "object": "model"}]})) }));
-        Self { command, port, server: tokio::spawn(async move { axum::serve(listener, app).await.unwrap() }) }
+        Self { call, port, server: tokio::spawn(async move { axum::serve(listener, app).await.unwrap() }) }
+    }
+
+    fn calls(&self, tool: &str, args: Value) {
+        *self.call.lock().unwrap() = (tool.into(), args);
     }
 }
 
@@ -82,6 +89,14 @@ impl Stage {
     async fn settings(&self, patch: Value) {
         let (status, answer) = self.daemon.window(Method::PUT, "/api/settings", patch).await;
         assert_eq!(status, 200, "{answer}");
+    }
+
+    /// The conversations talk to this model.
+    async fn answered_by(&self, model: &Model) {
+        let id = self.provider(json!({"templateId": "custom", "name": "Fake", "baseUrl": format!("http://127.0.0.1:{}/v1", model.port)})).await;
+        assert_eq!(self.daemon.window(Method::POST, &format!("/api/providers/{id}/fetch-models"), json!({})).await.0, 200);
+        assert_eq!(self.daemon.window(Method::PUT, &format!("/api/providers/{id}"), json!({"models": [{"id": "tools", "enabled": true}]})).await.0, 200);
+        self.settings(json!({"chatModel": format!("{id}::tools")})).await;
     }
 
     async fn timeout_setting(&self) -> Value {
@@ -191,13 +206,11 @@ async fn a_signed_request_is_carried_out_once_and_the_tenth_wrong_one_unpairs() 
 async fn a_dangerous_tool_runs_only_with_the_signature_of_the_phone() {
     let model = Model::new().await;
     let s = Stage::up().await;
-    let id = s.provider(json!({"templateId": "custom", "name": "Fake", "baseUrl": format!("http://127.0.0.1:{}/v1", model.port)})).await;
-    assert_eq!(s.daemon.window(Method::POST, &format!("/api/providers/{id}/fetch-models"), json!({})).await.0, 200);
-    assert_eq!(s.daemon.window(Method::PUT, &format!("/api/providers/{id}"), json!({"models": [{"id": "tools", "enabled": true}]})).await.0, 200);
-    s.settings(json!({"chatModel": format!("{id}::tools"), "permissionMode": "ask"})).await;
+    s.answered_by(&model).await;
+    s.settings(json!({"permissionMode": "ask"})).await;
     let (a, b) = (Paired::new(&s).await, Paired::new(&s).await);
     let folder = s.victim("victim");
-    *model.command.lock().unwrap() = format!("rm -r {}", folder.display());
+    model.calls("shell", json!({"command": format!("rm -r {}", folder.display())}));
     let says = |text: &'static str| {
         let (s, a) = (&s, &a);
         async move {
@@ -240,7 +253,11 @@ struct Live {
     says: mpsc::UnboundedSender<Value>,
     heard: Arc<Mutex<Vec<String>>>,
     server: JoinHandle<()>,
+    /// Every daemon of this program knows one address for voice: one test at a time answers there.
+    _one: tokio::sync::MutexGuard<'static, ()>,
 }
+
+static ONE_LIVE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 impl Drop for Live {
     fn drop(&mut self) {
@@ -250,6 +267,7 @@ impl Drop for Live {
 
 impl Live {
     async fn new() -> Self {
+        let one = ONE_LIVE.lock().await;
         let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, live_port())).await.unwrap();
         let (says, mut script) = mpsc::unbounded_channel::<Value>();
         let heard: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -268,7 +286,7 @@ impl Live {
                 }
             }
         });
-        Self { says, heard, server }
+        Self { says, heard, server, _one: one }
     }
 
     async fn hears(&self, text: &str) {

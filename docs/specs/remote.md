@@ -310,8 +310,8 @@ Refused, always **403 `machine_only`** with the message `at the machine only: <w
 
 Refused by their own doors with 401, and never forwarded: `/api/agent/*`, `/api/capture`, `/api/capture/*`, `/api/gateway/*`.
 
-Every other group of `api.md` was looked at and passes or needs a Step-up: state, sessions, messages, images, artifacts, approvals, models, tools, `POST /api/ui/tools/:name/call` (it asks through the permission engine and its card needs the
-Step-up), changes, alerts, tickets, desk, review, runs, compare, tasks, time and Jira, tracker, markets, training, media, memory, skills, projects, usage, health, disk, system, network, what's new. A route that opens something on the machine's screen (`/api/disk/open`,
+Every other group of `api.md` was looked at and passes or needs a Step-up: state, sessions, messages, images, artifacts, approvals, models, tools, `POST /api/ui/tools/:name/call` (the permission engine judges the call, and what needs a
+Step-up on a route raises a card that needs it, in every permission mode: 9.2), changes, alerts, tickets, desk, review, runs, compare, tasks, time and Jira, tracker, markets, training, media, memory, skills, projects, usage, health, disk, system, network, what's new. A route that opens something on the machine's screen (`/api/disk/open`,
 `/api/health/open`, `/api/web/reader/open`, `/api/browser/attach/*`) passes; the app says "opens on the machine". `/api/coders/terminal` starts a coding agent there and needs the Step-up.
 
 ### 6.5 The routes of `/api/remote`
@@ -489,12 +489,17 @@ In every mode, `lan` too. It never makes a card where the window has none, and i
 
 ### 9.2 What needs it
 
+**The rule: what needs a Step-up on a route needs it also when a tool call does the same thing, in every permission mode, by chat, by the direct tool route and by voice.** The call says so itself (`CallAssessment.widens`, set by the tool's
+`assess`), and with a phone behind the call (`audit::remote::current()`) the engine asks for it in every mode, `trusted` and `full` too, before every override, remembered rule and entry of the allow list. The card carries the flag, so its yes from a
+phone is signed. Nothing of it is remembered for a phone. Without a phone behind the call the flag decides nothing: the window, voice at the desktop and Telegram ask as they always did.
+
 **A. An approval** (`POST /api/approvals/:requestId`), when the decision is `allowOnce`, `allowSession` or `allowAlways` and the waiting card (`permission/broker.rs` `ApprovalRequest`) has one of:
 
 | On the card | Defined in |
 |---|---|
 | `privileged` or `rootAction` | `priv-ops.md` sections 3 and 8; for the network guard's changes `network-guard.md` section 13.4 |
 | `destructive` | `safety::destructive_reason` (`tools.md` section 16, `allow-list.md` section 4 class F), KAgent's own files and credentials (`token-guard.md` section 2, `hooks.md` section 5) |
+| `widens` | the tool calls that do what class B does: `skill_save`; `tasks` with every action but `list`, `history` and `cancel`; `settings` `set` on a key of the first row of B; `router_block_ip`, `router_unblock_ip`, `network_quarantine`, `network_release`, `guard_pause`; a file tool, a shell command or typed text that writes into KAgent's folders of skills. A proposal of an outside agent (`agent-integration.md`) carries it when one of its calls does |
 | any card, with the decision `allowAlways` | it writes a rule or an entry of the allow list: `rules` is a protected key, `allow-list.json` a protected file |
 
 `deny` never needs one. A plan, a question (`answer`) and a spend card do not. An `answer` on a card of the table does: the loop takes an answer to a tool call as an allow. No challenge is made for it, because its words would not be signed: from a phone such a card is allowed with the three decisions above or not at all.

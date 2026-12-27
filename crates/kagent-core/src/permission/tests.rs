@@ -31,6 +31,7 @@ fn call(read_only: bool, needs_approval: bool, privileged: bool) -> CallAssessme
         full_asks: false,
         owner_only: false,
         attended_only: false,
+        widens: false,
         danger: None,
         refuse: None,
         timeout_ms: None,
@@ -145,6 +146,7 @@ async fn broker_resolves_and_cancels() {
         root_action: false,
         voice_ok: false,
         click_only: false,
+        widens: false,
     };
     let b2 = broker.clone();
     let waiter = tokio::spawn({
@@ -260,7 +262,7 @@ async fn a_phone_cannot_allow_a_dangerous_card() {
     let phone = || Some(RemoteOrigin { device: "d_1a2b3c4d".into(), name: "Pixel".into(), ..Default::default() });
     let card = |id: &str| ApprovalRequest {
         request_id: id.into(), session_id: "s".into(), call_id: "c".into(), tool: "shell".into(), kind: ApprovalKind::Tool, input: Value::Null, summary: String::new(), reason: String::new(),
-        risk: Risk::High, privileged: false, destructive: false, can_remember: true, rule_key: String::new(), preview: None, agent: None, root_action: false, voice_ok: false, click_only: false,
+        risk: Risk::High, privileged: false, destructive: false, can_remember: true, rule_key: String::new(), preview: None, agent: None, root_action: false, voice_ok: false, click_only: false, widens: false,
     };
     let broker = PermissionBroker::new(broadcast::channel(16).0, Duration::from_secs(5));
     let up = |request: ApprovalRequest| {

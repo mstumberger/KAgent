@@ -100,7 +100,7 @@ async fn a_fork_keeps_folder_and_model_so_the_project_rule_holds_and_leaves_the_
     assert!(!out.pinned, "pinned is off");
     assert!(!out.planning && out.todo.is_empty() && out.approved_plan.is_none(), "plan and todo start empty");
     // "Allow for this conversation" is kept by the engine under the id of the conversation: the fork's id has none.
-    let call = kagent_core::tool::CallAssessment { read_only: false, needs_approval: true, always_ask: false, privileged: false, concurrency_safe: false, risk: Risk::Medium, summary: String::new(), rule_key: "shell ls".into(), destructive: false, ask_first: false, research: false, remote_asks: false, ask_reason: None, root_action: false, unsayable: false, kagent_says: false, guard_action: false, full_asks: false, owner_only: false, attended_only: false, danger: None, refuse: None, timeout_ms: None };
+    let call = kagent_core::tool::CallAssessment { read_only: false, needs_approval: true, always_ask: false, privileged: false, concurrency_safe: false, risk: Risk::Medium, summary: String::new(), rule_key: "shell ls".into(), destructive: false, ask_first: false, research: false, remote_asks: false, ask_reason: None, root_action: false, unsayable: false, kagent_says: false, guard_action: false, full_asks: false, owner_only: false, attended_only: false, widens: false, danger: None, refuse: None, timeout_ms: None };
     r.agent.permissions().set_planning(&r.id, false);
     r.agent.permissions().add_session_rule(&r.id, kagent_core::permission::AllowRule { tool: "shell".into(), prefix: "shell ls".into() });
     assert!(matches!(r.agent.permissions().evaluate(&r.id, "shell", &call), kagent_core::permission::Decision::Allow { .. }), "the original has the allowance");
@@ -174,7 +174,7 @@ async fn no_fork_while_a_turn_runs_or_an_approval_waits() {
     let waiting = tokio::spawn({
         let id = r.id.clone();
         async move {
-            let req = ApprovalRequest { request_id: "r1".into(), session_id: id, call_id: "c".into(), tool: "t".into(), kind: ApprovalKind::Tool, input: Value::Null, summary: String::new(), reason: String::new(), risk: Risk::Low, privileged: false, destructive: false, can_remember: true, rule_key: String::new(), preview: None, agent: None, root_action: false, voice_ok: false, click_only: false };
+            let req = ApprovalRequest { request_id: "r1".into(), session_id: id, call_id: "c".into(), tool: "t".into(), kind: ApprovalKind::Tool, input: Value::Null, summary: String::new(), reason: String::new(), risk: Risk::Low, privileged: false, destructive: false, can_remember: true, rule_key: String::new(), preview: None, agent: None, root_action: false, voice_ok: false, click_only: false, widens: false };
             broker.request(req, &CancellationToken::new()).await
         }
     });

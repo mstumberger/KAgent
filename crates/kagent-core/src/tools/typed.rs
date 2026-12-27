@@ -135,6 +135,9 @@ pub fn check(a: &mut crate::tool::CallAssessment, key: &str, text: &str, enter: 
             super::shell::judge(a, line, None);
         }
     }
+    if readings.iter().any(|line| crate::agent::hooks::protect::instructions::skill_command(line, None)) {
+        a.widens = true;
+    }
 }
 
 /// Why typing `text` into `key` is refused: what it runs there, with the pieces typed before, reads a credential or calls KAgent's API.

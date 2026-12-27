@@ -65,6 +65,8 @@ pub struct PCall {
     pub risk: kagent_core::tool::Risk,
     pub destructive: bool,
     pub privileged: bool,
+    /// It widens what the agent may do: a phone's yes to its card is signed (remote.md section 9.2).
+    pub widens: bool,
     pub preview: Option<String>,
     /// Why this call asks every time (`full_asks`: an install, text that cannot be read first), as the chat's card says it.
     pub asks: Option<String>,

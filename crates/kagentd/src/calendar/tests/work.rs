@@ -79,6 +79,7 @@ fn card(kind: ApprovalKind, root: bool, agent: bool) -> ApprovalRequest {
         root_action: root,
         voice_ok: false,
         click_only: false,
+        widens: false,
     }
 }
 

@@ -263,6 +263,7 @@ impl Agent {
             // Telegram or a stored rule.
             voice_ok: root_card.1,
             click_only: rule_ask.is_some(),
+            widens: assessment.signed_from_phone(),
         };
         let can_remember = request.can_remember;
         let (request_id, request_summary, request_reason) = (request.request_id.clone(), request.summary.clone(), request.reason.clone());

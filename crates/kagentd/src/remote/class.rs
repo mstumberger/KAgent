@@ -34,10 +34,6 @@ pub enum Class {
 /// `(path under /api, method)` of the routes whose class is read from the body.
 pub(super) const BY_BODY: &[(&str, &str)] = &[("/settings", "PUT"), ("/skills/{name}/enabled", "PUT"), ("/projects/{name}", "PATCH")];
 
-/// Settings the agent itself may change when it is asked to, and that still change what it is told or may reach: from a phone they need a
-/// Step-up as the protected ones do (section 9.2). `skills.disabled` is the switch of a skill by its other name.
-const WIDENS: &[&str] = &["memory.embeddingModel", "desktop.projectRoots", "skills.disabled"];
-
 const REMOTE_ITSELF: &str = "remote access is changed in Settings -> Remote access";
 /// Why a route that is in no table is refused.
 const UNDECIDED: &str = "this route is not open to a phone";
@@ -134,8 +130,8 @@ fn of_settings(body: &[u8]) -> Class {
     if keys.contains_key("remote") {
         return Class::Refused(REMOTE_ITSELF);
     }
-    use crate::settings_tool::keys::{leaves, touches, touches_protected};
-    let protected = leaves(&patch).iter().any(|leaf| touches_protected(leaf) || touches(leaf, WIDENS));
+    use crate::settings_tool::keys::{leaves, touches_protected, widens};
+    let protected = leaves(&patch).iter().any(|leaf| touches_protected(leaf) || widens(leaf));
     if protected {
         Class::StepUp
     } else {

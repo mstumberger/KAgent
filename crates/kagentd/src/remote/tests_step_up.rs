@@ -174,7 +174,7 @@ impl Desk {
 pub fn card() -> ApprovalRequest {
     ApprovalRequest {
         request_id: "r-1".into(), session_id: "s".into(), call_id: "c".into(), tool: "package".into(), kind: Default::default(), input: json!({"upgrade": true}), summary: "upgrade 3 packages".into(),
-        reason: String::new(), risk: Risk::High, privileged: true, destructive: false, can_remember: false, rule_key: String::new(), preview: None, agent: None, root_action: false, voice_ok: false, click_only: false,
+        reason: String::new(), risk: Risk::High, privileged: true, destructive: false, can_remember: false, rule_key: String::new(), preview: None, agent: None, root_action: false, voice_ok: false, click_only: false, widens: false,
     }
 }
 

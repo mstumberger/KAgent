@@ -69,6 +69,10 @@ pub struct ApprovalRequest {
     /// rule, by voice only when `voice_ok` and the mode is still `full`; a no from anywhere denies it.
     #[serde(default)]
     pub click_only: bool,
+    /// The call widens what the agent is told or may do (`CallAssessment::signed_from_phone`): a phone's yes needs a Step-up (remote.md
+    /// section 9.2 A). For the window it changes nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub widens: bool,
 }
 
 /// Who asks on a card of an outside agent. `reason` is the agent's own text: untrusted, shown as its claim, never as markdown or links.
@@ -152,7 +156,7 @@ pub fn needs_step_up(request: &ApprovalRequest, decision: &ApprovalDecision) -> 
     match decision {
         ApprovalDecision::Deny { .. } => false,
         ApprovalDecision::AllowAlways => true,
-        ApprovalDecision::AllowOnce | ApprovalDecision::AllowSession | ApprovalDecision::Answer { .. } => request.privileged || request.root_action || request.destructive,
+        ApprovalDecision::AllowOnce | ApprovalDecision::AllowSession | ApprovalDecision::Answer { .. } => request.privileged || request.root_action || request.destructive || request.widens,
     }
 }
 

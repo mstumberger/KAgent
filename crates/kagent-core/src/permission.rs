@@ -65,6 +65,9 @@ impl ToolOverride {
     }
 }
 
+/// Why a call that widens asks when a phone is behind it.
+const PHONE_ASKS: &str = "asked from a phone, this needs your fingerprint or PIN";
+
 pub struct PermissionEngine {
     overrides: RwLock<std::collections::HashMap<String, ToolOverride>>,
     mode: RwLock<PermissionMode>,
@@ -200,6 +203,11 @@ impl PermissionEngine {
         // Destructive: asks in every mode (full control too), before overrides and rules.
         if call.destructive {
             return Decision::Ask { reason: destructive_reason(call) };
+        }
+        // What needs a Step-up on a route asks in every mode when a phone is behind the call, and its card is signed (remote.md section
+        // 9.2): before `full`, `trusted`, an override, a remembered rule and the allow list. The machine itself is not asked more.
+        if call.signed_from_phone() && crate::audit::remote::current().is_some() {
+            return Decision::Ask { reason: PHONE_ASKS.into() };
         }
         // An outside agent's call asks in every mode: before `full`, before an override `allow` and before any
         // remembered rule (a rule of the owner's was made for the owner's own chat).

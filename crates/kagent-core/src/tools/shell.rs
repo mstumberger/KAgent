@@ -187,6 +187,8 @@ impl Tool for Shell {
         // Refused in every mode, never asked: it reads a credential or calls KAgent's own API (token-guard.md section 2).
         a.refuse = protect::refusal(command, cwd);
         judge(&mut a, command, cwd);
+        // A skill written past the skill tools is an instruction all the same (remote.md section 9.2).
+        a.widens = crate::agent::hooks::protect::instructions::skill_command(command, cwd);
         // The `sudo` option: a root action through the helper's `shell_root` (priv-ops.md section 7). The card shows the
         // exact command; by voice it is said in words, or it is a card when it cannot be said faithfully.
         if sudo {

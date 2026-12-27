@@ -43,6 +43,8 @@ mod tests_step_up;
 #[cfg(test)]
 mod tests_step_up_cards;
 #[cfg(test)]
+mod tests_tools;
+#[cfg(test)]
 mod tests_vectors;
 #[cfg(test)]
 mod tests_vectors_step_up;

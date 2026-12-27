@@ -63,6 +63,7 @@ impl Fake {
             root_action: false,
             voice_ok: false,
             click_only: false,
+            widens: false,
         });
     }
 

@@ -108,7 +108,13 @@ impl Tool for TasksTool {
     fn assess(&self, input: &Value) -> CallAssessment {
         let action = input.get("action").and_then(Value::as_str).unwrap_or("");
         let assessment = CallAssessment::from_contract(&self.contract, format!("tasks {action}"), format!("tasks {action}"));
-        if matches!(action, "list" | "history") { assessment.as_read_only() } else { assessment }
+        match action {
+            "list" | "history" => assessment.as_read_only(),
+            // It only ends a run.
+            "cancel" => assessment,
+            // What runs unattended: the routes `/api/tasks` need a Step-up from a phone (remote.md section 9.2).
+            _ => assessment.widening(),
+        }
     }
 
     async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {

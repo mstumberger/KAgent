@@ -137,6 +137,7 @@ fn the_summary_loses_the_prefix_kagent_put_on_it() {
         root_action: false,
         voice_ok: false,
         click_only: false,
+        widens: false,
     };
     assert_eq!(plain_summary(&r), "restart nginx");
     r.agent = None;

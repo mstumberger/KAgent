@@ -187,6 +187,7 @@ impl Tool for AskOwner {
             root_action: false,
             voice_ok: false,
             click_only: false,
+            widens: false,
         };
         let request_id = request.request_id.clone();
         let (decision, via, by) = agent.broker().request_answered(request, &ctx.cancel).await;

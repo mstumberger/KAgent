@@ -49,7 +49,7 @@ fn approval(id: &str, decision: Allow) -> Subject {
 fn card(id: &str) -> ApprovalRequest {
     ApprovalRequest {
         request_id: id.into(), session_id: "s".into(), call_id: "c".into(), tool: "package".into(), kind: ApprovalKind::Tool, input: json!({"z": 1, "a": "x"}), summary: "upgrade".into(), reason: String::new(),
-        risk: Risk::High, privileged: true, destructive: false, can_remember: true, rule_key: String::new(), preview: None, agent: None, root_action: false, voice_ok: false, click_only: false,
+        risk: Risk::High, privileged: true, destructive: false, can_remember: true, rule_key: String::new(), preview: None, agent: None, root_action: false, voice_ok: false, click_only: false, widens: false,
     }
 }
 

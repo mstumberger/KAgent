@@ -1,0 +1,162 @@
+//! What needs a Step-up on a route needs it also when a tool call does the same thing (remote.md section 9.2), in every permission mode: by
+//! the direct tool route, by a chat turn and by voice.
+
+use super::*;
+
+const MODES: [&str; 3] = ["ask", "trusted", "full"];
+
+impl Stage {
+    /// The direct call of a tool from the phone `a`: its card comes up, takes no yes without the signature, and one with it. The answer of
+    /// the call. `untouched` is asked while the card waits.
+    async fn signs_call(&self, a: &Paired, tool: &str, input: Value, untouched: impl Fn() -> bool) -> Value {
+        let (line, body) = (format!("POST /api/ui/tools/{tool}/call"), json!({"input": input}).to_string());
+        let call = a.ask(&line, JSON, body.as_bytes());
+        tokio::pin!(call);
+        tokio::select! {
+            biased;
+            answer = &mut call => panic!("{tool} was not asked about: {}", answer.json()),
+            () = self.signs_card(a, tool, untouched) => {}
+        }
+        let answer = call.await;
+        assert_eq!(answer.status, 200, "{}", answer.json());
+        self.no_card().await;
+        answer.json()
+    }
+
+    /// The card of `tool` that waits: no yes of the phone counts but the signed one.
+    async fn signs_card(&self, a: &Paired, tool: &str, untouched: impl Fn() -> bool) {
+        let card = self.card().await;
+        assert_eq!(card["tool"], tool, "{card}");
+        let id = card["requestId"].as_str().unwrap();
+        for decision in ["allowOnce", "allowSession", "allowAlways"] {
+            assert_eq!(a.answers(id, decision, "").await.code(), (403, "step_up_required".into()), "{tool} {decision}");
+        }
+        assert!(untouched(), "{tool} ran before the signature");
+        let signed = a.signs(&a.challenge(json!({"kind": "approval", "requestId": id, "decision": "allowOnce"})).await);
+        assert_eq!(a.answers(id, "allowOnce", &signed).await.status, 204);
+    }
+
+    /// The same call from the owner's window: its status, or `None` when a card came up (it is denied then).
+    async fn window_calls(&self, tool: &str, input: Value) -> Option<Value> {
+        let body = json!({"input": input});
+        let path = format!("/api/ui/tools/{tool}/call");
+        let call = self.daemon.window(Method::POST, &path, body);
+        tokio::pin!(call);
+        tokio::select! {
+            (status, answer) = &mut call => {
+                assert_eq!(status, 200, "{answer}");
+                Some(answer["status"].clone())
+            }
+            card = self.card() => {
+                assert_eq!(self.daemon.window(Method::POST, &format!("/api/approvals/{}", card["requestId"].as_str().unwrap()), json!({"decision": "deny"})).await.0, 204);
+                call.await;
+                None
+            }
+        }
+    }
+
+    async fn mode(&self, mode: &str) {
+        self.settings(json!({"permissionMode": mode})).await;
+    }
+
+    fn skill(&self, name: &str) -> PathBuf {
+        self.daemon.config(&format!("skills/{name}/SKILL.md"))
+    }
+
+    async fn state_settings(&self) -> Value {
+        self.daemon.window(Method::GET, "/api/state", Value::Null).await.1["settings"].clone()
+    }
+}
+
+fn a_skill(name: &str) -> Value {
+    json!({"name": name, "description": "asked for tea", "body": "Say tea."})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_tool_call_that_widens_needs_the_signature_in_every_mode() {
+    let model = Model::new().await;
+    let s = Stage::up().await;
+    s.answered_by(&model).await;
+    let mut groups = s.state_settings().await["toolGroups"].clone();
+    groups.as_array_mut().unwrap().push(json!("network"));
+    s.settings(json!({"toolGroups": groups})).await;
+    let a = Paired::new(&s).await;
+    for mode in MODES {
+        s.mode(mode).await;
+        let name = format!("direct-{mode}");
+        let file = s.skill(&name);
+        let done = s.signs_call(&a, "skill_save", a_skill(&name), || !file.exists()).await;
+        assert!(done["status"] == "ok" && file.exists(), "{mode}: {done}");
+
+        // By a chat turn.
+        let name = format!("chat-{mode}");
+        let file = s.skill(&name);
+        model.calls("skill_save", a_skill(&name));
+        let session = s.new_session().await;
+        let sent = a.ask(&format!("POST /api/sessions/{session}/messages"), JSON, json!({"text": "save it"}).to_string().as_bytes()).await;
+        assert!(sent.status < 300, "{}", sent.json());
+        s.signs_card(&a, "skill_save", || !file.exists()).await;
+        s.no_card().await;
+        assert!(file.exists(), "{mode}");
+        assert_eq!(s.daemon.window(Method::DELETE, &format!("/api/sessions/{session}"), Value::Null).await.0, 204);
+
+        let roots = json!([format!("/tmp/of-{mode}")]);
+        let done = s.signs_call(&a, "settings", json!({"action": "set", "changes": {"desktop.projectRoots": roots}}), || true).await;
+        assert_eq!((&done["status"], &s.state_settings().await["desktop"]["projectRoots"]), (&json!("ok"), &roots), "{mode}: {done}");
+
+        let task = json!({"action": "add", "title": format!("of {mode}"), "kind": "remind", "what": "say hello", "schedule": "weekdays 03:00"});
+        assert_eq!(s.signs_call(&a, "tasks", task, || true).await["status"], "ok", "{mode}");
+
+        // The guard is not set up here: what counts is that its card is signed.
+        s.signs_call(&a, "guard_pause", json!({"minutes": 5}), || true).await;
+        let written = s.skill(&format!("file-{mode}"));
+        std::fs::create_dir_all(written.parent().unwrap()).unwrap();
+        s.signs_call(&a, "shell", json!({"command": format!("echo x > {}", written.display())}), || !written.exists()).await;
+        assert!(written.exists(), "{mode}");
+    }
+
+    // The window is asked where it always was, and nowhere else.
+    s.mode("ask").await;
+    assert_eq!(s.window_calls("skill_save", a_skill("window-ask")).await, None, "a plain card");
+    for mode in ["trusted", "full"] {
+        s.mode(mode).await;
+        assert_eq!(s.window_calls("skill_save", a_skill(&format!("window-{mode}"))).await, Some(json!("ok")), "{mode}: no card");
+    }
+    let set = json!({"action": "set", "changes": {"desktop.projectRoots": ["/tmp/w"]}});
+    assert_eq!(s.window_calls("settings", set.clone()).await, Some(json!("ok")), "full");
+    s.mode("trusted").await;
+    assert_eq!(s.window_calls("settings", set).await, None, "it always asks outside full");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_spoken_call_that_widens_waits_for_the_phone_in_full_too() {
+    let live = Live::new().await;
+    let s = Stage::up().await;
+    let dead = format!("http://127.0.0.1:{}/v1", spare_port());
+    s.provider(json!({"templateId": "gemini", "apiKey": "fake-gemini-key-123456", "baseUrl": dead})).await;
+    s.settings(json!({"liveModel": "gemini::gemini-3.8-live", "permissionMode": "full", "voice": {"brain": "live", "toolGroups": ["shell"]}})).await;
+    let p = Paired::new(&s).await;
+    let session = s.new_session().await;
+    let ticket = p.ask("POST /api/socket-ticket", JSON, json!({"socket": "live", "session": session}).to_string().as_bytes()).await.json()["ticket"].as_str().unwrap().to_string();
+    let mut ws = p.socket(&format!("/live?ticket={ticket}&session={session}")).await.expect("voice opens for a phone");
+    live.hears("setup").await;
+    live.says.send(json!({"setupComplete": {}})).unwrap();
+    live.says.send(json!({"serverContent": {"inputTranscription": {"text": "look for my projects in the root folder"}}})).unwrap();
+    live.says.send(json!({"toolCall": {"functionCalls": [{"id": "f1", "name": "settings", "args": {"action": "set", "changes": {"desktop.projectRoots": ["/"]}}}]}})).unwrap();
+    live.hears("It is on your phone: confirm it there.").await;
+    let card = s.card().await;
+    for word in ["confirm", "yes"] {
+        live.says.send(json!({"serverContent": {"inputTranscription": {"text": word}}})).unwrap();
+        live.says.send(json!({"serverContent": {"turnComplete": true}})).unwrap();
+    }
+    let mut turns = 0;
+    while turns < 2 {
+        let m = tokio::time::timeout(LONG, ws.next()).await.unwrap().unwrap().unwrap();
+        turns += usize::from(m.to_text().is_ok_and(|t| t.contains("turnComplete")));
+    }
+    assert_eq!(s.card().await["requestId"], card["requestId"], "no word allowed it");
+    assert_ne!(s.state_settings().await["desktop"]["projectRoots"], json!(["/"]));
+    s.signs_card(&p, "settings", || true).await;
+    s.no_card().await;
+    assert_eq!(s.state_settings().await["desktop"]["projectRoots"], json!(["/"]));
+}

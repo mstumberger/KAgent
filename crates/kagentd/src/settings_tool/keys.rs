@@ -120,6 +120,11 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "remote",
 ];
 
+/// Settings the agent itself may change when it is asked to, and that still change what it is told or may reach: from a phone they need a
+/// Step-up as the protected ones do, by the route and by the `settings` tool (remote.md section 9.2). `skills.disabled` is the switch of a
+/// skill by its other name.
+pub const WIDENING_KEYS: &[&str] = &["memory.embeddingModel", "desktop.projectRoots", "skills.disabled"];
+
 fn under(key: &str, prefix: &str) -> bool {
     key == prefix || key.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('.'))
 }
@@ -131,6 +136,11 @@ pub fn is_protected(key: &str) -> bool {
 /// A path that is protected or stands above a protected one: a value set there changes the protected setting too.
 pub fn touches_protected(path: &str) -> bool {
     touches(path, PROTECTED_KEYS)
+}
+
+/// A path a phone may change with a Step-up only, though the agent may change it when the owner says yes.
+pub fn widens(path: &str) -> bool {
+    touches(path, WIDENING_KEYS)
 }
 
 /// A path that is one of `keys`, or stands under or above one.

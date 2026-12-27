@@ -93,7 +93,7 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                 }
             }
             // From a phone its card is confirmed there: nothing is asked out loud, since no spoken yes allows it.
-            let on_phone = super::phone::is_behind() && (ask || assessment.root_action || guard) && (assessment.privileged || assessment.root_action || assessment.destructive || guard);
+            let on_phone = super::phone::is_behind() && (ask || assessment.root_action || guard) && (assessment.privileged || assessment.root_action || assessment.destructive || assessment.signed_from_phone());
             if on_phone {
                 let _ = out.send(json!({"type": "tool", "callId": call.id, "name": c.name, "state": "awaiting the card on the phone"}));
                 let _ = tool_tx.send(protocol::say_frame(super::phone::ON_PHONE));

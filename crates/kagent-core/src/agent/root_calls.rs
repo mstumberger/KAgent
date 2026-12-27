@@ -109,13 +109,14 @@ impl Agent {
 }
 
 /// Whether a card may offer "always" or "for this conversation": not a call that asks every time (`always_ask`, `full_asks`), a root,
-/// destructive or root action, one a hook or a project's rule asks for (`asked`), nor one from an outside agent or Telegram.
+/// destructive or root action, one that widens with a phone behind it (remote.md section 9.2), one a hook or a project's rule asks for (`asked`), nor one from an outside agent or Telegram.
 pub(crate) fn rememberable(call: &ToolCall, a: &CallAssessment, asked: bool, origin: Origin) -> bool {
     !a.always_ask
         && !a.full_asks
         && !a.privileged
         && !a.destructive
         && !a.root_action
+        && !(a.signed_from_phone() && crate::audit::remote::current().is_some())
         && !asked
         && origin != Origin::Agent
         && origin != Origin::Telegram
