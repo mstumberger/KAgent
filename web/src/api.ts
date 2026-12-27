@@ -206,6 +206,8 @@ export interface Alert {
   evidence: { kind: string; text: string }[];
   proposal: string;
   note?: string;
+  /** Who acknowledged it (alerts.md section 1.1). */
+  ackedBy?: { by: "owner" | "telegram" | "agent"; sessionId?: string; at: string };
 }
 
 export interface Change {

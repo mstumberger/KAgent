@@ -214,6 +214,7 @@ Two helpers keep the wording of a cut result the same: `util::more_note(total, s
 
 | Tool | 1 error as empty | 2 done before the effect | 3 refusal says what next | 4 cut says how to get the rest | Change |
 |---|---|---|---|---|---|
+| `ack_alerts` | ok | ok | ok | ok | names what it did not acknowledge and why |
 | `agent_list` | ok | ok | ok | ok | - |
 | `agent_run` | ok | ok | ok | ok | - |
 | `agent_stop` | ok | fixed | ok | ok | "stopped" became "stop requested: ... ends at its next step" (the cancel is only a request) |
@@ -222,7 +223,6 @@ Two helpers keep the wording of a cut result the same: `util::more_note(total, s
 | `audio_control` | ok | ok | ok | ok | - |
 | `bluetooth` | ok | ok | ok | ok | - |
 | `bluetooth_control` | ok | ok | ok | ok | - |
-| `ack_alerts` | ok | ok | ok | ok | names what it did not acknowledge and why |
 | `boot_analysis` | ok | ok | ok | ok | - |
 | `browser` | ok | ok | fixed | ok | `launch` refusal names `open` with a url |
 | `calendar_change` | ok | ok | ok | ok | - |

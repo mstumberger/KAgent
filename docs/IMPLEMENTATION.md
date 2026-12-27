@@ -7130,3 +7130,15 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - **Not verified**: files written by Microsoft Office or Google (only fakes written from documentation; the check on files LibreOffice writes,
   `tests_office_real.rs`, is gated by `KAGENT_IT_OFFICE=1` and was not run by the builder), a real password-protected file, `parse_pages` with
   a very long list of ranges (it builds every number before the 200 check; it is the PDF parser too and was left as it is).
+
+### 2026-12-27 - Acknowledging alerts through the agent (`specs/alerts.md` section 1.1; security work)
+
+- **Built**: `ack_alerts` (`watch/ack.rs`), `Alert.ackedBy`, one audit record per acknowledge (the owner's own too), the hint line of
+  `list_alerts`, "Acknowledge all shown" in the Alerts view. `Tool::assess_for(input, CallSite)` is new: a tool that must run exactly what its
+  card showed keeps it under the conversation and call id; every tool without its own version is assessed as before.
+- **Decisions**: what always asks is everything outside a short list of health rules, so a new rule asks until someone judges it; a turn an
+  alert or the screen watch started is refused as a whole, also after a message the owner writes into it; from Telegram a selection that
+  always asks is refused because the message there does not list the alerts; from voice every call puts its card up first.
+- **Found, not changed**: an acknowledged alert whose severity rises within its cooldown is notified again but stays acknowledged
+  (`AlertManager::hit_at`); `persist-unit` reports every unit file snapd writes on a refresh (`sentinel/persistence.rs`).
+- **Not verified**: a real model choosing the tool from "ack all alerts", a real voice call, a real Telegram chat.

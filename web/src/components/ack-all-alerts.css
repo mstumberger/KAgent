@@ -1,0 +1,4 @@
+.ack-all ul { margin: 0 0 12px; padding-left: 20px; max-height: 40vh; overflow: auto; }
+.ack-all li { margin: 4px 0; overflow-wrap: anywhere; }
+.ack-all-high { color: var(--bad); font-weight: 600; }
+.ack-all-error { color: var(--bad); }

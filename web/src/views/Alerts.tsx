@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, type Alert } from "../api";
 import { openSession, refreshSessions, refreshState, setView, useStore } from "../store";
+import AckAllAlerts from "../components/AckAllAlerts";
 import { Page, PageHeader } from "../components/page/Page";
 import Markets from "./markets/Markets";
 import "./markets/markets.css";
@@ -19,10 +20,13 @@ export default function Alerts() {
     void api.get<Alert[]>(`/api/alerts?limit=200${all ? "" : "&status=open"}`).then(setAlerts);
   }, [all, s.alertsTick]);
 
+  const acked = (ids: string[]) => {
+    setAlerts((a) => (all ? a.map((x) => (ids.includes(x.id) ? { ...x, status: "acked" } : x)) : a.filter((x) => !ids.includes(x.id))));
+    void refreshState();
+  };
   const ack = async (id: string) => {
     await api.post(`/api/alerts/${id}/ack`, {});
-    setAlerts((a) => (all ? a.map((x) => (x.id === id ? { ...x, status: "acked" } : x)) : a.filter((x) => x.id !== id)));
-    void refreshState();
+    acked([id]);
   };
   const investigate = async (id: string) => {
     setBusy(id);
@@ -38,9 +42,12 @@ export default function Alerts() {
         title="Alerts"
         actions={
           tab === "alerts" ? (
-            <label className="inline">
-              <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> show acknowledged
-            </label>
+            <>
+              <AckAllAlerts shown={alerts} onAcked={acked} />
+              <label className="inline">
+                <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> show acknowledged
+              </label>
+            </>
           ) : undefined
         }
       />
@@ -76,6 +83,7 @@ export default function Alerts() {
             </button>
             {a.status === "open" && <button onClick={() => void ack(a.id)}>Acknowledge</button>}
             <span className="rule">{a.rule}</span>
+            {a.status === "acked" && a.ackedBy && <span className="ts">acknowledged {a.ackedBy.by === "agent" ? "by KAgent, as you asked" : a.ackedBy.by === "telegram" ? "from Telegram" : "by you"}</span>}
           </div>
         </div>
       ))}
