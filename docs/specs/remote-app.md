@@ -64,6 +64,24 @@ Voice is the last view to be built. The phone is the "page" of `/live` (`api.md`
   a foreground service of the type microphone and a notification that stays, with Stop. **When the phone locks, the call ends.** Another app taking the audio (a phone call) ends it too.
 - Consent by voice is unchanged for ordinary questions. A card that needs a Step-up is never answered by a spoken yes, in `full` too: the card comes up with the fingerprint prompt (`remote.md` 9.4).
 
+### 3.3 Test vectors of the pairing
+
+`docs/specs/remote-vectors.json` holds one whole pairing (`remote.md` 7.1 and 7.3) from inputs that never change. The app's unit tests make the same values and compare. A test of the daemon (`remote::tests_vectors`) fails when the file and the code disagree;
+after a change of the protocol it writes the file again (its head says how), and the app changes with it.
+
+| Field | What | The app's test |
+|---|---|---|
+| `about` | what the file is | |
+| `inputs.machine`, `inputs.fingerprint`, `inputs.code` | `m`, `f` and `c` of the QR code; the fingerprint is 32 made-up bytes in base64url | |
+| `inputs.name` | the phone's name, with a letter outside ASCII | |
+| `inputs.testOnlyDevicePrivateKeyPkcs8`, `inputs.testOnlyStepUpPrivateKeyPkcs8` | the two private keys, PKCS#8 DER in base64url without padding. **Test keys: they are public, and no code outside a test reads them** | loads them with `KeyFactory` in the place of the keystore |
+| `qrPayload` | the text of the QR code, byte for byte (`t` is 2027-01-01T00:00:00Z) | reads every field of it; with a clock after `t` it is expired |
+| `statement` | the text that is proved and signed, UTF-8, each line ended by `\n`, the last one too | equal to its own |
+| `request` | the body of `POST /pair`; the order of the fields does not matter | the same fields, no other |
+| `request.deviceKey`, `request.stepUpKey` | the public keys: SubjectPublicKeyInfo (`PublicKey.getEncoded()`), 91 bytes, base64url without padding, 122 characters | equal to its own |
+| `request.proof` | HMAC-SHA256 of the statement, the key is the ASCII text of the code; base64url without padding, 43 characters | equal to its own |
+| `request.deviceSig`, `request.stepUpSig` | ECDSA P-256 with SHA-256 over the statement, ASN.1 DER, base64url without padding | verified with the public keys; its own differ each time, because ECDSA takes a random number |
+
 ## 4. Push
 
 ### 4.1 The wake-up

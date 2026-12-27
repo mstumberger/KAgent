@@ -1,0 +1,22 @@
+{
+  "about": "Test vectors of a pairing with KAgent (docs/specs/remote-app.md section 3.3). Written by the test remote::tests_vectors of kagentd. The two private keys are TEST KEYS: public, and never a device's.",
+  "inputs": {
+    "code": "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567",
+    "fingerprint": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "machine": "m_0123456789abcdef",
+    "name": "Pixel 9 ž",
+    "testOnlyDevicePrivateKeyPkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgsvIM0lWo9xtLA-m0dllVQk1oOcRCsqhBzRbcJErnSY-hRANCAAT8ip7KqP62RQsZZNbtN1s3JQ2DobcFhtb8i-2bywEY-hTyRq7vrVhfRjxM75z0hdAdfyLz-iwzUgQoBteb7GfL",
+    "testOnlyStepUpPrivateKeyPkcs8": "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgKFXcKJSA5KoKma5gHMhkWfKWQgkSVwme9uC5yv_NupWhRANCAAQah_EBzuMLo2qfCCQzEvV7B-2QXm3Ud4n3mt_InttjbzBy6X31Yn0uvoAoO3ozyCGoElzgtcQdz5bJ23TLVH8J"
+  },
+  "qrPayload": "{\"c\":\"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567\",\"f\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\",\"h\":\"192.0.2.10\",\"k\":\"kagent-pair\",\"m\":\"m_0123456789abcdef\",\"n\":\"tower\",\"p\":7443,\"ph\":\"192.0.2.10\",\"pp\":7444,\"t\":1798761600,\"v\":1}",
+  "request": {
+    "deviceKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE_Iqeyqj-tkULGWTW7TdbNyUNg6G3BYbW_Ivtm8sBGPoU8kau761YX0Y8TO-c9IXQHX8i8_osM1IEKAbXm-xnyw",
+    "deviceSig": "MEYCIQCd_hEFoehrJGd5KHaltLTlwLdrOiL7gxsYOHddwXXumwIhALwwJS_xUo--0o3x56d4xOynOSR3ZLaAY2HOjY6L95bS",
+    "name": "Pixel 9 ž",
+    "proof": "GTuSALxyldKKFqu0ZCucgb2toGITaSIg40jjaR8Pc0U",
+    "stepUpKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEGofxAc7jC6NqnwgkMxL1ewftkF5t1HeJ95rfyJ7bY28wcul99WJ9Lr6AKDt6M8ghqBJc4LXEHc-Wydt0y1R_CQ",
+    "stepUpSig": "MEUCIE-Shb3rriKBvSx77SmnzzxB9bDxz41zZC1U_B1aFVUeAiEA6ShF_ssadlAAhsPkdy_DXj2n64mPrPlTG2kriMTMXbs",
+    "v": 1
+  },
+  "statement": "KAgent pairing v1\nmachine: m_0123456789abcdef\nfingerprint: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nname: Pixel 9 ž\ndeviceKey: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE_Iqeyqj-tkULGWTW7TdbNyUNg6G3BYbW_Ivtm8sBGPoU8kau761YX0Y8TO-c9IXQHX8i8_osM1IEKAbXm-xnyw\nstepUpKey: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEGofxAc7jC6NqnwgkMxL1ewftkF5t1HeJ95rfyJ7bY28wcul99WJ9Lr6AKDt6M8ghqBJc4LXEHc-Wydt0y1R_CQ\n"
+}

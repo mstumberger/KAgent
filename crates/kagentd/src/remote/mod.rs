@@ -33,6 +33,8 @@ mod tests_pairing;
 mod tests_routes;
 #[cfg(test)]
 mod tests_sessions;
+#[cfg(test)]
+mod tests_vectors;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
