@@ -299,7 +299,7 @@ Refused by their own doors with 401, and never forwarded: `/api/agent/*`, `/api/
 
 Every other group of `api.md` was looked at and passes or needs a Step-up: state, sessions, messages, images, artifacts, approvals, models, tools, `POST /api/ui/tools/:name/call` (it asks through the permission engine and its card needs the
 Step-up), changes, alerts, tickets, desk, review, runs, compare, tasks, time and Jira, tracker, markets, training, media, memory, skills, projects, usage, health, disk, system, network, what's new. A route that opens something on the machine's screen (`/api/disk/open`,
-`/api/health/open`, `/api/web/reader/open`, `/api/coders/terminal`, `/api/browser/attach/*`) passes; the app says "opens on the machine".
+`/api/health/open`, `/api/web/reader/open`, `/api/browser/attach/*`) passes; the app says "opens on the machine". `/api/coders/terminal` starts a coding agent there and needs the Step-up.
 
 ### 6.5 The routes of `/api/remote`
 
@@ -461,14 +461,17 @@ The broker checks this itself (`PermissionBroker::resolve`), so no other handler
 | Group | Routes under `/api` |
 |---|---|
 | protected keys | `PUT /settings` when a leaf of the body is protected, or stands above a protected key (`settings_tool/keys.rs` `is_protected`), whatever its value; `PUT /health/weekly` |
-| what the agent may do | `/allow-list`, `/allow-list/:id`; `/hooks`, `/hooks/:id`, `/hooks/:id/test`; `/agents/:name`; `/coders/:name`; `/agent-tokens`, `/agent-tokens/:id`, `/agent-tokens/:id/unlock`; `/workflows`, `/workflows/:name`, `/workflows/:name/duplicate`, `/workflows/:name/schedule`; `/tasks`, `/tasks/:id`, `/tasks/templates/:id` (what runs unattended) |
+| what the agent may do | `/allow-list`, `/allow-list/:id`; `/hooks`, `/hooks/:id`, `/hooks/:id/test`; `/agents/:name`; `/coders/:name`; `/agent-tokens`, `/agent-tokens/:id`, `/agent-tokens/:id/unlock`; `/workflows`, `/workflows/:name`, `/workflows/:name/duplicate`, `/workflows/:name/schedule`; `/tasks`, `/tasks/:id`, `/tasks/templates/:id` (what runs unattended); `/skills/sources`, `/skills/sources/:id/sync`, `/skills/import`, `/import/commands` (instructions for the agent that others wrote) |
 | programs and where text goes | `/mcp/servers`, `/mcp/servers/:name`, `/mcp/servers/:name/tools`, `/mcp/servers/:name/tools/:tool`, `/mcp/servers/:name/oauth/logout`, `/mcp/paste`, `/mcp/test`, `/import/mcp`; `POST /providers`, `/providers/:id`; `/providers/:id/credentials`, `/providers/:id/credentials/:name` |
-| commands to run | `/runs/:id/checks/approve`, `/compare/:id/checks/approve`, `/checks/approvals/:id`, `/checks/sandbox`; `POST /training/runs`, `/training/runs/:id/use`, `POST /training/env/setup` |
+| what leaves the machine in the owner's name | `/runs/:id/pushes/:task`, `/runs/:id/pulls/:task` (code to a git host); `/tickets/:key/jira/create`, `/tickets/:key/jira/update`, `/time/day/:date/log` (Jira) |
+| commands to run | `/runs/:id/checks/approve`, `/compare/:id/checks/approve`, `/checks/approvals/:id`, `/checks/sandbox`; `POST /training/runs`, `/training/runs/:id/resume` (it takes a new budget), `/training/runs/:id/use`, `POST /training/env/setup`; `/coders/test`, `/coders/terminal` (each starts a coding agent's program) |
 | secrets and other doors | `/telegram`, `/telegram/token`, `/telegram/pairing-code`, `/telegram/pairing`; `/calendar/client`, `/calendar/disconnect`, `/calendar/maps-key`; `/web/brave-key`; `/voice/providers/:id/key`; `/markets/stocks-key`; `/local-models/hub/token`; `/home-assistant/token`; `/time/jira/credential` |
 | the network and the watchers | `/net/router`, `/net/unblock`; `/netguard/blocks`, `/netguard/blocks/:id`, `/netguard/quarantine`, `/netguard/lockdown`, `/netguard/pause`, `/netguard/lists/:kind`, `/netguard/dns/session`, `/netguard/capture`; `/sentinel/honeytokens`, `/sentinel/rebaseline` |
-| files and programs on the machine | `/disk/cleanup/:group/remove`; `DELETE /local-models/:id`, `/local-models/catalog`, `/local-models/library/file`; `/local-models/folder`, `/local-models/folder/repin`, `/local-models/folder/move`; `/local-models/migrate`, `/local-models/migrate/:id/continue`, `/undo`, `/backup`; `/local-models/runtime`, `/local-models/runtime/setup`, `/local-models/runtime/rollback`; `/ocr/install`, `DELETE /ocr/:what`; `/voice/local/:engine/install`, `DELETE /voice/local/:engine/:choice`; `DELETE /training/hub/datasets/:key`; `/footprint/unit` |
+| files and programs on the machine | `/disk/cleanup/:group/remove`; `DELETE /local-models/:id`, `/local-models/catalog`, `/local-models/library/file`; `/local-models/folder`, `/local-models/folder/repin`, `/local-models/folder/move`; `/local-models/migrate`, `/local-models/migrate/:id/continue`, `/undo`, `/backup`; `/local-models/runtime`, `/local-models/runtime/setup`, `/local-models/runtime/rollback`; `/ocr/install`, `DELETE /ocr/:what`; `/voice/local/:engine/install`, `DELETE /voice/local/:engine/:choice`; `DELETE /training/hub/datasets/:key`, `DELETE /training/runs/:id`; `/footprint/unit` |
 
-Not in it, though a protected file is behind them, because they are the owner's content and give nobody a permission: conversations, memory, projects, the order of providers, stopping or running once what exists already. A new route gets its class when it is written (6.4).
+Not in it, though a protected file is behind them, because they are the owner's content and give nobody a permission: conversations, memory, projects, a skill the owner writes or switches, the order of providers, stopping or running once what exists already.
+Not in it either: what only narrows or ends something (`DELETE /extension/keys/:id`, `DELETE /training/env/setup`, `/mcp/servers/:name/oauth/cancel`, `DELETE /web/reader/profile`), what runs nothing (`/allow-list/check`), a name (`/netguard/devices/:mac/name`),
+instruction files that wait for the owner's review (`/import/instructions`), and models, which are data: their download, their place in the library and in Ollama (`/local-models/downloads`, `/pull`, `/library/add`, `/library/ollama`). A new route gets its class when it is written (6.4).
 
 ### 9.3 The challenge
 

@@ -49,6 +49,43 @@ fn the_tables_hold_no_route_that_is_gone_and_none_twice() {
     }
 }
 
+/// remote.md section 9.2 B: these looked harmless once. A row that goes back to "passes" fails here; the whole daemon answers for every row
+/// of the table in `tests/remote_door.rs`.
+#[test]
+fn what_sends_code_out_or_widens_what_the_agent_may_do_needs_a_step_up() {
+    for (method, path) in [
+        ("POST", "/runs/{id}/pushes/{task}"),
+        ("POST", "/runs/{id}/pulls/{task}"),
+        ("POST", "/tickets/{key}/jira/create"),
+        ("POST", "/tickets/{key}/jira/update"),
+        ("POST", "/time/day/{date}/log"),
+        ("POST", "/coders/test"),
+        ("POST", "/coders/terminal"),
+        ("POST", "/skills/sources"),
+        ("POST", "/skills/sources/{id}/sync"),
+        ("POST", "/skills/import"),
+        ("POST", "/import/commands"),
+        ("POST", "/training/runs/{id}/resume"),
+        ("DELETE", "/training/runs/{id}"),
+    ] {
+        assert_eq!(decided(method, &format!("/api{path}")), Some(Class::StepUp), "{method} {path}");
+    }
+    // Reading, narrowing, ending and what runs nothing stay open.
+    for (method, path) in [
+        ("GET", "/skills/sources"),
+        ("GET", "/import/commands"),
+        ("GET", "/training/runs/{id}"),
+        ("DELETE", "/skills/sources/{id}"),
+        ("DELETE", "/extension/keys/{id}"),
+        ("DELETE", "/training/env/setup"),
+        ("POST", "/mcp/servers/{name}/oauth/cancel"),
+        ("POST", "/allow-list/check"),
+        ("POST", "/import/instructions"),
+    ] {
+        assert_eq!(decided(method, &format!("/api{path}")), Some(Class::Pass), "{method} {path}");
+    }
+}
+
 #[test]
 fn what_nobody_decided_is_refused() {
     for (m, p) in [("GET", "/api/brand-new"), ("PATCH", "/api/state"), ("POST", "/api/state"), ("GET", "/state"), ("GET", "/api/tasks/t_1"), ("OPTIONS", "/api/state")] {

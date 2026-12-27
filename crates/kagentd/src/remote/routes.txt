@@ -109,10 +109,10 @@
 /skills/{name}/enabled | PUT |
 /skills/{name}/project | DELETE |
 /skills/import-sources | GET |
-/skills/import | POST |
-/skills/sources | GET POST |
+/skills/import |  | POST
+/skills/sources | GET | POST
 /skills/sources/{id} | DELETE |
-/skills/sources/{id}/sync | POST |
+/skills/sources/{id}/sync |  | POST
 /memory | GET POST |
 /memory/search | GET |
 /memory/embedding | GET |
@@ -169,8 +169,8 @@
 /runs/{id}/tasks/{task}/diff | GET |
 /runs/{id}/questions/{qid}/answer | POST |
 /runs/{id}/checks/approve |  | POST
-/runs/{id}/pushes/{task} | POST |
-/runs/{id}/pulls/{task} | POST |
+/runs/{id}/pushes/{task} |  | POST
+/runs/{id}/pulls/{task} |  | POST
 /runs/{id}/pulls/{task}/watch | POST DELETE |
 /runs/{id}/pulls/{task}/watch/check | POST |
 /readiness | GET |
@@ -199,8 +199,8 @@
 /tickets/{key}/align | POST |
 /tickets/{key}/jira | GET |
 /tickets/{key}/jira/remote | GET |
-/tickets/{key}/jira/create | POST |
-/tickets/{key}/jira/update | POST |
+/tickets/{key}/jira/create |  | POST
+/tickets/{key}/jira/update |  | POST
 /tickets/{key}/desk | GET |
 /tickets/{key}/desk/plan | POST |
 /tickets/{key}/desk/go | POST |
@@ -227,10 +227,10 @@
 /training/hub/datasets/{key}/prepare | POST |
 /training/env/setup | DELETE | POST
 /training/runs |  | POST
-/training/runs/{id} | GET DELETE |
+/training/runs/{id} | GET | DELETE
 /training/runs/{id}/use |  | POST
 /training/runs/{id}/pause | POST |
-/training/runs/{id}/resume | POST |
+/training/runs/{id}/resume |  | POST
 /training/runs/{id}/cancel | POST |
 /local-models | GET |
 /local-models/hub/search | GET |
@@ -292,7 +292,7 @@
 /time/evidence | GET DELETE |
 /time/evidence/collect | POST |
 /time/day | GET PUT |
-/time/day/{date}/log | POST |
+/time/day/{date}/log |  | POST
 /time/review/confirm | POST |
 /time/month | GET |
 /time/jira | GET |
@@ -333,7 +333,7 @@
 /import/scan | GET |
 /import/jobs | POST |
 /import/jobs/{id} | GET |
-/import/commands | GET POST |
+/import/commands | GET | POST
 /import/instructions | GET POST |
 /import/mcp | GET | POST
 /mcp | GET |
@@ -348,9 +348,9 @@
 /mcp/servers/{name}/oauth/cancel | POST |
 /mcp/servers/{name}/oauth/logout |  | POST
 /coders | GET |
-/coders/test | POST |
+/coders/test |  | POST
 /coders/sessions | GET |
-/coders/terminal | POST |
+/coders/terminal |  | POST
 /coders/{id}/review | GET |
 /coders/{name} |  | PUT DELETE
 /agents | GET |
