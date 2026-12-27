@@ -10,6 +10,8 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use serde_json::json;
 
+use crate::remote::Remote;
+
 /// Constant-time token compare (no early exit on mismatch).
 pub fn token_eq(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -90,11 +92,32 @@ async fn page_cache(req: Request, next: Next) -> Response {
 }
 
 /// The bearer check of every `/api` route. Only the daemon's own token passes it: a capture key (`capture/`) is not that token.
-pub fn guard_api<S: Clone + Send + Sync + 'static>(routes: Router<S>, token: Arc<String>) -> Router<S> {
-    routes.layer(middleware::from_fn_with_state(token, bearer_auth))
+/// With remote access the Gateway key and a Paired device pass too, to what a phone may do (remote.md section 6).
+pub fn guard_api<S: Clone + Send + Sync + 'static>(routes: Router<S>, guard: impl Into<Guard>) -> Router<S> {
+    routes.layer(middleware::from_fn_with_state(guard.into(), bearer_auth))
 }
 
-async fn bearer_auth(axum::extract::State(own): axum::extract::State<Arc<String>>, req: Request, next: Next) -> Response {
+/// What the bearer check compares with.
+#[derive(Clone)]
+pub struct Guard {
+    own: Arc<String>,
+    /// `None`: no Gateway key is ever in force.
+    remote: Option<Arc<Remote>>,
+}
+
+impl From<Arc<String>> for Guard {
+    fn from(own: Arc<String>) -> Self {
+        Self { own, remote: None }
+    }
+}
+
+impl From<(Arc<String>, Arc<Remote>)> for Guard {
+    fn from((own, remote): (Arc<String>, Arc<Remote>)) -> Self {
+        Self { own, remote: Some(remote) }
+    }
+}
+
+async fn bearer_auth(axum::extract::State(Guard { own, remote }): axum::extract::State<Guard>, req: Request, next: Next) -> Response {
     let token = req
         .headers()
         .get(axum::http::header::AUTHORIZATION)
@@ -102,6 +125,8 @@ async fn bearer_auth(axum::extract::State(own): axum::extract::State<Arc<String>
         .and_then(|h| h.strip_prefix("Bearer "));
     match token {
         Some(t) if token_eq(t, &own) => next.run(req).await,
+        // The Gateway key (remote.md section 6.2): never the owner, always a Paired device.
+        Some(t) if t.starts_with(crate::remote::key::PREFIX) => crate::remote::door::admit(remote.as_ref(), req, next).await,
         // An agent token (`at_...`) is a real token of the daemon, for `/api/agent/*` only: here it is refused as such, not as unknown.
         Some(t) if t.starts_with("at_") => (
             StatusCode::FORBIDDEN,

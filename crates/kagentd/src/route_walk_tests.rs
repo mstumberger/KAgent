@@ -30,14 +30,18 @@ enum Credential {
     SocketTicket,
     /// No credential: the calendar's OAuth callback, which takes a known one-time `state` from a loopback peer.
     None,
+    /// The Gateway key without a device (`remote/gateway.rs`).
+    GatewayKey,
 }
 
 use Credential::*;
 
 /// The router files and what their routes take. `server.rs` is split by place (see `credential_of`).
-const FILES: [(&str, Credential); 7] = [
+const FILES: [(&str, Credential); 9] = [
     ("server.rs", Owner),
     ("allow_list/http.rs", Owner),
+    ("remote/http.rs", Owner),
+    ("remote/gateway.rs", GatewayKey),
     ("net/guard/http.rs", Owner),
     ("net/guard/http_owner.rs", Owner),
     ("agent_api/routes.rs", Agent),
@@ -162,13 +166,14 @@ fn every_route_is_in_the_table_with_its_credential() {
     assert_eq!(count(CaptureKey), 3);
     assert_eq!(count(Agent), 4);
     assert_eq!(count(AgentNotRun), 5);
+    assert_eq!(count(GatewayKey), 1);
     for sentinel in ["/api/state", "/api/socket-ticket", "/api/agent-tokens/{id}/unlock", "/api/allow-list", "/api/netguard/pause", "/api/ui/ticket", "/api/local-models/migrate", "/api/local-models/migrate/{id}", "/api/local-models/migrate/{id}/cancel", "/api/local-models/migrate/runs", "/api/local-models/migrate/{id}/continue", "/api/local-models/migrate/{id}/undo", "/api/local-models/migrate/{id}/backup", "/api/local-models/runtime", "/api/local-models/runtime/setup", "/api/local-models/runtime/rollback", "/api/training/hub/preview", "/api/training/hub/preview/rows", "/api/training/hub/datasets", "/api/training/hub/datasets/{key}", "/api/training/hub/datasets/{key}/cancel", "/api/training/hub/datasets/{key}/prepare"] {
         assert!(rows.iter().any(|(p, c)| p == sentinel && *c == Owner), "{sentinel}");
     }
     // The routers merged into the API table really are merged there, before its guard (so their routes are the owner's).
     let code = production(include_str!("server.rs"));
     let table_text = &code[code.find("let api_routes = Router::new()").unwrap()..code.find("let api_routes = guard_api(").unwrap()];
-    for m in ["crate::allow_list::http::routes", "crate::net::guard::http::routes", "crate::net::guard::http_owner::routes"] {
+    for m in ["crate::allow_list::http::routes", "crate::remote::http::routes", "crate::net::guard::http::routes", "crate::net::guard::http_owner::routes"] {
         assert!(table_text.contains(m), "{m} is merged into the API table");
     }
 }

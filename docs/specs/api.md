@@ -1257,7 +1257,7 @@ everywhere here.
 |---|---|---|---|
 | GET `/api/remote` | both | | `RemoteView` |
 | PUT `/api/remote/settings` | window | a part of `settings.remote` | `RemoteView`; 400 with the sentence of `remote.md` section 4.4, nothing saved |
-| POST `/api/remote/key` | window | | `RemoteView`; issues the Gateway key (replaces one); the key is in no answer |
+| POST `/api/remote/key` | window | | `RemoteView` (until `GET /api/remote` exists only its part `key: {issued, issuedAt}`); issues the Gateway key (replaces one); the key is in no answer |
 | DELETE `/api/remote/key` | window | | `{stoppedTurns, stoppedRuns}`: all remote access ends; 404 without a key |
 | POST `/api/remote/pairing-code` | window | | `{payload, qr: {size, rows}, expiresAt, ttlSec: 120}`; 409 with the sentence of `remote.md` section 7.2 |
 | DELETE `/api/remote/pairing-code` | window | | 204; ends a code early, also when there is none |

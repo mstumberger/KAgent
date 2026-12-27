@@ -3,10 +3,10 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use futures::SinkExt;
 use serde_json::json;
 
@@ -19,17 +19,48 @@ pub async fn ws_handler(
     Query(params): Query<std::collections::HashMap<String, String>>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let gate = socket_ticket::gate(&st.socket_tickets, &headers, &params, &Purpose::Events, crate::paths::port(), Instant::now());
+    // Before the credentials are read: a key that ends in between still closes this socket.
+    let cut = st.remote.cut();
+    let phone = match st.remote.authenticate_socket(&headers, "/ws") {
+        Ok(phone) => phone,
+        Err(refused) => return refused.into_response(),
+    };
+    let device = phone.as_ref().map(|p| p.device.as_str());
+    let gate = socket_ticket::gate_for(&st.socket_tickets, &headers, &params, &Purpose::Events, device, crate::paths::port(), Instant::now());
     if let Some(refused) = socket_ticket::refusal(&gate) {
         return refused;
     }
     if gate == Gate::OldPage {
         return socket_ticket::tell_old_page(ws, serde_json::to_value(kagent_core::protocol::AgentEvent::notice("error", socket_ticket::OLD_PAGE)).unwrap_or_default());
     }
-    ws.on_upgrade(move |socket| client_loop(st, socket))
+    let cut = phone.map(|_| cut);
+    ws.on_upgrade(move |socket| client_loop(st, socket, cut))
 }
 
-async fn client_loop(st: Arc<AppState>, mut socket: WebSocket) {
+/// The close code of a socket whose Paired device may not be here any more (remote.md section 10.1).
+const REVOKED_CLOSE: u16 = 4003;
+
+/// Ends when the Gateway key a remote socket came with ends; never for a socket of the machine itself.
+async fn cut_off(cut: Option<tokio::sync::watch::Receiver<()>>) {
+    match cut {
+        Some(mut cut) => {
+            let _ = cut.changed().await;
+        }
+        None => std::future::pending().await,
+    }
+}
+
+async fn client_loop(st: Arc<AppState>, mut socket: WebSocket, cut: Option<tokio::sync::watch::Receiver<()>>) {
+    // Around the whole loop: a phone that reads nothing (a send that waits) is cut off too.
+    tokio::select! {
+        _ = stream_events(&st, &mut socket) => return,
+        _ = cut_off(cut) => {}
+    }
+    let close = Message::Close(Some(CloseFrame { code: REVOKED_CLOSE, reason: "revoked".into() }));
+    let _ = tokio::time::timeout(Duration::from_secs(1), socket.send(close)).await;
+}
+
+async fn stream_events(st: &AppState, socket: &mut WebSocket) {
     // Hello: version + current pending approvals so a reconnecting UI catches up.
     let hello = json!({
         "type": "hello",

@@ -237,7 +237,7 @@ With TLS 1.3 the phone may learn of the refusal at its first read: the app treat
   `<config>/gateway-key.json` (0600: `{hash, issuedAt}`). The key is in no answer: this file is the one place it exists. It is a file and not the keyring because the Gateway starts from systemd, possibly before a keyring is unlocked; `<config>/token` is kept the same way.
 - Issue while one exists replaces it; the old one stops at once, with the effects of a revoke. With a `mode` other than `off` the daemon then restarts the unit, which systemd left stopped after status 22 or 24.
 - **Revoke**: `DELETE /api/remote/key` (the window only): one click cuts all remote access. In order: the hash is deleted, every remote request is 401, every remote socket is closed, the control connection is closed (the Gateway ends with 24), the work every device started is stopped (section 10.2), the `.secret` file is deleted. The Paired devices stay listed and work again after a new key.
-- A damaged `gateway-key.json` is moved to `.damaged` and there is no key.
+- A damaged `gateway-key.json` is moved to `.damaged` and there is no key. An issue that fails half way leaves no key at all; `<config>/gateway` must be a real folder, never a link.
 
 ### 6.2 How the daemon recognises it
 
@@ -252,7 +252,7 @@ In `bearer_auth` (`server/door.rs`), after the owner's token did not match: a va
 | the device is not in the list | 403 `unknown_device` |
 | otherwise | the request goes on with the **remote origin** `RemoteOrigin {device, name, remoteSession}` in its extensions |
 
-- `X-KAgent-Device: d_<8 hex>` and `X-KAgent-Remote-Session: rs_<8 hex>` are set by the Gateway from the client certificate and its own count. The daemon trusts them **because of the key**, for everything but a Step-up. With any other credential both headers are ignored.
+- `X-KAgent-Device: d_<8 hex>` and `X-KAgent-Remote-Session: rs_<8 hex>` are set by the Gateway from the client certificate and its own count. The daemon trusts them **because of the key**, for everything but a Step-up. With any other credential both headers are ignored. A Remote session header that is missing, malformed or there twice counts as none (`null`): it names, it permits nothing.
 - The Host check stays first and unchanged. A request with the Gateway key and an `Origin` header is 403 `forbidden` (the app is no browser).
 - `from_the_window` (the routes that answer `not_the_window` today) is also true for a remote origin: a Remote session can do what the window can (its own routes of 3.2 and 6.4 excepted).
 - The name `Origin::is_remote()` of `permission/origin.rs` means voice and Telegram and is **not** this. A turn from the app keeps the permission origin `Chat` (or `Voice`): the same questions are asked as in the window.

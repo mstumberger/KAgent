@@ -411,11 +411,12 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/agent-tokens/{id}/unlock", post(crate::agent_api::owner::unlock))
         // The allow list of commands (allow-list.md section 6): the owner's routes, with the store as their state.
         .merge(crate::allow_list::http::routes(state.allow_list.clone()))
+        .merge(crate::remote::http::routes(state.remote.clone()))
         .merge(crate::net::guard::http::routes(state.net.clone()))
         .merge(crate::net::guard::http_owner::routes(state.net.clone()))
         // A path under /api that matches no route is a 404 of the API, never the page (shell.md section 7).
         .fallback(api_not_found);
-    let api_routes = guard_api(api_routes, Arc::new(state.token.clone()));
+    let api_routes = guard_api(api_routes, (Arc::new(state.token.clone()), state.remote.clone()));
 
     // The one calendar route without the bearer token: Google sends the owner's browser here
     // (calendar.md section 1). It takes a known `state` and a loopback peer only.
@@ -428,6 +429,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::appwin::ticket::routes(crate::appwin::ticket::Door { tickets: state.windows.tickets().clone(), token: Arc::new(state.token.clone()), port: crate::paths::port() }))
         // The routes of an outside agent (agent-integration.md section 3): their own door, an agent token only.
         .merge(crate::agent_api::routes::routes(state.agent_api.clone()))
+        // The Gateway's own door (remote.md section 6.3): the Gateway key and nothing else.
+        .merge(crate::remote::gateway::routes(state.remote.clone()))
         .nest("/api", api_routes)
         .route("/ws", any(ws::ws_handler))
         .route("/live", any(crate::live::ws_live));
