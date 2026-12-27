@@ -63,6 +63,7 @@ export function useSettingPatch() {
   const s = useSyncExternalStore(subscribe, () => state);
   return {
     save: saveSettings,
+    /** For the status in the header. A card locks itself with `useCardForm().busy`, not with this, which any save on the page sets. */
     busy: s.pending > 0,
     error: s.error,
     note: s.note,

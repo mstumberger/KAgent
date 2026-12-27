@@ -2,6 +2,7 @@
    and the order is the cascade. */
 @import "./settings-shell.css";
 @import "./settings-models.css";
+@import "./form/form.css";
 
 /* Screen watch card (screen-watch.md section 4) */
 .sw-model { font-size: 13px; min-width: 0; text-align: right; overflow-wrap: anywhere; }
