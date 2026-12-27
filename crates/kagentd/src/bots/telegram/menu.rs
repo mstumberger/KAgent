@@ -350,6 +350,9 @@ impl Bot {
                 for f in failed {
                     line.push_str(&format!("\nNot stopped: {f}"));
                 }
+                if let Some(warning) = self.agent.stop_warning() {
+                    line.push_str(&format!("\n{warning}"));
+                }
                 self.finish(chat, message, &line).await;
                 "Stopped".into()
             }

@@ -125,6 +125,8 @@ pub struct Queue {
     path: PathBuf,
     key: Vec<u8>,
     data: Mutex<Data>,
+    /// Why the last write failed; the file is behind the memory until one goes through.
+    unsaved: Mutex<Option<String>>,
 }
 
 fn read(path: &Path, key: &[u8]) -> Result<Data, String> {
@@ -158,7 +160,7 @@ impl Queue {
                 (Data { paused: true, why: REFUSED.into(), ..Default::default() }, true)
             }
         };
-        let q = Self { path, key, data: Mutex::new(data) };
+        let q = Self { path, key, data: Mutex::new(data), unsaved: Mutex::new(None) };
         if refused {
             q.write(&mut q.data.lock().unwrap());
         }
@@ -180,17 +182,23 @@ impl Queue {
             .map_err(|e| e.to_string())
             .and_then(|()| put(&self.path, serde_json::to_vec_pretty(data)))
             .and_then(|()| put(&self.path.with_extension("seen"), serde_json::to_vec(&Seen::new(data.seq, &self.key))));
-        if let Err(e) = saved {
+        if let Err(e) = &saved {
             tracing::warn!("the desk's queue was not written ({}): {e}", self.path.display());
         }
+        *self.unsaved.lock().unwrap() = saved.err();
     }
 
-    /// Change the queue; the file is written when something changed.
+    /// Why the file is behind the queue in memory, when it is.
+    pub fn unsaved(&self) -> Option<String> {
+        self.unsaved.lock().unwrap().clone()
+    }
+
+    /// Change the queue; the file is written when something changed, or when the last write failed.
     pub fn change<R>(&self, f: impl FnOnce(&mut Data) -> R) -> R {
         let mut data = self.data.lock().unwrap();
         let before = data.clone();
         let out = f(&mut data);
-        if *data != before {
+        if *data != before || self.unsaved().is_some() {
             self.write(&mut data);
         }
         out

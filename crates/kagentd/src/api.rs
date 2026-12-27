@@ -278,7 +278,7 @@ pub async fn stop_all(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
     // A weekly health check that is running ends too (health.md section 9.3), and the self queue's run (factory.md section 10.1).
     st.tasks.stop_kind(crate::tasks::store::KIND_HEALTH);
     st.tasks.stop_kind(crate::tasks::store::KIND_SELF);
-    Ok(ok_json(json!({"cancelledTurns": cancelled, "killedProcesses": processes})))
+    Ok(ok_json(json!({"cancelledTurns": cancelled, "killedProcesses": processes, "queue": st.desk.pause_unsaved()})))
 }
 
 /// GET /api/doctor: model-free health check (System view, plasmoid).

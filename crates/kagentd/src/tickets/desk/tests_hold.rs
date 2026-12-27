@@ -1,7 +1,11 @@
 //! What holds the queue (factory.md sections 12.4 to 12.6, security work): its file gone or put back from an older copy, a pause that
 //! cannot be written, the end of a hold and the hold of before part 3.
 
+use std::os::unix::fs::PermissionsExt;
+use std::sync::Arc;
+
 use chrono::Utc;
+use kagent_core::protocol::AgentEvent;
 use serde_json::json;
 
 use super::pump::STOPPED;
@@ -52,4 +56,33 @@ async fn an_older_sealed_copy_is_refused_and_a_newer_one_is_not() {
     std::fs::write(file(&r), &older).unwrap();
     std::fs::remove_file(&seen).unwrap();
     refused(&r, "no record of what was seen").await;
+}
+
+#[tokio::test]
+async fn a_pause_that_cannot_be_written_holds_is_told_and_is_written_later() {
+    let r = queue_rig().await;
+    let desk = Arc::downgrade(&r.desk);
+    r.agent.set_on_stop_all(Arc::new(move || {
+        desk.upgrade().unwrap().pause_queue(STOPPED);
+    }));
+    let (a, b) = (backlog(&r, "one", Priority::Medium), backlog(&r, "two", Priority::Medium));
+    drag(&r, &a.key, "todo");
+    let mut events = r.events.subscribe();
+    let dir = r.dir.path().join("data/desk");
+    let mode = |m: u32| std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(m)).unwrap(); // not a program
+    mode(0o500);
+    r.agent.stop_all().await;
+    let v = r.desk.queue_view();
+    let told = std::iter::from_fn(|| events.try_recv().ok()).any(|e| matches!(e, AgentEvent::Notice { level, text, .. } if level == "error" && text.contains("not on disk")));
+    r.desk.pass(Utc::now()).await;
+    mode(0o700);
+    assert_eq!(v["paused"], json!(true), "it holds in memory");
+    assert!(v["unsaved"].as_str().is_some_and(|w| !w.is_empty()), "{v}");
+    assert!(told, "the owner gets a notice");
+    assert!(r.starts().is_empty());
+    // The next change writes it, whatever that change is.
+    drag(&r, &b.key, "todo");
+    assert_eq!(r.desk.queue_view()["unsaved"], json!(null));
+    let again = restarted(&r).await;
+    assert_eq!((again.queue_view()["paused"].clone(), again.queue_view()["why"].clone()), (json!(true), json!(STOPPED)));
 }

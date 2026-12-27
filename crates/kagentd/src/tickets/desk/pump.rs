@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use kagent_core::protocol::AgentEvent;
 use serde_json::{json, Value};
 
 use super::auto::{self, Check, Now, Want};
@@ -135,6 +136,8 @@ impl Desk {
     pub(crate) async fn pass(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
         let q = self.queue.get()?;
         let _one = self.pumping.lock().await;
+        // A write that failed is tried again.
+        q.change(|_| ());
         self.settle(q, now);
         if q.is_empty() {
             return None;
@@ -386,8 +389,17 @@ impl Desk {
                     d.why = why.into();
                 }
             });
+            if let Some(text) = self.pause_unsaved() {
+                self.tickets.tell(AgentEvent::keyed_notice("error", text, "desk:queue"));
+            }
             self.wake();
         }
+    }
+
+    /// The pause holds and is not in the file: what the owner must know when he pressed Stop.
+    pub fn pause_unsaved(&self) -> Option<String> {
+        let q = self.queue.get().filter(|q| q.paused())?;
+        q.unsaved().map(|e| format!("The queue of plans is paused, but the pause is not on disk yet ({e}): a restart of KAgent now would forget it. Free some space, then press Stop again."))
     }
 
     pub fn resume_queue(&self) {
@@ -424,7 +436,7 @@ impl Desk {
 
     /// `GET /api/desk/queue`.
     pub fn queue_view(&self) -> Value {
-        let Some(q) = self.queue.get() else { return json!({"paused": true, "why": NO_QUEUE, "items": [], "goes": []}) };
+        let Some(q) = self.queue.get() else { return json!({"paused": true, "why": NO_QUEUE, "items": [], "goes": [], "unsaved": null}) };
         let d = q.get();
         let mut items: Vec<(Item, Option<Ticket>)> = d.items.into_iter().map(|i| (i.clone(), self.tickets.get(&i.key).ok())).collect();
         items.sort_by_key(|(i, t)| (i.state != ItemState::Started, i.state == ItemState::Held, t.as_ref().map_or(u8::MAX, |t| auto::rank(t.priority)), i.at));
@@ -433,6 +445,6 @@ impl Desk {
             .enumerate()
             .map(|(n, (i, t))| json!({"key": i.key, "title": t.as_ref().map(|t| &t.title), "state": i.state, "position": n + 1, "reason": i.reason, "at": i.at, "notBefore": i.not_before, "tries": i.tries}))
             .collect();
-        json!({"paused": d.paused, "why": d.why, "items": rows, "goes": d.goes.iter().map(|g| json!({"key": g.key, "at": g.at})).collect::<Vec<_>>()})
+        json!({"paused": d.paused, "why": d.why, "items": rows, "goes": d.goes.iter().map(|g| json!({"key": g.key, "at": g.at})).collect::<Vec<_>>(), "unsaved": q.unsaved()})
     }
 }

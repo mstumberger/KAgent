@@ -1455,7 +1455,11 @@ a ticket moved back from `dropped` is opened at the desk again. A plan that is r
 
 - The kill switch is `Agent::stop_all` (the route, the tray, KRunner, Telegram `/stop`): it pauses the queue before it cancels anything, and a
   plan that was just being started is cancelled too. The pause is in the file, so a restart keeps it. Only the owner's Resume ends it.
-- `GET /api/desk/queue`: `{paused, why, items: [{key, title, state, position, reason, at, notBefore, tries}], goes: [{key, at}]}`, in the order they start.
+- **A pause that cannot be written** (a full disk) holds in memory. The owner is told by a notice, by the kill switch's own answer (`queue` of
+  `POST /api/stop-all`, KRunner, Telegram) and by `unsaved` in the queue's view: a restart now would forget it. Every later change of the queue and
+  every look at it writes again, until the file is good.
+- `GET /api/desk/queue`: `{paused, why, items: [{key, title, state, position, reason, at, notBefore, tries}], goes: [{key, at}], unsaved}`, in the order they start
+  (`unsaved`: why the file is behind what is shown; null when it is not).
 - `POST /api/desk/pause {}`, `POST /api/desk/resume {}`: the queue.
 - `POST /api/tickets/:key/desk/start {}`: the owner looked at a `held` ticket (or its record was lost) and queues it as it is now; 409 with the
   reason when a move would not start it. All four are the owner's token only (an agent token is 403).

@@ -377,7 +377,12 @@ impl Tickets {
         self.rules.get()
     }
 
+    /// An event of the desk or the store to every window.
+    pub(super) fn tell(&self, event: AgentEvent) {
+        let _ = self.events.send(event);
+    }
+
     fn announce(&self, key: &str, project: Option<&str>, removed: bool) {
-        let _ = self.events.send(AgentEvent::TicketChanged { key: key.into(), project: project.map(str::to_string), removed });
+        self.tell(AgentEvent::TicketChanged { key: key.into(), project: project.map(str::to_string), removed });
     }
 }

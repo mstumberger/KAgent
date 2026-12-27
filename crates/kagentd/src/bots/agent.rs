@@ -56,6 +56,10 @@ pub trait BotAgent: BotDesk + BotRuns + Send + Sync {
     async fn wait_idle(&self, session: &str) -> TurnEnd;
     /// Cancel every running turn; how many.
     async fn stop_all(&self) -> usize;
+    /// What the owner must know after Stop: the pause of the desk's queue is not on disk (factory.md section 12.6).
+    fn stop_warning(&self) -> Option<String> {
+        None
+    }
     /// Answer a waiting card; false when nobody waits for it.
     fn resolve(&self, request: &str, decision: ApprovalDecision) -> bool;
     fn pending(&self) -> Vec<ApprovalRequest>;
@@ -144,6 +148,10 @@ impl BotAgent for DaemonAgent {
 
     async fn stop_all(&self) -> usize {
         self.agent.stop_all().await
+    }
+
+    fn stop_warning(&self) -> Option<String> {
+        self.tickets.desk()?.pause_unsaved()
     }
 
     fn resolve(&self, request: &str, decision: ApprovalDecision) -> bool {

@@ -86,7 +86,8 @@ impl Runner {
                 st.screen_watch.stop();
                 st.tasks.stop_kind(crate::tasks::store::KIND_HEALTH);
                 st.tasks.stop_kind(crate::tasks::store::KIND_SELF);
-                notify("KAgent", &format!("Stopped {n} running task(s)."), "normal");
+                let unsaved = st.desk.pause_unsaved().map(|w| format!(" {w}")).unwrap_or_default();
+                notify("KAgent", &format!("Stopped {n} running task(s).{unsaved}"), "normal");
             }
             "open" => open_ui(&st, None).await,
             "doctor" | "health" => {
