@@ -4,6 +4,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 mod attempts;
+mod authority;
 mod budget;
 mod budget_owner;
 mod budget_shown;

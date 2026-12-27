@@ -1,12 +1,31 @@
 //! Starting a run: plain, self build and candidate (moved from engine.rs).
 
 use super::*;
+use crate::agent::children::authority::{within, Holding};
 use crate::audit::remote;
 
 impl Engine {
     /// Start a run (workflows.md section 3).
     pub async fn start_run(self: &Arc<Self>, req: StartRequest) -> Result<Run, EngineError> {
-        self.start_inner_on(req, None, None, None).await
+        self.start_inner_on(req, None, None, None, None).await
+    }
+
+    /// `start_run` for a conversation that holds `holding` (`workflow_run`): a definition with a worker that holds more is refused
+    /// (agents.md section 2c), tested on the definition the run starts with.
+    pub async fn start_run_from(self: &Arc<Self>, req: StartRequest, holding: &Holding) -> Result<Run, EngineError> {
+        self.start_inner_on(req, None, None, None, Some(holding)).await
+    }
+
+    /// The first worker of `def` that holds more than `holding`, as the refusal that names it.
+    pub fn worker_outside(&self, def: &Definition, holding: &Holding) -> Option<String> {
+        super::super::pins::workers_of(def).iter().find_map(|w| {
+            let held = match w.kind {
+                Kind::Subagent => (self.profiles)(&w.profile).map(|p| p.holding()),
+                Kind::Coder => self.agent.coder_profile(&w.profile).map(|p| p.holding()),
+            };
+            // A profile nobody knows is refused by the definition's own check.
+            within(holding, &held?).err().map(|why| format!("not started: the worker '{}' of workflow '{}' {why}", w.profile, def.name))
+        })
     }
 
     /// Start the self build of a ticket (factory.md section 10.7): the definition must work in worktrees, and the first task's worktree
@@ -15,7 +34,7 @@ impl Engine {
         if !super::super::worktree::valid_self_branch(self_branch) {
             return Err(EngineError::Invalid(format!("'{self_branch}' is not the branch of a self build")));
         }
-        self.start_inner_on(req, None, Some(self_branch.to_string()), None).await
+        self.start_inner_on(req, None, Some(self_branch.to_string()), None, None).await
     }
 
     /// Are the most runs active that `workflows.maxRuns` allows?
@@ -25,10 +44,10 @@ impl Engine {
 
     /// Start a run that is a candidate of a comparison (workflows.md section 22): its own copy of the definition, the comparison's base.
     pub(in crate::workflow) async fn start_inner(self: &Arc<Self>, req: StartRequest, candidate: Option<super::super::compare::CandidateInit>) -> Result<Run, EngineError> {
-        self.start_inner_on(req, candidate, None, None).await
+        self.start_inner_on(req, candidate, None, None, None).await
     }
 
-    pub(in crate::workflow) async fn start_inner_on(self: &Arc<Self>, req: StartRequest, candidate: Option<super::super::compare::CandidateInit>, self_branch: Option<String>, pinned: Option<super::super::rerun::Pinned>) -> Result<Run, EngineError> {
+    pub(in crate::workflow) async fn start_inner_on(self: &Arc<Self>, req: StartRequest, candidate: Option<super::super::compare::CandidateInit>, self_branch: Option<String>, pinned: Option<super::super::rerun::Pinned>, holding: Option<&Holding>) -> Result<Run, EngineError> {
         let mut def = match (&candidate, &pinned) {
             (_, Some(p)) => p.definition.clone(),
             (Some(c), _) => c.definition.clone(),
@@ -52,6 +71,9 @@ impl Engine {
             Kind::Coder => agent.coder_profile(p).is_some(),
         })
         .map_err(EngineError::Invalid)?;
+        if let Some(why) = holding.and_then(|h| self.worker_outside(&def, h)) {
+            return Err(EngineError::Invalid(why));
+        }
         // A push or pull request step needs the owner's switch (workflows.md section 30.3), also for a re-run of an older run.
         if let Some(why) = super::super::push_def::setting_problem(&def, &self.config().push) {
             return Err(EngineError::Invalid(why));

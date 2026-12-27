@@ -10,6 +10,7 @@ use kagent_core::tools::workflow_message::WorkflowMessage;
 use serde_json::json;
 use std::sync::Arc;
 
+use super::coder;
 use super::rig::*;
 
 fn limited(name: &str, groups: &[&str]) -> Profile {
@@ -64,6 +65,25 @@ async fn a_read_only_session_starts_only_a_read_only_child() {
     nothing_exists(&r).await;
     let child = r.agent.start_child(job(&r, Profile::explore())).await.unwrap();
     wait_status(&r, &child.id, ChildStatus::Done).await;
+}
+
+#[tokio::test]
+async fn a_limited_session_cannot_start_a_coder() {
+    let (r, fake) = coder::with_launcher(&[]).await;
+    limit(&r, &["agent", "coders", "files"]);
+    let e = r.agent.start_coder(coder::req(&r.session, "job")).await.unwrap_err().to_string();
+    assert_eq!(e, "not started: profile 'claude-edit' holds files, shell and this conversation holds only agent, coders, files: use a profile within them");
+    r.agent.set_session_tool_groups(&r.session, None);
+    r.agent.set_session_read_only(&r.session, true);
+    let e = r.agent.start_coder(coder::req(&r.session, "job")).await.unwrap_err().to_string();
+    assert!(e.contains("may change things and this conversation is read-only"), "{e}");
+    nothing_exists(&r).await;
+    assert_eq!(fake.launched(), 0, "no process");
+    // With both groups it starts.
+    r.agent.set_session_read_only(&r.session, false);
+    limit(&r, &["coders", "files", "shell"]);
+    r.agent.start_coder(coder::req(&r.session, "job")).await.unwrap();
+    assert_eq!(fake.launched(), 1);
 }
 
 #[tokio::test]
