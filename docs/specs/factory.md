@@ -1407,13 +1407,19 @@ look at your old captures before you switch a project on.
 
 ### 12.4 The queue
 
-`<data>/desk/queue.json` (0600, atomic): `{paused, why, items, goes, seal}`.
+`<data>/desk/queue.json` (0600, atomic): `{paused, why, items, goes, seq, seal}`.
 
 - An item: `{key, mover, at, briefHash, round, state: queued | started | held, reason, notBefore, tries}`. `briefHash` is the ticket's brief as the
   move left it, `round` the desk's plan round then.
 - A waiting go (12.7): `{key, planHash, caller, build, at}`.
-- `seal` is HMAC-SHA256 of the rest, keyed with `<config>/runs.secret`, which no tool can read. A file that does not verify, or cannot be
-  read, is set aside as `queue.json.refused`; the queue starts empty and PAUSED and says why. Without the key there is no queue: nothing starts.
+- `seq` grows with every write. `<data>/desk/queue.seen` (`{seq, seal}`, sealed the same way) holds the last one, written right after the queue.
+- `seal` is HMAC-SHA256 of the rest, keyed with `<config>/runs.secret`, which no tool can read. Without the key there is no queue: nothing starts.
+- **Refused**: a file that does not verify or cannot be read, one older than `queue.seen` (a copy put back), a queue without its `queue.seen`,
+  and a `queue.seen` without its queue (a deleted file). What is there is set aside as `queue.json.refused`; the queue starts empty and PAUSED and says
+  why. Only both files gone looks like a first start (empty, not paused), and both put back from one older moment look good: that takes a
+  program that writes in the folder without KAgent's tools, which the next rule stops for a model.
+- `<data>/desk` and `<data>/tickets` are KAgent's own files (`hooks.md` section 5): no write tool and no shell command changes them without a card,
+  in every mode. The shell's check reads the same list (`hooks/protect.rs`).
 
 The hook runs after the ticket is saved and outside the store's lock; it only appends and wakes the pump. The queue and the ticket are two
 files: a crash between them loses a start, never invents one. Moving the ticket out of `todo` before the start removes its record.

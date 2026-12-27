@@ -79,7 +79,7 @@ pub fn tilde(p: &Path) -> String {
 /// files that hold a credential.
 struct Protected {
     files: Vec<PathBuf>,
-    /// `<config>/memory`: the memory files; a model that could write there could lift the hold of an imported file (change `reviewed` or `source`) or plant a memory of the owner's (memory.md section 11.1); the memory tools write through the daemon, not through the file tools, and READS of the folder stay as they are. `<config>/agents`, `<config>/workflows` and `<config>/coders`: every file in them is a profile or a recipe the agent runs with (workflows.md section 12.1). `<data>/runs`: the daemon's record of every workflow run (`run.json` with its pins, the plan, the long messages); a run's worktree is in the project, never here (workflows.md section 28.5). `<data>/sessions`: the conversations, whose record holds the project its rule follows (routes.md section 12.12.4).
+    /// `<config>/memory`: the memory files; a model that could write there could lift the hold of an imported file (change `reviewed` or `source`) or plant a memory of the owner's (memory.md section 11.1); the memory tools write through the daemon, not through the file tools, and READS of the folder stay as they are. `<config>/agents`, `<config>/workflows` and `<config>/coders`: every file in them is a profile or a recipe the agent runs with (workflows.md section 12.1). `<data>/runs`: the daemon's record of every workflow run (`run.json` with its pins, the plan, the long messages); a run's worktree is in the project, never here (workflows.md section 28.5). `<data>/sessions`: the conversations, whose record holds the project its rule follows (routes.md section 12.12.4). `<data>/desk` and `<data>/tickets`: the queue, the counts and the limit that say what starts unattended, the plans a Go is for, and the mark of a text from outside (factory.md section 12.4).
     folders: Vec<PathBuf>,
     /// The API token, and the secret files of the features that have a file fallback.
     credentials: Vec<PathBuf>,
@@ -122,7 +122,7 @@ fn protected() -> Protected {
     let (config, data) = dirs();
     Protected {
         files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), data.join("scorecard.jsonl"), data.join("net.sqlite"), data.join("net.sqlite-wal"), data.join("net.sqlite-shm"), config.join("mcp.json"), config.join("check-approvals.json"), config.join("skill-projects.json"), config.join("allow-list.json"), config.join("allow-list-rules-backup.json"), config.join("providers.json"), config.join("projects.json"), data.join("usage.sqlite"), data.join("usage.sqlite-wal"), data.join("usage.sqlite-shm")].map(|p| lexical(&p)).to_vec(),
-        folders: [config.join("agents"), config.join("memory"), config.join("workflows"), config.join("coders"), data.join("runs"), data.join("sessions"), install_root()].map(|p| lexical(&p)).to_vec(),
+        folders: [config.join("agents"), config.join("memory"), config.join("workflows"), config.join("coders"), data.join("runs"), data.join("sessions"), data.join("desk"), data.join("tickets"), install_root()].map(|p| lexical(&p)).to_vec(),
         credentials: credentials().into_iter().map(|c| c.path).collect(),
         data: lexical(&data),
         // Where the folder really is (the canonical form of a path is among its `forms`); written form while it does not exist.

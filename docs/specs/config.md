@@ -940,8 +940,8 @@ spend in a local day. A model priced in another currency is not converted (the g
 
 The section is typed (`deny_unknown_fields`) and PROTECTED: `desk` is in `PROTECTED_KEYS` of the `settings` tool. Files:
 `<data>/desk/<key>.json` (the desk's state of a ticket, 0600, atomic), `<data>/desk/<key>/plan-<round>.md` (the plans, 0600) and
-`<data>/desk/count.json` (`{day, count}`: the plan runs of the local day, kept over restarts), `<data>/desk/queue.json` (`{paused, why, items, goes, seal}`: the tickets that wait
-for their plan and the Gos that wait for a free run, sealed with `<config>/runs.secret`; one that does not verify becomes `queue.json.refused`: `factory.md` 12.4)
+`<data>/desk/count.json` (`{day, count}`: the plan runs of the local day, kept over restarts), `<data>/desk/queue.json` (`{paused, why, items, goes, seq, seal}`, and `queue.seen` `{seq, seal}` beside it: the tickets that wait
+for their plan and the Gos that wait for a free run, sealed with `<config>/runs.secret`; one that does not verify, or is older than `queue.seen`, becomes `queue.json.refused`: `factory.md` 12.4)
 and `<data>/desk/limit.json` (the last Claude Code limit seen: `{until, said}`, shared with the self queue). `<data>/outcomes.json` (`factory.md`
 section 6): the last 200 outcomes (`{id, key, event, sentences, told, toasted, ...}`, 0600, atomic), so an outcome is made and told once
 over restarts.

@@ -1,6 +1,7 @@
 //! `<data>/desk/queue.json` (factory.md section 12.4, security work): the tickets the owner moved to `todo` that wait for their plan, and
 //! his Gos that wait for a free run. The file is sealed with a key no tool can read (`<config>/runs.secret`), so a record that somebody else
-//! wrote or changed starts nothing: such a file is set aside and the queue is empty and paused.
+//! wrote or changed starts nothing: such a file is set aside and the queue is empty and paused. `queue.seen` beside it holds the number of the last
+//! write, so an older copy put back, or a file taken away, is refused the same way.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -15,7 +16,7 @@ use crate::tickets::Mover;
 
 /// A start is tried at most this often: once, and once more after a restart or a start that failed.
 pub const MAX_TRIES: u32 = 2;
-pub const REFUSED: &str = "the queue's file was not written by KAgent or cannot be read: it was set aside and nothing of it starts";
+pub const REFUSED: &str = "the queue's file is gone, is an older copy, was not written by KAgent or cannot be read: nothing of it starts";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -73,6 +74,8 @@ pub struct Data {
     pub why: String,
     pub items: Vec<Item>,
     pub goes: Vec<WaitingGo>,
+    /// Grows with every write.
+    seq: u64,
     /// HMAC-SHA256 (hex) of everything above.
     seal: String,
 }
@@ -86,6 +89,38 @@ impl Data {
     }
 }
 
+/// `queue.seen`: the number of the last write.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Seen {
+    seq: u64,
+    seal: String,
+}
+
+impl Seen {
+    fn new(seq: u64, key: &[u8]) -> Self {
+        Self { seq, seal: hmac_hex(key, format!("kagent desk queue seen 1\n{seq}").as_bytes()) }
+    }
+
+    fn read(path: &Path, key: &[u8]) -> Result<Option<u64>, String> {
+        let Some(bytes) = bytes_of(path)? else { return Ok(None) };
+        let seen: Seen = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        if seen.seal != Self::new(seen.seq, key).seal {
+            return Err("the seal of queue.seen does not match".into());
+        }
+        Ok(Some(seen.seq))
+    }
+}
+
+/// `None`: no such file.
+fn bytes_of(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::read(path) {
+        Ok(b) => Ok(Some(b)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 pub struct Queue {
     path: PathBuf,
     key: Vec<u8>,
@@ -93,16 +128,20 @@ pub struct Queue {
 }
 
 fn read(path: &Path, key: &[u8]) -> Result<Data, String> {
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Data::default()),
-        Err(e) => return Err(e.to_string()),
+    let seen = Seen::read(&path.with_extension("seen"), key)?;
+    let Some(bytes) = bytes_of(path)? else {
+        return if seen.is_none() { Ok(Data::default()) } else { Err("the file is gone".into()) };
     };
     let data: Data = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
     if data.seal != data.seal_of(key) {
         return Err("the seal does not match".into());
     }
-    Ok(data)
+    // The queue is written first: after a crash between the two it is ahead of what was seen, never behind.
+    match seen {
+        Some(seen) if data.seq >= seen => Ok(data),
+        Some(_) => Err("it is an older copy".into()),
+        None => Err("queue.seen is gone".into()),
+    }
 }
 
 impl Queue {
@@ -112,7 +151,9 @@ impl Queue {
             Err(e) => {
                 tracing::warn!("{}: {e}; {REFUSED}", path.display());
                 if let Err(e) = std::fs::rename(&path, path.with_extension("json.refused")) {
-                    tracing::warn!("{}: cannot be set aside: {e}", path.display());
+                    if e.kind() != std::io::ErrorKind::NotFound {
+                        tracing::warn!("{}: cannot be set aside: {e}", path.display());
+                    }
                 }
                 (Data { paused: true, why: REFUSED.into(), ..Default::default() }, true)
             }
@@ -125,13 +166,20 @@ impl Queue {
     }
 
     fn write(&self, data: &mut Data) {
+        // At least the time, so a queue that starts again after a refusal is ahead of every copy made before.
+        data.seq = (data.seq + 1).max(Utc::now().timestamp_millis().unsigned_abs());
         data.seal = data.seal_of(&self.key);
-        let saved = serde_json::to_vec_pretty(data).map_err(|e| e.to_string()).and_then(|b| {
-            if let Some(dir) = self.path.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-            }
-            kagent_core::atomic::write_with(&self.path, &b, kagent_core::atomic::Options::PRIVATE_SYNCED).map_err(|e| e.to_string())
-        });
+        let put = |path: &Path, bytes: serde_json::Result<Vec<u8>>| {
+            let bytes = bytes.map_err(|e| e.to_string())?;
+            kagent_core::atomic::write_with(path, &bytes, kagent_core::atomic::Options::PRIVATE_SYNCED).map_err(|e| e.to_string())
+        };
+        let saved = self
+            .path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .map_err(|e| e.to_string())
+            .and_then(|()| put(&self.path, serde_json::to_vec_pretty(data)))
+            .and_then(|()| put(&self.path.with_extension("seen"), serde_json::to_vec(&Seen::new(data.seq, &self.key))));
         if let Err(e) = saved {
             tracing::warn!("the desk's queue was not written ({}): {e}", self.path.display());
         }

@@ -30,6 +30,8 @@ mod tests_gate;
 #[cfg(test)]
 mod tests_models;
 #[cfg(test)]
+mod tests_hold;
+#[cfg(test)]
 mod tests_queue;
 #[cfg(test)]
 mod tests_team;
