@@ -2,6 +2,7 @@
 // has the last word; the sentence it answers for this step is shown under the card.
 import ChooserField from "../../components/chooser/ChooserField";
 import type { PickerModel } from "../../picker";
+import { CODER_MODELS } from "../coders/models";
 import { ROLE_ABOUT, hasWorker, type Step, type Workers } from "./api";
 import Select from "../Select";
 
@@ -34,8 +35,8 @@ export default function StepCard({ step, index, count, workers, models, implemen
   const coder = step.worker?.kind === "coder";
   const pick = (value: string) => {
     const [kind, ...rest] = value.split(":");
-    // A coding agent uses the model of its profile: the step's own model is dropped.
-    set({ worker: { kind: kind as "subagent" | "coder", profile: rest.join(":") }, ...(kind === "coder" ? { model: null } : {}) });
+    // A model ref of a subagent and a model name of a coding agent are not each other's: a change of kind drops the model.
+    set({ worker: { kind: kind as "subagent" | "coder", profile: rest.join(":") }, ...(kind !== step.worker?.kind ? { model: null } : {}) });
   };
   const key = `step-${index}`;
   return (
@@ -77,7 +78,15 @@ export default function StepCard({ step, index, count, workers, models, implemen
           <div className="ui-field">
             <span className="ui-field-label">Model</span>
             {coder ? (
-              <span className="hint">A coding agent uses the model of its profile.</span>
+              <>
+                <input list={`${key}-models`} value={step.model ?? ""} aria-label={`Step ${index + 1} model`} placeholder="the profile's model" onChange={(e) => set({ model: e.target.value.trim() || null })} />
+                <datalist id={`${key}-models`}>
+                  {CODER_MODELS.map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+                <span className="hint">The coding tool&apos;s own model name; empty: the profile&apos;s.</span>
+              </>
             ) : (
               <ChooserField ariaLabel={`Step ${index + 1} model`} models={models} value={step.model ?? ""} none={{ label: "The profile's model" }} keptHint={() => "the providers no longer list it"} onChange={(model) => set({ model: model || null })} />
             )}
@@ -99,7 +108,7 @@ export default function StepCard({ step, index, count, workers, models, implemen
                 const v = e.target.value;
                 if (!v) return set({ hard: null });
                 const [kind, ...rest] = v.split(":");
-                set({ hard: { worker: { kind: kind as "subagent" | "coder", profile: rest.join(":") }, ...(kind === "coder" || !step.hard?.model ? {} : { model: step.hard.model }) } });
+                set({ hard: { worker: { kind: kind as "subagent" | "coder", profile: rest.join(":") }, ...(kind !== step.hard?.worker.kind || !step.hard?.model ? {} : { model: step.hard.model }) } });
               }}
             >
               <option value="">none: one worker for every task</option>

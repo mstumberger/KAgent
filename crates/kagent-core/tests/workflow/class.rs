@@ -75,7 +75,7 @@ fn the_second_worker_is_checked_like_the_first_and_the_reviewer_against_both() {
     let err = |imp: &str| Definition::parse(&text("x", "", true, imp, 1), "x", &known_profile).unwrap_err();
     assert!(err("    hard: {worker: {kind: subagent, profile: ghost}}\n").starts_with("steps[1].hard.worker.profile: no profile 'ghost'"));
     assert!(err("    hard: {worker: {kind: coder, profile: nope}}\n").contains("no coding agent profile 'nope'"));
-    assert!(err("    hard: {worker: {kind: coder, profile: claude-edit}, model: \"a::b\"}\n").starts_with("steps[1].hard.model: a coding agent uses the model of its profile"));
+    assert!(err("    hard: {worker: {kind: coder, profile: claude-edit}, model: \"a::b\"}\n").starts_with("steps[1].hard.model: 'a::b' is a model ref of KAgent's providers"));
     assert!(err("    hard: {worker: {kind: subagent, profile: general}, model: opus}\n").contains("'opus' is not a model ref"));
     assert!(err("    hard: {worker: {kind: subagent, profile: implementer}}\n").starts_with("steps[1].hard: the hard worker is the same as the routine one"));
     assert!(err("    hard: {worker: {kind: subagent, profile: general}, colour: red}\n").contains("unknown field `colour`"));

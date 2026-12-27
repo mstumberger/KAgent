@@ -173,6 +173,22 @@ pub fn valid_model_ref(model: &str) -> bool {
     model.split_once("::").is_some_and(|(p, m)| !p.trim().is_empty() && !m.trim().is_empty())
 }
 
+/// The model name of a coding agent, the word it gets as `--model`: `^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$`, so it cannot start
+/// with `-` and cannot be read as a flag (coders.md section 3.2). Only the shape: the tool decides what a name means.
+pub fn valid_coder_model(model: &str) -> bool {
+    let mut chars = model.chars();
+    model.len() <= 100 && chars.next().is_some_and(|c| c.is_ascii_alphanumeric()) && chars.all(|c| c.is_ascii_alphanumeric() || "._:/@+-".contains(c))
+}
+
+/// Why `model` is not one a coding-agent step may name (workflows.md section 2.1).
+pub(super) fn coder_model_problem(model: &str) -> Option<String> {
+    let shown: String = model.chars().take(120).flat_map(char::escape_debug).collect();
+    if model.contains("::") {
+        return Some(format!("'{shown}' is a model ref of KAgent's providers (<providerId>::<modelId>): a coding agent takes its tool's own model name"));
+    }
+    (!valid_coder_model(model)).then(|| format!("'{shown}' is not a model name of a coding agent: letters, digits and . _ : / @ + - only, at most 100, starting with a letter or digit"))
+}
+
 impl Definition {
     /// Read a file: the YAML, the types, then `check`. `stem` is the file name without `.yaml`.
     pub fn parse(text: &str, stem: &str, known_profile: &dyn Fn(Kind, &str) -> bool) -> Result<Self, String> {

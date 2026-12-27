@@ -1089,7 +1089,7 @@ A coder makes its own requests inside its tool, so nothing can be refused before
 | **Continue with another model** | `POST /api/runs/:id/tasks/:task/model` `{model, requests?, tokens?, minutes?}` | the open attempt ends with the outcome `budget` ("stopped at its budget: ..., continued with <model>") and **attempt n+1 opens** (H2, 15.1; `auto: false`) with `model` = the ref, so the attempt records the choice; the stage's role (the implementer for implementing and changes, the reviewer for in review) uses the model for the rest of the task (`Task.models`, shown on the page); the new worker is new, never resumed |
 | **Stop** | `POST .../tasks/:task/decision` `{choice: "drop"}` (the task: `dropped`, its dependents `blocked`), or Stop of the run (13.4) | nothing is sent after it; the report says "stopped at its budget" |
 
-- **Another model** needs a model of a **subagent** step: a coder uses the model of its profile (a `kind: coder` step is refused, 409, with that
+- **Another model** needs a model of a **subagent** step: a coder takes its model from its step or profile (a `kind: coder` step is refused, 409, with that
   sentence). The ref must be one the owner has configured (the model chooser's list; 400 otherwise) and the reviewer may not become the same as the
   implementer (workflows.md section 2, 409). Because the count is the task's whole, the new worker would be refused at its first request unless the
   limit moves: when the hold is a **task** budget the body must carry the raise that clears it as well (409 otherwise: "the new attempt would be

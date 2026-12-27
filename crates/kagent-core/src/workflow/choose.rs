@@ -106,7 +106,7 @@ impl Engine {
         // The implementer is the worker the task's class picks (workflows.md section 19.3).
         let mine = if role == Role::Implementer { run.definition.worker_for(t).map(|(w, _)| w) } else { step.worker.as_ref() };
         if mine.is_none_or(|w| w.kind != Kind::Subagent) {
-            return Err(EngineError::Conflict(format!("the {} is a coding agent: it uses the model of its profile, so there is no other model to continue with", role.word())));
+            return Err(EngineError::Conflict(format!("the {} is a coding agent: it takes its model from its step or profile, so there is no other model to continue with", role.word())));
         }
         // A review by the same model as the implementation is not a review (section 2).
         let (other_role, other) = if role == Role::Reviewer { (Role::Implementer, run.definition.step(Role::Implementer)) } else { (Role::Reviewer, run.definition.step(Role::Reviewer)) };

@@ -53,7 +53,7 @@ fn a_coding_agent_is_a_worker_with_a_coder_profile_and_a_worktree_is_refused_cle
     assert!(wrong.starts_with("steps[1].worker.profile: no coding agent profile 'implementer'") && wrong.contains("claude-edit"), "{wrong}");
     assert!(err(&FULL.replace("kind: subagent, profile: reviewer", "kind: subagent, profile: claude-edit")).starts_with("steps[2].worker.profile: no profile 'claude-edit'"));
     // The model is the profile's own.
-    assert!(err(&coder.replace("kind: coder, profile: claude-edit}", "kind: coder, profile: claude-edit}\n    model: \"a::b\"")).starts_with("steps[1].model: a coding agent uses the model of its profile"));
+    assert!(err(&coder.replace("kind: coder, profile: claude-edit}", "kind: coder, profile: claude-edit}\n    model: \"a::b\"")).starts_with("steps[1].model: 'a::b' is a model ref of KAgent's providers"));
     // Planner and reviewer steps may be coders too (the engine checks their mode when the run starts).
     assert!(Definition::parse(&FULL.replace("kind: subagent, profile: planner", "kind: coder, profile: claude-plan"), "full", &known).is_ok());
     // A worktree per task is the implementer's (W5); on another step it is refused clearly.
