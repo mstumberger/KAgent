@@ -244,7 +244,7 @@ pub fn cancel_calls(st: &AppState, session: &str, ids: &[String], calls: &Calls)
                 // The card's answer reaches the waiting call first (the broker also
                 // watches the token); then the token stops whatever the tool was running.
                 let token = token.clone();
-                tokio::spawn(async move {
+                crate::live::phone::spawn(async move {
                     tokio::time::sleep(Duration::from_millis(100)).await;
                     token.cancel();
                 });
@@ -262,7 +262,7 @@ pub fn cancel_calls(st: &AppState, session: &str, ids: &[String], calls: &Calls)
 /// call at once finds it.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_think(st: Arc<AppState>, session: String, c: FunctionCall, id: String, state: Arc<ThinkState>, out: mpsc::UnboundedSender<Value>, tool_tx: mpsc::UnboundedSender<Value>, voice_cards: Arc<VoiceCards>, calls: Arc<Calls>) {
-    tokio::spawn(async move {
+    crate::live::phone::spawn(async move {
         let _ = out.send(json!({"type": "tool", "callId": id, "name": "think", "state": "started"}));
         let (reply, status) = think(&st, &session, &id, &c, &out, &voice_cards, &calls, false).await;
         calls.finish(&id);

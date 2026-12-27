@@ -29,11 +29,13 @@ pub enum PeerMsg {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Page,
+    /// A Paired device through the Gateway: its own microphone and speaker.
+    Phone,
     Daemon,
 }
 
 /// Whether a page holds one of the open sessions (`AppState::live_sessions`): a hidden window is closed unless one does
-/// (`appwin::closing::page_needed`). A session of the daemon's audio does not hold the window.
+/// (`appwin::closing::page_needed`). A session of the daemon's audio or of a phone does not hold the window.
 pub fn page_open(sessions: &std::collections::HashMap<String, Kind>) -> bool {
     sessions.values().any(|k| *k == Kind::Page)
 }
@@ -99,6 +101,8 @@ mod tests {
         assert!(!page_open(&open));
         open.insert("a".to_string(), Kind::Daemon);
         assert!(!page_open(&open), "a daemon session does not keep a hidden window open (footprint.md section 8.1)");
+        open.insert("c".to_string(), Kind::Phone);
+        assert!(!page_open(&open), "nor does a phone's");
         open.insert("b".to_string(), Kind::Page);
         assert!(page_open(&open));
     }

@@ -346,7 +346,8 @@ only: the sentence is made of it and of the settings now in force, and for 20 an
    From the daemon's 101 on the bytes go both ways as they are, pings too: the Gateway only measures the phone's frames (8.3). The socket ends at once with either side and with the control connection, and within 300 ms with the device's place in the list: that long the daemon's close frame (4003) has to pass.
 3. The daemon's gate: with a Gateway key the ticket must be bound to that device; without one it must be bound to none. Else 401, and the ticket is used up. A stale `?token=` socket is never accepted with a Gateway key: 401.
 
-**Until the Step-up exists** (section 9.4) `/live` is 403 `step_up_required` for a remote origin, whatever its ticket: a spoken yes can allow a card of 9.2 A.
+**`/live` of a phone.** Everything the voice session starts has the device behind it, tasks of its own too (`live/phone.rs`; a test reads the sources for a task that begins without it), so the broker refuses a spoken yes where a Step-up is needed (9.4) and a revoke finds the work.
+The session does not hold the desktop's window open, pauses no media there, is never the session that was started at login, is not stopped by the desktop's lock, and is "busy" while the daemon's own microphone runs. When the device goes out its socket closes with 4003 at once; the session has a second to end by itself and is dropped then, and its tool calls end with it.
 
 The daemon keeps for every open remote socket which device it belongs to, so it can close it itself (section 10).
 
@@ -567,8 +568,8 @@ The lengths and characters of the header are judged before anything else is done
 - **Enforced in the broker, not in the route**: `PermissionBroker::resolve_proven` takes a `StepUpProof`, a type only the check above can make, and compares it once more with the card, the decision and the device under the lock it answers under; every way to answer a card returns false for a card of 9.2 A without one when a device is behind the caller, and for a yes of a device that is out. A new route or a bug in a handler cannot allow such a card.
 - For class B the check is a middleware behind the bearer check and before the handler; it reads the body (within the limit) to hash it and gives the same bytes on.
 - The signature check uses `ring` (in the tree). A replay fails at step 2; a daemon restart forgets all challenges.
-- A header on a request that needs none is checked all the same and refused when wrong.
-- `voice`: a spoken yes from a Remote session never allows a card of 9.2 A, in `full` too (`resolve_spoken` returns false for a remote socket). KAgent says "It is on your phone: confirm it there."
+- A header on a request that needs none is checked all the same and refused when wrong. Without a Gateway key (the window, an agent) the header is nothing: it is not read and uses nothing up.
+- `voice`: a spoken yes from a Remote session never allows a card of 9.2 A, in `full` too (`resolve_spoken` returns false for a remote socket). Such a call is not asked about out loud: its card goes up and KAgent says "It is on your phone: confirm it there."
 
 ### 9.5 The phone's side
 

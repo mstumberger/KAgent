@@ -166,6 +166,9 @@ fn rule_text(reason: &str) -> String {
 /// The sentence for a card that is up, in `full`: what it does, a rule's card with the rule's reason, and "say yes" only where the
 /// broker takes a spoken yes (a root or a rule's card not asked from his voice in `full` is confirmed on the screen).
 pub fn card_sentence(card: &ApprovalRequest) -> String {
+    if super::phone::confirms(card) {
+        return super::phone::ON_PHONE.into();
+    }
     let what = spoken_summary(&card.tool, &card.input, &card.summary, false, true);
     if (card.click_only && !card.voice_ok) || (card.root_action && !card.voice_ok && !card.privileged) {
         return super::confirm::sentence_click(&what);

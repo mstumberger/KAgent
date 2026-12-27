@@ -42,7 +42,7 @@ pub fn spec() -> ToolSpec {
 
 /// A `hand_off` call of the live model, off the audio loop: it may wait up to `interview::WAIT` for the transcript.
 pub(super) fn spawn(st: Arc<AppState>, session: String, c: FunctionCall, id: String, out: mpsc::UnboundedSender<Value>, tool_tx: mpsc::UnboundedSender<Value>, calls: Arc<super::brain::Calls>, heard: Arc<Heard>) {
-    tokio::spawn(async move {
+    crate::live::phone::spawn(async move {
         let _ = out.send(json!({"type": "tool", "callId": id, "name": HAND_OFF, "state": "started"}));
         let words = c.args.get("words").and_then(Value::as_str).unwrap_or("").to_string();
         let redact = st.agent.services().and_then(|s| s.redact.read().unwrap().clone());

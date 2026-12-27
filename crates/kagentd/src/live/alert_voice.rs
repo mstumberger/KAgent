@@ -210,7 +210,7 @@ impl AlertVoice {
         let queue = Arc::new(Mutex::new(Queue::default()));
         let mut events = st.events.subscribe();
         let q = queue.clone();
-        let listener = tokio::spawn(async move {
+        let listener = crate::live::phone::spawn(async move {
             loop {
                 match events.recv().await {
                     Ok(AgentEvent::AlertRaised { alert }) => {

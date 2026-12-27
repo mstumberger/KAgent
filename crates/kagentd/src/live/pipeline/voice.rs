@@ -335,7 +335,9 @@ pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Re
                 asked.insert(request.request_id.clone());
                 // It is another question: the outcome told before is no longer what his answer is about.
                 crate::live::hand_off::subject::global().end(&session);
-                ctl.say(if full() {
+                ctl.say(if crate::live::phone::confirms(&request) {
+                    crate::live::phone::ON_PHONE.into()
+                } else if full() {
                     // Full mode: one short true sentence of what it does (a rule's card with its reason), "say yes" only where the broker
                     // takes a spoken yes (`spoken::card_sentence`).
                     crate::live::spoken::card_sentence(&request)

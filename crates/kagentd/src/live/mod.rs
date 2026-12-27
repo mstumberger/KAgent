@@ -24,6 +24,7 @@ mod root_runs;
 mod net_voice;
 mod noise;
 pub mod peer;
+mod phone;
 mod pipeline;
 pub mod context;
 pub(crate) mod instruction;
@@ -35,6 +36,7 @@ mod tool_call;
 mod voice_roll;
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -63,41 +65,67 @@ pub async fn ws_live(
     Query(params): Query<HashMap<String, String>>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    // No voice from a phone yet: a spoken yes can allow a card that needs a Step-up (remote.md section 9.4).
-    match st.remote.authenticate_socket(&headers, "/live") {
-        Ok(None) => {}
-        Ok(Some(_)) => return crate::remote::door::step_up_required().into_response(),
+    // Before the credentials are read: a key that ends in between still ends this session.
+    let cut = st.remote.cut();
+    let phone = match st.remote.authenticate_socket(&headers, "/live") {
+        Ok(phone) => phone,
         Err(refused) => return refused.into_response(),
-    }
+    };
     // A ticket of `POST /api/socket-ticket` for this session, and the daemon's own Origin (token-guard.md section 4.2).
     let session = params.get("session").cloned().filter(|s| !s.is_empty());
     let purpose = crate::socket_ticket::Purpose::Live(session.clone());
-    let gate = crate::socket_ticket::gate(&st.socket_tickets, &headers, &params, &purpose, crate::paths::port(), std::time::Instant::now());
+    let gate = crate::socket_ticket::gate_for(&st.socket_tickets, &headers, &params, &purpose, phone.as_ref().map(|p| p.device.as_str()), crate::paths::port(), std::time::Instant::now());
     if let Some(refused) = crate::socket_ticket::refusal(&gate) {
         return refused;
     }
     if gate == crate::socket_ticket::Gate::OldPage {
         return crate::socket_ticket::tell_old_page(ws, json!({"type": "status", "status": "error", "detail": crate::socket_ticket::OLD_PAGE}));
     }
+    let out = phone.as_ref().map(|p| st.remote.clone().until_out(p.device.clone(), cut));
     ws.on_upgrade(move |socket| async move {
-        if let Err(e) = run(st, socket, session).await {
+        // Everything of the session has the phone behind it: the broker takes no spoken yes of a phone where a Step-up is needed.
+        if let Err(e) = kagent_core::audit::remote::scope(phone, run(st, socket, session, out)).await {
             tracing::warn!("live session ended with error: {e:#}");
         }
     })
 }
 
-async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>) -> anyhow::Result<()> {
+/// How long a session whose phone is out may take to end by itself; then it is dropped where it is.
+const OUT_GRACE: Duration = Duration::from_secs(1);
+
+/// `phone_out`: ends when the phone of this session may not be here any more; `None` for a page.
+async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>, phone_out: Option<impl Future<Output = ()>>) -> anyhow::Result<()> {
+    let kind = if phone_out.is_some() { Kind::Phone } else { Kind::Page };
     let (mut b_tx, b_rx) = socket.split();
+    let gone = CancellationToken::new();
     // Browser writer: everything for the browser goes through one channel.
     let (out, mut out_rx) = mpsc::unbounded_channel::<Value>();
-    let writer = tokio::spawn(async move {
-        while let Some(v) = out_rx.recv().await {
-            if b_tx.send(WsMsg::Text(v.to_string().into())).await.is_err() {
-                break;
+    let closes = gone.clone();
+    let writer = phone::spawn(async move {
+        let pump = async {
+            while let Some(v) = out_rx.recv().await {
+                if b_tx.send(WsMsg::Text(v.to_string().into())).await.is_err() {
+                    break;
+                }
             }
+        };
+        // Around the send: a phone that reads nothing is cut off too.
+        tokio::select! {
+            _ = pump => return,
+            () = closes.cancelled() => {}
         }
+        let _ = tokio::time::timeout(OUT_GRACE, b_tx.send(crate::ws::revoked())).await;
     });
-    let result = run_session(st, session, peer::socket_peer(b_rx), out, Kind::Page).await;
+    let peer = peer::socket_peer(b_rx).take_until(gone.clone().cancelled_owned()).boxed();
+    let session = run_session(st, session, peer, out, kind);
+    tokio::pin!(session);
+    let result = tokio::select! {
+        ended = &mut session => ended,
+        _ = crate::ws::cut_off(phone_out) => {
+            gone.cancel();
+            tokio::time::timeout(OUT_GRACE, &mut session).await.unwrap_or(Ok(()))
+        }
+    };
     let _ = writer.await;
     result
 }
@@ -127,8 +155,12 @@ pub(crate) async fn run_session(st: Arc<AppState>, session: Option<String>, mut 
         let _ = out.send(json!({"type": "status", "status": "error", "detail": "KAgent's own microphone is in use by a voice session of the daemon; stop it first (the tray's Stop listening)"}));
         return Ok(());
     }
+    if kind == Kind::Phone && st.voice_audio.running() {
+        let _ = out.send(json!({"type": "status", "status": "error", "detail": "busy"}));
+        return Ok(());
+    }
     // The session started at login (voice.md section 14): it ends by itself after a time without speech of the owner.
-    let login = st.listen_start.claim(std::time::Instant::now());
+    let login = if kind == Kind::Phone { None } else { st.listen_start.claim(std::time::Instant::now()) };
     let login_idle = login.as_ref().map(|l| l.plan.idle);
     // Said once, first, in that session only (voice.md section 14.5).
     let mut greeting = login.as_ref().filter(|l| l.plan.greeting).map(|_| crate::listen_start::greeting_now(&st));
@@ -154,6 +186,8 @@ pub(crate) async fn run_session(st: Arc<AppState>, session: Option<String>, mut 
     // A hit of the screen watch is spoken into this session while it is open (screen-watch.md section 3).
     let _spoken_into = crate::screen_watch::say::register(&session, tool_tx.clone());
     let cancel = CancellationToken::new();
+    // Also when this session is dropped: its tool calls end with it.
+    let _ends = cancel.clone().drop_guard();
     // Who thinks is read when the session connects (voice.md section 1): a change applies to the next session.
     let (section, mode, detail) = brain::mode(&st);
     let routed = mode == VoiceBrain::Routed;
@@ -389,7 +423,7 @@ pub(crate) async fn run_session(st: Arc<AppState>, session: Option<String>, mut 
                                 }
                                 asked.lock().unwrap().connected();
                                 settle();
-                                if paused.is_none() && st.settings.read().unwrap().voice_pauses_media() {
+                                if paused.is_none() && kind != Kind::Phone && st.settings.read().unwrap().voice_pauses_media() {
                                     paused = Some(kagent_core::tools::media::pause_playing(&media_ctx).await);
                                 }
                                 for frame in opening.drain(..) {

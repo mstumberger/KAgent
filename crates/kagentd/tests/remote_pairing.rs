@@ -33,6 +33,7 @@ mod common;
 mod remote_pass;
 /// The phone is revoked, and what it had open and running.
 mod remote_revoke;
+mod remote_step_up;
 
 /// A port nobody listens on, and none this process gave out before: a test may wait for a port to stay silent. It is free until its program
 /// takes it, so whoever starts one tries again when another program of this machine was quicker.
@@ -55,6 +56,12 @@ pub struct Daemon {
     port: u16,
     token: String,
     http: reqwest::Client,
+}
+
+/// Where every daemon of this process finds the live voice server: a fake one (`remote_step_up`), or nobody. Never the real one.
+fn live_port() -> u16 {
+    static PORT: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
+    *PORT.get_or_init(spare_port)
 }
 
 impl Drop for Daemon {
@@ -116,6 +123,7 @@ impl Daemon {
             .env("KAGENT_PRIV", "/nonexistent/kagent-priv")
             .env("KAGENT_FAKE_CODER_BIN", "/nonexistent/kagent-coder")
             .env("KAGENT_FAKE_OLLAMA", format!("http://127.0.0.1:{}", spare_port()))
+            .env("KAGENT_GEMINI_WS", format!("ws://127.0.0.1:{}/ws", live_port()))
             .env_remove("KAGENT_KEYRING")
             .stdin(Stdio::null())
             .stdout(Stdio::null())

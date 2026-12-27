@@ -2702,7 +2702,7 @@ against a fake gateway. No test uses the network, a phone, root, Firebase, a mic
 
 ### S-remote-05 Pass-through (sections 5.4, 6.6, 8)
 
-1. **[auto]** Through a real Gateway to a throwaway daemon: `GET /api/state` has the same body as directly; a message streams over `/ws` opened with a socket ticket; `/live` opens (from the Step-up on; until then 403); a file of 20 MB goes up; a range request gets 206.
+1. **[auto]** Through a real Gateway to a throwaway daemon: `GET /api/state` has the same body as directly; a message streams over `/ws` opened with a socket ticket; `/live` opens; a file of 20 MB goes up; a range request gets 206.
 2. **[auto]** No client certificate, one of another authority, a self-signed one with the right name, an expired one, a listed name with another key, a revoked one: the handshake fails and a counter in the router shows that no route ran. A second connection is a full handshake (no resumption).
 3. **[auto]** Forged `X-KAgent-Device`, `X-KAgent-Remote-Session`, `Authorization`, `Host`, `Cookie`, `X-Forwarded-For`: the daemon sees the Gateway's own values only. An `Origin`: 403.
 4. **[auto]** `/`, `/index.html`, `/api/agent/status`, `/api/capture`, `/api/gateway/control`, `/api/ticket/redeem`: 404 at the Gateway. `/api/../x`, `/api/%2e%2e/x`, `//api`, a backslash, `%00`, two `Content-Length`: 400.

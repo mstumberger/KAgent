@@ -290,7 +290,10 @@ async fn a_socket_belongs_to_its_device_and_closes_with_the_key() {
     assert_eq!(open(events(&ticket(PHONE, "events").await), None).await.err(), Some(401), "a phone's ticket at the machine");
     let own = d.window(Method::POST, "/api/socket-ticket", json!({"socket": "events"})).await.1["ticket"].as_str().unwrap().to_string();
     assert_eq!(open(events(&own), Some(PHONE)).await.err(), Some(401), "the window's ticket through the Gateway");
-    assert_eq!(open(format!("/live?ticket={}", ticket(PHONE, "live").await), Some(PHONE)).await.err(), Some(403), "no voice without a Step-up");
+    let live = |t: &str| format!("/live?ticket={t}");
+    assert_eq!(open(live(&ticket(PHONE, "live").await), Some(OTHER)).await.err(), Some(401), "another device's ticket for voice");
+    assert_eq!(open(live(&ticket(PHONE, "live").await), None).await.err(), Some(401), "a phone's ticket for voice at the machine");
+    assert!(open(live(&ticket(PHONE, "live").await), Some(PHONE)).await.is_ok(), "voice opens; the broker takes no spoken yes where a Step-up is needed");
 
     let mut phone = open(events(&ticket(PHONE, "events").await), Some(PHONE)).await.expect("its own ticket opens it");
     let own = d.window(Method::POST, "/api/socket-ticket", json!({"socket": "events"})).await.1["ticket"].as_str().unwrap().to_string();
