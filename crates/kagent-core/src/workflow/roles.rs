@@ -18,5 +18,5 @@ pub fn profile(name: &str) -> Option<Profile> {
         REVIEWER => ("Reviews one task of a run; read-only.", true, 40, REVIEWER_PROMPT),
         _ => return None,
     };
-    Some(Profile { name: name.into(), description: description.into(), model: String::new(), tool_groups: Vec::new(), max_iterations: iterations, prompt: prompt.into(), read_only })
+    Some(Profile { name: name.into(), description: description.into(), model: String::new(), tool_groups: Vec::new(), max_iterations: iterations, prompt: prompt.into(), read_only, output: None })
 }

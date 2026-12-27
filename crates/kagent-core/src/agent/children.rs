@@ -21,6 +21,7 @@ use crate::session::{SessionMeta, SessionOrigin};
 mod budget;
 pub mod brief;
 mod coder;
+pub mod contract;
 pub mod external;
 pub mod history;
 mod guards;
@@ -45,6 +46,7 @@ pub const WORKER_REQUEST_LIMIT: std::time::Duration = std::time::Duration::from_
 pub const WORKER_ONLY: [&str; 2] = ["report_progress", "ask"];
 pub use external::{coder_job_text, report_line, CoderEnd, CoderJob, CoderLauncher, CoderIsolation, CoderMeta, CoderMode, CoderProfile, CoderRequest, CoderTool, JOB_RULES};
 pub use steer::{TellError, MAX_MESSAGE_CHARS};
+pub use contract::OutputContract;
 
 /// The built-in profiles (agents.md section 1).
 pub const GENERAL: &str = "general";
@@ -180,6 +182,10 @@ pub struct Profile {
     pub prompt: String,
     /// `explore`: every call that is not read-only is refused.
     pub read_only: bool,
+    /// The shape its answer must have (agents.md section 12). Left out of the JSON when there is none, so recorded pins keep
+    /// their hashes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<OutputContract>,
 }
 
 pub const DEFAULT_MAX_ITERATIONS: usize = 25;
@@ -196,6 +202,7 @@ impl Profile {
             max_iterations: DEFAULT_MAX_ITERATIONS,
             prompt: String::new(),
             read_only: false,
+            output: None,
         }
     }
 
