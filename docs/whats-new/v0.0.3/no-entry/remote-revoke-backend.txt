@@ -1,0 +1,1 @@
+Revoking a paired phone works in the daemon and the Gateway only: the page has no button for it yet, so the owner sees nothing new.
