@@ -260,7 +260,7 @@ async fn the_steps_model_goes_to_every_run_of_the_coder_and_a_step_without_one_n
 #[tokio::test]
 async fn a_model_given_at_the_start_for_a_coder_step_is_checked() {
     let (w, fake) = coded().await;
-    let request = |m: &str| StartRequest { workflow: "coded".into(), project: w.project.to_string_lossy().to_string(), goal: "build the thing".into(), origin_session: None, ticket: None, models: [("implementer".to_string(), m.to_string())].into(), schedule: None, attended: true };
+    let request = |m: &str| StartRequest { workflow: "coded".into(), project: w.project.to_string_lossy().to_string(), goal: "build the thing".into(), origin_session: None, ticket: None, models: [("implementer".to_string(), m.to_string())].into(), schedule: None, attended: true, desk: false };
     let e = w.engine.start_run(request("--x")).await.unwrap_err();
     assert!(format!("{e:?}").contains("is not a model name of a coding agent"), "{e:?}");
     assert!(fake.started.lock().unwrap().is_empty());
