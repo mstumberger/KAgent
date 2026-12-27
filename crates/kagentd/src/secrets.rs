@@ -134,6 +134,9 @@ pub async fn attach(store: Arc<ProviderStore>) -> bool {
     true
 }
 
+/// A shorter "key" is a word a local server is given, no secret (`none`, `1234`).
+const SHORTEST_KEY: usize = 8;
+
 /// The daemon's redactor (token-guard.md section 3): its API token, the credential files, the provider keys in memory and each secret that
 /// passed through a `TokenStore`.
 pub fn redactor(token: impl AsRef<str>, providers: Arc<ProviderStore>) -> kagent_core::tool::Redactor {
@@ -142,7 +145,7 @@ pub fn redactor(token: impl AsRef<str>, providers: Arc<ProviderStore>) -> kagent
     let masker = Masker::new(move || {
         let file = providers.providers();
         let keys = file.providers.iter().map(|(id, p)| (id, &p.api_key)).chain(file.credentials.iter().flat_map(|(id, list)| list.iter().map(move |c| (id, &c.api_key))));
-        std::iter::once(token.clone()).chain(keys.filter(|(_, k)| !k.is_empty()).map(|(id, k)| Secret { label: format!("the key of {id}"), value: k.clone() })).collect()
+        std::iter::once(token.clone()).chain(keys.filter(|(_, k)| k.trim().len() >= SHORTEST_KEY).map(|(id, k)| Secret { label: format!("the key of {id}"), value: k.clone() })).collect()
     });
     Arc::new(move |text: &str| masker.mask(text))
 }
@@ -333,6 +336,13 @@ mod tests {
         assert!(mask(&made("stored")).starts_with("<redacted: "));
         assert!(mask(&made("token")[3..14]).contains("<redacted: "), "a part of it");
         assert_eq!(mask("nothing of ours"), "nothing of ours");
+        // What a local server is given for a key is a plain word, not a secret.
+        for word in ["none", "ollama", "local", "1234567"] {
+            let file = dir.path().join(format!("{word}.json"));
+            std::fs::write(&file, serde_json::json!({"providers": {"acme": {"id": "acme", "name": "Acme", "api": {"type": "openai-chat-completions", "baseUrl": "http://127.0.0.1:7992"}, "apiKey": word}}}).to_string()).unwrap();
+            let mask = redactor(made("token"), Arc::new(ProviderStore::load(file, ProviderStore::builtin_catalog().unwrap(), &[]).unwrap()));
+            assert_eq!(mask(&format!("say {word} twice")), format!("say {word} twice"));
+        }
     }
 
     #[tokio::test]

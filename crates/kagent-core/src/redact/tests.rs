@@ -105,3 +105,49 @@ fn a_secret_is_never_in_its_debug_text() {
     let s = Secret { label: "x".into(), value: token() };
     assert_eq!(format!("{s:?}"), "Secret(x)");
 }
+
+/// Security review of 2026-12-27 (H3): a record holds more than secrets, and only the fields that hold one are hidden.
+#[test]
+fn only_the_secret_fields_of_a_record_are_noted() {
+    let made = |n: &str| ["mAde", "0f", n, "Zx81", "qLw7"].concat();
+    let (refresh, access, client) = (made("refr"), made("accs"), made("clnt"));
+    note("a calendar", &serde_json::json!({"clientSecret": client, "refreshToken": refresh, "account": "someone.known@example.org"}).to_string());
+    let record = serde_json::json!({"srv": {
+        "mcpOrigin": "https://mcp.example.org", "approved": ["https://auth.example.org"],
+        "meta": {"issuer": "https://auth.example.org", "tokenEndpoint": "https://auth.example.org/t", "resource": "x-resource", "scopes": ["read:everything", "offline_access"], "version": "2025-06-18"},
+        "client": {"id": "public-client-id", "secret": client, "byHand": true},
+        "tokens": {"access": access, "refresh": refresh, "tokenType": "bearer", "expiresAt": 1},
+    }});
+    note("a sign-in", &record.to_string());
+    let m = Masker { files: Vec::new, ..Masker::new(Vec::new) };
+    let plain = "someone.known@example.org 2025-06-18 read:everything offline_access public-client-id x-resource bearer https://auth.example.org/t";
+    assert_eq!(m.mask(plain), plain);
+    for secret in [&refresh, &access, &client] {
+        assert!(m.mask(secret).starts_with("<redacted: ") && !m.mask(secret).contains(&secret[..4]), "whole");
+        assert!(m.mask(&secret[2..11]).starts_with("<redacted: "), "a piece");
+    }
+}
+
+#[test]
+fn a_placeholder_is_no_secret_and_an_address_beside_one_is_none_either() {
+    for word in ["none", "ollama", "Ollama", "lm-studio", "not-needed", "no-key-required"] {
+        assert_eq!(table(word).mask(&format!("the {word} of today")), format!("the {word} of today"));
+    }
+    let secret = ["Jr4", "tOk", "En9", "Qq2"].concat();
+    note("Jira", &format!("https://jira.known.example\n{secret}"));
+    let m = Masker { files: Vec::new, ..Masker::new(Vec::new) };
+    assert_eq!(m.mask("see https://jira.known.example/browse/X-1"), "see https://jira.known.example/browse/X-1");
+    assert_eq!(m.mask(&secret), "<redacted: Jira>");
+}
+
+#[test]
+fn a_file_of_the_owners_own_values_is_hidden_whatever_their_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let value = ["pAt", "9xK", "2mV", "77"].concat();
+    let file = |name: &str, v: serde_json::Value| {
+        std::fs::write(dir.path().join(name), v.to_string()).unwrap();
+        of_file(&dir.path().join(name), "x").into_iter().map(|s| s.value).collect::<Vec<_>>()
+    };
+    assert_eq!(file("mcp.secret", serde_json::json!({"srv": {"env": {"GITHUB_PAT": value}, "headers": {}}})), std::slice::from_ref(&value));
+    assert_eq!(file("mcp-oauth.secret", serde_json::json!({"srv": {"meta": {"version": "2025-06-18"}, "tokens": {"access": value}}})), [value]);
+}

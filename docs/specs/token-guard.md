@@ -97,9 +97,14 @@ can still USE the token without printing it. Only a separate proof for the owner
   budget and before the result is stored, shown or sent: one place for chat, voice, subagents, tasks and the MCP server. Outputs the agent reads later
   (`task_output`, a session file) pass through the same place. The output file of a background command and the notice of its end pass through it
   too, before they are written.
-- **What it knows**: the API token, every value in the credential files of section 1 (a file that is one value; in a JSON file every text of a
-  `.secret`, and in the others the values whose key says token, secret, key or password), the provider keys in memory, and each
-  value KAgent read from or wrote to the keyring. The files are read again when they change. Addresses and file paths in them are not secrets.
+- **What it knows**: the API token, every secret in the credential files of section 1, the provider keys in memory, and each secret
+  KAgent read from or wrote to the keyring. The files are read again when they change. A file or a keyring entry is one value, or a record
+  (JSON) of which only the fields that hold a secret count: the name has `token`, `secret`, `key`, `password`, `passwd`, `passphrase`,
+  `credential`, `authorization`, `cookie` or `hash` in it, or is `access`, `refresh`, `auth`, `bearer`, `pass` or `pin`; a name that ends in
+  `ref`, `type`, `endpoint`, `url`, `uri`, `name` or `id` only speaks about one. The account of a calendar, the scopes and the version of a
+  sign-in are ordinary text. In `mcp.secret` every value counts (the owner's variables have any name). Of an address and its secret in one
+  entry (`jira.secret`) only the secret counts. Addresses and file paths are not secrets, nor is a placeholder for a server that needs no key
+  (`none`, `ollama`, `lm-studio`...) or a provider key under 8 characters.
 - **The rule**: any run of N or more consecutive characters of a known secret is replaced, where N is half the secret's length, at least 6
   and at most 8. A secret of 4 to 5 characters is replaced only where it stands alone; a shorter one is not. The base64 and hex forms of
   a secret count as secrets too. The text put in place is `<redacted: KAgent API token>`, or the name of the other secret.

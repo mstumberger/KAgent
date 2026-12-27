@@ -23,6 +23,9 @@ impl std::fmt::Debug for Secret {
     }
 }
 
+/// What a program is given for a key when it needs none: ordinary words, not secrets.
+const PLACEHOLDERS: &[&str] = &["none", "null", "ollama", "local", "localhost", "lm-studio", "llama.cpp", "dummy", "placeholder", "unused", "empty", "no-key", "not-needed", "no-key-required", "sk-no-key-required"];
+
 /// The name of the API token's place, the one the owner knows from before.
 pub const API_TOKEN: &str = "KAgent API token";
 
@@ -47,6 +50,7 @@ impl Table {
             let id = out.labels.len();
             out.labels.push(s.label.clone());
             match value.len() {
+                _ if PLACEHOLDERS.contains(&value.to_lowercase().as_str()) => {}
                 0..=3 => {}
                 4..=5 => out.short.push((value.to_string(), id)),
                 n => {
@@ -144,8 +148,9 @@ fn base64(bytes: &[u8]) -> String {
 /// Values that are in no file: a secret read from or written to the desktop keyring is noted here the moment it passes.
 static NOTED: RwLock<Vec<Secret>> = RwLock::new(Vec::new());
 
+/// `value` is the secret itself, or a record (JSON) of which only the fields that hold a secret are noted.
 pub fn note(label: &str, value: &str) {
-    for value in values(value, Leaves::All) {
+    for value in values(value, Leaves::Named) {
         let secret = Secret { label: label.to_string(), value };
         let mut noted = NOTED.write().unwrap();
         if !noted.contains(&secret) {
@@ -157,7 +162,7 @@ pub fn note(label: &str, value: &str) {
 /// Which texts of a JSON file are secrets.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Leaves {
-    /// Every one: the file holds nothing else (`*.secret`).
+    /// Every one: the file holds nothing else (`mcp.secret`: the values of the variables and headers, whatever their names).
     All,
     /// Those whose key says so.
     Named,
@@ -169,19 +174,29 @@ fn values(text: &str, which: Leaves) -> Vec<String> {
     let mut out = Vec::new();
     match serde_json::from_str::<Value>(text) {
         Ok(v @ (Value::Object(_) | Value::Array(_))) => leaves(&v, which == Leaves::All, which, &mut out),
+        // An address and the secret for it, a line each (`jira.secret`; `user@host:secret` for some).
+        _ if text.lines().count() > 1 && text.contains("://") => {
+            let secret = |l: &str| l.split_once(':').filter(|(who, _)| who.contains('@')).map_or(l, |(_, s)| s).to_string();
+            out.extend(text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.contains("://")).map(secret));
+        }
         _ if !text.is_empty() => out.push(text.to_string()),
         _ => {}
     }
     out
 }
 
+/// Whether a field of this name holds a secret (the list of token-guard.md section 3).
+fn secret_field(name: &str) -> bool {
+    let k = name.to_lowercase();
+    let about = ["ref", "type", "endpoint", "url", "uri", "name", "id"].iter().any(|end| k.ends_with(end));
+    !about && (["token", "secret", "key", "password", "passwd", "passphrase", "credential", "authorization", "cookie", "hash"].iter().any(|w| k.contains(w)) || ["access", "refresh", "auth", "bearer", "pass", "pin"].contains(&k.as_str()))
+}
+
 fn leaves(v: &Value, wanted: bool, which: Leaves, out: &mut Vec<String>) {
     match v {
         Value::Object(m) => {
             for (k, v) in m {
-                let k = k.to_lowercase();
-                let named = ["token", "secret", "key", "password", "hash"].iter().any(|w| k.contains(w)) && !k.ends_with("ref");
-                leaves(v, which == Leaves::All || named, which, out);
+                leaves(v, which == Leaves::All || secret_field(k), which, out);
             }
         }
         Value::Array(a) => a.iter().for_each(|v| leaves(v, wanted, which, out)),
@@ -254,7 +269,7 @@ fn of_file(path: &Path, what: &str) -> Vec<Secret> {
         // Records, not secrets: the files are refused, their words are not hidden everywhere.
         "projects.json" => return Vec::new(),
         n if n.starts_with("tracker.sqlite") => return Vec::new(),
-        n if n.ends_with(".json") => Leaves::Named,
+        n if n.ends_with(".json") || n == "mcp-oauth.secret" => Leaves::Named,
         _ => Leaves::All,
     };
     let label = if name == "token" && what == "KAgent's own access token" { API_TOKEN } else { what };
