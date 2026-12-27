@@ -4,14 +4,11 @@
 use std::path::PathBuf;
 
 use chrono::{DateTime, Utc};
-use kagent_core::remote::{check, Around, Listen, Refusal, RemoteSection};
+use kagent_core::remote::{check, Around, Listen, Refusal, RemoteSection, FOLDER, KEY_FILE};
 
 use crate::control::GatewayKey;
 use crate::files::Folder;
 use crate::identity::{self, Identity};
-
-/// The daemon writes the Gateway key here (section 6.1).
-pub const KEY_FILE: &str = "gateway-key.secret";
 
 /// Where and as whom the Gateway runs.
 pub struct Place {
@@ -50,7 +47,7 @@ pub fn prepare(place: &Place, now: DateTime<Utc>) -> Result<Ready, Refusal> {
     let listen = check(&section, place.around)?;
 
     let theirs = identity::of_the_owner(&section.cert_file, &section.key_file, now)?;
-    let folder = Folder { path: place.config.join("gateway"), uid: place.uid };
+    let folder = Folder { path: place.config.join(FOLDER), uid: place.uid };
     folder.check()?;
     let own = match theirs {
         Some(_) => None,

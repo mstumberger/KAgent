@@ -13,6 +13,8 @@ pub mod serve;
 pub mod start;
 
 #[cfg(test)]
+mod guard_tests;
+#[cfg(test)]
 mod identity_tests;
 #[cfg(test)]
 mod serve_tests;

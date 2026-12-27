@@ -14,5 +14,10 @@ pub use classify::{classify, AddressClass};
 pub use refusal::{one_line, Refusal, Unsafe};
 pub use settings::{Mode, PushSection, RemoteSection, ACKNOWLEDGEMENT, KEY};
 
+/// The Gateway's own folder under KAgent's config folder (sections 5.3 and 6.1).
+pub const FOLDER: &str = "gateway";
+/// The Gateway key in that folder: the daemon writes it, the Gateway reads it.
+pub const KEY_FILE: &str = "gateway-key.secret";
+
 /// The port of the daemon's API when nothing says otherwise.
 pub const DAEMON_PORT: u16 = 7878;

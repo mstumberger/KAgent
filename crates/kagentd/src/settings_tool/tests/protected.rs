@@ -197,6 +197,13 @@ async fn of_remote_access_only_the_mode_is_shown() {
     assert!(!mode.is_error && mode.content.contains("off"), "{}", mode.content);
     let port = run(&t, json!({"action": "get", "key": "remote.port"})).await;
     assert!(port.is_error && port.content.contains("read on the screen only"), "{}", port.content);
+    for (section, mode) in [(json!({"mode": "vpn", "address": "10.8.0.1"}), "vpn"), (json!({"mode": "vpn", "adress": "10.8.0.1"}), "off")] {
+        h.settings.write().unwrap().extra.insert("remote".into(), section);
+        let all = run(&t, json!({"action": "get"})).await;
+        assert!(!all.content.contains("10.8.0.1"), "{}", all.content);
+        let got = run(&t, json!({"action": "get", "key": "remote.mode"})).await;
+        assert!(!got.is_error && got.content.contains(mode), "{mode}: {}", got.content);
+    }
     for key in ["remote", "remote.mode", "tasks", "hooks", "startup"] {
         assert!(keys::touches_protected(key), "{key}");
     }

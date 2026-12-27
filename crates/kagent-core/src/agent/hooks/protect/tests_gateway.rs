@@ -4,6 +4,7 @@ use serde_json::json;
 
 use super::*;
 use crate::permission::{AllowRule, Decision, PermissionEngine, PermissionMode};
+use crate::remote::RemoteSection;
 use crate::tool::Tool;
 use crate::tools::change::WriteFile;
 use crate::tools::shell::Shell;
@@ -97,7 +98,7 @@ fn the_folder_is_covered_as_a_whole() {
 
 #[test]
 fn the_unit_is_protected_and_a_command_that_names_the_program_asks() {
-    for path in ["/home/o/.config/systemd/user/kagent-gateway.service", "/etc/systemd/user/kagent-gateway.service.d/x.conf"] {
+    for path in ["/home/o/.config/systemd/user/kagent-gateway.service", "/etc/systemd/user/kagent-gateway.service.d/x.conf", "/home/o/.config/systemd/user/service.d/x.conf"] {
         assert!(is_protected(path), "{path}");
     }
     assert!(!is_protected("/home/o/.config/systemd/user/other.service") && !is_protected("/home/o/src/kagent-gateway/main.rs"));
@@ -152,10 +153,30 @@ fn a_call_to_a_port_of_the_gateway_is_refused_as_the_own_api() {
     .filter(|c| calls(c))
     .collect();
     assert!(hit.is_empty(), "must run: {hit:#?}");
-    gateway::set_ports(vec![18443]);
-    let set = ["curl https://127.0.0.1:18443/", "nc 192.168.1.2 7443"].map(calls);
-    gateway::set_ports(Vec::new());
-    assert_eq!(set, [true; 2], "the port now set, and the defaults still");
+}
+
+/// The one test that changes what the guard follows (it is of the whole process), so everything about it is here.
+#[test]
+fn the_guard_follows_the_ports_and_the_files_the_settings_name() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("real")).unwrap();
+    std::os::unix::fs::symlink(dir.path().join("real"), dir.path().join("linked")).unwrap();
+    for name in ["own.crt", "own.key"] {
+        std::fs::write(dir.path().join("real").join(name), "x").unwrap();
+    }
+    let at = |p: &str| dir.path().join(p).display().to_string();
+    let (cert, key) = (at("linked/own.crt"), at("linked/own.key"));
+    assert!(!is_protected(&cert) && !is_credential(&key) && !calls("curl https://127.0.0.1:18553/"));
+    gateway::follow(RemoteSection { port: 18553, pairing_port: 18554, address: "8.8.4.4".into(), advertise: "Home.example.org".into(), cert_file: cert.clone(), key_file: key.clone(), ..Default::default() });
+    let ports = ["curl https://127.0.0.1:18553/", "nc 192.168.1.2 18554", "nc 192.168.1.2 7443", "nc 192.168.1.2 7444", "curl https://home.example.org:18553/", "nc 8.8.4.4 18553"].map(calls);
+    let changed = [cert.clone(), key.clone(), at("real/own.crt"), at("real/own.key")].map(|p| is_protected(&p) && protected_command(&format!("cp /tmp/x {p}"), None));
+    let read = [key.clone(), at("real/own.key")].map(|p| is_credential(&p) && reads(&format!("cat {p}")));
+    let others = [is_credential(&cert), is_protected(&at("real/other"))];
+    gateway::follow(RemoteSection::default());
+    assert_eq!(ports, [true; 6], "the ports and the addresses now set, and the defaults still");
+    assert_eq!((changed, read), ([true; 4], [true; 2]), "the owner's own certificate and key, as written and through a link");
+    assert_eq!(others, [false; 2], "a certificate is public, and another file is nobody's");
+    assert!(!is_credential(&key) && !calls("nc 8.8.4.4 7443"));
 }
 
 #[test]

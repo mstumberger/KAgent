@@ -176,8 +176,7 @@ impl Tool for SettingsTool {
                 if let Value::Object(m) = &mut view {
                     m.remove("tracker");
                     // remote.md section 3.3: the mode and nothing else of remote access.
-                    let mode = path_get(&Value::Object(m.clone()), "remote.mode").cloned().unwrap_or_else(|| json!("off"));
-                    m.insert("remote".into(), json!({"mode": mode}));
+                    m.insert("remote".into(), json!({"mode": crate::remote::mode(&settings)}));
                 }
                 let Some(key) = input.get("key").and_then(Value::as_str).map(str::trim).filter(|k| !k.is_empty()) else {
                     return Ok(ToolOutput::json(&mask(&view, "")));

@@ -3,6 +3,8 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
+use kagent_core::remote::ACKNOWLEDGEMENT;
+
 use super::devices::{Device, DeviceFile, RevokedDevice, Standing};
 use super::*;
 
@@ -24,7 +26,7 @@ fn device(id: &str, name: &str) -> Device {
 pub fn rig() -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let settings = Arc::new(RwLock::new(Settings::defaults()));
-    settings.write().unwrap().extra.insert("remote".into(), json!({"mode": "lan"}));
+    settings.write().unwrap().extra.insert("remote".into(), json!({"mode": "lan", "address": "192.168.1.5"}));
     let audit = Arc::new(AuditLog::open(&dir.path().join("audit.jsonl")).unwrap());
     let (tx, events) = broadcast::channel(64);
     let remote = Remote::open(dir.path(), settings.clone(), audit, tx);
@@ -43,8 +45,14 @@ impl Rig {
         self.dir.path().join(name)
     }
 
+    /// `settings.remote` as a whole.
+    pub fn section(&self, section: Value) {
+        self.settings.write().unwrap().extra.insert("remote".into(), section);
+    }
+
+    /// Settings that are right in every mode, with this one.
     pub fn mode(&self, mode: Value) {
-        self.settings.write().unwrap().extra.insert("remote".into(), json!({"mode": mode}));
+        self.section(json!({"mode": mode, "address": "192.168.1.5", "publicAcknowledgement": ACKNOWLEDGEMENT}));
     }
 
     /// Issue a key and read it where the Gateway reads it.
@@ -153,6 +161,37 @@ fn only_a_known_mode_is_on() {
     }
     r.settings.write().unwrap().extra.remove("remote");
     assert!(!r.remote.is_on(), "no section");
+}
+
+/// remote.md sections 3.1 and 4: settings the Gateway does not start with let nobody in, and the daemon says why in the Gateway's words.
+#[test]
+fn settings_that_are_wrong_are_off_with_the_sentence_of_the_gateway() {
+    let r = rig();
+    let key = r.issue();
+    let headers = axum::http::HeaderMap::from_iter([(axum::http::header::AUTHORIZATION, format!("Bearer {key}").parse().unwrap())]);
+    assert_eq!(r.remote.authenticate_gateway(&headers), Ok(()));
+    for (section, status) in [
+        (json!({"mode": "lan"}), 11),
+        (json!({"mode": "lan", "address": "desk.home"}), 12),
+        (json!({"mode": "lan", "address": "0.0.0.0"}), 13),
+        (json!({"mode": "lan", "address": "8.8.8.8"}), 16),
+        (json!({"mode": "public", "address": "8.8.8.8"}), 18),
+        (json!({"mode": "lan", "address": "192.168.1.5", "port": 7878}), 19),
+        (json!({"mode": "lan", "address": "192.168.1.5", "port": 80}), 10),
+        (json!({"mode": "lan", "address": "192.168.1.5", "port": "7443"}), 10),
+        (json!({"mode": "lan", "address": "192.168.1.5", "alowedDevices": []}), 10),
+        (json!(["lan"]), 10),
+        (json!("lan"), 10),
+        (Value::Null, 10),
+    ] {
+        r.section(section.clone());
+        r.remote.after_settings();
+        assert!(!r.remote.is_on(), "{section}");
+        assert_eq!(r.remote.authenticate_gateway(&headers), Err(door::Refusal::Off), "{section}");
+        let said = r.remote.listens().unwrap_err();
+        let gateways = RemoteSection::from_settings(json!({"remote": section}).to_string().as_bytes()).and_then(|s| check(&s, Around::of_this_process())).unwrap_err();
+        assert_eq!((said.status(), said.to_string()), (status, gateways.to_string()), "{section}");
+    }
 }
 
 #[test]

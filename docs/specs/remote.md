@@ -96,9 +96,9 @@ own `Origin` (`from_the_window`, as the Jira log route; else 403 `not_the_window
 |---|---|
 | the `settings` tool | `remote` and all under it: refused for `set` as every protected key; `get` shows `mode` only |
 | `/api/agent/*`, MCP, Telegram, tasks, workflows, subagents | no route and no tool touches it; a test walks the registry as `agent_api/allow.rs` does |
-| `read_file`, `search_files` | `<config>/gateway/`, `<config>/gateway-key.json` and `<config>/remote-devices.json` join the credentials of `hooks/protect.rs` (refused in every mode) |
-| `write_file`, `edit_file` | the same files, and `~/.config/systemd/user/kagent-gateway.service` with its `.d` folder, are protected files: destructive, a card every time |
-| `shell`, `terminal`, `input` | a command that reads or names one of these files is refused in every mode, as `<config>/token` is (`token-guard.md` section 2), and so is a call to port 7443, 7444 or the ports now set, on this machine or any private address, as one to 7878 is. A command that names the program `kagent-gateway` or its unit is marked destructive (a card in every mode, never remembered, no allow-list entry) |
+| `read_file`, `search_files` | `<config>/gateway/`, `<config>/gateway-key.json`, `<config>/remote-devices.json` and the owner's own `keyFile` join the credentials of `hooks/protect.rs` (refused in every mode) |
+| `write_file`, `edit_file` | the same files, the owner's own `certFile`, and `~/.config/systemd/user/kagent-gateway.service` with every drop-in folder that applies to it, are protected files: destructive, a card every time |
+| `shell`, `terminal`, `input` | a command that reads or names one of these files is refused in every mode, as `<config>/token` is (`token-guard.md` section 2), and so is a call to port 7443, 7444 or the ports now set, on this machine, any private address or an address the settings name, as one to 7878 is. A command that names the program `kagent-gateway` or its unit is marked destructive (a card in every mode, never remembered, no allow-list entry) |
 | `systemd` tool on `kagent-gateway.service` | refused: "remote access is the owner's, in Settings -> Remote access" |
 | `input`, `message`, `terminal` | do not click or type into KAgent's window (`time-tracker.md` 13.7.1). While a pairing code is in force the daemon counts it as an open confirmation there |
 | `screen`, screen watch, "look at my screen" | refused while a pairing code is in force: "a pairing code is on the screen" |
@@ -250,7 +250,7 @@ In `bearer_auth` (`server/door.rs`), after the owner's token did not match: a va
 | Case | Answer |
 |---|---|
 | the hash does not match, or there is none | 401 `gateway_key_refused` |
-| it matches, `mode` is `off` | 403 `remote_off` |
+| it matches, `mode` is `off`, or the Gateway would not start with the settings (statuses 10 to 19 and 27) | 403 `remote_off` |
 | it matches, no `X-KAgent-Device`, or more than one | 403 `unknown_device` |
 | the device was revoked | 403 `device_revoked` |
 | the device is not in the list | 403 `unknown_device` |
