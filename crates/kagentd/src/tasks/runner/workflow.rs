@@ -17,6 +17,8 @@ pub enum Started {
     Run(String),
     /// Nothing was started, and why (a run of this schedule is still going).
     Skipped(String),
+    /// Nothing was started: the workflow is gone or invalid. The run of the task failed.
+    NotUsable(String),
 }
 
 /// What a task of kind `workflow` calls.
@@ -50,6 +52,10 @@ impl Runner {
                     let run = why.split_whitespace().next().filter(|w| w.starts_with("run_")).map(str::to_string);
                     self.store.note_running(&task.id, Word::Overlap, &why, run, (self.now)());
                     Outcome { status: RunStatus::Ok, result: format!("skipped: {why}"), session: None }
+                }
+                Ok(Started::NotUsable(why)) => {
+                    self.store.note_running(&task.id, Word::NotUsable, &why, None, (self.now)());
+                    Outcome::failed(why, None)
                 }
                 Err(e) => {
                     self.store.note_running(&task.id, Word::Refused, &e, None, (self.now)());

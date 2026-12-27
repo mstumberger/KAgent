@@ -12,6 +12,7 @@ use tokio::sync::broadcast;
 use super::tests::{rig, rig_with, Hang};
 use super::Starter;
 use crate::tasks::runner::{Deliverer, Runner, TaskRunner, TurnEnd};
+use crate::tasks::store::policy::Word;
 use crate::tasks::store::{RunStatus, SessionPolicy, TaskStore};
 
 fn now() -> DateTime<Local> {
@@ -274,4 +275,85 @@ async fn a_scheduled_run_with_check_commands_not_approved_does_not_start() {
     let (status, result) = go(&runner(&tasks, &runs), &tasks, "chk").await;
     assert!(status == RunStatus::Failed && result.contains("not approved for this project"), "{result}");
     assert!(runs.engine.list(None).is_empty(), "no run was made");
+}
+
+/// automations.md section 10: every time of a schedule that did not start a run is a decision; the run history keeps what it had.
+#[tokio::test]
+async fn a_scheduled_time_that_starts_nothing_is_a_decision() {
+    let (runs, dir) = rig_with(Arc::new(Hang)).await;
+    let tasks = store(dir.path());
+    let project = dir.path().join("proj");
+    std::fs::create_dir_all(&project).unwrap();
+    runs.put_schedule(&tasks, "plan-only", &body(&project)).await.unwrap();
+    let runner = runner(&tasks, &runs);
+    let id = "task_wf_plan-only";
+    // The times of the schedule, taken one after another from its `nextRun`.
+    let pass = |runner: Arc<Runner>, tasks: Arc<TaskStore>| async move {
+        let slot = tasks.get(id).unwrap().next_run.unwrap();
+        for task in tasks.claim_with(slot, 4, &runner.others()) {
+            runner.run(&task, Duration::from_secs(60)).await;
+        }
+        tasks.get(id).unwrap()
+    };
+    let t = pass(runner.clone(), tasks.clone()).await;
+    assert!(t.decisions.is_empty() && t.last_result.unwrap().starts_with("started run_"));
+    let t = pass(runner.clone(), tasks.clone()).await;
+    assert_eq!(t.last_status, Some(RunStatus::Ok), "no run status of its own");
+    assert!(t.last_result.unwrap().starts_with("skipped: run_"));
+    assert_eq!(t.decisions.len(), 1);
+    assert_eq!(t.decisions[0].decision, Word::Overlap);
+    assert_eq!(t.decisions[0].run.as_deref(), Some(runs.engine.list(None)[0].id.as_str()));
+    let shown = runs.schedule_summary(&tasks, "plan-only");
+    assert_eq!((shown["decisions"][0]["decision"].clone(), shown["policy"]["missed"].clone()), (json!("overlap"), json!("skip")));
+    for r in runs.engine.list(None) {
+        let _ = runs.engine.stop_run(&r.id).await;
+    }
+}
+
+#[tokio::test]
+async fn a_deleted_definition_is_a_not_usable_decision_and_maxruns_a_refused_one() {
+    let (runs, dir) = rig_with(Arc::new(Hang)).await;
+    let tasks = store(dir.path());
+    let project = dir.path().join("proj");
+    std::fs::create_dir_all(&project).unwrap();
+    runs.duplicate("plan-only", &json!({"name": "mine"})).unwrap();
+    for name in ["plan-only", "review-only", "implement-review", "mine"] {
+        runs.put_schedule(&tasks, name, &body(&project)).await.unwrap();
+    }
+    std::fs::remove_file(dir.path().join("workflows/mine.yaml")).unwrap();
+    let runner = runner(&tasks, &runs);
+    let slot = tasks.get("task_wf_mine").unwrap().next_run.unwrap();
+    for task in tasks.claim_with(slot, 4, &runner.others()) {
+        runner.run(&task, Duration::from_secs(60)).await;
+    }
+    let decisions = |name: &str| tasks.decisions(&format!("task_wf_{name}")).unwrap();
+    assert_eq!(decisions("mine")[0].decision, Word::NotUsable);
+    assert_eq!(decisions("mine")[0].reason, "the workflow 'mine' is not usable: it was deleted");
+    // Two runs at most: one of the other three is refused by the engine, in its own words.
+    let refused: Vec<_> = ["plan-only", "review-only", "implement-review"].iter().flat_map(|n| decisions(n)).collect();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].decision == Word::Refused && refused[0].reason.contains("(workflows.maxRuns)"), "{refused:?}");
+    for r in runs.engine.list(None) {
+        let _ = runs.engine.stop_run(&r.id).await;
+    }
+}
+
+#[tokio::test]
+async fn the_put_takes_a_policy_keeps_it_when_left_out_and_refuses_an_unknown_key() {
+    let (runs, dir) = rig().await;
+    let tasks = store(dir.path());
+    let project = dir.path().join("proj");
+    std::fs::create_dir_all(&project).unwrap();
+    let mut with = body(&project);
+    with["policy"] = json!({"missed": "catch_up_one", "cooldownSec": 600});
+    runs.put_schedule(&tasks, "plan-only", &with).await.unwrap();
+    runs.put_schedule(&tasks, "plan-only", &body(&project)).await.unwrap();
+    let policy = runs.schedule_summary(&tasks, "plan-only")["policy"].clone();
+    assert_eq!((policy["missed"].clone(), policy["cooldownSec"].clone()), (json!("catch_up_one"), json!(600)));
+    for (bad, needle) in [(json!({"nope": 1}), "unknown field `nope`"), (json!({"cooldownSec": 604801}), "cooldownSec must be between")] {
+        let mut b = body(&project);
+        b["policy"] = bad;
+        let crate::server::HttpError(status, _, msg) = runs.put_schedule(&tasks, "plan-only", &b).await.unwrap_err();
+        assert!(status == axum::http::StatusCode::BAD_REQUEST && msg.contains(needle), "{msg}");
+    }
 }

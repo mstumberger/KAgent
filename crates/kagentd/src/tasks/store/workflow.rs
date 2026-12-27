@@ -1,6 +1,7 @@
 //! The schedule of a workflow (workflows.md section 12.4): one task of kind `workflow` per definition, made, changed and removed only
 //! by the owner's workflow routes. The Tasks routes and the `tasks` tool change its switch and nothing else.
 
+use super::policy::{Overlap, Policy};
 use super::*;
 use crate::tasks::schedule::Schedule;
 
@@ -70,6 +71,18 @@ impl TaskStore {
         let task = inner.tasks.iter().find(|t| t.id == id).cloned().expect("it was made above");
         self.save(&inner);
         (task, created)
+    }
+
+    /// The owner's policy of the schedule of `name` (automations.md section 10).
+    pub fn set_workflow_policy(&self, name: &str, policy: Policy) {
+        let id = workflow_task_id(name);
+        let mut inner = self.inner.lock().unwrap();
+        let Some(task) = inner.tasks.iter_mut().find(|t| t.id == id && t.workflow.is_some()) else { return };
+        task.policy = policy;
+        if policy.overlap != Overlap::QueueOne {
+            task.queued_slot = None;
+        }
+        self.save(&inner);
     }
 
     /// Remove the schedule of `name`; true when there was one. A run that is going ends by itself.

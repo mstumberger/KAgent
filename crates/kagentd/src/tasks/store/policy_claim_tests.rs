@@ -3,7 +3,7 @@
 use chrono::TimeZone;
 use serde_json::json;
 
-use super::policy::Word;
+use super::policy::{Last, Other, Word};
 use super::*;
 
 fn at(day: u32, hour: u32, minute: u32) -> DateTime<Local> {
@@ -215,6 +215,26 @@ fn run_now_ignores_the_policy() {
     store.request_run(&id).unwrap();
     assert_eq!(store.claim(minutes(2), 2).len(), 1, "inside the pause, and it runs");
     assert!(words(&store, &id).is_empty());
+}
+
+#[test]
+fn a_workflow_run_that_goes_is_kept_or_left_to_the_starter() {
+    let (store, _dir) = store();
+    let schedule = crate::tasks::schedule::parse("every 30m", now()).unwrap().unwrap();
+    store.set_workflow("night", "g", "/p", schedule, None, now());
+    let going = |final_: bool| -> HashMap<String, Other> {
+        let going = (!final_).then(|| ("run_1".to_string(), "run_1 of this schedule is still going (working)".to_string()));
+        let last = Some(Last { started: now(), finished: final_.then(|| minutes(50)), failed: false });
+        [("task_wf_night".to_string(), Other { going, last })].into()
+    };
+    // Skip: the task is claimed, and the starter says why nothing starts.
+    assert_eq!(store.claim_with(minutes(30), 2, &going(false)).len(), 1);
+    end(&store, "task_wf_night", RunStatus::Ok, minutes(31));
+    store.set_workflow_policy("night", serde_json::from_value(json!({"overlap": "queue_one"})).unwrap());
+    assert!(store.claim_with(minutes(60), 2, &going(false)).is_empty());
+    let d = store.decisions("task_wf_night").unwrap().pop().unwrap();
+    assert_eq!((d.decision, d.run.as_deref()), (Word::Queued, Some("run_1")));
+    assert_eq!(store.claim_with(minutes(61), 2, &going(true)).len(), 1);
 }
 
 #[test]
