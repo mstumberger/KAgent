@@ -185,3 +185,10 @@ impl Tool for AckAlerts {
         Ok(ToolOutput::ok(format!("Acknowledged {} of {}.\n{}\nIds: {ids}{rest}\nThey stay in the list, marked as acknowledged.", done.len(), select::count(asked), select::by_rule(&done))))
     }
 }
+
+#[cfg(test)]
+mod test_rig;
+#[cfg(test)]
+mod tests;
+#[cfg(test)]
+mod tests_guard;
