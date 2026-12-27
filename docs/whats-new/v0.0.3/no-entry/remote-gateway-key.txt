@@ -1,0 +1,1 @@
+The Gateway key and its door in the daemon are the first part of remote access: it is off, and there is no page or phone app for it yet.
