@@ -78,8 +78,8 @@ can still USE the token without printing it. Only a separate proof for the owner
 
 ## 3. No credential reaches the model
 
-- The daemon gives the agent a redactor (`ToolServices.redact`, `kagent_core::redact`). It runs in `execute_call`, after the output budget and
-  before the result is stored, shown or sent: one place for chat, voice, subagents, tasks and the MCP server. Outputs the agent reads later
+- The daemon gives the agent a redactor (`ToolServices.redact`, `kagent_core::redact`). It runs in `execute_call`, before the output is cut to its
+  budget and before the result is stored, shown or sent: one place for chat, voice, subagents, tasks and the MCP server. Outputs the agent reads later
   (`task_output`, a session file) pass through the same place. The output file of a background command and the notice of its end pass through it
   too, before they are written.
 - **What it knows**: the API token, every value in the credential files of section 1 (a file that is one value; in a JSON file every text of a

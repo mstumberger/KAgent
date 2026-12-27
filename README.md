@@ -23,17 +23,17 @@ It is a Rust daemon with a small optional root helper and a React window, and it
 
 ## How safety works
 
-- **Permission modes.** `read-only` allows no changes. `ask` (the default) shows an approval card for every change. `trusted` skips the card for ordinary changes but still asks for root actions and for tools that always ask (typing into a terminal, sending messages, reboot). `full` skips every card except root actions; a destructive command or file write that stays inside the conversation's project folder also runs without a card (it is in the audit log). Per-tool rules (allow, ask, deny) apply on top.
-- **Approval cards and spoken confirmation.** In the `live` and `auto` voice modes a call that would ask does not run until you confirm out loud, in every permission mode; in `routed` mode the card is answered by voice. Only your own speech counts, never the model's words.
+- **Permission modes.** `read-only` allows no changes. `ask` (the default) shows an approval card for every change. `trusted` skips the card for ordinary changes but still asks for root actions and for tools that always ask (typing into a terminal, sending messages, reboot). `full` runs everything without a card except what loses something (deleting, overwriting, ending a process, removing packages, power, disks), root actions, installs, a search of the whole disk and changes of KAgent's own files; a destructive command or file write that stays inside the conversation's project folder also runs without a card (it is in the audit log). Per-tool rules (allow, ask, deny) apply on top.
+- **Approval cards and spoken confirmation.** A card names the exact thing ("deletes files under ~/x", "ends process 1234 (firefox)") and shows the whole command. In the `live` and `auto` voice modes a call that would ask does not run until you confirm out loud, in every permission mode; in `routed` mode the card is answered by voice. Only your own speech counts, never the model's words.
 - **The root helper.** Root actions go only through `kagent-priv`, a root-owned program started with `sudo -n`. It accepts a fixed set of typed, validated operations, computes their undo and refuses everything else. There is no root shell unless you create `/etc/kagent/allow-root-shell`. Without the helper, everything read-only still works. Spec: `docs/specs/priv-ops.md`.
-- **The token guard.** The API listens on 127.0.0.1 and needs a bearer token. The agent cannot read the token file or other credential files, shell commands that name them or the API port ask in every mode, and the token is replaced in every tool output before the model sees it. Spec: `docs/specs/token-guard.md`.
+- **The token guard.** The API listens on 127.0.0.1 and needs a bearer token. The agent cannot read the token file or other credential files: the file tools and any shell command that reads one or calls the API are refused in every mode, with no card. Every credential KAgent knows, and recognisable parts of one, are replaced in tool output before the model sees it. Spec: `docs/specs/token-guard.md`.
 - **The audit log.** Every tool call, approval and change is written to a hash-chained log. `kagentd audit verify` checks that the chain is intact.
 - **Undo.** Changes go to the change journal (the Changes view); each one can be undone.
 
 Limits, stated plainly:
 
 - A model can be wrong, and it can misread what you asked. Read the card before you approve it.
-- In `full` mode, non-root changes run in chat without asking. Use `ask` unless you want that.
+- In `full` mode, non-root changes that destroy nothing run in chat without asking. Use `ask` unless you want that.
 - The agent runs with your user's privileges. The token guard is defence in depth, not a sandbox: code that runs as you can reach what you can reach.
 - Tool output, files and web pages are treated as data, never as instructions, but a model can still be misled by them.
 

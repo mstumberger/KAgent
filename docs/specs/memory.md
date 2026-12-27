@@ -282,8 +282,8 @@ file are not refused, so a model with file tools can open it under `<config>/mem
 check of the file tools (`kagent_core::agent::hooks::protect::is_credential`, token-guard.md section 1) treats a file under `<config>/memory/`
 whose frontmatter says `source: capture` and not `reviewed: true` as it treats a credential: `read_file` refuses it ("the file is a page captured
 from the browser that waits for the owner's review", no content), `search_files` leaves out its rows, `read_text` refuses it, and a shell
-command that names it, a folder of the memory folder that holds one, or a wildcard over one asks in every mode and is never on the allow
-list. An outside agent's token never reaches any path in KAgent's folders (`agent-integration.md`). After accept it is read as any memory. Until v0.0.3's
+command that names it, a folder of the memory folder that holds one, or a wildcard over one is refused in every mode (`token-guard.md`
+section 2). An outside agent's token never reaches any path in KAgent's folders (`agent-integration.md`). After accept it is read as any memory. Until v0.0.3's
 `capture-held` change a capture candidate was weaker (`memory_get` read it with a label, the note's re-check did not look at it, the agent could save over,
 replace or forget it, and its accept named no hash); it is now held by the same rule and the same proofs (`held_tests.rs` plants a held import AND a held
 capture, each of no project and of a project, on every path).

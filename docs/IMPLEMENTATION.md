@@ -7148,3 +7148,29 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - **Found, not changed**: `persist-unit` reports every unit file snapd writes on a refresh (`sentinel/persistence.rs`); after 24 hours or a
   restart of the daemon the same difference is raised as a new alert (the cooldown is only in memory) until a new baseline is taken.
 - **Not verified**: a real model choosing the tool from "ack all alerts", a real voice call, a real Telegram chat.
+
+### 2026-12-27 - What `full` asks and what is refused (`specs/token-guard.md` sections 2 and 3, `full-control.md` section 1, `tools.md` sections 5 and 16)
+
+- **The owner's rule**: "in full control I don't want these [cards] and I allow all execution except rm / destructive ... don't ask me this."
+  A card he cannot judge is no protection: in `full` he allowed cards that said "potentially destructive", and a router password and a part of
+  the API token went into a conversation.
+- **Refused, not asked**: a command that reads a credential or calls KAgent's own API, in every mode (`CallAssessment.refuse`, before any card,
+  in the engine and again in the tool). This replaces the "asks" of S34. The list of credential files is one (`protect::credentials`).
+- **Decisions**: the reading of a line is generous (every folder a line enters counts for every relative name; a part built at run time is a
+  wildcard), but text that is only printed, searched or committed is not a read, and listing names is allowed. The port is an address, never
+  digits. `journalctl` on the daemon keeps its card, with the true reason, since diagnosing the daemon needs it and the redactor stands behind
+  it. A waiting capture named in a command is refused like a credential (it asked before).
+- **The redactor** hides every run of 6 to 8 characters (half the secret's length) of every known credential, not only the whole API token, also
+  coded in base64 or hex, in tool output, the audit log and the output of background tasks. It runs before the output is cut.
+- **False alarms gone**: `>` in quotes, in `python3 -c` text or in a here-document that is data; a danger word that is no program (`echo "rm"`, a
+  commit message); the digits 7878. A line that cannot be read surely is still judged by its words.
+- **A call without a `cwd`** runs in the conversation's project, else in the home folder. Before, it ran where the daemon was started, the
+  installed release, which made relative redirects look like changes of KAgent's own program.
+- **Cards** carry the concrete thing (`CallAssessment.danger`, `safety/loss.rs`) and the whole command; Telegram shows the whole command up to
+  2000 characters and leaves a longer one to the desktop.
+- **In the project folder a hidden command counts too** (`permission/full/inside.rs`): `full` runs a destructive line without a card when
+  what it loses is inside the project. Only the first program of each part was judged, so `bash -c 'rm -rf ~/x'`, `ssh host 'rm ...'` or
+  `find ~ -exec rm` ran without a card. Now every command inside a command is judged like the command itself, and what cannot be judged
+  asks: also `rm -rf $DIR` with a variable the line does not set, which ran before.
+- **Not decided here**: whether a redirect to a new file, an unread line, a whole-disk search or an install without root should run in `full`
+  without a card. They ask as before.

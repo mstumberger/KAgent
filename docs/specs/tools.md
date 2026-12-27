@@ -306,8 +306,8 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   (`priv-ops.md` section 8): a card with the exact command in every mode, a spoken
   confirmation instead only in `full` by voice for a sayable command, never remembered,
   refused from Telegram, tasks, workflows, subagents and outside agents. Limits: the
-  helper's 120 s and 64 KiB. A destructive root command's card says "runs as ROOT and
-  looks destructive: <reason>".
+  helper's 120 s and 64 KiB. A destructive root command's card says "runs as root: "
+  and what it destroys.
 - `sudo` written in the command text (not the option) is privileged and asks, then runs as
   the user; when it fails the result tells the model to use the `sudo` option or a
   typed tool.

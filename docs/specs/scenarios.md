@@ -1758,7 +1758,7 @@ The owner's:
 1. With the switch off: ask for something with `sudo: true` (for example "run apt-get clean as root"): the answer names the typed
    tools and Settings -> General -> Root, and no card appears.
 2. Switch it on with the printed command; Settings -> General -> Root shows "on". The same request shows a card with the exact
-   command and "runs as ROOT"; `rm` in it adds "looks destructive"; after Allow it runs as root (`id -u` answers 0).
+   command and "runs as ROOT"; `rm` in it says what is deleted ("runs as root: deletes files under ..."); after Allow it runs as root (`id -u` answers 0).
 3. Switch it off again with the printed command.
 
 Security review (2026-12-05), automatic: a live root shell card is click only and a spoken confirm does not answer it

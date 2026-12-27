@@ -339,7 +339,7 @@ says how many updates still wait, and whether a reboot is needed.
   run: a request with `dryRun` is refused, never run.
 - What it means: once on, ANY command the owner confirms runs as root. The confirmation
   is the only guard. The destructive detector still marks a command; its card then
-  says "runs as ROOT and looks destructive: <reason>".
+  says "runs as root: " and what it destroys (`tools.md` section 16).
 - `sudo` written in a normal command (not the option) is unchanged: the call is
   privileged and asks, then runs as the user, where `sudo` fails without a terminal.
   Its failure now tells the model to use the `sudo` option or a typed tool.
