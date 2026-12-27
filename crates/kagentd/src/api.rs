@@ -260,6 +260,10 @@ pub async fn resolve_approval(
         "answer" => ApprovalDecision::Answer { answer: body.get("answer").cloned().ok_or_else(|| bad_request("answer required"))? },
         other => return Err(bad_request(format!("unknown decision '{other}'"))),
     };
+    // From a phone a dangerous card needs a Step-up (remote.md section 9.2 A). The broker refuses it too; this says why.
+    if kagent_core::audit::remote::current().is_some() && st.agent.broker().step_up_needed(&id, &d) {
+        return Err(crate::remote::door::step_up_required());
+    }
     if st.agent.broker().resolve(&id, d, kagent_core::permission::ApprovalVia::Click) {
         Ok(StatusCode::NO_CONTENT.into_response())
     } else {

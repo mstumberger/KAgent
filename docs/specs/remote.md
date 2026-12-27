@@ -279,8 +279,8 @@ A router file of its own; it takes the Gateway key and nothing else (the owner's
 
 ### 6.4 What a Gateway key is refused
 
-One table in the daemon (`remote/routes.rs`) gives every route and method one class: **pass**, **stepUp** (section 9.2) or **refused**. The class is looked up from the route the router **matched** (axum's `MatchedPath`), never from the text of the address.
-`route_walk_tests.rs` fails for a route with no class, and at run time a route with no class is refused.
+One table in the daemon (`remote/routes.txt`) gives every route and method one class: **pass**, **stepUp** (section 9.2) or **refused**. The class is looked up from the route the router **matched** (axum's `MatchedPath`), never from the text of the address.
+The walk of the routes (`remote/tests_routes.rs`, over the table of `route_walk_tests.rs`) fails for a route with no class, and at run time a route with no class is refused. An address that matches no route is 404.
 
 Refused, always **403 `machine_only`** with the message `at the machine only: <what>`:
 
@@ -310,6 +310,8 @@ Bodies and errors in `api.md` section 34. `GET /api/remote` is for the window an
 1. The app asks `POST /api/socket-ticket` (it passes). The daemon binds the ticket to the **device** besides its socket and session.
 2. The app opens `/ws?ticket=` or `/live?ticket=&session=` at the Gateway, which forwards the upgrade with the Gateway key and the device headers.
 3. The daemon's gate: with a Gateway key the ticket must be bound to that device; without one it must be bound to none. Else 401, and the ticket is used up. A stale `?token=` socket is never accepted with a Gateway key: 401.
+
+**Until the Step-up exists** (section 9.4) `/live` is 403 `step_up_required` for a remote origin, whatever its ticket: a spoken yes can allow a card of 9.2 A.
 
 The daemon keeps for every open remote socket which device it belongs to, so it can close it itself (section 10).
 
@@ -451,9 +453,10 @@ In every mode, `lan` too. It never makes a card where the window has none, and i
 | `destructive` | `safety::destructive_reason` (`tools.md` section 16, `allow-list.md` section 4 class F), KAgent's own files and credentials (`token-guard.md` section 2, `hooks.md` section 5) |
 | any card, with the decision `allowAlways` | it writes a rule or an entry of the allow list: `rules` is a protected key, `allow-list.json` a protected file |
 
-`deny` never needs one. A plan, a question (`answer`) and a spend card do not.
+`deny` never needs one. A plan, a question (`answer`) and a spend card do not. An `answer` on a card of the table does: the loop takes an answer to a tool call as an allow.
+The broker checks this itself (`PermissionBroker::resolve`), so no other handler goes around it.
 
-**B. A request that changes a protected setting or its like, without a card.** Today the window saves these directly, so the approval is the owner's own click; from the phone that click is signed. The table `remote/routes.rs` has them as class `stepUp` (every method but `GET` unless said):
+**B. A request that changes a protected setting or its like, without a card.** Today the window saves these directly, so the approval is the owner's own click; from the phone that click is signed. The table `remote/routes.txt` has them as class `stepUp` (every method but `GET` unless said):
 
 | Group | Routes under `/api` |
 |---|---|
@@ -463,7 +466,7 @@ In every mode, `lan` too. It never makes a card where the window has none, and i
 | commands to run | `/runs/:id/checks/approve`, `/compare/:id/checks/approve`, `/checks/approvals/:id`, `/checks/sandbox`; `POST /training/runs`, `/training/runs/:id/use`, `POST /training/env/setup` |
 | secrets and other doors | `/telegram`, `/telegram/token`, `/telegram/pairing-code`, `/telegram/pairing`; `/calendar/client`, `/calendar/disconnect`, `/calendar/maps-key`; `/web/brave-key`; `/voice/providers/:id/key`; `/markets/stocks-key`; `/local-models/hub/token`; `/home-assistant/token`; `/time/jira/credential` |
 | the network and the watchers | `/net/router`, `/net/unblock`; `/netguard/blocks`, `/netguard/blocks/:id`, `/netguard/quarantine`, `/netguard/lockdown`, `/netguard/pause`, `/netguard/lists/:kind`, `/netguard/dns/session`, `/netguard/capture`; `/sentinel/honeytokens`, `/sentinel/rebaseline` |
-| files and programs on the machine | `/disk/cleanup/:group/remove`; `DELETE /local-models/:id`, `/local-models/catalog`, `/local-models/library/file`; `/local-models/folder`, `/local-models/folder/repin`, `/local-models/folder/move`; `/local-models/migrate`, `/local-models/migrate/:id/continue`, `/undo`, `/backup`; `/local-models/runtime`, `/local-models/runtime/setup`, `/local-models/runtime/rollback`; `/ocr/install`, `/voice/local/:engine/install`; `DELETE /training/hub/datasets/:key`; `/footprint/unit` |
+| files and programs on the machine | `/disk/cleanup/:group/remove`; `DELETE /local-models/:id`, `/local-models/catalog`, `/local-models/library/file`; `/local-models/folder`, `/local-models/folder/repin`, `/local-models/folder/move`; `/local-models/migrate`, `/local-models/migrate/:id/continue`, `/undo`, `/backup`; `/local-models/runtime`, `/local-models/runtime/setup`, `/local-models/runtime/rollback`; `/ocr/install`, `DELETE /ocr/:what`; `/voice/local/:engine/install`, `DELETE /voice/local/:engine/:choice`; `DELETE /training/hub/datasets/:key`; `/footprint/unit` |
 
 Not in it, though a protected file is behind them, because they are the owner's content and give nobody a permission: conversations, memory, projects, the order of providers, stopping or running once what exists already. A new route gets its class when it is written (6.4).
 

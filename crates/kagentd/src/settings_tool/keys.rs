@@ -126,6 +126,11 @@ pub fn is_protected(key: &str) -> bool {
     PROTECTED_KEYS.iter().any(|p| under(key, p))
 }
 
+/// A path that is protected or stands above a protected one: a value set there changes the protected setting too.
+pub fn touches_protected(path: &str) -> bool {
+    is_protected(path) || PROTECTED_KEYS.iter().any(|p| under(p, path))
+}
+
 /// A value that must not be shown: a key, token, secret or password by its name.
 pub fn is_secret(path: &str) -> bool {
     let last = path.rsplit('.').next().unwrap_or("").to_lowercase();

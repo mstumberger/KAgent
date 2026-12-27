@@ -4,19 +4,24 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use axum::body::Body;
 use axum::extract::{MatchedPath, Request};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use kagent_core::audit::remote::RemoteOrigin;
+use kagent_core::audit::remote::{scope, RemoteOrigin};
 use serde_json::{json, Value};
 
+use super::class::{self, Class};
 use super::devices::{is_id, is_short_id, Standing};
-use super::{key, Remote};
+use super::{key, step_up, Remote};
 use crate::server::{not_found, HttpError};
 
 pub const DEVICE: &str = "x-kagent-device";
 pub const REMOTE_SESSION: &str = "x-kagent-remote-session";
+/// The most of a settings patch that is read to find its class: the body limit of the API (api.md section 1).
+const SETTINGS_BYTES: usize = 2 * 1024 * 1024;
+
 /// Why a request with a Gateway key goes no further.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -134,10 +139,17 @@ impl Remote {
     fn note_class_refusal(&self, origin: &RemoteOrigin, method: &Method, route: &str, code: &str) {
         self.note(json!({"event": "refused", "device": {"id": origin.device, "name": origin.name}, "method": method.as_str(), "route": pattern(route), "code": code}));
     }
+
+    fn note_request(&self, origin: &RemoteOrigin, method: &Method, route: &str, status: StatusCode) {
+        if matches!(*method, Method::GET | Method::HEAD) {
+            return;
+        }
+        self.note(json!({"event": "request", "device": {"id": origin.device, "name": origin.name}, "remoteSession": origin.remote_session, "method": method.as_str(), "route": pattern(route), "status": status.as_u16()}));
+    }
 }
 
-/// One request with a Gateway key: who it is from is known here. What a phone may do is not decided yet, so every route is refused.
-pub async fn admit(remote: Option<&Arc<Remote>>, req: Request, _next: Next) -> Response {
+/// One request with a Gateway key. `None` for `remote`: this daemon part has no remote access, so no key is in force.
+pub async fn admit(remote: Option<&Arc<Remote>>, req: Request, next: Next) -> Response {
     let Some(remote) = remote else { return Refusal::Key.error().into_response() };
     let route = req.extensions().get::<MatchedPath>().map(|m| m.as_str().to_string());
     let origin = match remote.authenticate(req.headers()) {
@@ -147,7 +159,45 @@ pub async fn admit(remote: Option<&Arc<Remote>>, req: Request, _next: Next) -> R
             return refusal.error().into_response();
         }
     };
+    // Answered here: were the matched route ever missing for a real route, no handler would run without a class.
     let Some(route) = route else { return not_found("no such route").into_response() };
-    remote.note_class_refusal(&origin, req.method(), &route, "machine_only");
-    forbidden("machine_only", "at the machine only: this route is not open to a phone".into()).into_response()
+    let method = req.method().clone();
+    let (class, mut req) = match class::of(method.as_str(), &route) {
+        Class::Settings => match read_settings(req).await {
+            Ok(read) => read,
+            Err(e) => return e.into_response(),
+        },
+        class => (class, req),
+    };
+    if let Class::Refused(what) = class {
+        remote.note_class_refusal(&origin, &method, &route, "machine_only");
+        return forbidden("machine_only", format!("at the machine only: {what}")).into_response();
+    }
+    if class == Class::StepUp && step_up::proof(&origin, &req).is_none() {
+        remote.note_request(&origin, &method, &route, StatusCode::FORBIDDEN);
+        return step_up_required().into_response();
+    }
+    req.extensions_mut().insert(origin.clone());
+    let res = scope(Some(origin.clone()), next.run(req)).await;
+    remote.note_request(&origin, &method, &route, res.status());
+    res
+}
+
+pub fn step_up_required() -> HttpError {
+    forbidden("step_up_required", "this needs your fingerprint or PIN on the phone".into())
+}
+
+/// The class of a settings patch, and the request with the same bytes.
+async fn read_settings(req: Request) -> Result<(Class, Request), HttpError> {
+    let (parts, body) = req.into_parts();
+    let bytes = axum::body::to_bytes(body, SETTINGS_BYTES).await.map_err(|_| HttpError(StatusCode::PAYLOAD_TOO_LARGE, "invalid_input", "the body is too large or was cut off".into()))?;
+    Ok((class::of_settings(&bytes), Request::from_parts(parts, Body::from(bytes))))
+}
+
+/// In front of a route that takes no bearer value and is still not a phone's: the OAuth callback of the calendar (section 6.4).
+pub async fn machine_only(req: Request, next: Next) -> Response {
+    if presents_key(req.headers()) {
+        return forbidden("machine_only", "at the machine only: a sign-in that comes back to this machine".into()).into_response();
+    }
+    next.run(req).await
 }

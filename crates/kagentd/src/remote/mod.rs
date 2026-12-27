@@ -2,14 +2,20 @@
 //! window's, and the class of every route. SECURITY: a condition that fails or cannot be read is a no, and no answer, log line or audit
 //! line holds the key or its hash.
 
+pub mod class;
 pub mod devices;
 pub mod door;
 pub mod gateway;
 pub mod http;
 pub mod key;
+pub mod step_up;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_door;
+#[cfg(test)]
+mod tests_routes;
 
 use std::collections::HashMap;
 use std::path::Path;

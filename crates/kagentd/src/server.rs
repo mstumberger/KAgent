@@ -423,7 +423,7 @@ pub fn router(state: Arc<AppState>) -> Router {
     // The capture routes of the browser extension (extension.md section 4): their own door (a capture key and its origin), mounted
     // beside the nested API so that a capture key is never offered to a route of it.
     let app = Router::new()
-        .route("/api/calendar/oauth/callback", get(crate::calendar::http::callback))
+        .route("/api/calendar/oauth/callback", get(crate::calendar::http::callback).layer(middleware::from_fn(crate::remote::door::machine_only)))
         .merge(crate::capture::routes::routes(state.capture.clone()))
         // The window's one-time ticket is exchanged for the token here (shell.md section 10.4): no bearer, loopback only.
         .merge(crate::appwin::ticket::routes(crate::appwin::ticket::Door { tickets: state.windows.tickets().clone(), token: Arc::new(state.token.clone()), port: crate::paths::port() }))
@@ -496,4 +496,4 @@ mod web_tests;
 
 #[cfg(test)]
 #[path = "route_walk_tests.rs"]
-mod route_walk;
+pub(crate) mod route_walk;

@@ -137,6 +137,26 @@ fn credential_of(file: &str, path: &str) -> Result<(String, Credential), String>
     }
 }
 
+/// `(full path, the text of its handlers)` of every route the owner's token opens: what a phone may do with each is decided in `remote/`.
+pub fn owner_routes() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (file, _) in FILES.iter().filter(|(_, c)| *c == Owner) {
+        let text = std::fs::read_to_string(src().join(file)).unwrap();
+        for route in production(&text).split(".route(\"").skip(1) {
+            let (path, rest) = route.split_once('"').unwrap();
+            let mut open = 1;
+            let end = rest.find(|c: char| {
+                open += i32::from(c == '(') - i32::from(c == ')');
+                open == 0
+            });
+            if let Ok((path, Owner)) = credential_of(file, path) {
+                out.push((path, rest[..end.unwrap()].to_string()));
+            }
+        }
+    }
+    out
+}
+
 fn table() -> Vec<(String, Credential)> {
     let mut rows = Vec::new();
     let mut missing = Vec::new();
