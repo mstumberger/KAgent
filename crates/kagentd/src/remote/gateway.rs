@@ -21,7 +21,8 @@ pub fn routes<S: Clone + Send + Sync + 'static>(remote: Arc<Remote>) -> Router<S
         .route("/api/gateway/control", get(super::control::connect))
         .route("/api/gateway/pair", post(pair).layer(DefaultBodyLimit::max(MOST_REQUEST)))
         .route("/api/gateway/{*rest}", any(no_route))
-        .layer(middleware::from_fn_with_state(remote.clone(), gateway_door))
+        // `route_layer`, not `layer`: that one is around the fallback too, and a merge could make it the answer to every unknown path.
+        .route_layer(middleware::from_fn_with_state(remote.clone(), gateway_door))
         .with_state(remote)
 }
 

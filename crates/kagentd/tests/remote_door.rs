@@ -48,14 +48,19 @@ fn spare_port() -> u16 {
 
 /// A daemon whose `config/` holds `files` before its start.
 async fn start(files: &[(&str, Value)]) -> Daemon {
+    start_program(Path::new(env!("CARGO_BIN_EXE_kagentd")), files).await
+}
+
+async fn start_program(program: &Path, files: &[(&str, Value)]) -> Daemon {
     let home = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(home.path().join("config")).unwrap();
     for (name, value) in files {
         std::fs::write(home.path().join("config").join(name), value.to_string()).unwrap();
     }
     let port = spare_port();
-    let child = Command::new(env!("CARGO_BIN_EXE_kagentd"))
+    let child = Command::new(program)
         .arg("serve")
+        .current_dir(home.path())
         .env("KAGENT_HOME", home.path())
         .env("KAGENT_PORT", port.to_string())
         .env("KAGENT_NO_TRAY", "1")
@@ -77,11 +82,15 @@ async fn start(files: &[(&str, Value)]) -> Daemon {
 }
 
 async fn start_with_remote() -> Daemon {
+    start_program_with_remote(Path::new(env!("CARGO_BIN_EXE_kagentd"))).await
+}
+
+async fn start_program_with_remote(program: &Path) -> Daemon {
     let device = |id: &str, name: &str| json!({"id": id, "name": name, "tlsKey": "t", "stepUpKey": "s", "pairedAt": "2026-12-27T10:00:00Z", "lastSeen": "2026-12-27T10:00:00Z"});
     let mut paired = vec![device(PHONE, "Pixel"), device(OTHER, "Tablet")];
     paired.extend(ASKERS.map(|id| device(id, "Asker")));
     let devices = json!({"schemaVersion": 1, "machine": "desk", "devices": paired, "revoked": [{"id": OLD, "name": "Old", "at": "2026-12-27T10:00:00Z", "cause": "window"}]});
-    start(&[("settings.json", json!({"remote": {"mode": "lan", "address": "192.168.1.5"}})), ("remote-devices.json", devices)]).await
+    start_program(program, &[("settings.json", json!({"remote": {"mode": "lan", "address": "192.168.1.5"}})), ("remote-devices.json", devices)]).await
 }
 
 impl Daemon {
@@ -329,4 +338,37 @@ async fn settings_that_cannot_be_read_let_nobody_in_and_the_daemon_still_answers
     let key = d.issue().await;
     assert_eq!(d.phone(&key, Method::GET, "/api/state", Value::Null).await, (403, "remote_off".into()));
     assert_eq!(d.window(Method::GET, "/api/state", Value::Null).await.0, 200);
+}
+
+/// Without a built page the daemon has no fallback of its own, and axum takes the one of the router that was merged last: with a layer
+/// around it that is the door of that router. It is the door of the agent routes, as it was before there was a Gateway.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_a_page_an_unknown_path_never_gets_the_answer_of_the_gateways_door() {
+    // The page is looked for beside the program and in the working folder: a link to it in a folder of its own has neither.
+    let place = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let program = place.path().join("a/b/kagentd");
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::hard_link(env!("CARGO_BIN_EXE_kagentd"), &program).unwrap();
+    let d = start_program_with_remote(&program).await;
+    let (window, gateway) = (format!("Bearer {}", d.token), format!("Bearer {}", d.issue().await));
+    let none: &[(&str, &str)] = &[];
+    let owner = [("authorization", window.as_str()), ("origin", d.base.as_str())];
+    let phone = [("authorization", gateway.as_str()), ("x-kagent-device", PHONE)];
+    for (who, headers) in [("nobody", none), ("the window", &owner[..]), ("a phone", &phone[..])] {
+        // The same door under its own path says what the answer is.
+        let agents = d.send(Method::GET, "/api/agent/status", headers, json!({})).await;
+        assert!(agents.0 == 401 || agents.0 == 403, "{who}: {agents:?}");
+        for path in ["/", "/nope"] {
+            let answer = d.send(Method::GET, path, headers, json!({})).await;
+            assert_eq!(answer, agents, "{who} at {path}");
+            assert_ne!(answer.1["error"]["code"], "gateway_key_refused", "{who} at {path}");
+        }
+    }
+    let code = |(status, body): (u16, Value)| (status, body["error"]["code"].as_str().unwrap_or("").to_string());
+    for (headers, status, said) in [(none, 401, "unauthorized"), (&owner[..], 404, "not_found"), (&phone[..], 404, "not_found")] {
+        assert_eq!(code(d.send(Method::GET, "/api/nope", headers, json!({})).await), (status, said.to_string()));
+    }
+    // Under its own path the door still answers, also where there is no route.
+    assert_eq!(code(d.send(Method::GET, "/api/gateway/nope", &owner, json!({})).await), (401, "gateway_key_refused".into()));
+    assert_eq!(code(d.send(Method::GET, "/api/gateway/nope", &phone, json!({})).await), (404, "not_found".into()));
 }
