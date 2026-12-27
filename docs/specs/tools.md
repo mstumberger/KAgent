@@ -596,7 +596,25 @@ boot: `mokutil --sb-state`, `/sys/kernel/security/lockdown`; devices: apps using
 (`ss -tpnH state established`).
 
 ### list_alerts (RO)
-`{"status": enum [open, all], "limit": integer}` -> alerts from `alerts.md` store.
+`{"status": enum [open, all], "limit": integer}` -> alerts from `alerts.md` store. One line per alert: id, severity, rule, time, count,
+status, title, proposal. When a listed alert is open the first line, before the fence, is KAgent's own: how many are open and that
+`ack_alerts` acknowledges them when the owner asks.
+
+### ack_alerts (MUT, v0.0.3; security work: `alerts.md` section 1.1)
+`{"ids": [string], "all": boolean, "severity": enum [info, review, high], "rule": string, "text": string, "note": string}`:
+acknowledges OPEN alerts, by `ids` or by a filter, never both. `severity`, `rule` (the exact name) and `text` (part of the title or of
+the rule's name, any case) narrow each other; `all: true` alone is every open alert. A call that names nothing is refused.
+
+- **Assess**: the daemon selects from the stored alerts; the summary is `acknowledge 29 alerts: 2 high, 27 review`. Every call is
+  `attended_only`. A selection that holds one alert that always asks (`alerts.md` section 1.1) is `always_ask`, `full_asks`,
+  `owner_only`, risk high. A selection without one is a plain changing call: risk low, the permission mode, an Always (key
+  `ack_alerts ordinary`), a session allowance and an override decide.
+- **Card** (preview): the count per severity and rule, then every alert by id, rule and title: high severity first, then the others
+  that always ask, then the rest.
+- **What is acknowledged is what was shown**: the assessment for one call (`Tool::assess_for`) keeps the ids with their severity and
+  count, and the call acknowledges those and no other.
+- **Output**: `Acknowledged 28 of 29 alerts.`, the counts per severity and rule, the ids, and each alert it did not acknowledge with the
+  reason. Titles are not repeated. Nothing acknowledged: `not done`.
 
 ## 11. Group `router` (S15)
 
@@ -644,6 +662,7 @@ subagents (`network-guard.md` section 24.4).
 | `what_changed` | system | RO | timeline: dpkg installs/upgrades/removals, boots, /etc files modified, KAgent changes, failed units; `{hours}` default 48 |
 | `doctor` | system | RO | health score 0-100: PSI cpu/memory/io, disks, failed units, boot errors, temperature, swap, reboot-required, security updates, NVIDIA module |
 | `list_alerts` | security | RO | registered by the daemon (alerts live there) |
+| `ack_alerts` | security | MUT | registered by the daemon; section 10 |
 | `router_*`, `lan_devices`, `traffic_top` | router | per section 11 | registered by the daemon; error "not configured" until Settings -> Network |
 
 Tool budget: when the model's context window is small, the loop advertises whole groups

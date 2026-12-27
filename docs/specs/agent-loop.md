@@ -222,6 +222,7 @@ Two helpers keep the wording of a cut result the same: `util::more_note(total, s
 | `audio_control` | ok | ok | ok | ok | - |
 | `bluetooth` | ok | ok | ok | ok | - |
 | `bluetooth_control` | ok | ok | ok | ok | - |
+| `ack_alerts` | ok | ok | ok | ok | names what it did not acknowledge and why |
 | `boot_analysis` | ok | ok | ok | ok | - |
 | `browser` | ok | ok | fixed | ok | `launch` refusal names `open` with a url |
 | `calendar_change` | ok | ok | ok | ok | - |

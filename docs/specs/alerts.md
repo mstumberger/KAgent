@@ -10,8 +10,10 @@
  "cause": "repeated password failures for invalid users",
  "evidence": [{"kind": "log|process|file|flow|router", "text": "...", "data": {}}],
  "proposal": "block 203.0.113.9 on the router for 1 day (router_block_ip)",
- "dedupeKey": "ssh-bruteforce:203.0.113.9"}
+ "dedupeKey": "ssh-bruteforce:203.0.113.9",
+ "note": "...", "ackedBy": {"by": "owner|telegram|agent", "sessionId": "...", "at": "..."}}
 ```
+- `note` and `ackedBy` are there once the alert was acknowledged. `agent`: KAgent did it, asked in the conversation `sessionId`.
 - Same `dedupeKey` within the rule's cooldown -> increment `count`, update `lastSeen`,
   emit `alertUpdated` (no new notification unless severity rises).
 - `proposal` text: rules give a static template; for `review`/`high` the daemon may
@@ -31,6 +33,39 @@
   3 in 10 minutes and then "and N more", quiet hours holding `review` (`network-guard.md` section 13.3). The network rules (`guard-`,
   `flow-`, `router-`, `lan-`) follow `netguard.spoken` instead.
 - Every raised alert is written to the audit log (`kind: alert`).
+
+### 1.1 Acknowledging through the agent (`ack_alerts`, v0.0.3; security work)
+
+The alerts are how the owner learns of an intruder, so neither an intruder nor text in an alert may use KAgent to hide them. The tool
+is `watch/ack.rs`; its schema and output are in `tools.md` section 10.
+
+1. **It only acknowledges.** No alert is deleted or resolved. An acknowledged alert stays in the list, with `ackedBy` and the note.
+2. **Alerts that always ask**: severity `high`, and every alert whose rule is not on the short list of machine health rules (`oom-kill`,
+   `kernel-warning`, `segfault`, `unit-failed`, `disk-space`, `thermal`, `throttling`, `dkms-broken`, `smart`, `security-updates`). So
+   honeytokens, persistence, SSH, sudo, AppArmor, kernel modules, the network and the router always ask at any severity, and so does a
+   rule nobody classified yet. One such alert in the selection makes the whole call ask: every time, in every mode, `full` included,
+   before any override, Always rule, session allowance or allow list, and its card offers neither Always nor This session.
+3. **Only where the owner is.** Refused when the call runs, before any card: from a task or schedule, a workflow, a subagent or
+   worker, an outside agent (agent API, MCP), a call a hook rewrote in one of those places, and in the turn an alert itself started
+   (the starting task of `/alerts/:id/investigate`, also when it is retried) or the screen watch started. A message the owner writes
+   while such a turn runs does not lift it: the refusal says to ask again in the next message, which starts a turn of the owner.
+   Hooks of `AlertRaised` run programs and reach KAgent only as an outside agent.
+4. **The card is the daemon's.** Counts and titles come from the stored alerts, never from the model. Titles are text of other programs:
+   each is cleaned to one line, cut and quoted (`net/guard/clean.rs`), and shown as text. A title can match the owner's `text` filter
+   and nothing more, which is why the card lists every alert.
+5. **What was shown is what is acknowledged.** The ids are kept when the card is made. Left out, and said in the answer: an alert that
+   came later (not in the set), one that is no longer open, one whose severity rose since, and one that always asks and
+   happened again since. A call with no kept set is refused.
+6. **Channels.** Voice: the card goes up first and is what the answer counts for, whatever the severity; outside `full` it takes a
+   click, in `full` also the owner's spoken "confirm" (the rules of a network guard change, `voice-control.md` section 4). Telegram:
+   a message there shows only a summary, not the list, so a selection with an alert that always asks is refused there and its card is
+   never forwarded (`bots.md` section 4); the owner does it in the app. Other alerts follow the normal rules there.
+7. **Audit.** One record of kind `alert` with `action: acknowledged`, who, the conversation, the call and each alert's id, rule, severity
+   and title, written before the alerts change: when it cannot be written nothing is acknowledged. The owner's own Acknowledge (the
+   window, Telegram) writes the same record.
+
+The Alerts view has **Acknowledge all shown**: a dialog names the count and lists the alerts that are `high`, and only the alerts that were
+in the list when it opened are acknowledged (`POST /api/alerts/:id/ack` for each).
 
 ## 2. Watcher framework (S13)
 
