@@ -52,7 +52,7 @@
   --widget-link: #00e0ff;
   --widget-you-bg: rgba(0, 224, 255, 0.1);
   --widget-warn-bg: rgba(255, 181, 71, 0.25);
-  --orb-you: var(--link);
+  --orb-you: var(--ok-light); /* hearing the owner: the lighter green, brand.md section 5.1 */
   color-scheme: dark;
 }
 
