@@ -126,6 +126,11 @@ fn the_arguments_are_run_version_and_help_only() {
     }
 }
 
+/// A start that is let in and asks for its daemon, on a port nobody has: on a fixed one it would find the daemon somebody runs there.
+fn started(home: &Path) -> Child {
+    program(home, true).env("KAGENT_PORT", free_port().to_string()).spawn().unwrap()
+}
+
 /// Ends the child however the test ends.
 struct Kept(Child);
 
@@ -144,7 +149,7 @@ fn a_good_start_without_a_daemon_opens_nothing_and_makes_the_certificate_once() 
     let crt = d.path().join("config/gateway/tls.crt");
     let mut first = None;
     for _ in 0..2 {
-        let mut p = Kept(program(d.path(), true).spawn().unwrap());
+        let mut p = Kept(started(d.path()));
         for _ in 0..100 {
             assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).is_err(), "nobody took the Gateway key, and the port is open");
             std::thread::sleep(Duration::from_millis(20));
@@ -163,7 +168,7 @@ fn a_good_start_without_a_daemon_opens_nothing_and_makes_the_certificate_once() 
 fn public_warns_in_the_log_at_every_start() {
     let d = home(&json!({"mode": "public", "address": "203.0.113.5", "publicAcknowledgement": ACKNOWLEDGEMENT}), true);
     for start in 1..=2 {
-        let mut p = Kept(program(d.path(), true).spawn().unwrap());
+        let mut p = Kept(started(d.path()));
         // The lines end when the program is stopped, so this cannot wait forever: it warns, or it ends with a refusal.
         let warned = BufReader::new(p.0.stderr.take().unwrap()).lines().map_while(Result::ok).find(|l| l.contains("WARNING") || l.contains("refused"));
         let line = warned.expect("a warning");

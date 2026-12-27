@@ -58,6 +58,8 @@ fn request_to(host: &str, line: &str, headers: &str, body: &[u8]) -> Vec<u8> {
 async fn exchange(mut io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin, request: &[u8]) -> Vec<u8> {
     let talk = async {
         io.write_all(request).await.unwrap();
+        // The TLS stream keeps the end of a large request until it is flushed, and reading does not send it: both sides would wait.
+        let _ = io.flush().await;
         let mut out = Vec::new();
         let _ = io.read_to_end(&mut out).await;
         out

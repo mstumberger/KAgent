@@ -2,11 +2,12 @@
 //! build under a temporary `KAGENT_HOME`), the REAL Gateway (its library, in this process), and a phone played with software keys. All of
 //! it on 127.0.0.1 and spare ports. The owner's daemon on 7878 is never touched.
 
+use std::collections::BTreeSet;
 use std::net::{Ipv4Addr, TcpListener};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -33,9 +34,20 @@ mod remote_pass;
 /// The phone is revoked, and what it had open and running.
 mod remote_revoke;
 
+/// A port nobody listens on, and none this process gave out before: a test may wait for a port to stay silent. It is free until its program
+/// takes it, so whoever starts one tries again when another program of this machine was quicker.
 fn spare_port() -> u16 {
-    TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port()
+    static GIVEN: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
+    loop {
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+        if GIVEN.lock().unwrap().insert(port) {
+            return port;
+        }
+    }
 }
+
+/// So often a program gets another port when its own was taken.
+const PORTS: usize = 5;
 
 pub struct Daemon {
     child: Child,
@@ -62,22 +74,36 @@ impl Daemon {
 
 impl Daemon {
     async fn start() -> Self {
-        let (home, port) = (tempfile::tempdir().unwrap(), spare_port());
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap();
-        let mut d = Self { child: Self::program(home.path(), port), home, port, token: String::new(), http };
-        d.is_ready().await;
-        d
+        for _ in 0..PORTS {
+            let (home, port) = (tempfile::tempdir().unwrap(), spare_port());
+            let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap();
+            let mut d = Self { child: Self::program(home.path(), port), home, port, token: String::new(), http };
+            if d.is_ready().await {
+                return d;
+            }
+        }
+        panic!("the daemon ended {PORTS} times before it answered");
     }
 
-    async fn is_ready(&mut self) {
-        self.token = common::ready_token(&self.http, self.port, &self.config("token"), Duration::from_secs(60)).await.expect("the daemon answered within a minute");
+    /// `false`: it ended.
+    async fn is_ready(&mut self) -> bool {
+        for _ in 0..60 {
+            if let Some(token) = common::ready_token(&self.http, self.port, &self.config("token"), Duration::from_secs(1)).await {
+                self.token = token;
+                return true;
+            }
+            if self.child.try_wait().unwrap().is_some() {
+                return false;
+            }
+        }
+        panic!("the daemon answered within a minute");
     }
 
     /// The same daemon after a restart: another process on the same home and port.
     async fn restart(&mut self) {
         self.stop();
         self.child = Self::program(self.home.path(), self.port);
-        self.is_ready().await;
+        assert!(self.is_ready().await, "the daemon starts again");
     }
 
     fn program(home: &std::path::Path, port: u16) -> Child {
@@ -163,13 +189,28 @@ impl Stage {
     async fn up() -> Self {
         let daemon = Daemon::start().await;
         assert_eq!(daemon.window(Method::POST, "/api/remote/key", json!({})).await.0, 200);
+        let (port, pairing) = Self::listens(&daemon).await;
+        let mut stage = Self { gateway: Self::gateway(&daemon), daemon, port, pairing };
+        for _ in 0..PORTS {
+            let view = stage.daemon.until("running, or ended", |v| v["gateway"]["state"] == "running" || stage.gateway.is_finished()).await;
+            if view["gateway"]["state"] == "running" {
+                return stage;
+            }
+            let refusal = (&mut stage.gateway).await.unwrap();
+            assert_eq!(refusal.status(), 23, "only a port that was taken is tried again: {refusal}");
+            (stage.port, stage.pairing) = Self::listens(&stage.daemon).await;
+            stage.gateway = Self::gateway(&stage.daemon);
+        }
+        panic!("the ports of the Gateway were taken {PORTS} times");
+    }
+
+    /// Set where the Gateway listens: its port and the one of pairing.
+    async fn listens(daemon: &Daemon) -> (u16, u16) {
         let (port, pairing) = (spare_port(), spare_port());
         let section = json!({"mode": "lan", "address": "127.0.0.1", "port": port, "pairingAddress": "127.0.0.1", "pairingPort": pairing});
         let (status, view) = daemon.window(Method::PUT, "/api/remote/settings", section).await;
         assert_eq!((status, &view["gateway"]["state"]), (200, &json!("lost")), "{view}");
-        let stage = Self { gateway: Self::gateway(&daemon), daemon, port, pairing };
-        stage.daemon.until("running", |v| v["gateway"]["state"] == "running").await;
-        stage
+        (port, pairing)
     }
 
     /// The Gateway of this daemon, as its unit would start it.

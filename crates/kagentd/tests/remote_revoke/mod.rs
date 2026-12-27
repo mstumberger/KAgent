@@ -1,7 +1,6 @@
 //! A Paired device goes out (remote.md section 10, scenario S-remote-06): the real daemon, the real Gateway, two phones and a model that
 //! never ends its answer. What the phone had open closes within a second, what it had running stops, and all the others go on.
 
-use std::sync::Mutex;
 use std::time::Instant;
 
 use futures::StreamExt;
@@ -114,6 +113,7 @@ impl Paired {
         let ask = async {
             let mut tls = self.connect().await?;
             tls.write_all(&request("GET /gateway/health", "", b"")).await?;
+            tls.flush().await?;
             let mut out = Vec::new();
             tls.read_to_end(&mut out).await?;
             Ok::<_, std::io::Error>(out)
@@ -175,6 +175,7 @@ async fn a_revoked_phone_is_out_at_once_and_all_the_others_go_on() {
     let (code, after) = end_of(&mut socket_a, since).await;
     assert!(code == Some(4003) && after < SECOND, "{code:?} after {after:?}");
     let _ = held.write_all(&head[head.len() - 10..]).await;
+    let _ = held.flush().await;
     let mut said = Vec::new();
     let _ = tokio::time::timeout(Duration::from_secs(20), held.read_to_end(&mut said)).await.expect("its connection closes");
     assert!(said.is_empty() || Answer::of(&said).code() == (403, "device_revoked".into()), "{}", String::from_utf8_lossy(&said));
@@ -230,6 +231,7 @@ async fn off_closes_what_is_open_and_stops_no_work_and_the_end_of_the_key_stops_
     let (mut socket_a, mut socket_b) = (a.events().await, b.events().await);
     let mut rests = b.connect().await.unwrap();
     rests.write_all(b"GET /gateway/health HTTP/1.1\r\nHost: x\r\n\r\n").await.unwrap();
+    rests.flush().await.unwrap();
     assert!(rests.read(&mut [0; 1024]).await.unwrap() > 0);
 
     let since = Instant::now();
