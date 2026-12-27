@@ -7,6 +7,7 @@ mod attempts;
 mod authority;
 mod backtest;
 mod backtest_run;
+mod backtest_sources;
 mod budget;
 mod budget_owner;
 mod budget_shown;

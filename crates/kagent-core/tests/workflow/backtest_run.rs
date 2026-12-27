@@ -18,8 +18,9 @@ use super::worktree::{git, REPORT};
 pub struct Free(pub Mutex<Option<u64>>);
 
 impl DiskFree for Free {
-    fn free_bytes(&self, _path: &Path) -> Option<u64> {
-        *self.0.lock().unwrap()
+    fn free_bytes(&self, path: &Path) -> Option<u64> {
+        // As `df`: nothing is said about a path that is not there.
+        self.0.lock().unwrap().filter(|_| path.is_dir())
     }
 }
 

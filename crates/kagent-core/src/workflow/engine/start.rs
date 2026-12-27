@@ -111,7 +111,7 @@ impl Engine {
         if let Some(r) = &replay {
             let (p, sha) = (project.clone(), r.base.sha.clone());
             if !def.isolated() || !tokio::task::spawn_blocking(move || super::super::worktree::has_commit(&p, &sha)).await.map_err(|e| EngineError::Failed(e.to_string()))? {
-                return Err(EngineError::Invalid(format!("the recorded base commit {} is not in the repository any more: it is not replayed from another one", r.base.sha)));
+                return Err(EngineError::Invalid(super::super::backtest::gone_base(&r.base.sha)));
             }
         }
         // The project's provider rule (workflows.md section 21): the workers that run whatever the plan says are checked now.

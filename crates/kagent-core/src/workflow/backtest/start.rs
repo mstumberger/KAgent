@@ -11,7 +11,20 @@ use super::super::model::{PlanDoc, Run, RunBase, Task};
 use super::super::pins::hash_of;
 use super::super::rerun::Pinned;
 use super::super::team::TaskTeam;
+use super::super::worktree;
 use super::{BacktestTag, Variant};
+
+/// A source that passed [`Engine::checked_source`].
+pub(super) struct Source {
+    pub run: Run,
+    pub base: RunBase,
+    pub plan: PlanDoc,
+}
+
+/// The one sentence for a recorded commit that is not there.
+pub(in crate::workflow) fn gone_base(sha: &str) -> String {
+    format!("the recorded base commit {sha} is not in the repository any more: it is not replayed from another one")
+}
 
 /// What the start path takes for a replay: no planner runs, the run starts at this commit with this plan.
 pub(in crate::workflow) struct Replay {
@@ -62,19 +75,31 @@ impl Engine {
         })
     }
 
+    /// Everything a replay takes from its source, checked (workflows.md section 32.4): asked before the disk is read and before a card is
+    /// shown, and again by the start.
+    pub(super) async fn checked_source(&self, row: &SetRun) -> Result<Source, EngineError> {
+        let run = self.get(&row.run).ok_or_else(|| EngineError::NotFound(format!("the run {} is gone", row.run)))?;
+        let invalid = EngineError::Invalid;
+        if !std::path::Path::new(&run.project).is_dir() {
+            return Err(invalid(format!("the project folder {} no longer exists", run.project)));
+        }
+        self.record_verifies(&run).map_err(|why| invalid(format!("the record of run {} cannot be trusted: {why}", run.id)))?;
+        let base = run.base.clone().ok_or_else(|| invalid(format!("run {} has no recorded base commit", run.id)))?;
+        if base.sha != row.base || hash_of(&run.definition) != row.definition_hash || hash_of(&run.goal) != row.goal_hash {
+            return Err(invalid(format!("the record of run {} changed since it joined the set", run.id)));
+        }
+        let plan = self.recorded_plan(&run).map_err(invalid)?;
+        let (project, sha) = (run.project.clone(), base.sha.clone());
+        if !tokio::task::spawn_blocking(move || worktree::has_commit(&project, &sha)).await.map_err(|e| EngineError::Failed(e.to_string()))? {
+            return Err(invalid(gone_base(&base.sha)));
+        }
+        Ok(Source { run, base, plan })
+    }
+
     /// Start the replay of the set's row `row` for the backtest `id`. A refusal starts nothing; a `Conflict` means no slot is free now.
     pub async fn replay(self: &Arc<Self>, row: &SetRun, variant: &Variant, budget: &Limits, id: &str, attended: bool) -> Result<Run, EngineError> {
-        let source = self.get(&row.run).ok_or_else(|| EngineError::NotFound(format!("the run {} is gone", row.run)))?;
+        let Source { run: source, base, plan } = self.checked_source(row).await?;
         let invalid = EngineError::Invalid;
-        self.record_verifies(&source).map_err(|why| invalid(format!("the record of run {} cannot be trusted: {why}", source.id)))?;
-        let base = source.base.clone().ok_or_else(|| invalid(format!("run {} has no recorded base commit", source.id)))?;
-        if base.sha != row.base || hash_of(&source.definition) != row.definition_hash || hash_of(&source.goal) != row.goal_hash {
-            return Err(invalid(format!("the record of run {} changed since it joined the set", source.id)));
-        }
-        if !std::path::Path::new(&source.project).is_dir() {
-            return Err(invalid(format!("the project folder {} no longer exists", source.project)));
-        }
-        let plan = self.recorded_plan(&source).map_err(invalid)?;
         let mut definition = self.replay_definition(&source, variant).map_err(invalid)?;
         definition.budget.run = budget.or(definition.budget.run);
         let recorded = source.pins.as_ref().ok_or_else(|| invalid(format!("run {} has no recorded pins", source.id)))?;

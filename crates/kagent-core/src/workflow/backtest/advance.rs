@@ -9,8 +9,9 @@ use std::time::Duration;
 use chrono::Utc;
 
 use super::super::engine::{Engine, EngineError};
-use super::super::model::RunState;
-use super::record::{Backtest, BacktestState, DiskWait, Item, ItemState};
+use super::super::evalset::SetRun;
+use super::super::model::{Run, RunState};
+use super::record::{Backtest, BacktestState, DiskWait, ItemState};
 use super::GIB;
 use crate::audit::remote;
 use crate::protocol::AgentEvent;
@@ -112,6 +113,17 @@ impl Engine {
         }
     }
 
+    /// The set's row of the item `at` and its source run, checked (section 32.4).
+    async fn item_source(&self, b: &Backtest, at: usize) -> Result<(SetRun, Run), EngineError> {
+        let row = match self.evalsets.get(&b.set, b.revision) {
+            Ok(rev) => rev.and_then(|r| r.runs.into_iter().find(|k| k.run == b.items[at].source)).ok_or_else(|| "the set's revision no longer lists the run".to_string()),
+            Err(e) => Err(e),
+        }
+        .map_err(EngineError::Invalid)?;
+        let source = self.checked_source(&row).await?;
+        Ok((row, source.run))
+    }
+
     /// Start the replay of the item `at`. False: the backtest waits (and is saved).
     async fn start_item(self: &Arc<Self>, b: &mut Backtest, at: usize) -> bool {
         let id = b.id.clone();
@@ -119,15 +131,12 @@ impl Engine {
             b.items[at].state = ItemState::Unavailable;
             b.items[at].why = why;
         };
-        let row = match self.evalsets.get(&b.set, b.revision) {
-            Ok(rev) => rev.and_then(|r| r.runs.into_iter().find(|k| k.run == b.items[at].source)).ok_or_else(|| "the set's revision no longer lists the run".to_string()),
-            Err(e) => Err(e),
-        };
-        let row_and_source = row.and_then(|row| self.get(&row.run).map(|source| (row, source)).ok_or_else(|| format!("the run {} is gone", b.items[at].source)));
-        let (row, source) = match row_and_source {
+        // Everything about the source first: one that cannot be replayed asks for no disk space and shows no card (section 32.4).
+        let (row, source) = match self.item_source(b, at).await {
             Ok(found) => found,
-            Err(why) => {
-                unavailable(b, why);
+            Err(e) => {
+                b.items[at].state = if matches!(e, EngineError::Failed(_)) { ItemState::Failed } else { ItemState::Unavailable };
+                b.items[at].why = e.to_string();
                 return self.save_backtest(b).is_ok();
             }
         };
@@ -247,8 +256,17 @@ impl Engine {
         {
             let _one = self.backtest_lock.lock().await;
             let mut b = self.wanted(id)?;
-            let next = b.items.iter().find(|i| i.state == ItemState::Queued).map(|i: &Item| i.source.clone());
-            let source = next.filter(|_| b.state == BacktestState::AwaitingChecks).and_then(|r| self.get(&r)).ok_or_else(|| EngineError::Conflict("the backtest does not wait for check commands to be approved".into()))?;
+            let next = b.items.iter().position(|i| i.state == ItemState::Queued).filter(|_| b.state == BacktestState::AwaitingChecks);
+            let at = next.ok_or_else(|| EngineError::Conflict("the backtest does not wait for check commands to be approved".into()))?;
+            // A source that can no longer be replayed shows no card and takes no approval: it goes on, and the item says why.
+            let Ok((_, source)) = self.item_source(&b, at).await else {
+                b.state = BacktestState::Running;
+                b.pending_checks.clear();
+                self.save_backtest(&mut b)?;
+                drop(_one);
+                self.advance_backtest(id).await;
+                return self.wanted(id);
+            };
             let def = self.replay_definition(&source, &b.variant).map_err(EngineError::Invalid)?;
             let store = self.approvals().ok_or_else(|| EngineError::Failed("check approvals are not available".into()))?;
             let checks = match crate::workflow::checks::step::match_card(&store, &source.project, &def.checks, &b.pending_checks, hashes) {
