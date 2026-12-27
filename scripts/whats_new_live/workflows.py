@@ -207,7 +207,9 @@ async def handover_skill(s):
 async def compare(s):
     # A project under one of the project roots: the form offers those (and the folders of runs).
     root = os.path.join(s.home, "home", "projects")
-    repo = live_return.git_project(root)
+    repo = os.path.join(root, "project")
+    if not os.path.isdir(repo):
+        live_return.git_project(root)
     hook = workers("NOTES.md", content="compared\n")
     s.model.hooks.insert(0, hook)
     try:
