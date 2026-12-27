@@ -1262,7 +1262,7 @@ everywhere here.
 | POST `/api/remote/pairing-code` | window | | `{payload, qr, expiresAt, ttlSec: 120}`, `payload` is the text of the QR code, `qr` its matrix `{size, rows}` (`rows[y][x]` `1` dark, no quiet zone; `remote.md` section 7.1); 409 with the sentence of `remote.md` section 7.2 |
 | DELETE `/api/remote/pairing-code` | window | | 204; ends a code early, also when there is none |
 | GET `/api/remote/devices` | both | | `{devices}`, as in `RemoteView` |
-| DELETE `/api/remote/devices/:id` | both | | `{revoked, stoppedTurns, stoppedRuns}` (`remote.md` section 10); 404 |
+| DELETE `/api/remote/devices/:id` | both | | `{revoked, stoppedTurns, stoppedRuns}` (`remote.md` section 10); 404 `not_found`, also for one that is revoked already; 500 when the list could not be written: the device is still paired |
 | PUT `/api/remote/push/credential` | window | `{serviceAccount: string}` (16 KB) | `RemoteView`; 400 for a wrong shape or another project; never returned |
 | DELETE `/api/remote/push/credential` | window | | `RemoteView` |
 | POST `/api/remote/push/test` | window | `{device}` | `{ok, error?}`: one wake-up; 404 unknown device, 409 `conflict` push is off or the device has no push address |
@@ -1288,5 +1288,5 @@ Codes a remote origin can get on any route: 401 `gateway_key_refused`; 403 `remo
 `step_up_expired`, `step_up_mismatch`, `step_up_bad_signature`; 429 `slow_down`. The Step-up travels in `X-KAgent-Step-Up: <challengeId>.<signature>` on the unchanged request.
 The Gateway itself adds 426 `app_too_old`, 429 `rate_limited`, 503 `daemon_unreachable` and `gateway_key_refused`, 504 `timeout`, in the error shape of section 1.
 
-Additions to earlier answers: `lastTurn` (section 21) has `startedBy: {device, name}` when a Paired device started the turn. Event `{"type":"remoteChanged"}` after a pairing, a revoke, a change of
+Additions to earlier answers: `lastTurn` (section 21) has `startedBy: {device, name, remoteSession}` when a Paired device started the turn, and so have a workflow run and a comparison it started. Event `{"type":"remoteChanged"}` after a pairing, a revoke, a change of
 the settings, the key, the pairing code or the Gateway's state: read `GET /api/remote` again. A `/ws` or `/live` socket of a revoked device closes with 4003.

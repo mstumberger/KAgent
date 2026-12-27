@@ -89,7 +89,7 @@ pub(super) async fn run() -> anyhow::Result<()> {
         machine,
         version: VERSION,
     });
-    remote::work::follow(&state);
+    remote::work::follow(&state).await;
 
     kagent_core::safety::talk::set_hotkeys(&state.settings.read().unwrap().voice_hotkeys());
     let _ = settings_host.set(Arc::new(settings_apply::Host(state.clone())));

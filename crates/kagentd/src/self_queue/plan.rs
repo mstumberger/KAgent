@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use chrono::{DateTime, Datelike, Duration as Days, Local, NaiveDate, Utc};
+use kagent_core::audit::remote;
 
 use super::{SelfQueue, OFF};
 use crate::tickets::desk::{Phase, Trigger};
@@ -84,11 +85,12 @@ impl SelfQueue {
             return Err("the self queue is shutting down".into());
         };
         let at = (self.now)();
-        tokio::spawn(async move {
+        // The plans belong to the Paired device that asked (remote.md section 10.2).
+        tokio::spawn(remote::scope(remote::current(), async move {
             let _flag = super::Running(&me.running);
             let summary = me.plan_all(me.config().plans_per_weekend as usize).await;
             me.tell(format!("self:now:{}", at.format("%Y-%m-%dT%H:%M:%S")), &summary, None);
-        });
+        }));
         Ok(keys)
     }
 

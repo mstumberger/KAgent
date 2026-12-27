@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use chrono::Utc;
+use kagent_core::audit::remote;
 use kagent_core::protocol::AgentEvent;
 
 use super::settings::{IssuesSection, OnChange};
@@ -34,7 +35,8 @@ pub(crate) fn changed(hub: &Tickets, old: &Ticket, new: &Ticket, by: By) {
     }
     let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
     let key = new.key.clone();
-    rt.spawn(async move { plan_again(desk, key).await });
+    // The plan belongs to the Paired device that changed the ticket (remote.md section 10.2).
+    rt.spawn(remote::scope(remote::current(), async move { plan_again(desk, key).await }));
 }
 
 async fn plan_again(desk: Arc<Desk>, key: String) {

@@ -123,6 +123,7 @@ impl Engine {
             stopped: false,
             halted: false,
             reason: String::new(),
+            started_by: crate::audit::remote::current(),
             created_at: now,
             updated_at: now,
         };
@@ -132,6 +133,11 @@ impl Engine {
             self.agent.emit(crate::protocol::AgentEvent::keyed_notice("warn", format!("Comparison \"{}\" needs you: approve its check commands for this project, they run after each round, as you, without a sandbox", cut(&c.title, 80)), format!("compare:{id}:checks")));
         } else {
             self.advance_comparison(&id).await;
+        }
+        // In the list first, asked then (behind.rs).
+        if crate::audit::remote::is_out(&c.started_by) {
+            let _ = self.stop_comparison_for(&id, crate::audit::remote::REVOKED).await;
+            return Err(EngineError::Conflict(crate::audit::remote::REVOKED.into()));
         }
         self.comparison(&id).ok_or_else(|| EngineError::Failed("the comparison is gone".into()))
     }

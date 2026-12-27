@@ -30,12 +30,14 @@ use tokio::task::JoinHandle;
 mod common;
 /// What the phone does once it is paired: the same rig.
 mod remote_pass;
+/// The phone is revoked, and what it had open and running.
+mod remote_revoke;
 
 fn spare_port() -> u16 {
     TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port()
 }
 
-struct Daemon {
+pub struct Daemon {
     child: Child,
     home: tempfile::TempDir,
     port: u16,
@@ -44,8 +46,14 @@ struct Daemon {
 }
 
 impl Drop for Daemon {
-    /// The daemon runs in a process group of its own: the group is stopped by its id. Never a process by its name.
     fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+impl Daemon {
+    /// The daemon runs in a process group of its own: the group is stopped by its id. Never a process by its name.
+    fn stop(&mut self) {
         let _ = Command::new("kill").args(["-KILL", "--", &format!("-{}", self.child.id())]).stdout(Stdio::null()).stderr(Stdio::null()).status();
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -54,11 +62,28 @@ impl Drop for Daemon {
 
 impl Daemon {
     async fn start() -> Self {
-        let home = tempfile::tempdir().unwrap();
-        let port = spare_port();
-        let child = Command::new(env!("CARGO_BIN_EXE_kagentd"))
+        let (home, port) = (tempfile::tempdir().unwrap(), spare_port());
+        let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap();
+        let mut d = Self { child: Self::program(home.path(), port), home, port, token: String::new(), http };
+        d.is_ready().await;
+        d
+    }
+
+    async fn is_ready(&mut self) {
+        self.token = common::ready_token(&self.http, self.port, &self.config("token"), Duration::from_secs(60)).await.expect("the daemon answered within a minute");
+    }
+
+    /// The same daemon after a restart: another process on the same home and port.
+    async fn restart(&mut self) {
+        self.stop();
+        self.child = Self::program(self.home.path(), self.port);
+        self.is_ready().await;
+    }
+
+    fn program(home: &std::path::Path, port: u16) -> Child {
+        Command::new(env!("CARGO_BIN_EXE_kagentd"))
             .arg("serve")
-            .env("KAGENT_HOME", home.path())
+            .env("KAGENT_HOME", home)
             .env("KAGENT_PORT", port.to_string())
             .env("KAGENT_NO_TRAY", "1")
             .env("KAGENT_NO_NOTIFY", "1")
@@ -71,11 +96,7 @@ impl Daemon {
             .stderr(Stdio::null())
             .process_group(0)
             .spawn()
-            .expect("the debug binary of this build starts");
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).build().unwrap();
-        let mut d = Self { child, home, port, token: String::new(), http };
-        d.token = common::ready_token(&d.http, port, &d.config("token"), Duration::from_secs(60)).await.expect("the daemon answered within a minute");
-        d
+            .expect("the debug binary of this build starts")
     }
 
     fn config(&self, name: &str) -> PathBuf {
@@ -125,7 +146,7 @@ impl Daemon {
 }
 
 /// Remote access turned on as the owner does it, and the Gateway running against it.
-struct Stage {
+pub struct Stage {
     daemon: Daemon,
     port: u16,
     pairing: u16,
@@ -146,15 +167,20 @@ impl Stage {
         let section = json!({"mode": "lan", "address": "127.0.0.1", "port": port, "pairingAddress": "127.0.0.1", "pairingPort": pairing});
         let (status, view) = daemon.window(Method::PUT, "/api/remote/settings", section).await;
         assert_eq!((status, &view["gateway"]["state"]), (200, &json!("lost")), "{view}");
+        let stage = Self { gateway: Self::gateway(&daemon), daemon, port, pairing };
+        stage.daemon.until("running", |v| v["gateway"]["state"] == "running").await;
+        stage
+    }
+
+    /// The Gateway of this daemon, as its unit would start it.
+    fn gateway(daemon: &Daemon) -> JoinHandle<Refusal> {
         let around = Around { under_kagent_home: true, daemon_port: daemon.port };
         let place = start::Place { config: daemon.home.path().join("config"), around, uid: start::effective_uid() };
         let ready = start::prepare(&place, chrono::Utc::now()).unwrap();
         let door = Arc::new(door::Paired::new(&ready.authority.cert).unwrap());
         let timing = serve::Timing { retry: Duration::from_millis(50), give_up: Duration::from_secs(2) };
         let g = serve::Gateway { ready, daemon_port: daemon.port, control: Arc::new(daemon::Daemon { port: daemon.port }), door, timing, counts: Arc::default() };
-        let stage = Self { daemon, port, pairing, gateway: tokio::spawn(async move { g.run().await }) };
-        stage.daemon.until("running", |v| v["gateway"]["state"] == "running").await;
-        stage
+        tokio::spawn(async move { g.run().await })
     }
 
     /// The content of the QR code of a new pairing code.
@@ -230,7 +256,7 @@ async fn talk(port: u16, pin: &str, client: Option<(&CertificateDer<'static>, &V
 }
 
 /// What the app keeps in the phone's keystore.
-struct Phone {
+pub struct Phone {
     device_pkcs8: Vec<u8>,
     device: EcdsaKeyPair,
     step_up: EcdsaKeyPair,

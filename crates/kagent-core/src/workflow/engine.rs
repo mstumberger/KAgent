@@ -284,7 +284,8 @@ impl Engine {
                     tracing::warn!(run = %run.id, "the run could not be saved: {e}");
                 }
             }
-            let parked = run.state == RunState::Parked;
+            // A run of a Paired device waits for `adopt` (behind.rs): the device may be out since.
+            let parked = run.state == RunState::Parked && run.started_by.is_none();
             let id = run.id.clone();
             self.insert_cell(run);
             // A parked run keeps its wake-up: its driver (and so its timer) starts again (workflows.md section 13.5).

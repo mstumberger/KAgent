@@ -156,7 +156,7 @@ mod tests {
     }
 
     fn last(status: LastStatus, paused: bool) -> LastTurn {
-        LastTurn { turn_id: "t".into(), status, error: None, class: None, model: String::new(), at: chrono::Utc::now(), paused, by_owner: false }
+        LastTurn { turn_id: "t".into(), status, error: None, class: None, model: String::new(), at: chrono::Utc::now(), paused, by_owner: false, started_by: None }
     }
 
     #[test]

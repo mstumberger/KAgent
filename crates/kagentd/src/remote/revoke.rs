@@ -7,13 +7,14 @@ use std::time::Duration;
 
 use chrono::Utc;
 use futures::future::BoxFuture;
-use kagent_core::audit::remote::RemoteOrigin;
+use kagent_core::audit::remote::{RemoteOrigin, Stay};
 use kagent_core::protocol::AgentEvent;
 use kagent_core::remote::wire::ToGateway;
 use serde_json::json;
 use tokio::sync::broadcast::Receiver;
 use tokio::time::timeout;
 
+use super::devices::Standing;
 use super::failures::MOST_FAILURES;
 use super::Remote;
 
@@ -78,6 +79,13 @@ impl Remote {
     /// Whom a revoke asks to stop the work; before this is set there is none.
     pub fn works_through(&self, work: Arc<dyn Work>) {
         let _ = self.work.set(work);
+    }
+
+    /// The stay of a device that is Paired and has a Gateway to come through; `None`: it is out.
+    pub fn stay_of(&self, device: &str) -> Option<Stay> {
+        // The stay first, the list then (stays.rs).
+        let stay = self.stays.of(device);
+        (self.key.exists() && matches!(self.devices.standing(device), Standing::Paired { .. })).then_some(stay)
     }
 
     async fn stop_work(&self, whose: &Whose) -> Stopped {

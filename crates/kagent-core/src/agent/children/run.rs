@@ -14,6 +14,7 @@ use tokio::sync::watch;
 use super::super::{notes, Agent, AgentConfig, SendOutcome, TurnHandle, TurnResult};
 use super::registry::{Child, Job};
 use super::*;
+use crate::audit::remote::scope;
 use crate::protocol::{AgentEvent, Message, Role, TurnStatus, Via};
 use crate::session::SessionOrigin;
 use crate::tool::{CallAssessment, ToolSpec};
@@ -136,8 +137,12 @@ impl Agent {
     }
 
     /// Start the turn of a child that has a slot. One that cannot start ends as failed
-    /// here; the queue goes on where the caller loops (`pump_children`).
+    /// here; the queue goes on where the caller loops (`pump_children`). It starts for the device that is behind it, whoever freed the slot.
     pub(super) async fn launch_child(self: &Arc<Self>, id: &str) {
+        scope(self.children.behind(id), self.launch(id)).await;
+    }
+
+    async fn launch(self: &Arc<Self>, id: &str) {
         if self.children.is_coder(id) {
             return self.launch_coder(id).await;
         }
@@ -169,7 +174,8 @@ impl Agent {
     /// would refer to each other, and such a future is never `Send`).
     fn watch_child(self: &Arc<Self>, id: String, handle: TurnHandle) {
         let this = self.clone();
-        tokio::spawn(async move { this.child_ended(&id, handle.wait().await).await });
+        let behind = self.children.behind(&id);
+        tokio::spawn(scope(behind, async move { this.child_ended(&id, handle.wait().await).await }));
     }
 
     /// The child's turn ended: start the next in the queue, tell the parent (a cancelled

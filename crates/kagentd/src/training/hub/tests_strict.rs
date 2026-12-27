@@ -80,7 +80,7 @@ async fn a_run_with_hub_rows_is_validated_only_in_the_strict_sandbox() {
     let probe = Probe { mechanism: Some(Mechanism::Unshare), scope: false, tried: Vec::new(), missing: None };
     let toolchain = Ok(Toolchain { cargo, sysroot: d.path().to_path_buf(), has_clippy: false });
     *f.t.t.validator.lock().unwrap() = Some(Arc::new(Env { probe, toolchain, require_clippy: false, compile: Duration::from_secs(5), test: Duration::from_secs(5), memory_mb: 512, tasks_max: 64, root: f.t.t.store.root.clone() }));
-    let live = Arc::new(Live { id: id.clone(), halt: Default::default(), kill: Default::default(), why: Default::default(), cancelled: Default::default() });
+    let live = Arc::new(Live { id: id.clone(), halt: Default::default(), kill: Default::default(), why: Default::default(), cancelled: Default::default(), by: None });
     match crate::training::validate::run(&f.t.t, &live, &id).await {
         StageEnd::Pause(p) => assert_eq!((p.kind.as_str(), p.message.as_str()), ("sandbox", NEEDS_BWRAP)),
         _ => panic!("a run with Hub rows must pause under the unshare fallback"),

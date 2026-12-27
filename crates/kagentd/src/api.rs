@@ -368,6 +368,17 @@ pub async fn call_tool_ui(
     };
     let privilege = st.settings.read().unwrap().privilege_method();
     let started = std::time::Instant::now();
-    let (msg, status) = st.agent.execute_call(UI_SESSION, UI_SESSION, &call, &CancellationToken::new(), privilege).await;
+    let cancel = CancellationToken::new();
+    let (msg, status) = match kagent_core::audit::remote::current() {
+        None => st.agent.execute_call(UI_SESSION, UI_SESSION, &call, &cancel, privilege).await,
+        // A Paired device's call: the door drops this handler when the device is out (remote.md section 10.2). The call goes on in a task of
+        // its own to be cancelled then, as the Stop button does it, so a command ends with everything it started.
+        by => {
+            let _with_the_request = cancel.clone().drop_guard();
+            let agent = st.agent.clone();
+            let run = async move { agent.execute_call(UI_SESSION, UI_SESSION, &call, &cancel, privilege).await };
+            tokio::spawn(kagent_core::audit::remote::scope(by, run)).await.map_err(|e| HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", format!("the call did not end: {e}")))?
+        }
+    };
     Ok(ok_json(json!({"status": status, "output": msg.content, "durationMs": started.elapsed().as_millis() as u64})))
 }

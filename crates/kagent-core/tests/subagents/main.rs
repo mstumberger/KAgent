@@ -10,6 +10,7 @@
 mod common;
 mod attended;
 mod lead;
+mod revoke;
 mod coder;
 mod rig;
 mod rules;

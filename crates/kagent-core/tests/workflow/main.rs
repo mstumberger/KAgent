@@ -29,6 +29,7 @@ mod pins;
 mod pins_today;
 mod rig;
 mod restart;
+mod revoke;
 mod rule;
 mod scorecard;
 mod worktree;

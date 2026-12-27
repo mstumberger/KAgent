@@ -18,6 +18,7 @@ use kagent_core::permission::{PermissionBroker, PermissionEngine, PermissionMode
 use kagent_core::protocol::{AgentEvent, Message, Role, ToolCall, ToolCallStatus, Via};
 use kagent_core::session::SessionStore;
 use kagent_core::tool::{PrivilegeMethod, ToolRegistry};
+use kagent_core::audit::remote;
 use kagent_core::tools::agents::AgentAccess;
 use kagent_core::tools::background::Background;
 use kagent_core::tools::shell::Shell;
@@ -237,9 +238,9 @@ pub async fn rig_services(scripts: &[(&str, Vec<Step>)], mode: PermissionMode, e
     let tell = agent.clone();
     background.configure(dir.path().join("task-out"), Arc::new(move |session, text| {
         let tell = tell.clone();
-        tokio::spawn(async move {
+        tokio::spawn(remote::scope(remote::current(), async move {
             let _ = tell.notify(&session, &text).await;
-        });
+        }));
     }));
     let log = Arc::new(Mutex::new(Vec::new()));
     {

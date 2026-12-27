@@ -201,7 +201,8 @@ impl Runner {
             let (runner, task) = (self.clone(), task.clone());
             let limit = Duration::from_secs(u64::from(task.timeout_min) * 60);
             tracing::info!(task = %task.id, "running \"{}\" ({})", task.title, task.schedule_text());
-            tokio::spawn(async move { runner.run(&task, limit).await });
+            let by = self.store.started_by(&task.id);
+            tokio::spawn(kagent_core::audit::remote::scope(by, async move { runner.run(&task, limit).await }));
         }
         claimed.len()
     }

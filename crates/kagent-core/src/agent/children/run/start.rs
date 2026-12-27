@@ -89,7 +89,7 @@ impl Agent {
             decisions: super::brief::wants_decisions(prompt),
             watched: !req.worker,
         };
-        let (run_now, view) = self.children.insert(Child { parent: req.parent.clone(), view, job, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: None, watch: Default::default(), rows: Default::default() });
+        let (run_now, view) = self.children.insert(Child { parent: req.parent.clone(), view, job, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: None, watch: Default::default(), rows: Default::default(), remote: crate::audit::remote::current() });
         if run_now {
             self.launch_child(&id).await;
         } else {

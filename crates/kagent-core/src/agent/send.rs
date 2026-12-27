@@ -52,6 +52,7 @@ impl Agent {
                 let handle = self.spawn_turn(session_id, turn_id.clone(), input, state, cancel);
                 Ok(SendOutcome::Started { turn_id, handle })
             }
+            Taken::Out => anyhow::bail!(crate::audit::remote::REVOKED),
             Taken::Queued if input.resume => {
                 // A retry never queues: it would append the owner's message again.
                 state.pending.lock().unwrap().pop_back();

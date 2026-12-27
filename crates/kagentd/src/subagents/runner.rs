@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use kagent_core::audit::remote;
 use kagent_core::agent::children::ModelInfo;
 use kagent_core::agent::Agent;
 use kagent_core::protocol::AgentEvent;
@@ -56,9 +57,10 @@ impl Subagents {
         let tell = agent.clone();
         Background::shared().configure(task_out.as_ref(), Arc::new(move |session: String, text: String| {
             let tell = tell.clone();
-            tokio::spawn(async move {
+            // The turn it wakes belongs to the Paired device behind the command (remote.md section 10.2).
+            tokio::spawn(remote::scope(remote::current(), async move {
                 let _ = tell.notify(&session, &text).await;
-            });
+            }));
         }));
         // A change of status of a task goes to the windows (work-windows.md section 4.1), before the notification above.
         Background::shared().set_event_sink(Arc::new(move |id, session, status| {

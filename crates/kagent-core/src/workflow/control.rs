@@ -16,6 +16,10 @@ use super::model::{PlanDoc, Run, RunState, Task, TaskState};
 impl Engine {
     /// Stop a run for good: workers are cancelled, tasks that were not finished are `stopped`.
     pub async fn stop_run(&self, id: &str) -> Result<Run, EngineError> {
+        self.stop_run_for(id, "stopped by the owner").await
+    }
+
+    pub(super) async fn stop_run_for(&self, id: &str, why: &str) -> Result<Run, EngineError> {
         let cell = self.cell(id)?;
         if cell.run.lock().unwrap().state.is_final() {
             return Err(EngineError::Conflict("the run has ended already".into()));
@@ -23,7 +27,7 @@ impl Engine {
         cell.cancel.lock().unwrap().cancel();
         self.modify(id, |run| {
             run.state = RunState::Stopped;
-            run.reason = "stopped by the owner".into();
+            run.reason = why.into();
             run.planner_park = None;
             for t in run.tasks.iter_mut().filter(|t| matches!(t.state, TaskState::Waiting | TaskState::Implementing | TaskState::InReview | TaskState::Changes | TaskState::Parked | TaskState::Joining | TaskState::NeedsOwner)) {
                 Engine::stopped_note(t);

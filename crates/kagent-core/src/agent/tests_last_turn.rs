@@ -126,7 +126,7 @@ async fn the_error_is_cut_and_a_stop_is_cancelled_without_an_error() {
 async fn a_restart_marks_a_turn_that_was_running_as_failed() {
     let r = rig(vec![]).await;
     let mut meta = r.agent.store().meta(&r.session).await.unwrap();
-    meta.last_turn = Some(crate::session::last_turn::LastTurn { turn_id: "t1".into(), status: LastStatus::Running, error: None, class: None, model: String::new(), at: chrono::Utc::now(), paused: false, by_owner: false });
+    meta.last_turn = Some(crate::session::last_turn::LastTurn { turn_id: "t1".into(), status: LastStatus::Running, error: None, class: None, model: String::new(), at: chrono::Utc::now(), paused: false, by_owner: false, started_by: None });
     r.agent.store().save_meta(&meta).await.unwrap();
     assert_eq!(r.agent.mark_interrupted_turns().await, 1);
     let l = last(&r).await;
@@ -243,7 +243,7 @@ async fn at_the_limit(r: &Rig) {
         model: "fake::test".into(),
         at: chrono::Utc::now(),
         paused: false,
-        by_owner: false,
+        by_owner: false, started_by: None,
     });
 }
 

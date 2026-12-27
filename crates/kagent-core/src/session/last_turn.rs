@@ -42,4 +42,7 @@ pub struct LastTurn {
     /// The turn was started by the owner's own message (`TurnOpts::by_owner`): a turn tried again is what it was.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub by_owner: bool,
+    /// The Paired device that started the turn (remote.md section 10.2); absent: the machine itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_by: Option<crate::audit::remote::RemoteOrigin>,
 }

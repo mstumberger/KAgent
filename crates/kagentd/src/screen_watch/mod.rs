@@ -26,6 +26,7 @@ pub(crate) mod tests;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use kagent_core::audit::remote;
 use kagent_core::protocol::AgentEvent;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -175,6 +176,8 @@ pub trait Env: Send + Sync {
 struct Active {
     watch: Watch,
     cancel: CancellationToken,
+    /// The Paired device whose turn started it (remote.md section 10.2).
+    by: Option<remote::RemoteOrigin>,
 }
 
 pub struct ScreenWatch {
@@ -281,6 +284,12 @@ impl ScreenWatch {
         self.end(&id, State::Stopped, None, None)
     }
 
+    /// End the watch when a device `pick` names started it. How many: none or one.
+    pub fn stop_started_by(&self, pick: remote::Pick<'_>) -> usize {
+        let id = self.cur.lock().unwrap().as_ref().filter(|a| pick(a.by.as_ref())).map(|a| a.watch.id.clone());
+        usize::from(id.is_some_and(|id| self.end(&id, State::Stopped, None, Some(remote::REVOKED)).is_some()))
+    }
+
     /// Start the one watch (screen-watch.md section 1). The refusal says what was refused and what to do instead.
     pub async fn start(self: &Arc<Self>, a: StartArgs) -> Result<Watch, String> {
         let cfg = self.env.config();
@@ -342,19 +351,23 @@ impl ScreenWatch {
             paused: false,
             reason: None,
         };
-        let cancel = CancellationToken::new();
+        let (cancel, by) = (CancellationToken::new(), remote::current());
         {
             let mut cur = self.cur.lock().unwrap();
             // Checked again under the lock: two starts at once make one watch.
             if let Some(w) = cur.as_ref() {
                 return Err(format!("a screen watch is already running (\"{}\"): stop it first with screen_watch stop, then start the new one.", w.watch.goal));
             }
-            *cur = Some(Active { watch: watch.clone(), cancel: cancel.clone() });
+            // Asked under the lock `stop_started_by` takes.
+            if remote::is_out(&by) {
+                return Err(remote::REVOKED.into());
+            }
+            *cur = Some(Active { watch: watch.clone(), cancel: cancel.clone(), by: by.clone() });
         }
         self.write_marker(&watch);
         self.emit(&watch);
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(u64::from(minutes) * 60);
-        tokio::spawn(run::run(self.clone(), watch.clone(), model, cancel, deadline));
+        tokio::spawn(remote::scope(by, run::run(self.clone(), watch.clone(), model, cancel, deadline)));
         Ok(watch)
     }
 }

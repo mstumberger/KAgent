@@ -10,6 +10,7 @@ use chrono::Utc;
 use tokio::sync::watch;
 
 use super::*;
+use crate::audit::remote::RemoteOrigin;
 use crate::tool::CallAssessment;
 
 mod external;
@@ -63,6 +64,8 @@ pub(super) struct Child {
     pub(super) watch: Watch,
     /// The same call and the same error in a row (tickets.md section 15.1).
     pub(super) rows: pulse::Rows,
+    /// The Paired device whose turn or run started it (remote.md section 10.2): behind each of its turns and what its end wakes.
+    pub(super) remote: Option<RemoteOrigin>,
 }
 
 /// The summary of a call without the name of the job `named` put in front of it.
@@ -270,6 +273,11 @@ impl Children {
     /// The job of a coder run that has its slot (once).
     pub(super) fn take_coder(&self, id: &str) -> Option<CoderJob> {
         self.lock().children.get_mut(id)?.coder.take()
+    }
+
+    /// The Paired device behind a child.
+    pub(super) fn behind(&self, id: &str) -> Option<RemoteOrigin> {
+        self.lock().children.get(id)?.remote.clone()
     }
 
     /// The coder runs that are running now.

@@ -4,6 +4,8 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+use kagent_core::audit::remote;
+
 use super::types::{BudgetConfig, Pause, RunConfig, RunState, Stage, State};
 use super::{Live, Training};
 use crate::local_models::pull::{Outcome, Refusal};
@@ -15,7 +17,12 @@ impl Training {
         if let Some(l) = slot.as_ref() {
             return Err(Refusal::Conflict(format!("the run {} is going: one run at a time (pause or cancel it first)", l.id)));
         }
-        let live = Arc::new(Live { id: id.to_string(), halt: Default::default(), kill: Default::default(), why: Default::default(), cancelled: Default::default() });
+        // Asked under the lock `stop_started_by` takes.
+        let by = remote::current();
+        if remote::is_out(&by) {
+            return Err(Refusal::Conflict(remote::REVOKED.into()));
+        }
+        let live = Arc::new(Live { id: id.to_string(), halt: Default::default(), kill: Default::default(), why: Default::default(), cancelled: Default::default(), by });
         *slot = Some(live.clone());
         Ok(live)
     }
@@ -164,6 +171,14 @@ impl Training {
             s.pause = None;
         });
         Ok(())
+    }
+
+    /// Cancel the run that is going when a device `pick` names started it (remote.md section 10.2). How many: none or one.
+    pub fn stop_started_by(&self, pick: remote::Pick<'_>) -> usize {
+        let live = self.live.lock().unwrap().clone().filter(|l| pick(l.by.as_ref()) && !l.cancelled.load(Ordering::SeqCst));
+        let Some(live) = live else { return 0 };
+        self.store.log(&live.id, &format!("cancelled: {}", remote::REVOKED));
+        usize::from(self.cancel(&live.id).is_ok())
     }
 
     /// The model ref of a run's model, when the run offers it: registered with the local runtime and better than its base.

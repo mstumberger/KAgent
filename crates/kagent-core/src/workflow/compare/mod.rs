@@ -128,6 +128,9 @@ pub struct Comparison {
     pub halted: bool,
     #[serde(default)]
     pub reason: String,
+    /// The Paired device that started it by hand (remote.md section 10.2), and with it every candidate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_by: Option<crate::audit::remote::RemoteOrigin>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

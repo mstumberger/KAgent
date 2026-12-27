@@ -21,6 +21,8 @@ pub(crate) struct SessionState {
     pub messages: tokio::sync::Mutex<Vec<Message>>,
     /// The running turn's token; `None` while the session is idle.
     pub running: Mutex<Option<CancellationToken>>,
+    /// The Paired device that started the running turn, and whether that turn was stopped because the device is out (`behind.rs`).
+    pub behind: Mutex<super::behind::Behind>,
     /// Input that arrived while a turn runs, drained at the next model-request boundary.
     pub pending: Mutex<VecDeque<TurnInput>>,
     /// The turn that settled last (`None` until one has).
@@ -66,6 +68,8 @@ pub(crate) enum Taken {
     Turn(CancellationToken),
     /// Queued behind the running turn.
     Queued,
+    /// Refused: the device that sent it is out (remote.md section 10).
+    Out,
 }
 
 impl SessionState {
@@ -74,6 +78,7 @@ impl SessionState {
             meta: tokio::sync::Mutex::new(meta),
             messages: tokio::sync::Mutex::new(messages),
             running: Mutex::new(None),
+            behind: Default::default(),
             pending: Mutex::new(VecDeque::new()),
             settled: watch::channel(None).0,
             last_input_tokens: std::sync::atomic::AtomicU64::new(0),
@@ -88,13 +93,15 @@ impl SessionState {
     /// Start a turn, or queue the input when one is running.
     pub fn take(&self, input: &TurnInput) -> Taken {
         let mut running = self.running.lock().unwrap();
+        // Under the lock a revoke's search takes: the input is refused here, or the search finds it.
+        if input.is_out() {
+            return Taken::Out;
+        }
         if running.is_some() {
             self.pending.lock().unwrap().push_back(input.clone());
             return Taken::Queued;
         }
-        let token = CancellationToken::new();
-        *running = Some(token.clone());
-        Taken::Turn(token)
+        Taken::Turn(self.begin(&mut running, input))
     }
 
     /// Record the settled turn and make the session idle, or hand the queue over to a
@@ -105,10 +112,10 @@ impl SessionState {
         // `send_replace`, not `send`: `send` drops the value when nobody is waiting
         // yet, and a later `wait_idle` must still get this turn's result.
         self.settled.send_replace(Some(result));
-        let next = self.pending.lock().unwrap().pop_front();
-        next.map(|input| {
-            let token = CancellationToken::new();
-            *running = Some(token.clone());
+        let mut pending = self.pending.lock().unwrap();
+        pending.retain(|input| !input.is_out());
+        pending.pop_front().map(|input| {
+            let token = self.begin(&mut running, &input);
             (input, token)
         })
     }

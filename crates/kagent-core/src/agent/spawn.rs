@@ -91,6 +91,7 @@ impl Agent {
                 (TurnStatus::Failed, Some(INTERNAL_ERROR.into()))
             }
         };
+        let error = state.why_stopped(status).or(error);
         let text = std::mem::take(&mut *cell.text.lock().unwrap());
         // A turn that did not complete leaves a line in the log: the conversation itself keeps no trace of it.
         if status != TurnStatus::Completed {
