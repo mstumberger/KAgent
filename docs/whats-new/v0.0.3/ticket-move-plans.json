@@ -4,6 +4,7 @@
  "text": "In a project where you switch it on, your own move of a ready ticket to todo starts its plan by itself, one ticket at a time. Only the plan: the build still waits for your Go. It is off by default, and a move by a model, a phone or a web page starts nothing.",
  "steps": [
   "It has no switch in the window yet: the project's folder goes into desk.auto of the settings file, with on set to true.",
+  "First look through tickets captured by an older version: they carry no mark, so a move would start them.",
   "Move a ready ticket to todo.",
   "Read on the ticket why it waits, or read its plan when it is there.",
   "Press Go, Ask for changes or Drop."

@@ -1491,8 +1491,20 @@ and `in_progress` keep the go.) While the queue is paused a go is not taken into
 3. The owner's own edit after the move holds the ticket like anyone's: the record is bound to what stood there at the move.
 4. The pause hangs on `Agent::stop_all`, so every door of the kill switch has it.
 
-### 12.9 Tests
+### 12.9 What this does not stop (the security review, 2026-12-27)
 
-`tickets/tests_mover.rs` (every caller), `desk/tests_auto.rs` (the rules), `desk/tests_queue.rs` (file, pump, restart, limits, goes),
+- **The plan step is not in an OS sandbox.** It runs `claude --permission-mode plan` in the project's folder. A hostile ticket the owner himself
+  moves to `todo` can steer what that run READS and what goes to the model BEFORE any Go: files of the project, and whatever else the owner's
+  account can read. KAgent's own folders are denied to its Read and Edit tools only. The fences and the outside mark make this harder; they
+  are no wall. Read a ticket before you move it.
+- A change of the clock to another day starts a new count of `desk.plansPerDay`.
+- A model can raise a ticket's priority with the `tickets` tool, and with it the ticket's place in the queue; it cannot put one in.
+- **A ready ticket a model makes is still planned at once** (5.1, the owner's decision). That path does not go through the queue: neither its
+  pause (the kill switch included), nor the hold of a known limit, nor one at a time. What holds it are `desk.autoPlan` and `desk.plansPerDay`.
+
+### 12.10 Tests
+
+`tickets/tests_callers.rs` (the table of every caller), `tickets/tests_mover.rs` (who may name a mover, text from outside), `desk/tests_auto.rs`
+(the rules), `desk/tests_queue.rs` (file, pump, restart, limits, goes), `desk/tests_hold.rs` (an old or missing file, a pause that is not on disk, holds),
 `settings_tool/tests` (`desk.auto`), `agent_api/tests_walk.rs` (the routes). The real Claude Code is never started. Files:
 `crates/kagentd/src/tickets/mover.rs`, `crates/kagentd/src/tickets/desk/{auto, queue, pump, limit}.rs`.
