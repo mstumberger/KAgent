@@ -2058,6 +2058,9 @@ can write too:
 
 A protected path (section 31) is refused even when `may_change` covers it.
 
+When a `PreToolUse` hook replaces the input of a call (`hooks.md` section 1), the new path or command is checked again, against the
+protected paths and the write-set, before anything runs.
+
 **Prompts**: the planner of such a definition is asked for `may_change` and `actions` with the example; the implementer's brief lists its
 write-set and actions as constraints and says that anything outside them goes in its answer as a proposal ("Proposals: ..."), not done.
 

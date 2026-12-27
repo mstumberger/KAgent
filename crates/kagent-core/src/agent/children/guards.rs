@@ -5,7 +5,8 @@ use super::super::Agent;
 use super::write_guard;
 
 impl Agent {
-    /// Limit the writes of a workflow worker to its task's write-set and actions (workflows.md section 25.6); `None` lifts it.
+    /// Limit the writes of a workflow worker: the protected paths of its run (workflows.md section 31), its task's write-set and actions
+    /// (section 25.6). `None` lifts it (no caller of the engine does).
     pub fn set_write_guard(&self, session_id: &str, guard: Option<write_guard::WriteGuard>) {
         let mut restriction = self.restriction(session_id).unwrap_or_default();
         restriction.write_guard = guard;
@@ -36,13 +37,13 @@ impl Agent {
         None
     }
 
-    /// Why the write-set of `session_id` refuses this call (the engine is told), or `None`.
+    /// Why a protected path or the write-set of `session_id` refuses this call (the engine is told), or `None`.
     pub(crate) fn write_refusal(&self, session_id: &str, tool: &str, input: &serde_json::Value, read_only: bool) -> Option<String> {
         let guard = self.restriction(session_id)?.write_guard?;
-        let (path, why) = guard.refusal(tool, input, read_only)?;
+        let refused = guard.refusal(tool, input, read_only)?;
         if let Some(report) = &guard.report {
-            report(tool, &path, &why);
+            report(&refused);
         }
-        Some(why)
+        Some(refused.why)
     }
 }

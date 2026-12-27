@@ -241,6 +241,10 @@ impl Agent {
         if let Some(reason) = self.child_refusal(session_id, &call.name, assessment) {
             return Err(HookRefusal::Denied(reason));
         }
+        // The path a hook put in is checked like the one the worker gave (workflows.md sections 25.6 and 31).
+        if let Some(reason) = self.write_refusal(session_id, &call.name, &call.input, assessment.read_only) {
+            return Err(HookRefusal::Denied(reason));
+        }
         if let Some(why) = self.root_refusal(session_id, call, assessment, origin).await {
             return Err(HookRefusal::Denied(why.strip_prefix("not executed: ").unwrap_or(&why).to_string()));
         }

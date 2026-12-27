@@ -35,8 +35,12 @@ impl Action {
 #[serde(rename_all = "camelCase")]
 pub struct WriteRefusal {
     pub at: chrono::DateTime<chrono::Utc>,
-    /// `tool` (a file tool or the shell refused the call) or `diff` (the round's changes, before it was accepted).
+    /// `tool` (a file tool or the shell refused the call) or `diff` (the round's changes, before it was accepted); for a protected path
+    /// (section 31) `protect` and `protect_diff`.
     pub how: String,
+    /// The task's round it was refused in; 0 in a run of before it was recorded.
+    #[serde(default)]
+    pub round: u32,
     #[serde(default)]
     pub tool: String,
     #[serde(default)]
@@ -69,7 +73,7 @@ pub fn parse_actions(words: &[String]) -> Result<Vec<Action>, String> {
     Ok(out)
 }
 
-fn has_glob(component: &str) -> bool {
+pub(super) fn has_glob(component: &str) -> bool {
     component.contains('*') || component.contains('?')
 }
 
@@ -101,7 +105,7 @@ pub fn pattern_problem(p: &str) -> Option<String> {
     None
 }
 
-fn components(p: &str) -> Vec<&str> {
+pub(super) fn components(p: &str) -> Vec<&str> {
     p.trim().trim_end_matches('/').split('/').filter(|c| !c.is_empty()).collect()
 }
 
@@ -115,7 +119,7 @@ fn component_match(pattern: &[char], name: &[char]) -> bool {
     }
 }
 
-fn comp_eq(pattern: &str, name: &str) -> bool {
+pub(super) fn comp_eq(pattern: &str, name: &str) -> bool {
     let (p, n): (Vec<char>, Vec<char>) = (pattern.chars().collect(), name.chars().collect());
     component_match(&p, &n)
 }
@@ -131,7 +135,8 @@ fn match_parts(pattern: &[&str], path: &[&str]) -> bool {
 
 /// Whether `rel` (relative to the task's folder, `/` between components, resolved) is covered by `pattern`. Case-sensitive.
 pub fn matches(pattern: &str, rel: &str) -> bool {
-    let path = components(rel);
+    // The path is a real name: a blank at its ends is part of it.
+    let path: Vec<&str> = rel.split('/').filter(|c| !c.is_empty()).collect();
     !path.is_empty() && match_parts(&components(pattern), &path)
 }
 

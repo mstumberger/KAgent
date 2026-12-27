@@ -2,6 +2,10 @@
 //! worker may change what they cover. The engine's side is `protect_run.rs`, the snapshot `protect_walk.rs`, the tool level
 //! `agent::children::write_guard`. There is a way to add a protection and none to take one away.
 
+use std::ffi::OsString;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -77,9 +81,157 @@ pub fn step_problem(step: &Step) -> Option<String> {
     list_problem(&step.protect)
 }
 
+/// Reads a run's protected patterns when they are needed (the engine's copy, so an added one counts at once). `None`: the run or the
+/// engine is gone, and the reader refuses.
+pub type Source = Arc<dyn Fn() -> Option<Vec<String>> + Send + Sync>;
+
+/// The sentence of a file tool that refuses `path` (section 31.2).
+pub fn tool_refusal(path: &str) -> String {
+    format!("{path} is protected by the owner for this run and no worker may change it. Do not try another way. If the task cannot be done without it, stop and end your answer with a line `Blocked: {path} is protected` and say what you would have changed.")
+}
+
+/// Every name the kernel looks at to reach `path` (absolute), symlinks followed one at a time, the last one where a write would land.
+/// `None`: it cannot be resolved (more than 40 links, a folder that cannot be read).
+fn trail(path: &Path) -> Option<Vec<PathBuf>> {
+    let parts = |p: &Path| p.components().rev().map(|c| c.as_os_str().to_os_string()).collect::<Vec<OsString>>();
+    let mut todo = parts(path);
+    let (mut out, mut seen, mut hops) = (PathBuf::new(), Vec::new(), 0);
+    while let Some(part) = todo.pop() {
+        match Path::new(&part).components().next() {
+            Some(Component::ParentDir) => {
+                out.pop();
+                continue;
+            }
+            Some(Component::CurDir) | None => continue,
+            _ => {}
+        }
+        let next = out.join(&part);
+        match std::fs::symlink_metadata(&next) {
+            Ok(m) if m.file_type().is_symlink() => {
+                hops += 1;
+                if hops > 40 {
+                    return None;
+                }
+                let target = std::fs::read_link(&next).ok()?;
+                seen.push(next);
+                if target.is_absolute() {
+                    out = PathBuf::new();
+                }
+                todo.extend(parts(&target));
+                continue;
+            }
+            Ok(_) => {}
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => {}
+            Err(_) => return None,
+        }
+        out = next;
+    }
+    seen.push(out);
+    Some(seen)
+}
+
+/// `path` without `.` and `..`, the disk not asked.
+fn lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// The protected path a tool's `typed` path is, passes through or leads to, or `None`: nothing protected is touched. A path that cannot
+/// be resolved is protected (section 31.2).
+pub fn covers(root: &Path, patterns: &[String], typed: &str, home: &Path) -> Option<String> {
+    if patterns.is_empty() {
+        return None;
+    }
+    let unread = || Some(typed.trim().to_string());
+    let Some(real_root) = trail(&lexical(root)).and_then(|t| t.last().cloned()) else { return unread() };
+    let bases = [lexical(root), real_root.clone()];
+    let rel = |p: &Path| bases.iter().find_map(|b| p.strip_prefix(b).ok()).map(|r| r.to_string_lossy().to_string()).filter(|r| !r.is_empty());
+    // A protected path that itself leads through symlinks: where it leads to is protected too.
+    let mut all = patterns.to_vec();
+    for p in patterns {
+        let parts = writeset::components(p);
+        let plain = parts.iter().take_while(|c| !writeset::has_glob(c)).count();
+        let Some(end) = trail(&real_root.join(parts[..plain].join("/"))).and_then(|t| t.last().cloned()) else { continue };
+        if let Some(there) = rel(&end) {
+            all.push([vec![there.as_str()], parts[plain..].to_vec()].concat().join("/"));
+        }
+    }
+    for t in [typed, typed.trim()] {
+        let given = match t.strip_prefix("~/") {
+            Some(rest) => home.join(rest),
+            None if t == "~" => home.to_path_buf(),
+            None => root.join(t),
+        };
+        // `..` taken out before the links are followed, as the tools do it, and after, as the kernel does it.
+        for path in [lexical(&given), given] {
+            let Some(names) = trail(&path) else { return unread() };
+            let hit = std::iter::once(&path).chain(&names).filter_map(|p| rel(p)).find(|r| writeset::matches_any(&all, r));
+            if hit.is_some() {
+                return hit;
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::symlink;
+
+    /// A folder with a protected script, a folder beside it, and links between them.
+    fn folder() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap().join("p");
+        for d in ["scripts", "src", "real"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        std::fs::write(root.join("scripts/gate.sh"), "gate").unwrap();
+        std::fs::write(root.join("src/a.rs"), "a").unwrap();
+        (dir, root)
+    }
+
+    #[test]
+    fn a_path_is_protected_by_its_name_its_links_and_its_target() {
+        let (dir, root) = folder();
+        let home = dir.path().join("home");
+        let list = ["scripts/gate.sh".to_string(), "keep/**".into(), "via/x.txt".into()];
+        symlink("../scripts/gate.sh", root.join("src/into")).unwrap();
+        symlink(root.join("scripts"), root.join("src/dir")).unwrap();
+        std::fs::create_dir(root.join("keep")).unwrap();
+        symlink("../src/a.rs", root.join("keep/out")).unwrap();
+        symlink("nowhere", root.join("keep/dangling")).unwrap();
+        symlink("real", root.join("via")).unwrap();
+        let hit = |p: &str| covers(&root, &list, p, &home);
+        for p in ["scripts/gate.sh", "./scripts//gate.sh", "src/../scripts/gate.sh", "src/dir/../scripts/gate.sh", " scripts/gate.sh ", "src/into", "src/dir/gate.sh", "keep/new", "keep/out", "keep/dangling", "via/x.txt", "real/x.txt"] {
+            assert!(hit(p).is_some(), "{p}");
+        }
+        assert!(hit(&root.join("scripts/gate.sh").to_string_lossy()).is_some(), "absolute");
+        for p in ["src/a.rs", "scripts/other.sh", "scripts/Gate.sh", "real/y.txt", "keeper", "/etc/hosts", "~/scripts/gate.sh"] {
+            assert_eq!(hit(p), None, "{p}");
+        }
+        assert_eq!(covers(&root, &["~x".to_string()], "src/a.rs", &home), None);
+        assert_eq!(covers(&root, &[], "scripts/gate.sh", &home), None, "nothing is protected without a pattern");
+    }
+
+    #[test]
+    fn a_path_that_cannot_be_resolved_is_protected() {
+        let (dir, root) = folder();
+        symlink("b", root.join("a")).unwrap();
+        symlink("a", root.join("b")).unwrap();
+        let list = ["scripts/gate.sh".to_string()];
+        assert_eq!(covers(&root, &list, "a", dir.path()).as_deref(), Some("a"));
+        assert!(tool_refusal("x").contains("`Blocked: x is protected`"));
+    }
 
     #[test]
     fn a_pattern_is_added_once_and_keeps_where_it_came_from() {

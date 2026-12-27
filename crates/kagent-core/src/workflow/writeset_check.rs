@@ -14,7 +14,7 @@ use super::engine::Engine;
 use super::gitrun::Git;
 use super::model::{PlanDoc, Run, Task, TaskState};
 use super::writeset::{self, Action, WriteRefusal, MAX_REFUSALS};
-use crate::agent::children::write_guard::WriteGuard;
+use crate::agent::children::write_guard::{Refused, WriteGuard};
 
 /// At most this many paths of a shared folder are kept in a baseline.
 pub const MAX_BASELINE: usize = 2000;
@@ -194,32 +194,35 @@ impl Engine {
         task.worktree.as_ref().map_or_else(|| run.project.clone(), |w| w.path.clone())
     }
 
-    /// Limit an implementer's writes to its task's write-set (nothing for a task without one, or another role).
+    /// Limit an implementer's writes: never a protected path of the run (section 31), and only its task's write-set when it has one.
     pub(super) fn guard_worker(self: &Arc<Self>, run_id: &str, task_id: &str, role: Role, session: &str) {
         if role != Role::Implementer {
             return;
         }
         let Some(run) = self.get(run_id) else { return };
         let Some(task) = run.task(task_id) else { return };
-        let Some((patterns, actions)) = task.write_set() else { return };
+        let (patterns, actions) = task.write_set().map_or((None, Vec::new()), |(p, a)| (Some(p.to_vec()), a));
         let me: Weak<Engine> = Arc::downgrade(self);
         let (r, t) = (run_id.to_string(), task_id.to_string());
-        let report: crate::agent::children::write_guard::Report = Arc::new(move |tool: &str, path: &str, why: &str| {
+        let report: crate::agent::children::write_guard::Report = Arc::new(move |no: &Refused| {
             if let Some(engine) = me.upgrade() {
-                engine.record_refusal(&r, &t, "tool", tool, path, why);
+                engine.record_refusal(&r, &t, no.how, &no.tool, &no.path, &no.why);
             }
         });
-        let guard = WriteGuard { root: Self::task_folder(&run, task).into(), patterns: patterns.to_vec(), actions, home: crate::tools::xdg::home(), report: Some(report) };
+        let guard = WriteGuard { root: Self::task_folder(&run, task).into(), patterns, actions, protected: self.protected_of(run_id), home: crate::tools::xdg::home(), report: Some(report) };
         self.agent.set_write_guard(session, Some(guard));
     }
 
-    /// Record a refused write on the task (at most `MAX_REFUSALS`).
+    /// Record a refused write on the task: at most `MAX_REFUSALS`, and as many of each kind about a protected path, so that no other
+    /// refusals crowd those out (a second violation is known by the first one's record).
     pub(super) fn record_refusal(&self, run: &str, task: &str, how: &str, tool: &str, path: &str, why: &str) {
         let at = self.now();
         let _ = self.modify(run, |r| {
             if let Some(t) = r.task_mut(task) {
-                if t.write_refusals.len() < MAX_REFUSALS {
-                    t.write_refusals.push(WriteRefusal { at, how: how.into(), tool: tool.into(), path: path.into(), why: crate::agent::children::cut(why, 300).to_string() });
+                let kind = |h: &str| if h.starts_with("protect") { h.to_string() } else { String::new() };
+                if t.write_refusals.iter().filter(|w| kind(&w.how) == kind(how)).count() < MAX_REFUSALS {
+                    let round = t.round;
+                    t.write_refusals.push(WriteRefusal { at, round, how: how.into(), tool: tool.into(), path: path.into(), why: crate::agent::children::cut(why, 300).to_string() });
                 }
             }
         });
