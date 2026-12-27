@@ -5,15 +5,17 @@ The mock and the page driver are picker_web_lib.py (run it with KAGENT_TEST_STUB
 suite adds the routes of the daemon's audio. Checks: with `voice.audio` = `daemon` the page never asks for the microphone (a spy on
 getUserMedia), Listen posts /api/voice/start once and shows what the daemon says (status, transcript, timing, the echo note) from
 `voiceFrame` events, Stop posts /api/voice/stop, a session of the tray with the window open shows too; with `page` nothing changes (the
-microphone is opened, nothing is posted); the card "Audio" of Settings -> Voice saves its four keys and lists the devices. Screenshots go
+microphone is opened, nothing is posted); the card "Audio" of Settings -> Voice saves its four keys and lists the devices; the orb takes
+its colours from the skin in every state (orb_colour_web.py). Screenshots go
 to the temporary folder. Run from the repo root after a fresh `pnpm build` in web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
 import tempfile
 import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, FAKE_LIVE, calls, report
+from orb_colour_web import orb_colours
 
 SHOTS = tempfile.gettempdir() + "/kagent-voice-daemon-shots"
-STATE = {"running": False, "starts": 0}
+STATE = {"running": False, "starts": 0, "levels": None, "seq": 0}
 SENTENCE = "Echo cancellation is on."
 
 
@@ -38,7 +40,10 @@ def route(method, path, body):
     if path == "/api/voice/devices" and method == "GET":
         return 200, {"mics": [{"name": "alsa_input.usb-Mic.analog-stereo"}, {"name": "bluez_input.AA_BB.0"}], "speakers": [{"name": "alsa_output.pci.analog-stereo"}]}
     if path == "/api/voice/levels" and method == "GET":
-        return 200, {"seq": 0, "state": "idle", "detail": "", "bands": 16, "frames": []}
+        # STATE["levels"] is the fake microphone ("user") or answer ("assistant") the daemon hears.
+        STATE["seq"] += 1
+        frames = [{"seq": STATE["seq"], "who": STATE["levels"], "bands": [0.8] * 16}] if STATE["levels"] else []
+        return 200, {"seq": STATE["seq"], "state": "idle", "detail": "", "bands": 16, "frames": frames}
     return None
 
 
@@ -170,6 +175,7 @@ async def main():
         await page_mode(env, results)
         await card(env, results, 1200, 820)
         await card(env, results, 700, 500)
+        await orb_colours(env, results, STATE, set_voice, FAKE_LIVE + MIC_COUNT)
         results["no console errors"] = not env.page.errors
         if env.page.errors:
             print("ERRORS", env.page.errors[:5])
