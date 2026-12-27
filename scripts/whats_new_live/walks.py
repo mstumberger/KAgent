@@ -1,7 +1,7 @@
 """The walks of every area: each area file holds `WALKS`, {entry id: async walk(stack)}."""
 import importlib
 
-AREAS = ["voice", "chat"]
+AREAS = ["voice", "chat", "models"]
 
 
 def registry():
