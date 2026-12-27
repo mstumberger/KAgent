@@ -141,6 +141,7 @@ impl Engine {
             self_branch,
             pins: Some(pins),
             worker_sandbox: None, pushes: vec![], push_address,
+            desk: req.desk,
             created_at: now,
             updated_at: now,
         };

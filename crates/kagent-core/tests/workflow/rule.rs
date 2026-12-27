@@ -47,7 +47,7 @@ fn ruled(w: &Wf, refused: &[&str], coders: &[&str]) -> Arc<Rule> {
 }
 
 fn start_req(w: &Wf, workflow: &str, models: HashMap<String, String>) -> StartRequest {
-    StartRequest { workflow: workflow.into(), project: w.project.to_string_lossy().to_string(), goal: "two".into(), origin_session: None, ticket: None, models, schedule: None, attended: true }
+    StartRequest { workflow: workflow.into(), project: w.project.to_string_lossy().to_string(), goal: "two".into(), origin_session: None, ticket: None, models, schedule: None, attended: true, desk: false }
 }
 
 #[tokio::test]

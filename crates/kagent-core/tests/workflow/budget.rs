@@ -280,7 +280,7 @@ async fn an_unattended_run_sends_one_notice_and_waits() {
     w.model.script(TASK, vec![say("done")]);
     let run = w
         .engine
-        .start_run(StartRequest { workflow: "capped".into(), project: w.project.to_string_lossy().to_string(), goal: "build the thing".into(), origin_session: None, ticket: None, models: Default::default(), schedule: Some("t1".into()), attended: false })
+        .start_run(StartRequest { workflow: "capped".into(), project: w.project.to_string_lossy().to_string(), goal: "build the thing".into(), origin_session: None, ticket: None, models: Default::default(), schedule: Some("t1".into()), attended: false, desk: false })
         .await
         .unwrap();
     w.until_state(&run.id, RunState::Parked).await;

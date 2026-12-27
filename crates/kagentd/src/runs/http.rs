@@ -78,7 +78,7 @@ pub struct StartBody {
 pub async fn start(engine: &Arc<Engine>, body: &Value, attended: bool) -> Result<Run, HttpError> {
     let b: StartBody = serde_json::from_value(body.clone()).map_err(|e| shape("a run is {workflow, project, goal, ticket?, models?, session?}", e))?;
     let project = crate::project_api::check(&b.project).await?.to_string_lossy().to_string();
-    Ok(engine.start_run(StartRequest { workflow: b.workflow, project, goal: b.goal, origin_session: b.session, ticket: b.ticket, models: b.models, schedule: None, attended }).await?)
+    Ok(engine.start_run(StartRequest { workflow: b.workflow, project, goal: b.goal, origin_session: b.session, ticket: b.ticket, models: b.models, schedule: None, attended, desk: false }).await?)
 }
 
 #[derive(Debug, Deserialize)]
