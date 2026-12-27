@@ -30,7 +30,7 @@ pub(super) fn asks_every_time(call: &crate::tool::CallAssessment) -> Option<Stri
     }
     let mut reason = call.ask_reason.clone().unwrap_or_else(|| "this coder run asks every time: a resume of a conversation KAgent did not start or cannot place, or a run in your own checkout".into());
     if call.destructive {
-        reason.push_str("; also potentially destructive");
+        reason.push_str(&format!("; also: {}", call.danger.as_deref().unwrap_or("it can lose data or unsaved work")));
     }
     Some(reason)
 }
@@ -236,7 +236,7 @@ pub fn confined(call: &ToolCall, project: &Path) -> bool {
         "shell" => {
             let command = call.input.get("command").and_then(|c| c.as_str()).unwrap_or_default();
             let cwd = call.input.get("cwd").and_then(|c| c.as_str());
-            if protect::credential_command(command, cwd) || protect::protected_command(command, cwd) || protect::own_api(command) {
+            if protect::refusal(command, cwd).is_some() || protect::journal_command(command) || protect::protected_command(command, cwd) {
                 return false;
             }
             command_inside(command, cwd, project)

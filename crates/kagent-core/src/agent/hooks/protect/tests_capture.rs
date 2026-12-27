@@ -1,5 +1,5 @@
 //! A browser capture that waits for the owner's review is refused to reads like a credential (memory.md section 11.1): the file tools,
-//! the rows of a search and a shell command that names it, its folder or a wildcard over it. An imported file stays readable (decision
+//! the rows of a search and a shell command that names it, its folder or a wildcard over it (`tests/refused_credentials.rs`). An imported file stays readable (decision
 //! F6: its original is on disk anyway), and an accepted capture is read as any memory. Fabricated files in a temporary folder only.
 
 use std::sync::Arc;
@@ -25,10 +25,6 @@ fn folder() -> (tempfile::TempDir, PathBuf) {
     (dir, memory)
 }
 
-fn rules(memory: &Path) -> Protected {
-    Protected { files: vec![], folders: vec![], credentials: vec![], data: memory.join("../data"), memory: memory.to_path_buf() }
-}
-
 #[test]
 fn only_a_waiting_capture_is_refused() {
     let (_dir, memory) = folder();
@@ -45,22 +41,6 @@ fn only_a_waiting_capture_is_refused() {
     // Accepted: an ordinary memory.
     std::fs::write(&capture, memory_file("capture", true)).unwrap();
     assert!(!waiting_capture_in(&memory, &capture));
-}
-
-#[test]
-fn a_shell_command_that_names_a_waiting_capture_its_folder_or_a_wildcard_over_it_asks() {
-    let (_dir, memory) = folder();
-    let p = rules(&memory);
-    let base = Path::new("/");
-    let file = memory.join("reference/web-page-0a1b2c.md").display().to_string();
-    for word in [file.clone(), memory.join("reference").display().to_string(), memory.display().to_string(), format!("{}/reference/web-*", memory.display())] {
-        assert!(credential_hits(&word, base, &p), "{word}");
-    }
-    assert!(!credential_hits(&memory.join("reference/printer.md").display().to_string(), base, &p));
-    assert!(!credential_hits("/etc/hostname", base, &p));
-    // After accept nothing there waits.
-    std::fs::write(&file, memory_file("capture", true)).unwrap();
-    assert!(!credential_hits(&file, base, &p) && !credential_hits(&memory.display().to_string(), base, &p));
 }
 
 #[tokio::test]

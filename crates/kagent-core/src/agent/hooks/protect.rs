@@ -4,9 +4,76 @@
 //! without a card. The agent never reads the API token nor a secret file: with the token
 //! it could call the daemon's own API. Both go through the engine's `destructive` gate:
 //! it asks in every mode (`full` control lets `always_ask` through, the finding of S27)
-//! and is never remembered.
+//! and is never remembered. A command that reads a credential or calls KAgent's own API is refused (`boundary`, `own_api`).
 
 use std::path::{Component, Path, PathBuf};
+
+pub mod boundary;
+mod change;
+pub mod own_api;
+
+pub use change::{change_reason, journal_command, protected_change, protected_command};
+pub use own_api::own_port;
+
+/// Why a command line is refused in every permission mode, with no card (token-guard.md section 2): it reads a credential or calls
+/// KAgent's own API. `None`: it does neither, as far as reading it tells.
+pub fn refusal(command: &str, cwd: Option<&str>) -> Option<String> {
+    boundary::credential_refusal(command, cwd).or_else(|| own_api::refusal(command))
+}
+
+tokio::task_local! {
+    /// The project folder of the conversation a call belongs to, set around the call (`Agent::execute_call_from`).
+    pub static WORK_FOLDER: Option<String>;
+}
+
+/// Where a command without a `cwd` runs (tools.md section 5): the conversation's project folder, else the owner's home. Never the
+/// folder the daemon was started in: that is the installed release, one of the protected folders.
+pub fn default_folder() -> PathBuf {
+    WORK_FOLDER
+        .try_with(|p| p.clone())
+        .ok()
+        .flatten()
+        .filter(|p| !p.trim().is_empty())
+        .or_else(crate::model::current_project)
+        .map(PathBuf::from)
+        .unwrap_or_else(home)
+}
+
+/// The folder a command with this `cwd` runs in; a relative one starts in the default folder.
+pub fn command_folder(cwd: Option<&str>) -> PathBuf {
+    match cwd.filter(|c| !c.trim().is_empty()) {
+        Some(c) => resolve(c, &default_folder()),
+        None => default_folder(),
+    }
+}
+
+/// One credential file, and what it is in words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Credential {
+    pub path: PathBuf,
+    pub what: &'static str,
+}
+
+impl Credential {
+    fn capture(path: &Path) -> Self {
+        Self { path: path.to_path_buf(), what: "a page captured from the browser that waits for the owner's review" }
+    }
+
+    /// The sentence for the model and the owner (token-guard.md section 2).
+    fn refusal(&self) -> String {
+        let why = if self.what == "KAgent's own access token" { "; with it a command could approve its own requests" } else { "; the agent never sees it, in any permission mode" };
+        format!("refused: this reads {} ({}){why}. {}.", self.what, tilde(&self.path), boundary::INSTEAD)
+    }
+}
+
+/// A path as the owner writes it: under the home folder with `~`.
+pub fn tilde(p: &Path) -> String {
+    match p.strip_prefix(home()) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => p.display().to_string(),
+    }
+}
 
 /// The files a call may not change without a card, the folder of the profiles, and the
 /// files that hold a credential.
@@ -56,11 +123,59 @@ fn protected() -> Protected {
     Protected {
         files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), data.join("scorecard.jsonl"), data.join("net.sqlite"), data.join("net.sqlite-wal"), data.join("net.sqlite-shm"), config.join("mcp.json"), config.join("check-approvals.json"), config.join("skill-projects.json"), config.join("allow-list.json"), config.join("allow-list-rules-backup.json"), config.join("providers.json"), config.join("projects.json"), data.join("usage.sqlite"), data.join("usage.sqlite-wal"), data.join("usage.sqlite-shm")].map(|p| lexical(&p)).to_vec(),
         folders: [config.join("agents"), config.join("memory"), config.join("workflows"), config.join("coders"), data.join("runs"), data.join("sessions"), install_root()].map(|p| lexical(&p)).to_vec(),
-        credentials: [config.join("token"), config.join("router.secret"), config.join("telegram.secret"), config.join("search.secret"), config.join("calendar.json"), config.join("maps.secret"), config.join("mcp.secret"), config.join("mcp-oauth.secret"), config.join("jira.secret"), config.join("home-assistant.secret"), config.join("runs.secret"), config.join("agent-tokens.json"), config.join("projects.json"), data.join("tracker.sqlite"), data.join("tracker.sqlite-wal"), data.join("tracker.sqlite-shm"), codex_auth()].map(|p| lexical(&p)).to_vec(),
+        credentials: credentials().into_iter().map(|c| c.path).collect(),
         data: lexical(&data),
         // Where the folder really is (the canonical form of a path is among its `forms`); written form while it does not exist.
-        memory: std::fs::canonicalize(config.join("memory")).unwrap_or_else(|_| lexical(&config.join("memory"))),
+        memory: memory_folder(),
     }
+}
+
+/// Every credential file, the ONE list of all tools (token-guard.md section 1), each also where the links of its folder lead.
+pub fn credentials() -> Vec<Credential> {
+    let (config, data) = dirs();
+    let key = "a key or sign-in that KAgent keeps for another service";
+    let mut out: Vec<Credential> = [("token", "KAgent's own access token"), ("router.secret", "the router's password"), ("telegram.secret", "the Telegram bot's token"), ("jira.secret", "the Jira token"), ("home-assistant.secret", "the Home Assistant token"), ("runs.secret", "the key that signs KAgent's runs"), ("agent-tokens.json", "the list of agent tokens"), ("projects.json", "the owner's list of projects and their rules")]
+        .into_iter()
+        .chain(["search.secret", "calendar.json", "maps.secret", "mcp.secret", "mcp-oauth.secret", "market-data.secret", "hf.secret", "voice-local.secret", "voice-groq.secret", "voice-openai.secret", "voice-deepgram.secret", "voice-elevenlabs.secret"].map(|n| (n, key)))
+        .map(|(name, what)| Credential { path: config.join(name), what })
+        .collect();
+    // Any other secret file of a later feature, whatever its name.
+    for e in std::fs::read_dir(&config).into_iter().flatten().flatten() {
+        if e.path().extension().is_some_and(|x| x == "secret") && !out.iter().any(|c| c.path == e.path()) {
+            out.push(Credential { path: e.path(), what: key });
+        }
+    }
+    if holds_provider_key(&config.join("providers.json")) {
+        out.push(Credential { path: config.join("providers.json"), what: "the model providers' keys" });
+    }
+    out.extend(["tracker.sqlite", "tracker.sqlite-wal", "tracker.sqlite-shm"].map(|n| Credential { path: data.join(n), what: "the owner's time tracker records" }));
+    // The agent token of the `kagent` program (agent-integration.md section 4).
+    let agent = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home().join(".config")).join("kagent-agent/token");
+    out.push(Credential { path: agent, what: "the access token of the kagent program" });
+    out.push(Credential { path: codex_auth(), what: "the sign-in of the Codex coding tool" });
+    let mut all: Vec<Credential> = Vec::new();
+    for c in out {
+        let c = Credential { path: lexical(&c.path), ..c };
+        if let (Some(parent), Some(name)) = (c.path.parent().and_then(|p| std::fs::canonicalize(p).ok()), c.path.file_name()) {
+            if parent.join(name) != c.path {
+                all.push(Credential { path: parent.join(name), what: c.what });
+            }
+        }
+        all.push(c);
+    }
+    all
+}
+
+/// Whether a provider key stands in the file in plain (no keyring, `secrets.rs`): the file is a credential then.
+fn holds_provider_key(path: &Path) -> bool {
+    fn key(v: &serde_json::Value) -> bool {
+        match v {
+            serde_json::Value::Object(m) => m.iter().any(|(k, v)| (k == "apiKey" && v.as_str().is_some_and(|s| !s.is_empty())) || key(v)),
+            serde_json::Value::Array(a) => a.iter().any(key),
+            _ => false,
+        }
+    }
+    std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).is_some_and(|v| key(&v))
 }
 
 /// The most of a memory file read to find its frontmatter.
@@ -103,10 +218,20 @@ fn waiting_captures(memory: &Path) -> Vec<PathBuf> {
 }
 
 /// Whether a path names a browser capture that waits for the owner's review: the file tools refuse it as they refuse a credential, and
-/// a shell command that names it asks (memory.md section 11.1).
+/// a shell command that names it is refused (memory.md section 11.1).
 pub fn is_waiting_capture(path: &str) -> bool {
     let memory = protected().memory;
     forms(path, Path::new(".")).iter().any(|p| waiting_capture_in(&memory, p))
+}
+
+/// Where the memory files really are.
+fn memory_folder() -> PathBuf {
+    let memory = dirs().0.join("memory");
+    std::fs::canonicalize(&memory).unwrap_or_else(|_| lexical(&memory))
+}
+
+fn is_waiting(path: &Path) -> bool {
+    waiting_capture_in(&memory_folder(), path)
 }
 
 impl Protected {
@@ -127,27 +252,14 @@ impl Protected {
         self.holds(path) || self.files.iter().any(|f| f.starts_with(path))
     }
 
-    /// A name with a wildcard (`settings*`, `kagent/*`) covers one of them.
-    fn wildcard_covers(&self, prefix: &Path) -> bool {
-        let prefix = prefix.to_string_lossy();
-        self.files.iter().chain(self.folders.iter()).any(|n| n.to_string_lossy().starts_with(prefix.as_ref()))
+    /// A name with a wildcard (`settings*`, `kagent/*`) covers one of them or a folder above one, or something in one of the folders.
+    fn wildcard_covers(&self, pattern: &Path) -> bool {
+        self.folders.iter().any(|d| pattern.starts_with(d)) || self.files.iter().chain(self.folders.iter()).any(|n| n.ancestors().any(|a| boundary::covers(pattern, a)))
     }
 
     /// `path` is one of the credential files, or a browser capture that waits for the owner's review.
     fn credential(&self, path: &Path) -> bool {
         self.credentials.iter().any(|f| path == f) || waiting_capture_in(&self.memory, path)
-    }
-
-    /// A folder in the memory folder (the folder itself too) that holds a waiting capture: `grep -r` or `cat` over it reads one.
-    fn holds_waiting(&self, path: &Path) -> bool {
-        path.starts_with(&self.memory) && path.is_dir() && waiting_captures(&self.memory).iter().any(|f| f.starts_with(path))
-    }
-
-    /// A name with a wildcard (`tok*`, `kagent/*`) covers one of the credentials, or a waiting capture.
-    fn credential_wildcard(&self, prefix: &Path) -> bool {
-        let prefix = prefix.to_string_lossy();
-        self.credentials.iter().any(|n| n.to_string_lossy().starts_with(prefix.as_ref()))
-            || (prefix.starts_with(self.memory.to_string_lossy().as_ref()) && waiting_captures(&self.memory).iter().any(|f| f.to_string_lossy().starts_with(prefix.as_ref())))
     }
 }
 
@@ -201,28 +313,10 @@ pub(crate) fn forms(text: &str, base: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Where a relative path of a shell command starts: the call's `cwd`, else this process's.
+/// Where a relative path of a shell command starts (`command_folder`).
 /// Shared with the confinement check of full control (`permission/full.rs`).
 pub(crate) fn base(cwd: Option<&str>) -> PathBuf {
-    cwd.map(|c| resolve(c, Path::new("."))).or_else(|| std::env::current_dir().ok()).unwrap_or_else(|| PathBuf::from("."))
-}
-
-/// Whether a name a command writes names one of the protected files, a folder of them,
-/// or (with a wildcard) something that covers one.
-fn hits(text: &str, base: &Path, protected: &Protected) -> bool {
-    if let Some(i) = text.find(['*', '?']) {
-        return protected.wildcard_covers(&resolve(&text[..i], base));
-    }
-    forms(text, base).iter().any(|p| protected.holds_or_above(p))
-}
-
-/// Whether a name a command reads is one of the credential files, or (with a wildcard)
-/// something that covers one.
-fn credential_hits(text: &str, base: &Path, protected: &Protected) -> bool {
-    if let Some(i) = text.find(['*', '?']) {
-        return protected.credential_wildcard(&resolve(&text[..i], base));
-    }
-    forms(text, base).iter().any(|p| protected.credential(p) || protected.holds_waiting(p))
+    command_folder(cwd)
 }
 
 /// Whether a file the file tools may write is KAgent's own configuration: `settings.json`
@@ -233,58 +327,16 @@ pub fn is_protected(path: &str) -> bool {
     forms(path, Path::new(".")).iter().any(|p| protected.holds(p))
 }
 
+/// A path of a file tool in full, for a card.
+pub fn resolved(path: &str) -> PathBuf {
+    resolve(path, Path::new("."))
+}
+
 /// Whether a path names one of KAgent's credential files: the API token, or the secret
 /// file of a feature (token-guard.md). The file tools refuse them, in every mode.
 pub fn is_credential(path: &str) -> bool {
     let protected = protected();
     forms(path, Path::new(".")).iter().any(|p| protected.credential(p))
-}
-
-/// Whether a shell command line changes one of those files (hooks.md section 5): a part
-/// of it redirects into such a file (`>`, `>>`), edits it in place (`tee`, `sed -i`),
-/// removes it or links to it (`rm`, `ln`), moves it or something into its place (`mv`),
-/// or copies into it (`cp`). A `cd` in the line is followed, from `cwd`.
-pub fn protected_command(command: &str, cwd: Option<&str>) -> bool {
-    let protected = protected();
-    let mut base = base(cwd);
-    for part in command.split([';', '|', '&', '\n']) {
-        if part_changes(part, &base, &protected) {
-            return true;
-        }
-        if let Some(dir) = cd_target(part) {
-            base = resolve(dir, &base);
-        }
-    }
-    false
-}
-
-/// Whether a shell command line reads one of KAgent's credential files in any written form
-/// (token-guard.md): as an argument, inside `$(...)` or backticks, after a `cd` of the
-/// line, through a wildcard, or in the journal of the daemon, whose start line may hold
-/// the token.
-pub fn credential_command(command: &str, cwd: Option<&str>) -> bool {
-    let protected = protected();
-    let mut base = base(cwd);
-    for part in command.split([';', '|', '&', '\n']) {
-        if program_of(part) == "journalctl" && part.contains("kagent") {
-            return true;
-        }
-        for word in part.split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '{' | '}' | '"' | '\'' | '`')) {
-            if !word.is_empty() && credential_hits(word, &base, &protected) {
-                return true;
-            }
-        }
-        if let Some(dir) = cd_target(part) {
-            base = resolve(dir, &base);
-        }
-    }
-    false
-}
-
-/// Whether a shell command goes to KAgent's own API, whose port is fixed: with the token
-/// it could change the settings and the hooks, or answer an approval card (token-guard.md).
-pub fn own_api(command: &str) -> bool {
-    command.contains("7878")
 }
 
 /// The programs that wrap the one that changes a file.
@@ -304,48 +356,6 @@ pub(crate) fn program_of(part: &str) -> &str {
         i += 1;
     }
     tokens.get(i).and_then(|t| t.rsplit('/').next()).unwrap_or("")
-}
-
-/// One command of a line (between `;`, `|`, `&&` and a new line): does it change a protected file?
-fn part_changes(part: &str, base: &Path, protected: &Protected) -> bool {
-    let part = part.trim_start_matches(['(', '{', '!', ' ']);
-    let tokens: Vec<&str> = part.split_whitespace().flat_map(|w| split_redirects(w)).collect();
-    // The program: past variables set for the call, options of a wrapper, and the wrappers.
-    let mut i = 0;
-    while let Some(t) = tokens.get(i) {
-        let assignment = t.contains('=') && !t.starts_with('-') && !t.contains('/');
-        if !(assignment || t.starts_with('-') || WRAPPERS.contains(t)) {
-            break;
-        }
-        i += 1;
-    }
-    let program = tokens.get(i).and_then(|t| t.rsplit('/').next()).unwrap_or("");
-    let args = &tokens[(i + 1).min(tokens.len())..];
-    let any = |names: &[&str]| names.contains(&program);
-    // A redirect: the file it writes to.
-    if tokens.windows(2).any(|w| matches!(w[0], ">" | ">>") && hits(w[1], base, protected)) {
-        return true;
-    }
-    let operands = || args.iter().copied().filter(|a| !a.starts_with('-'));
-    let files = || operands().any(|a| hits(a, base, protected));
-    let inplace = args.iter().any(|a| *a == "-i" || a.starts_with("--in-place") || (a.starts_with('-') && a.contains('i')));
-    if any(&["rm", "rmdir", "tee", "ln", "truncate", "shred", "sqlite3"]) {
-        // sqlite3 opens a database to change it as much as to read it (the network guard's registry in `net.sqlite`).
-        files()
-    } else if program == "sed" {
-        inplace && files()
-    } else if any(&["mv", "cp"]) {
-        // What it moves or copies into: the last operand, or `-t` / `--target-directory`.
-        let target = args
-            .iter()
-            .position(|a| *a == "-t" || *a == "--target-directory")
-            .and_then(|j| args.get(j + 1))
-            .copied()
-            .or_else(|| args.iter().find_map(|a| a.strip_prefix("--target-directory=")));
-        target.is_some_and(|t| hits(t, base, protected)) || operands().next_back().is_some_and(|a| hits(a, base, protected)) || (program == "mv" && files())
-    } else {
-        false
-    }
 }
 
 /// `a>b` and `2>>c` are three words to the shell: the pieces up to a redirect. Shared
@@ -380,6 +390,15 @@ pub(crate) fn cd_target(part: &str) -> Option<&str> {
     }
     let rest = rest.trim();
     (!rest.is_empty() && !rest.starts_with('-')).then_some(rest)
+}
+
+/// The folder a parsed `cd` or `pushd` goes to.
+fn cd_target_word(c: &crate::safety::shape::Cmd) -> Option<String> {
+    if !matches!(c.name.as_str(), "cd" | "pushd") {
+        return None;
+    }
+    let to = c.args.iter().map(|w| w.text.as_str()).find(|t| !t.starts_with('-'));
+    Some(to.unwrap_or("~").to_string())
 }
 
 #[cfg(test)]

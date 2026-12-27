@@ -30,9 +30,9 @@ pub fn asks_every_time(command: &str, cwd: Option<&str>, project: Option<&str>) 
         .or_else(|| crate::safety::talk::mic_reason(command))
 }
 
-/// The shell's working folder for a call: its `cwd`, or the daemon's own folder, where a call without one runs.
+/// The shell's working folder for a call: its `cwd`, or the conversation's folder, where a call without one runs (tools.md section 5).
 pub fn shell_cwd(cwd: Option<&str>) -> Option<String> {
-    cwd.map(str::to_string).or_else(|| std::env::current_dir().ok().map(|d| d.display().to_string()))
+    Some(crate::agent::hooks::protect::command_folder(cwd).display().to_string())
 }
 
 /// Mark `a` as asked in every mode with `why`: a card before any allow-list entry, rule or override, never read-only.

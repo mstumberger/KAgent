@@ -12,14 +12,9 @@ pub struct Paths {
 }
 
 /// The port of the API: 7878, or `KAGENT_PORT` for an instance under `KAGENT_HOME` (the footprint test starts one on a
-/// spare port). Without `KAGENT_HOME` the variable is ignored: the owner's daemon always answers on 7878.
+/// spare port). The rule is the token guard's too, which refuses commands that call it (token-guard.md section 2).
 pub fn port() -> u16 {
-    if std::env::var_os("KAGENT_HOME").is_some() {
-        if let Some(p) = std::env::var("KAGENT_PORT").ok().and_then(|p| p.parse::<u16>().ok()).filter(|p| *p >= 1024) {
-            return p;
-        }
-    }
-    7878
+    kagent_core::agent::hooks::protect::own_port()
 }
 
 impl Paths {

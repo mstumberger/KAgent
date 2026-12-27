@@ -165,6 +165,10 @@ impl PermissionEngine {
     /// match turns an "ask" into "allow" after the deny override, read-only mode, plan mode, destructive and an outside
     /// agent, and never for a privileged, root or always-ask call, nor from Telegram or an outside agent.
     pub fn evaluate_listed(&self, session_id: &str, tool: &str, call: &CallAssessment, origin: Origin, listed: Option<&str>) -> Decision {
+        // Before everything else: what is refused in every mode (token-guard.md section 2).
+        if let Some(reason) = &call.refuse {
+            return Decision::Deny { reason: reason.clone() };
+        }
         let ovr = self.overrides.read().unwrap().get(tool).copied();
         if ovr == Some(ToolOverride::Deny) {
             return Decision::Deny { reason: format!("'{tool}' is set to deny in tool overrides") };
@@ -195,9 +199,7 @@ impl PermissionEngine {
         }
         // Destructive: asks in every mode (full control too), before overrides and rules.
         if call.destructive {
-            // A root shell command says so on its card: "runs as ROOT and looks destructive: <reason>".
-            let reason = call.ask_reason.clone().filter(|_| call.root_action).unwrap_or_else(|| "potentially destructive: needs your explicit confirmation".into());
-            return Decision::Ask { reason };
+            return Decision::Ask { reason: destructive_reason(call) };
         }
         // An outside agent's call asks in every mode: before `full`, before an override `allow` and before any
         // remembered rule (a rule of the owner's was made for the owner's own chat).
@@ -257,6 +259,15 @@ impl PermissionEngine {
             Decision::Allow { reason: "no approval needed".into() }
         }
     }
+}
+
+/// What the card of a destructive call says: the thing itself (`danger`), and "runs as root" before it for a command that does.
+fn destructive_reason(call: &CallAssessment) -> String {
+    if let Some(root) = call.ask_reason.clone().filter(|_| call.root_action) {
+        return root;
+    }
+    let danger = call.danger.clone().unwrap_or_else(|| format!("can lose data or unsaved work: {}", call.summary));
+    if call.privileged { format!("runs as root: {danger}") } else { danger }
 }
 
 mod origin;

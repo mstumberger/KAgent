@@ -68,7 +68,10 @@ fn every_class_is_refused_again_at_match_time() {
     assert!(match_command(&cat, "cat token", Some(&config.to_string_lossy())).is_err(), "a relative name in KAgent's config folder");
     let home = std::env::var("HOME").unwrap();
     assert!(match_command(&cat, &format!("cat {home}/.ssh/id_ed25519"), None).is_err());
-    assert!(match_command(&cat, "cat 7878", None).is_err(), "the port of KAgent's API");
+    // The port as an address on this machine; the digits alone are a file's name (token-guard.md section 2).
+    let curl = vec![hand("curl", "/usr/bin/curl", vec![lit("localhost:7878")], None)];
+    let why = match_command(&curl, "curl localhost:7878", None).map(|_| ()).unwrap_err();
+    assert!(why.contains("KAgent's API"), "{why}");
 }
 
 #[test]

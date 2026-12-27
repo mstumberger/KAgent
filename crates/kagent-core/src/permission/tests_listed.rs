@@ -26,6 +26,8 @@ fn shell(read_only: bool) -> CallAssessment {
         full_asks: false,
         owner_only: false,
         attended_only: false,
+        danger: None,
+        refuse: None,
         timeout_ms: None,
     }
 }
@@ -50,7 +52,7 @@ fn a_match_never_passes_a_refusal_or_a_stricter_rule() {
     assert!(matches!(listed(&ro, &shell(false), Origin::Chat), Decision::Deny { .. }));
     let e = PermissionEngine::new(PermissionMode::Ask, vec![]);
     // Destructive, privileged, root, always-ask.
-    let mut d = shell(false).destructive();
+    let mut d = shell(false).destructive("deletes files under /x");
     assert!(matches!(listed(&e, &d, Origin::Chat), Decision::Ask { .. }), "destructive");
     d = shell(false);
     d.privileged = true;

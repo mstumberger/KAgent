@@ -24,7 +24,7 @@ fn the_card_says_root_the_exact_command_and_destruction() {
     assert!(!t.assess(&json!({"command": "ls -la", "sudo": false})).root_action, "without the option it is no root action");
     let e = PermissionEngine::new(PermissionMode::Full, vec![]);
     let rm = t.assess(&json!({"command": "rm -rf /var/cache/old", "sudo": true}));
-    assert_eq!(e.evaluate("s", "shell", &rm), Decision::Ask { reason: "runs as ROOT and looks destructive: it deletes files".into() });
+    assert_eq!(e.evaluate("s", "shell", &rm), Decision::Ask { reason: "runs as root: deletes files under /var/cache/old".into() });
     assert_eq!(e.evaluate("s", "shell", &t.assess(&json!({"command": "id", "sudo": true}))), Decision::Ask { reason: "runs as ROOT: check the exact command".into() });
     assert!(sayable("apt-get install -y htop") && !sayable("echo $HOME") && !sayable("a; b") && !sayable("cat x > y") && !sayable("ls *"));
     // `sudo` in the text, failing: the model is told about the option and the typed tools.

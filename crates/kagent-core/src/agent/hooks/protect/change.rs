@@ -1,0 +1,81 @@
+//! Whether a command line changes one of KAgent's own files (hooks.md section 5): it asks in every mode, and its card names the file.
+
+use std::path::{Path, PathBuf};
+
+use super::boundary::patterns;
+use super::{base, cd_target_word, forms, protected, resolve, Protected};
+use crate::safety::shape::{line, Cmd, Redir};
+
+/// The protected file or folder a name of a command stands for, a folder above one, or (with a wildcard) something that covers one.
+fn hit(text: &str, bases: &[PathBuf], protected: &Protected) -> Option<PathBuf> {
+    bases.iter().find_map(|b| {
+        if text.contains(['*', '?', '[']) {
+            return patterns(text, b).into_iter().find(|p| protected.wildcard_covers(p));
+        }
+        forms(text, b).into_iter().find(|p| protected.holds_or_above(p))
+    })
+}
+
+/// The file of KAgent's own that a command line changes: a part of it redirects into such a file, edits it in place (`tee`, `sed -i`),
+/// removes it or links to it, moves it or something into its place, or copies into it. A `cd` in the line is followed, from `cwd`;
+/// every folder the line was in counts. Redirects are read as bash reads them: a `>` in quotes, in an argument of an interpreter or in
+/// a here-document that is only data is none.
+pub fn protected_change(command: &str, cwd: Option<&str>) -> Option<PathBuf> {
+    let protected = protected();
+    let mut bases = vec![base(cwd)];
+    for c in &line(command).cmds {
+        if let Some(found) = changes(c, &bases, &protected) {
+            return Some(found);
+        }
+        if let Some(dir) = cd_target_word(c) {
+            // The latest folder first; the earlier ones stay, for what runs after a subshell.
+            let next = resolve(&dir, &bases[0]);
+            bases.retain(|b| *b != next);
+            bases.insert(0, next);
+            bases.truncate(16);
+        }
+    }
+    None
+}
+
+pub fn protected_command(command: &str, cwd: Option<&str>) -> bool {
+    protected_change(command, cwd).is_some()
+}
+
+/// Whether a line reads the daemon's journal, whose old entries may hold the start line with the token (token-guard.md section 2).
+pub fn journal_command(command: &str) -> bool {
+    line(command).cmds.iter().any(|c| c.name == "journalctl" && c.args.iter().any(|a| a.text.contains("kagent")))
+}
+
+fn changes(c: &Cmd, bases: &[PathBuf], protected: &Protected) -> Option<PathBuf> {
+    let at = |t: &str| hit(t, bases, protected);
+    let written = c.writes.iter().filter(|(kind, w)| !(*kind == Redir::DupOrOutput && w.text.chars().all(|ch| ch.is_ascii_digit() || ch == '-')));
+    if let Some(found) = written.map(|(_, w)| w).find_map(|w| at(&w.text)) {
+        return Some(found);
+    }
+    let args: Vec<&str> = c.args.iter().map(|w| w.text.as_str()).collect();
+    let operands = || args.iter().copied().filter(|a| !a.starts_with('-'));
+    let files = || operands().find_map(at);
+    match c.name.as_str() {
+        // sqlite3 opens a database to change it as much as to read it (the network guard's registry in `net.sqlite`).
+        "rm" | "rmdir" | "tee" | "ln" | "truncate" | "shred" | "unlink" | "sqlite3" => files(),
+        "sed" => args.iter().any(|a| a.starts_with("--in-place") || (a.starts_with('-') && !a.starts_with("--") && a.contains('i'))).then(files).flatten(),
+        "dd" => args.iter().filter_map(|a| a.strip_prefix("of=")).find_map(at),
+        "mv" | "cp" => {
+            // What it moves or copies into: the last operand, or `-t` / `--target-directory`.
+            let target = args
+                .iter()
+                .position(|a| *a == "-t" || *a == "--target-directory")
+                .and_then(|j| args.get(j + 1))
+                .copied()
+                .or_else(|| args.iter().find_map(|a| a.strip_prefix("--target-directory=")));
+            target.and_then(at).or_else(|| operands().next_back().and_then(at)).or_else(|| (c.name == "mv").then(files).flatten())
+        }
+        _ => None,
+    }
+}
+
+/// The sentence of the card: which of KAgent's own files.
+pub fn change_reason(path: &Path) -> String {
+    format!("changes KAgent's own files ({}): its settings, rules, records or program", super::tilde(path))
+}

@@ -37,7 +37,7 @@ pub fn match_command(entries: &[Entry], command: &str, cwd: Option<&str>) -> Res
     if crate::safety::wide_search::whole_disk(command) {
         return Err(format!("{}: asks every time", crate::safety::wide_search::REASON));
     }
-    if protect::protected_command(command, cwd) || protect::credential_command(command, cwd) || protect::own_api(command) {
+    if protect::protected_command(command, cwd) || protect::journal_command(command) || protect::refusal(command, cwd).is_some() {
         return Err("it touches KAgent's own configuration, a credential or KAgent's API".into());
     }
     if let Some(dir) = cwd {

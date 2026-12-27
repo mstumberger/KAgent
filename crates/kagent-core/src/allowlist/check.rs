@@ -150,7 +150,7 @@ fn words_ok(typed: &str, program: &str, args: &[Pattern], rest: Option<&Rest>) -
             if crate::safety::wide_search::whole_disk(&text) {
                 return Err(format!("{text}: {} (class K: asks every time)", crate::safety::wide_search::REASON));
             }
-            if protect::protected_command(&text, None) || protect::credential_command(&text, None) || protect::own_api(&text) {
+            if protect::protected_command(&text, None) || protect::journal_command(&text) || protect::refusal(&text, None).is_some() {
                 return Err(format!("{text}: it touches KAgent's own configuration, a credential or KAgent's API (class G)"));
             }
         }
