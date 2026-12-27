@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/kagent-core", "crates/kagent-providers", "crates/kagent-priv", "crates/kagentd"]
+members = ["crates/kagent-core", "crates/kagent-providers", "crates/kagent-priv", "crates/kagent-gateway", "crates/kagentd"]
 
 [workspace.package]
 version = "0.1.0"

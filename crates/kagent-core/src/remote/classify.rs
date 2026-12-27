@@ -43,7 +43,7 @@ fn of_v6(ip: Ipv6Addr) -> AddressClass {
         _ if ip.is_loopback() => AddressClass::Loopback,
         0xfc00..=0xfdff => AddressClass::Private,
         0xfe80..=0xfebf => AddressClass::LinkLocal,
-        0xfec0..=0xfeff | 0xff00..=0xffff => AddressClass::Other,
+        0xfec0..=0xffff => AddressClass::Other, // the old site-local range, then multicast
         _ => AddressClass::Global,
     }
 }
