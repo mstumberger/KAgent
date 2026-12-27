@@ -90,7 +90,8 @@ own `Origin` (`from_the_window`, as the Jira log route; else 403 `not_the_window
   for `off`. Not under `KAGENT_HOME` (as `startup_unit.rs`). A failure is shown with systemd's exit status; the setting stays saved, and saving the same again tries again.
 - A save that changes anything the Gateway reads (all but `push`) closes the control connection and every remote socket first, so nobody is in until the Gateway stands with the new settings. A save of `push` alone leaves it alone.
 - A section in the file that cannot be read counts as the defaults for the patch: the owner repairs it from the page.
-- A `mode` other than `off` needs an issued Gateway key: the window issues one in the same click, before it saves, when there is none (section 6.1). Without one the save is 400 with the sentence of status 22.
+- A `mode` other than `off` needs an issued Gateway key: the window issues one in the same click when there is none (section 6.1). Without one the save is 400 with the sentence of status 22, which the daemon says only when everything else passed; on that sentence the page issues the key and saves again, so a save that is refused for another reason issues no key.
+- The page sends the acknowledgement as the owner typed it and never fills it in. A save of a mode other than `public` sends it empty, so returning to `public` needs it typed again.
 
 ### 3.3 The agent cannot reach it
 
@@ -412,7 +413,7 @@ A device that is not seen within 10 minutes after pairing (the answer was lost) 
 
 ### 7.6 Who cannot start it
 
-A Remote session and the Gateway key (403 `machine_only`), an agent token (403), any tool (section 3.3), a program without KAgent's `Origin` (403 `not_the_window`; known limit in 15.2). `DELETE /api/remote/pairing-code` ends a code early; closing the page does so too.
+A Remote session and the Gateway key (403 `machine_only`), an agent token (403), any tool (section 3.3), a program without KAgent's `Origin` (403 `not_the_window`; known limit in 15.2). `DELETE /api/remote/pairing-code` ends a code early; the page sends it from its button "Stop". Leaving the page or the window stops nothing: the code ends at its own time, and its QR code is drawn nowhere else.
 
 ## 8. The Remote session
 

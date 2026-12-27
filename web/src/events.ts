@@ -41,6 +41,7 @@ export type AgentEvent =
   | { type: "telegramStatus"; status: string; detail: string }
   /** A browser extension was paired or revoked, or its switch changed (extension.md section 5). */
   | { type: "extensionChanged" }
+  | { type: "remoteChanged" }
   /** An agent token or a proposal of an outside agent changed (agent-integration.md). */
   | { type: "agentsChanged" }
   /** The Google Calendar connection changed state (calendar.md section 7). */

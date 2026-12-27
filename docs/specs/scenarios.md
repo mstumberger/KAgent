@@ -2698,7 +2698,7 @@ against a fake gateway. No test uses the network, a phone, root, Firebase, a mic
 5. **[auto]** A Gateway that swaps the Step-up key, the device key, the name or the fingerprint in the request: the proof fails. A wrong signature is `wrong_key`; a point off the curve 400; a known key 409; an 11th phone 409.
 6. **[auto]** The Gateway key, an agent token and a request without the window's `Origin` cannot make a code. While one is in force `screen` refuses and `input` does not touch KAgent's window.
 7. **[auto]** A device that is never seen is gone after 10 minutes. A pairing raises the notice and the audit line `paired`.
-8. **[auto UI]** `scripts/test-remote-web.py` (mocked API): the page Remote access with mode, address, warning and acknowledgement, the QR code with its countdown, the list with last seen, Revoke, the last refusal's sentence; dark and light.
+8. **[auto UI]** `scripts/test-remote-web.py` (a throwaway daemon, the Gateway's side of the control connection played by the suite): the page Remote access with mode, address, warning and acknowledgement, the Gateway key issued and revoked, the QR code with its countdown and Stop, the list with last seen, the last refusal's sentence; dark and light. The revoke of one device comes with ticket 06.
 
 ### S-remote-05 Pass-through (sections 5.4, 6.6, 8)
 
