@@ -224,6 +224,7 @@ impl Engine {
     pub async fn retry_task(self: &Arc<Self>, id: &str, task: &str) -> Result<Run, EngineError> {
         let cell = self.cell(id)?;
         let run = cell.run.lock().unwrap().clone();
+        no_retry_of_a_replay(&run)?;
         match run.state {
             RunState::Working | RunState::Parked | RunState::Failed => {}
             RunState::Paused => return Err(EngineError::Conflict("the run is paused: continue it first".into())),
@@ -276,6 +277,14 @@ impl Engine {
         for t in run.tasks.iter_mut().filter(|t| t.state.is_working()) {
             t.close_attempt(outcome, reason, transient, now);
         }
+    }
+}
+
+/// A backtest has read its replay's result and removed its worktrees: the replay is not worked on again (section 32.4).
+pub(super) fn no_retry_of_a_replay(run: &Run) -> Result<(), EngineError> {
+    match &run.backtest {
+        Some(_) => Err(EngineError::Conflict("a failed task of a backtest's replay is not retried: start a new backtest".into())),
+        None => Ok(()),
     }
 }
 

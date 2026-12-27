@@ -58,11 +58,9 @@ impl Engine {
     async fn settle(self: &Arc<Self>, b: &mut Backtest, at: usize, state: ItemState) {
         let Some(replay) = b.items[at].replay.clone() else { return };
         // The driver leaves after the run's last change: no worker of it is writing when its worktrees are looked at.
+        // However long that takes: a `git worktree add` under way ends by git's own limit, and its worktree is recorded then.
         if let Ok(cell) = self.cell(&replay) {
-            for _ in 0..1000 {
-                if !cell.driving.load(Ordering::SeqCst) {
-                    break;
-                }
+            while cell.driving.load(Ordering::SeqCst) {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         }
@@ -113,6 +111,20 @@ impl Engine {
         }
     }
 
+    /// The replay of the first queued item that was started and never written down (the daemon stopped, or a save failed, between the two
+    /// saves): the run that carries the item's tag. True when one was taken; an item never gets a second replay.
+    fn adopt_orphan(&self, b: &mut Backtest) -> bool {
+        if b.items.iter().any(|i| i.state == ItemState::Running) {
+            return false;
+        }
+        let Some(at) = b.items.iter().position(|i| i.state == ItemState::Queued) else { return false };
+        let runs = self.list(None);
+        let Some(run) = runs.iter().find(|r| r.backtest.as_ref().is_some_and(|t| t.id == b.id && t.source == b.items[at].source)) else { return false };
+        b.items[at].state = ItemState::Running;
+        b.items[at].replay = Some(run.id.clone());
+        true
+    }
+
     /// The set's row of the item `at` and its source run, checked (section 32.4).
     async fn item_source(&self, b: &Backtest, at: usize) -> Result<(SetRun, Run), EngineError> {
         let row = match self.evalsets.get(&b.set, b.revision) {
@@ -131,6 +143,9 @@ impl Engine {
             b.items[at].state = ItemState::Unavailable;
             b.items[at].why = why;
         };
+        if self.adopt_orphan(b) {
+            return self.save_backtest(b).is_ok();
+        }
         // Everything about the source first: one that cannot be replayed asks for no disk space and shows no card (section 32.4).
         let (row, source) = match self.item_source(b, at).await {
             Ok(found) => found,
@@ -176,8 +191,8 @@ impl Engine {
                 b.items[at].state = ItemState::Running;
                 b.items[at].replay = Some(run.id.clone());
                 if let Err(e) = self.save_backtest(b) {
-                    tracing::warn!("{e}");
-                    let _ = self.stop_run(&run.id).await;
+                    self.halt_unsaved(b, at, &run.id, &e.to_string()).await;
+                    return false;
                 }
                 // A replay that ended before it was written down is looked at now; else its end kicks.
                 self.get(&run.id).is_some_and(|r| r.state.is_final())
@@ -193,8 +208,24 @@ impl Engine {
         }
     }
 
+    /// The record could not be written after a replay started: the replay is stopped and the backtest halts, in memory whatever the disk
+    /// says, so that nothing more starts by itself.
+    async fn halt_unsaved(self: &Arc<Self>, b: &mut Backtest, at: usize, replay: &str, why: &str) {
+        tracing::warn!("{why}");
+        b.state = BacktestState::Halted;
+        b.reason = format!("{why}. Its replay was stopped; continue when the record can be written");
+        let _ = self.stop_run(replay).await;
+        self.settle(b, at, ItemState::Failed).await;
+        b.items[at].why = "stopped: the backtest's record could not be saved".into();
+        if self.save_backtest(b).is_err() {
+            self.backtests.lock().unwrap().insert(b.id.clone(), b.clone());
+        }
+        self.agent.emit(AgentEvent::keyed_notice("warn", format!("Backtest of the set {}: {}", b.set, b.reason), format!("backtest:{}:save", b.id)));
+    }
+
     /// Stop the running replay and start no more (section 32.5).
     async fn end_backtest(self: &Arc<Self>, b: &mut Backtest, why: &str) {
+        self.adopt_orphan(b);
         b.state = BacktestState::Stopped;
         b.reason = why.into();
         b.pending_checks.clear();
@@ -241,6 +272,7 @@ impl Engine {
             b.state = BacktestState::Running;
             b.disk = None;
             b.reason.clear();
+            self.adopt_orphan(&mut b);
             self.save_backtest(&mut b)?;
             b.items.iter().find(|i| i.state == ItemState::Running).and_then(|i| i.replay.clone())
         };
