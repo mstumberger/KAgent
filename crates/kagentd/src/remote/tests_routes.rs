@@ -53,36 +53,18 @@ fn the_tables_hold_no_route_that_is_gone_and_none_twice() {
 /// of the table in `tests/remote_door.rs`.
 #[test]
 fn what_sends_code_out_or_widens_what_the_agent_may_do_needs_a_step_up() {
-    for (method, path) in [
-        ("POST", "/runs/{id}/pushes/{task}"),
-        ("POST", "/runs/{id}/pulls/{task}"),
-        ("POST", "/tickets/{key}/jira/create"),
-        ("POST", "/tickets/{key}/jira/update"),
-        ("POST", "/time/day/{date}/log"),
-        ("POST", "/coders/test"),
-        ("POST", "/coders/terminal"),
-        ("POST", "/skills/sources"),
-        ("POST", "/skills/sources/{id}/sync"),
-        ("POST", "/skills/import"),
-        ("POST", "/import/commands"),
-        ("POST", "/training/runs/{id}/resume"),
-        ("DELETE", "/training/runs/{id}"),
-    ] {
-        assert_eq!(decided(method, &format!("/api{path}")), Some(Class::StepUp), "{method} {path}");
-    }
-    // Reading, narrowing, ending and what runs nothing stay open.
-    for (method, path) in [
-        ("GET", "/skills/sources"),
-        ("GET", "/import/commands"),
-        ("GET", "/training/runs/{id}"),
-        ("DELETE", "/skills/sources/{id}"),
-        ("DELETE", "/extension/keys/{id}"),
-        ("DELETE", "/training/env/setup"),
-        ("POST", "/mcp/servers/{name}/oauth/cancel"),
-        ("POST", "/allow-list/check"),
-        ("POST", "/import/instructions"),
-    ] {
-        assert_eq!(decided(method, &format!("/api{path}")), Some(Class::Pass), "{method} {path}");
+    // The rows are data (`routes_pinned.txt`), as the table is: source walks of other modules count who names their routes in `.rs` files.
+    let rows: Vec<&str> = include_str!("routes_pinned.txt").lines().filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
+    assert_eq!(rows.len(), 22, "a pinned row was taken out");
+    for row in rows {
+        let parts: Vec<&str> = row.split_whitespace().collect();
+        let [class, method, path] = parts[..] else { panic!("not a row: {row}") };
+        let want = match class {
+            "stepUp" => Class::StepUp,
+            "pass" => Class::Pass,
+            other => panic!("not a class: {other}"),
+        };
+        assert_eq!(decided(method, &format!("/api{path}")), Some(want), "{method} {path}");
     }
 }
 
