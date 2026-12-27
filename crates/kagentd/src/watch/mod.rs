@@ -1,6 +1,7 @@
 //! Watchers and alerts (docs/specs/alerts.md). Rules produce hits; the manager applies
 //! thresholds, dedupe and cooldown, stores alerts, notifies, and feeds the UI/audit.
 
+pub mod ack;
 pub mod cadence;
 pub mod hwmon;
 mod investigate;
@@ -52,6 +53,9 @@ pub struct Alert {
     pub dedupe_key: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Who acknowledged it (section 1.1); `None` for an open alert and for one acknowledged before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acked_by: Option<ack::AckedBy>,
 }
 
 struct Inner {
@@ -153,19 +157,6 @@ impl AlertManager {
         self.inner.lock().unwrap().alerts.iter().filter(|a| a.status == AlertStatus::Open).count()
     }
 
-    pub fn ack(&self, id: &str, note: Option<String>) -> Option<Alert> {
-        let mut g = self.inner.lock().unwrap();
-        let a = g.alerts.iter_mut().find(|a| a.id == id)?;
-        a.status = AlertStatus::Acked;
-        a.note = note;
-        let out = a.clone();
-        let snapshot = g.alerts.clone();
-        drop(g);
-        self.save(&snapshot);
-        let _ = self.events.send(AgentEvent::AlertUpdated { alert: serde_json::to_value(&out).unwrap_or_default() });
-        Some(out)
-    }
-
     /// Feed one rule hit. Returns the alert when one was raised or updated.
     pub fn hit(&self, h: Hit) -> Option<Alert> {
         self.hit_at(h, Instant::now())
@@ -212,6 +203,7 @@ impl AlertManager {
                     proposal: h.proposal.clone(),
                     dedupe_key: h.key.clone(),
                     note: None,
+                    acked_by: None,
                 };
                 g.alerts.push(a.clone());
                 if g.alerts.len() > MAX_ALERTS {
@@ -282,9 +274,10 @@ pub mod http {
 
     pub async fn ack(State(st): State<Arc<AppState>>, Path(id): Path<String>, body: Option<Json<Value>>) -> Response {
         let note = body.and_then(|b| b.get("note").and_then(Value::as_str).map(String::from));
-        match st.alerts.ack(&id, note) {
-            Some(a) => Json(a).into_response(),
-            None => (axum::http::StatusCode::NOT_FOUND, Json(json!({"error": {"code": "not_found", "message": "no such alert"}}))).into_response(),
+        match st.alerts.ack(&id, note, super::ack::AckedBy::new("owner")) {
+            Ok(Some(a)) => Json(a).into_response(),
+            Err(e) => (axum::http::StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": {"code": "internal", "message": format!("not acknowledged: {e:#}")}}))).into_response(),
+            Ok(None) => (axum::http::StatusCode::NOT_FOUND, Json(json!({"error": {"code": "not_found", "message": "no such alert"}}))).into_response(),
         }
     }
 
@@ -334,9 +327,14 @@ impl kagent_core::tool::Tool for ListAlerts {
             .alerts
             .list(open, limit)
             .iter()
-            .map(|a| format!("{} [{:?}] {} x{} {:?}: {} | {}", a.id, a.severity, a.ts.format("%m-%d %H:%M"), a.count, a.status, crate::net::guard::clean::line(&a.title, 300), crate::net::guard::clean::line(&a.proposal, 300)))
+            .map(|a| format!("{} [{:?}] {} {} x{} {:?}: {} | {}", a.id, a.severity, a.rule, a.ts.format("%m-%d %H:%M"), a.count, a.status, crate::net::guard::clean::line(&a.title, 300), crate::net::guard::clean::line(&a.proposal, 300)))
             .collect();
-        Ok(kagent_core::tool::ToolOutput::ok(if rows.is_empty() { "no alerts".into() } else { format!("{ALERT_FENCE}\n{}", rows.join("\n")) }))
+        // KAgent's own line stands before the fence: what follows the fence is text of others.
+        let hint = match self.alerts.open_count() {
+            0 => String::new(),
+            n => format!("{n} open. When the owner asks to acknowledge or dismiss alerts, call `{}` (by ids, or all, severity, rule, text).\n", ack::NAME),
+        };
+        Ok(kagent_core::tool::ToolOutput::ok(if rows.is_empty() { "no alerts".into() } else { format!("{hint}{ALERT_FENCE}\n{}", rows.join("\n")) }))
     }
 }
 

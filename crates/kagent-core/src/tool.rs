@@ -147,6 +147,14 @@ impl ToolContext {
     }
 }
 
+/// The one call an assessment is made for (`Tool::assess_for`).
+#[derive(Debug, Clone, Copy)]
+pub struct CallSite<'a> {
+    pub session_id: &'a str,
+    pub call_id: &'a str,
+    pub origin: crate::permission::Origin,
+}
+
 #[async_trait]
 pub trait Tool: Send + Sync {
     fn contract(&self) -> &ToolContract;
@@ -156,6 +164,12 @@ pub trait Tool: Send + Sync {
         let c = self.contract();
         let summary = format!("{} {}", c.name, compact_json(input, 120));
         CallAssessment::from_contract(c, summary, c.name.clone())
+    }
+
+    /// `assess` for one call that is about to be asked and run: a tool that must run exactly what its card showed keeps it under the
+    /// call here (`ack_alerts`, alerts.md section 1.1). Called again when a hook replaced the input. Default: `assess`.
+    fn assess_for(&self, input: &Value, _site: &CallSite<'_>) -> CallAssessment {
+        self.assess(input)
     }
 
     /// Look up what the card or the spoken question has to say, before `assess` (which is

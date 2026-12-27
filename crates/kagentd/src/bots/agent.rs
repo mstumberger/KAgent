@@ -169,7 +169,7 @@ impl BotAgent for DaemonAgent {
     }
 
     fn ack_alert(&self, id: &str) -> bool {
-        self.alerts.ack(id, Some("acknowledged from Telegram".into())).is_some()
+        matches!(self.alerts.ack(id, Some("acknowledged from Telegram".into()), crate::watch::ack::AckedBy::new("telegram")), Ok(Some(_)))
     }
 
     fn voice_io(&self) -> Arc<dyn VoiceIo> {

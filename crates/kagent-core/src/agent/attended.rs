@@ -37,6 +37,11 @@ pub fn without_action(mut spec: ToolSpec, action: &str) -> ToolSpec {
 }
 
 impl Agent {
+    /// The call `Tool::assess_for` is asked about.
+    pub(crate) fn site<'a>(&self, session_id: &'a str, call_id: &'a str, origin: crate::permission::Origin) -> crate::tool::CallSite<'a> {
+        crate::tool::CallSite { session_id, call_id, origin }
+    }
+
     /// A turn starts: where it came from is kept, and a new turn of the owner with a task file gets the file first, then his message,
     /// read last (agent-loop.md I.2). Whether the task note was given.
     pub(crate) async fn turn_opening(&self, session_id: &str, state: &super::state::SessionState, input: &super::state::TurnInput) -> anyhow::Result<bool> {

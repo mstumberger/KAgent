@@ -205,6 +205,7 @@ fn sample_alert() -> Value {
         proposal: "Free disk space: disk_info says where it went".into(),
         dedupe_key: "disk:/".into(),
         note: None,
+        acked_by: None,
     })
     .unwrap()
 }
