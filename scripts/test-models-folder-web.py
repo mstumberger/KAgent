@@ -17,6 +17,30 @@ SHOTS = tempfile.gettempdir() + "/kagent-models-folder-shots"
 LONG = "Qwen3-Coder-30B-A3B-Instruct-UD-Q4_K_XL-with-a-very-long-name-that-must-wrap-and-not-break-the-page.gguf"
 
 
+# Page side: the first status read after a Move was started is answered only when the daemon says that run is over, as a
+# status read that is slow under load is. `__held` records what it was answered with, `__libraryReads` the reads after the start.
+HOLD_STATUS = """
+(() => {
+  const real = window.fetch.bind(window);
+  let id = null;
+  window.__held = []; window.__libraryReads = 0;
+  window.fetch = async (input, init) => {
+    const url = String((input && input.url) || input), method = ((init && init.method) || 'GET').toUpperCase();
+    if (method === 'POST' && url.endsWith('/folder/move')) { const res = await real(input, init); id = (await res.clone().json()).id; return res; }
+    if (id && url.includes('/local-models/library')) window.__libraryReads++;
+    if (id && !window.__held.length && url.includes('/folder/move/status')) {
+      for (;;) {
+        const res = await real(input, init), run = (await res.clone().json()).run;
+        if (run && run.id === id && run.state !== 'running') { window.__held.push(run.state); return res; }
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    }
+    return real(input, init);
+  };
+})();
+"""
+
+
 def js_click(text, scope="document"):
     return f"(() => {{ const b = [...{scope}.querySelectorAll('button')].find(x => x.textContent === {json.dumps(text)} && !x.disabled); if (b) b.click(); return !!b; }})()"
 
@@ -57,9 +81,9 @@ async def main():
             assert code == 200, (code, body)
             old = os.path.join(mf, "acme", "Old-GGUF", LONG)
 
-            async def open_page(theme="dark", w=1200):
+            async def open_page(theme="dark", w=1200, init=""):
                 await env.size(w, 820)
-                await env.open(theme, ready=".lm-folder", hash=HASH)
+                await env.open(theme, ready=".lm-folder", hash=HASH, init=init)
 
             def state():
                 return page.js("document.querySelector('.lm-folder').dataset.state")
@@ -157,6 +181,20 @@ async def main():
             await page.until("!document.querySelector('[data-not-in-layout]')", "the library list is empty after the Move")
             results["move: the list of files outside the layout is gone after the Move"] = True
             await page.shot("moved-dark-900x820")
+
+            # ---- a Move that is over before the page reads its status for the first time (a rename takes milliseconds)
+            record(data, os.path.join(mf, "acme", "Late-GGUF", "late.gguf"), b"GGUF-late")
+            await open_page("dark", init=HOLD_STATUS)
+            await page.until("!!document.querySelector('[data-not-in-layout]')", "the old-layout list before the second Move")
+            await press(page, "Look what would move")
+            await page.until("document.querySelector('[data-move-count]')?.textContent === '1'", "the plan of the second Move")
+            await press(page, "Start")
+            # (the card shows the first Move as done from the start: the wait is for the held answer itself)
+            await page.until("window.__held.length === 1", "the second Move ends", seconds=30)
+            results["move over before its first status: that first answer already said done"] = await page.js("window.__held.join() === 'done'")
+            await page.until("!document.querySelector('[data-not-in-layout]')", "the library is read again after a Move that ended before its first status")
+            await asyncio.sleep(0.5)  # nothing to wait for: the time in which a second read would show
+            results["move over before its first status: the library is read again, once"] = await page.js("window.__libraryReads === 1")
 
             # ---- the Disk page: Find duplicate model files, against the real daemon and real (small) files; the search removes nothing
             def snapshot():
