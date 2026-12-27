@@ -186,7 +186,7 @@ async def settings_checks(env, results, theme):
     await click(page, "Add planner step")
     results[f"{t}: a new step goes where its role belongs"] = await page.js("[...document.querySelectorAll('.wf-step')].map(e => e.dataset.role)") == ["planner", "implementer", "reviewer", "orchestrator"]
     await lib.dd_set(page, "button[aria-label=\"Step 2 worker\"]", "coder:claude-edit")
-    results[f"{t}: a coding agent has no model of its own"] = "model of its profile" in await page.js("document.querySelector('.wf-step[data-role=implementer]').textContent")
+    results[f"{t}: a coding agent's step takes its tool's own model name, empty for the profile's"] = await page.js("(() => { const i = document.querySelector('.wf-step[data-role=implementer] input[list]'); return !!i && i.value === '' && [...i.list.options].map(o => o.value).includes('opus'); })()")
     await lib.dd_set(page, "button[aria-label=\"Step 2 worker\"]", "subagent:implementer")
     switch = "input[aria-label=\"Each task works in its own git worktree\"]"
     results[f"{t}: the implementer step has the switch for a git worktree per task, off by default, with what it needs"] = await page.js(f"document.querySelector('{switch}').checked") is False and "git repository with a commit" in await page.js("document.querySelector('.wf-step[data-role=implementer]').textContent") and "worktrees are not built" not in await page.js("document.body.textContent")
