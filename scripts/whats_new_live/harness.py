@@ -47,6 +47,10 @@ class Stack:
         os.makedirs(self.shots, exist_ok=True)
         lib.SHOTS = self.shots
         self.model = FakeModel(MODEL_PORT)
+        # Programs of this machine that would speak to the outside: fakes stand first on PATH. acli lists nothing; the rest fail.
+        self.script(os.path.join(self.fakebin, "acli"), "echo '[]'")
+        for name in ("gh", "ssh", "codex", "opencode", "agy", "claude", "ollama"):
+            self.script(os.path.join(self.fakebin, name), "exit 1")
         self.claude = live_return.fake_claude(self.home)
         self.env_extra = {"KAGENT_FAKE_CODER_BIN": self.claude}
         self.start_daemon()
