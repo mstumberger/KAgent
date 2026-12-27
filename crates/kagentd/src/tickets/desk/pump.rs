@@ -25,6 +25,15 @@ pub const STOPPED: &str = "you pressed stop";
 pub const PAUSED_BY_OWNER: &str = "you paused it";
 const NO_QUEUE: &str = "the queue of plans is not running in this process";
 
+/// The states in which nobody waits for a build any more.
+pub(super) fn put_away(s: State) -> bool {
+    matches!(s, State::Backlog | State::Dropped | State::Done)
+}
+
+pub(super) fn gone(s: State) -> String {
+    format!("Your Go does not wait any more: the ticket is in {}. Nothing was built.", s.word())
+}
+
 /// How long the pump sleeps: `None` without a time to wait for (nothing but the bell wakes it).
 pub(super) fn nap(next: Option<DateTime<Utc>>, now: DateTime<Utc>) -> Option<Duration> {
     next.map(|t| (t - now).to_std().unwrap_or_default().clamp(Duration::from_millis(50), NAP))
@@ -37,6 +46,15 @@ pub fn changed(hub: &Tickets, mover: Mover, old: Option<State>, t: &Ticket) -> b
     if t.state != State::Todo {
         if old == Some(State::Todo) {
             q.leave(&t.key);
+        }
+        if put_away(t.state) && q.go_waits(&t.key) {
+            q.forget_go(&t.key);
+            desk.note(&t.key, &gone(t.state));
+            // The reason on the desk's state is written under its lock, on a task of its own.
+            if let Ok(rt) = tokio::runtime::Handle::try_current() {
+                let key = t.key.clone();
+                rt.spawn(async move { desk.clear_reason(&key).await });
+            }
         }
         return false;
     }
@@ -304,7 +322,7 @@ impl Desk {
             if engine.full() {
                 return;
             }
-            match self.go_with(&g.key, &g.plan_hash, g.caller, g.build).await {
+            match self.go_again(&g).await {
                 Ok(v) if v.go_waits => return,
                 Ok(v) => {
                     if let (true, Some(run)) = (q.paused(), &v.build_run) {
@@ -313,8 +331,19 @@ impl Desk {
                     }
                 }
                 Err(e) => {
+                    let known = q.go_waits(&g.key);
                     q.forget_go(&g.key);
                     self.clear_reason(&g.key).await;
+                    if !known {
+                        // Taken out while this look went on: that said why already.
+                        continue;
+                    }
+                    if let Ok(t) = self.tickets.get(&g.key) {
+                        if put_away(t.state) {
+                            self.note(&g.key, &gone(t.state));
+                            continue;
+                        }
+                    }
                     self.note(&g.key, &format!("Your Go was not carried out: {}. Look at the plan and say Go again.", e.message().trim_end_matches('.')));
                 }
             }

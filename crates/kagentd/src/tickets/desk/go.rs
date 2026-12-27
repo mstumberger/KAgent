@@ -63,6 +63,15 @@ impl Desk {
 
     /// The go with the owner's choice beside it (factory.md section 7.1): none follows `desk.build` (a go by voice always does).
     pub async fn go_with(&self, key: &str, plan_hash: &str, caller: Caller, build: Option<Build>) -> Result<View, DeskError> {
+        self.go_checked(key, plan_hash, caller, build, false).await
+    }
+
+    /// A go that waited for a free run, made again (section 12.7): it must still wait, and the ticket must not be put away.
+    pub(super) async fn go_again(&self, g: &WaitingGo) -> Result<View, DeskError> {
+        self.go_checked(&g.key, &g.plan_hash, g.caller, g.build, true).await
+    }
+
+    async fn go_checked(&self, key: &str, plan_hash: &str, caller: Caller, build: Option<Build>, waited: bool) -> Result<View, DeskError> {
         if !matches!(caller, Caller::OwnerWindow | Caller::OwnerVoice) {
             return Err(DeskError::Forbidden(ONLY_OWNER.into()));
         }
@@ -70,6 +79,9 @@ impl Desk {
             let _guard = self.lock.lock().await;
             let t = self.tickets.get(key)?;
             let mut e = self.entry(key);
+            if waited && (super::pump::put_away(t.state) || !self.queue.get().is_some_and(|q| q.go_waits(key))) {
+                return Err(DeskError::Conflict(super::pump::gone(t.state)));
+            }
             match t.kind {
                 Some(Kind::Project | Kind::SelfWork) => {}
                 Some(Kind::Machine) => return Err(DeskError::Conflict("a ticket for this computer is not built: a change its research recommends is made in chat with KAgent's own tools, each with its card".into())),

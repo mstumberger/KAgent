@@ -17,19 +17,19 @@ use super::{Desk, Phase, RESTARTED};
 use crate::tickets::{By, Kind, Mover, Priority, State, Update};
 
 /// The same data in a daemon that starts again: `recover`, then the queue, as `boot/agent.rs` does.
-async fn restarted(r: &Rig) -> Arc<Desk> {
+pub(super) async fn restarted(r: &Rig) -> Arc<Desk> {
     let desk = Desk::new(r.tickets.clone(), r.agent.clone(), r.settings.clone(), r.dir.path().join("data/desk"));
     desk.recover().await;
     desk.open_queue(KEY.to_vec());
     desk
 }
 
-fn file(r: &Rig) -> std::path::PathBuf {
+pub(super) fn file(r: &Rig) -> std::path::PathBuf {
     r.dir.path().join("data/desk/queue.json")
 }
 
 /// The tool waits until `release`.
-fn slow(r: &Rig) {
+pub(super) fn slow(r: &Rig) {
     r.tool(&format!("while [ ! -e $OUT/release ]; do sleep 0.05; done\n{}", line(json!({"k": "final", "ok": true, "text": "## Plan\n1. Go."}))));
 }
 
@@ -154,8 +154,9 @@ async fn a_record_somebody_else_wrote_starts_nothing_and_pauses_the_queue() {
         assert!(file(&r).with_extension("json.refused").exists());
     }
     // Even a sealed record of another mover starts nothing.
-    std::fs::write(file(&r), &sealed).unwrap();
     let desk = restarted(&r).await;
+    desk.resume_queue();
+    desk.press_start(&other.key).await.unwrap();
     desk.queue.get().unwrap().edit(&other.key, |i| i.mover = Mover::Other);
     desk.pass(Utc::now()).await;
     assert!(desk.queue.get().unwrap().is_empty() && r.starts().is_empty());
@@ -293,4 +294,36 @@ async fn a_go_is_refused_as_before_while_the_queue_is_paused() {
     r.desk.pause_queue(STOPPED);
     assert!(matches!(r.desk.go(&t.key, &hash, Caller::OwnerWindow).await.unwrap_err(), super::DeskError::Conflict(_)));
     assert!(!r.desk.view(&t.key).unwrap().go_waits);
+}
+
+#[tokio::test]
+async fn a_go_that_waits_ends_when_the_ticket_is_put_away() {
+    let (r, engine) = super::tests_go::build_rig_engine().await;
+    r.desk.open_queue(KEY.to_vec());
+    let tickets = [r.create(Kind::Project, None), r.create(Kind::Project, None), r.create(Kind::Project, None)];
+    let mut hashes = Vec::new();
+    for t in &tickets {
+        hashes.push(r.phase(&t.key, Phase::Planned).await.plan_hash.unwrap());
+    }
+    engine.set_config(EngineConfig { max_runs: 1, ..engine.config() });
+    slow(&r);
+    let first = r.desk.go(&tickets[0].key, &hashes[0], Caller::OwnerWindow).await.unwrap();
+    for (n, state) in [(1, "dropped"), (2, "backlog")] {
+        let key = &tickets[n].key;
+        assert!(r.desk.go(key, &hashes[n], Caller::OwnerWindow).await.unwrap().go_waits);
+        drag(&r, key, state);
+        assert!(!r.desk.view(key).unwrap().go_waits, "{state}: the Go is gone at once");
+        assert!(r.notes(key).last().unwrap().starts_with("Your Go does not wait any more: the ticket is in "), "{:?}", r.notes(key));
+    }
+    // One that is still in the file (a crash between the ticket's file and the queue's) is looked at again.
+    let key = &tickets[1].key;
+    r.desk.queue.get().unwrap().put_go(super::queue::WaitingGo { key: key.clone(), plan_hash: hashes[1].clone(), caller: Caller::OwnerWindow, build: None, at: Utc::now() });
+    engine.stop_run(first.build_run.as_deref().unwrap()).await.unwrap();
+    r.desk.pass(Utc::now()).await;
+    for t in &tickets[1..] {
+        let v = r.desk.view(&t.key).unwrap();
+        assert!(v.build_run.is_none() && !v.go_waits && v.reason.is_empty(), "{v:?}");
+    }
+    assert_eq!(engine.list(None).len(), 1, "nothing was built after the first");
+    std::fs::write(r.out("release"), "").unwrap();
 }

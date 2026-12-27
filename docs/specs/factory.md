@@ -1459,7 +1459,9 @@ a ticket moved back from `dropped` is opened at the desk again. A plan that is r
 A go that passes every check of 5.6 while the most runs are active waits in `goes` in place of being refused, bound to its plan hash. The ticket says so
 (a note `by: agent`: an owner's note would change the brief and make the plan stale) and the desk's view has `goWaits: true`. When a run ends the
 go is made again IN FULL, as the same caller: a plan or a ticket that changed meanwhile refuses it, and the ticket says why. A new plan or Drop
-removes it. While the queue is paused a go is not taken into it: it is refused as before.
+removes it, and so does a move of the ticket to `backlog`, `dropped` or `done`, by whoever: "Your Go does not wait any more: the ticket is in
+dropped." The state is checked once more under the desk's lock when the go is made again. (A planned ticket rests in `in_review`: that and `todo`
+and `in_progress` keep the go.) While the queue is paused a go is not taken into it: it is refused as before.
 
 ### 12.8 Decisions
 
