@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::super::definition::{Definition, Do, Kind, Role};
+use super::super::definition::{Definition, Do, Kind, Role, WorkerRef};
 use super::super::pins::Pins;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,13 +84,29 @@ impl Variant {
                 }
             }
         }
+        self.one_content_per_profile(&def)?;
         Ok(def)
     }
 
+    /// A run records one content per profile, so a profile the variant names (it runs as it is today) cannot also be the one of a role
+    /// that keeps the record's.
+    fn one_content_per_profile(&self, def: &Definition) -> Result<(), String> {
+        for role in ROLES.into_iter().filter(|r| self.profiles.of(*r).is_some()) {
+            for (other, worker) in ROLES.into_iter().filter(|r| self.profiles.of(*r).is_none()).flat_map(|r| workers(def, r).map(move |w| (r, w))) {
+                if workers(def, role).any(|w| w.kind == worker.kind && w.profile == worker.profile) {
+                    let (role, other, name) = (role.word(), other.word(), &worker.profile);
+                    return Err(format!("the variant gives the {role} the profile '{name}', which the {other} of this run already uses: a run records one content per profile. Name both roles, or another profile"));
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The pins of a replay: the source's record for what the variant does not change, today's for what it does (`fresh`: the pins of
-    /// the replay's definition as it is now).
-    pub(in crate::workflow) fn pins(&self, source: &Pins, mut fresh: Pins) -> Pins {
-        for p in fresh.profiles.iter_mut() {
+    /// `def`, the replay's definition, as they are now).
+    pub(in crate::workflow) fn pins(&self, def: &Definition, source: &Pins, mut fresh: Pins) -> Pins {
+        let named: Vec<&WorkerRef> = ROLES.into_iter().filter(|r| self.profiles.of(*r).is_some()).flat_map(|r| workers(def, r)).collect();
+        for p in fresh.profiles.iter_mut().filter(|p| !named.iter().any(|w| w.kind == p.kind && w.profile == p.name)) {
             if let Some(recorded) = source.profile(p.kind, &p.name) {
                 *p = recorded.clone();
             }
@@ -103,4 +119,9 @@ impl Variant {
         }
         fresh
     }
+}
+
+/// The workers of a role's step: the routine one and, when the step has one, the hard one.
+fn workers(def: &Definition, role: Role) -> impl Iterator<Item = &WorkerRef> {
+    def.steps.iter().filter(move |s| s.role == role).flat_map(|s| s.worker.iter().chain(s.hard.iter().map(|h| &h.worker)))
 }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use kagent_core::workflow::backtest::{RoleNames, Variant};
 use kagent_core::workflow::budget::Limits;
 use kagent_core::workflow::evalset::SetRun;
-use kagent_core::workflow::{Run, RunState};
+use kagent_core::workflow::{Engine, Kind, Run, RunState};
 use tokio::sync::Notify;
 
 use super::evalset::{finished, repo};
@@ -163,4 +163,64 @@ async fn rerun_today_starts_from_head() {
     assert_eq!(w.run(&run.id).base.unwrap().sha, head, "a re-run plans and works on today's code (28.2)");
     hold.notify_one();
     w.until_state(&run.id, RunState::Done).await;
+}
+
+/// The same daemon after the owner edited the `implementer` profile: another prompt and another model.
+fn edited(w: &Wf) -> Arc<Engine> {
+    let profiles = Arc::new(|name: &str| lookup_profile(name).map(|mut p| {
+        if name == "implementer" {
+            p.prompt = "THE EDITED PROMPT.".into();
+            p.model = "ollama::edited-model".into();
+        }
+        p
+    }));
+    let engine = Engine::new(w.agent.clone(), w.dir.path().join("runs"), profiles, definitions(w.defs.clone()));
+    engine.set_pin_key(PIN_KEY.to_vec());
+    engine.set_differ(Arc::new(|_, files| format!("diff of {}", files.join(","))));
+    engine.recover();
+    engine
+}
+
+async fn ended(engine: &Arc<Engine>, id: &str) -> Run {
+    until(10, "the replay ended", || engine.get(id).is_some_and(|r| r.state == RunState::Done)).await;
+    engine.get(id).unwrap()
+}
+
+#[tokio::test]
+async fn a_profile_the_variant_names_runs_as_it_is_today_also_when_the_source_used_it() {
+    let w = repo().await;
+    let source = finished(&w, "one").await;
+    let row = w.engine.can_join(&source).unwrap();
+    let engine = edited(&w);
+    let variant = Variant { profiles: roles(Some("implementer"), None), ..Default::default() };
+    script_replay(&w, say(REPORT));
+    let run = engine.replay(&row, &variant, &budget(), "bt_0000000a", true).await.unwrap();
+    let run = ended(&engine, &run.id).await;
+    let seen = w.model.of("Implement T1: Title T1").pop().unwrap();
+    assert!(seen.system.contains("THE EDITED PROMPT."), "{}", seen.system);
+    assert_eq!(seen.model, "ollama::edited-model");
+    let pin = run.pins.as_ref().unwrap().profile(Kind::Subagent, "implementer").unwrap();
+    assert_eq!(pin.model, "ollama::edited-model", "the record says what ran");
+    assert_eq!(run.pins.as_ref().unwrap().profile(Kind::Subagent, "reviewer"), w.run(&source).pins.unwrap().profile(Kind::Subagent, "reviewer"));
+    // Without the variant naming it, the same profile stays the recorded one.
+    script_replay(&w, say(REPORT));
+    let run = engine.replay(&row, &other_model(), &budget(), "bt_0000000a", true).await.unwrap();
+    ended(&engine, &run.id).await;
+    assert!(!w.model.of("Implement T1: Title T1").pop().unwrap().system.contains("THE EDITED PROMPT."));
+}
+
+#[tokio::test]
+async fn a_variant_profile_that_an_unchanged_role_uses_is_refused() {
+    let w = repo().await;
+    let source = finished(&w, "one").await;
+    let row = w.engine.can_join(&source).unwrap();
+    let runs = w.engine.list(None).len();
+    for (variant, words) in [
+        (Variant { profiles: roles(Some("reviewer"), None), ..Default::default() }, "the implementer the profile 'reviewer', which the reviewer of this run already uses"),
+        (Variant { profiles: roles(None, Some("implementer")), models: roles(None, Some(OTHER)) }, "the reviewer the profile 'implementer', which the implementer of this run already uses"),
+    ] {
+        let why = w.engine.replay(&row, &variant, &budget(), "bt_0000000a", true).await.unwrap_err().to_string();
+        assert!(why.contains(words), "{why}");
+    }
+    assert_eq!(w.engine.list(None).len(), runs, "nothing started");
 }

@@ -78,7 +78,7 @@ impl Engine {
         let mut definition = self.replay_definition(&source, variant).map_err(invalid)?;
         definition.budget.run = budget.or(definition.budget.run);
         let recorded = source.pins.as_ref().ok_or_else(|| invalid(format!("run {} has no recorded pins", source.id)))?;
-        let pins = variant.pins(recorded, self.make_pins(&definition));
+        let pins = variant.pins(&definition, recorded, self.make_pins(&definition));
         self.pins_usable(&pins)?;
         let req = StartRequest { workflow: source.workflow.clone(), project: source.project.clone(), goal: source.goal.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended, desk: false, trigger: None, event: source.event.clone() };
         let pinned = Pinned { definition, pins, protected: source.protected.clone() };
