@@ -17,6 +17,34 @@ export interface AgentProfileView {
   toolGroups: string[];
   maxIterations: number;
   prompt: string;
+  /** The shape its answer must have (agents.md section 12); absent: none. */
+  output?: OutputContract;
+}
+
+export const FIELD_TYPES = ["string", "number", "integer", "boolean", "array", "object"] as const;
+
+export interface OutputField {
+  name: string;
+  /** A JSON pointer. */
+  pointer: string;
+  type: (typeof FIELD_TYPES)[number];
+  required: boolean;
+}
+
+export interface OutputContract {
+  format: "json";
+  fields: OutputField[];
+}
+
+/** `GET /api/sessions/:id/answer`: what KAgent's code read from a subagent's last answer. */
+export interface AnswerFact {
+  profile: string;
+  valid: boolean;
+  problems: string[];
+  /** A field that is missing or of the wrong type is `null`. */
+  fields: Record<string, unknown>;
+  missing: string[];
+  retried: boolean;
 }
 
 /** A file of `<config>/agents` that is not a valid profile: listed with its reason (agents.md section 1). */
@@ -38,6 +66,8 @@ export interface ProfileBody {
   toolGroups?: string[];
   maxIterations?: number;
   prompt?: string;
+  /** Left out keeps it; `null` removes it. */
+  output?: OutputContract | null;
 }
 
 export type ChildStatus = "queued" | "running" | "done" | "failed" | "cancelled";
@@ -96,6 +126,8 @@ export const agentsApi = {
   save: (name: string, body: ProfileBody) => api.put<AgentProfileView>(`/api/agents/${encodeURIComponent(name)}`, body),
   /** 204; 409 for a built-in name, 404 when there is no such file. */
   remove: (name: string) => api.del<void>(`/api/agents/${encodeURIComponent(name)}`),
+  /** The checked answer of a subagent whose profile declares a shape; `null` when there is none. */
+  answer: (childId: string) => api.get<AnswerFact | null>(`/api/sessions/${childId}/answer`),
   /** The Stop button of an Agents card: a running subagent is cancelled and a queued one never starts. */
   stop: (sessionId: string, childId: string) => api.post<{ status: ChildStatus }>(`/api/sessions/${sessionId}/subagents/${childId}/stop`, {}),
   /** The children of a session, as the daemon's registry knows them (agents.md section 6): queued, running, and the ones that ended in this run. */

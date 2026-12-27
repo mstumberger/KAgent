@@ -192,6 +192,70 @@ async def narrow(env, results, theme):
     await page.shot(f"narrow-{theme}")
 
 
+SHAPE = {"format": "json", "fields": [{"name": "verdict", "pointer": "/verdict", "type": "string", "required": True}]}
+JUDGE = {"name": "judge", "description": "Judges a change", "builtIn": False, "source": "user", "model": "", "toolGroups": [], "maxIterations": 25, "prompt": ""}
+FACT = {"v": 1, "session": "c9", "profile": "judge", "contractHash": "x", "at": "2026-11-29T09:00:00Z", "valid": False, "problems": ["risk: missing"], "fields": {"risk": None, "verdict": "<b>pass</b>"}, "missing": ["risk"], "retried": True}
+SAVED = {"judge": dict(JUDGE)}
+
+
+def shape_route(method, path, body):
+    if path == "/api/agents" and method == "GET":
+        return 200, {"agents": list(SAVED.values()), "invalid": []}
+    if path == "/api/agents/judge" and method == "PUT":
+        lib.CALLS.append(f"PUT {path} {json.dumps(body, sort_keys=True)}")
+        SAVED["judge"] = dict(JUDGE, **({"output": body["output"]} if body.get("output") else {}))
+        return 200, SAVED["judge"]
+    if path == "/api/sessions/c9/answer" and method == "GET":
+        lib.CALLS.append(f"GET {path}")
+        return 200, FACT
+    return None
+
+
+lib.ROUTES.append(shape_route)
+
+REPORT = '[Agent "Judge it" done in 4 s]\nagent c9, profile judge\nThe answer did not follow the profile\'s output contract: risk: missing\nFields: risk=null, verdict="pass"\nI looked.'
+JUDGED = {"s1": [{"id": "u1", "role": "user", "content": "judge it"},
+                 {"id": "a1", "role": "assistant", "content": "", "toolCalls": [{"id": "call1", "name": "agent_run", "input": {"description": "Judge it", "prompt": "x"}}]},
+                 {"id": "t1", "role": "tool", "toolCallId": "call1", "toolName": "agent_run", "content": REPORT}]}
+
+
+async def answer_shape(env, results, theme):
+    """The answer shape of a subagent profile (agents.md section 12): the editor's rows and the fields on the Agents card."""
+    page = env.page
+    t = f"1200x820 {theme}"
+    await env.size(1200, 820)
+    SAVED["judge"] = dict(JUDGE)
+    await env.open(theme, hash="&view=settings&section=agents")
+    row = "[...document.querySelectorAll('.sb-name')].find(n => n.textContent.trim() === 'judge')"
+    await page.until(f"!!{row}", "the profile in the list")
+    await page.js(f"{row}.closest('button').click()")
+    await page.until(f"!!{button('Add a field')}", "the editor")
+    await page.js(f"{button('Add a field')}.click()")
+    await page.until("!!document.querySelector('input[aria-label=\"Field 1 name\"]')", "a field row")
+
+    async def type_in(label, value):
+        await page.js(f"(() => {{ const i = document.querySelector('input[aria-label=\"{label}\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, {json.dumps(value)}); i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
+
+    await type_in("Field 1 name", "Bad Name")
+    await page.js("document.querySelector('.sb-editor button[type=submit]').click()")
+    await asyncio.sleep(0.3)
+    results[f"{t}: a bad field name is said at the form and nothing is sent"] = "lowercase letter" in await page.js("document.querySelector('.sb-editor').innerText") and not any(c.startswith("PUT /api/agents/judge") for c in calls())
+    await type_in("Field 1 name", "verdict")
+    await type_in("Field 1 pointer", "/verdict")
+    await page.shot(f"shape-{theme}")
+    await page.js("document.querySelector('.sb-editor button[type=submit]').click()")
+    await asyncio.sleep(0.4)
+    sent = [c for c in calls() if c.startswith("PUT /api/agents/judge")]
+    results[f"{t}: Save sends the shape"] = bool(sent) and json.dumps(SHAPE, sort_keys=True) in sent[-1]
+
+    await env.open(theme, messages=JUDGED)
+    await page.until("!!document.querySelector('.agent-card[data-child=c9] [data-answer]')", "the fields on the card")
+    text = await page.js("document.querySelector('.agent-card[data-child=c9] [data-answer]').innerText")
+    results[f"{t}: the card shows the fields of the fact and that the shape was not followed"] = "Did not follow its answer shape: risk: missing" in text and "verdict" in text and "not there" in text
+    results[f"{t}: a field value is plain text"] = "<b>pass</b>" in text and await page.js("!document.querySelector('.agent-answer b')")
+    await page.shot(f"shape-card-{theme}")
+
+
 async def main():
     results = {}
     async with Env("kagent-agents", tempfile.gettempdir() + "/kagent-v003-agents-web-shots") as env:
@@ -199,6 +263,7 @@ async def main():
             await checks(env, results, theme)
             await locks(env, results, theme)
             await narrow(env, results, theme)
+            await answer_shape(env, results, theme)
         errors = list(env.page.errors)
         results["no console errors"] = not errors
         if errors:
