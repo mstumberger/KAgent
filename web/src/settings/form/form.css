@@ -18,14 +18,22 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  max-width: 100%;
+}
+
+/* In a narrow window the second time goes under the first. */
+.ui-range-line {
+  flex-wrap: wrap;
 }
 
 input.ui-number-input {
   width: 120px;
 }
 
+/* 110 px in a 24 hour locale; a 12 hour one needs more for "PM", and a cut time cannot be read. */
 input.ui-time-input {
-  width: 110px;
+  width: auto;
+  min-width: 110px;
 }
 
 input[aria-invalid="true"] {
@@ -43,6 +51,7 @@ input[aria-invalid="true"] {
   align-items: flex-end;
   gap: 4px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .ui-secret {

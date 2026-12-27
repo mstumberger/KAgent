@@ -639,7 +639,7 @@ Every rule can be checked by reading one file. A page is done when all hold.
 - R2. One setting = one `Row`: label and hint left, control right. `Field` (label above) only for a textarea, for text wider than 380 px (paths,
   commands, addresses with a long value), and inside a grid of 3 or more short inputs (`.ui-form-grid`).
 - R3. Order in a card: the master switch, the main settings, `Advanced`, actions (Test, Send now), destructive actions last.
-- R4. Widths by component only: number 120 px, time 110 px, text and select up to 380 px, textarea full width. No inline `style`, no page CSS for a width.
+- R4. Widths by component only: number 120 px, time 110 px (more where the locale writes AM and PM), text and select up to 380 px, textarea full width. No inline `style`, no page CSS for a width.
 - R5. A page with 7 or more cards gets `CardIndex`.
 
 **Words**

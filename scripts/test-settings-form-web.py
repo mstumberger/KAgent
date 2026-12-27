@@ -168,6 +168,14 @@ async def quiet_hours(env, results):
     results["Watchers: after it the card is clean"] = await page.js(f"{save}.disabled && !document.body.innerText.includes('Not saved yet')")
 
 
+async def narrow(env, results):
+    page = env.page
+    await settings_page(env, "si", "dark", "watchers", ".ui-range input[type=time]")
+    await env.size(360, 640)
+    await asyncio.sleep(0.4)
+    results["360 px: the quiet hours stay inside their card"] = await page.js("(() => { const c = document.querySelector('.ui-range').closest('.ui-card').getBoundingClientRect(); return [...document.querySelectorAll('.ui-range input')].every(i => { const r = i.getBoundingClientRect(); return r.left >= c.left + 1 && r.right <= c.right - 1; }); })()")
+
+
 async def names(env, results):
     page = env.page
     await harness(env)
@@ -306,7 +314,7 @@ def build_harness():
 async def main():
     results = {}
     only = [p for p in os.environ.get("KAGENT_FORM_PARTS", "").split(",") if p]
-    parts = [p for p in (chips, hints, tones, quiet_hours, names, confirm, typed, secret, choices, states) if not only or p.__name__ in only]
+    parts = [p for p in (chips, hints, tones, quiet_hours, narrow, names, confirm, typed, secret, choices, states) if not only or p.__name__ in only]
     try:
         build_harness()
         lib.ROUTES.append(harness_route)
