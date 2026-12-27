@@ -105,13 +105,15 @@ pub(crate) struct Children {
     rules: Mutex<WorkerRules>,
     /// What each child wrote and replaced (agents.md section 2b).
     files: super::overwrite::Records,
+    /// Where the answer facts are written (agents.md section 12.5).
+    answers: super::answer_store::AnswerStore,
 }
 
 impl Default for Children {
     /// Four slots, as `subagents.maxConcurrent` defaults (config.md section 11): the
     /// daemon sets what the owner chose.
     fn default() -> Self {
-        Self { inner: Mutex::new(Inner { max: DEFAULT_MAX_CHILDREN, ..Default::default() }), model_window: Mutex::new(None), usable_models: Mutex::new(None), launcher: Mutex::new(None), rules: Mutex::new(WorkerRules::default()), files: Default::default() }
+        Self { inner: Mutex::new(Inner { max: DEFAULT_MAX_CHILDREN, ..Default::default() }), model_window: Mutex::new(None), usable_models: Mutex::new(None), launcher: Mutex::new(None), rules: Mutex::new(WorkerRules::default()), files: Default::default(), answers: Default::default() }
     }
 }
 
@@ -123,6 +125,10 @@ impl Children {
     /// KAgent's own record of the files each child wrote (agents.md section 2b).
     pub(super) fn files(&self) -> &super::overwrite::Records {
         &self.files
+    }
+
+    pub(super) fn answers(&self) -> &super::answer_store::AnswerStore {
+        &self.answers
     }
 
     pub(super) fn restriction(&self, session_id: &str) -> Option<Restriction> {

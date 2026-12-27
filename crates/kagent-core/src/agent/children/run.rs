@@ -346,6 +346,7 @@ impl Agent {
             self.store.delete(sid).await?;
             self.recording_removed(sid);
             self.remove_results(sid);
+            self.remove_answer(sid).await;
         }
         Ok(())
     }

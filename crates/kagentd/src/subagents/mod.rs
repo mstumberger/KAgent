@@ -3,6 +3,7 @@
 //! agent `runner.rs`, the files `profiles.rs`; the orchestration itself is
 //! `kagent_core::agent::children`.
 
+pub mod answer_http;
 pub mod http;
 mod profiles;
 pub mod steer_http;

@@ -396,6 +396,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/agents/{id}/message", post(crate::subagents::tell_http::post))
         .route("/agents/{name}", put(crate::subagents::http::put_profile).delete(crate::subagents::http::delete))
         .route("/sessions/{id}/subagents/{child}/stop", post(crate::subagents::http::stop))
+        .route("/sessions/{id}/answer", get(crate::subagents::answer_http::get))
+        .route("/sessions/{id}/answer/extract", post(crate::subagents::answer_http::extract))
         .route("/sessions/{id}/subagents", get(crate::subagents::steer_http::list))
         .route("/sessions/{id}/subagents/{child}", get(crate::subagents::steer_http::get))
         .route("/hooks", get(crate::hooks::http::list).post(crate::hooks::http::create))

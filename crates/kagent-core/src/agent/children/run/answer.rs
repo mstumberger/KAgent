@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::agent::children::contract::{self, OutputContract};
+use crate::agent::children::AnswerFact;
 
 /// What the check leaves for the child's end.
 pub(super) struct Checked {
@@ -16,10 +17,12 @@ pub(super) struct Checked {
 impl Agent {
     /// `first` is the answer of the child's finished turn. `None`: the child was stopped meanwhile.
     pub(super) async fn hold_to_contract(self: &Arc<Self>, id: &str, contract: &OutputContract, first: String) -> Option<Checked> {
+        let mut retried = false;
         let mut checked = contract::extract(&first, contract);
         let mut output = first;
         if !checked.valid() {
             self.children.hold_retry(id, Some(contract::schema(contract)));
+            retried = true;
             let result = self.one_more(id, contract::retry_text(&checked.problems)).await;
             self.children.hold_retry(id, None);
             if self.children.stop_asked(id) || result.status == TurnStatus::Cancelled {
@@ -34,7 +37,13 @@ impl Agent {
                 }
             }
         }
-        let detail = if checked.valid() { String::new() } else { format!("The answer did not follow the profile's output contract: {}", checked.problems.join("; ")) };
+        let profile = self.children.get(id).map(|(_, view, _, _)| view.profile).unwrap_or_default();
+        let fact = AnswerFact::new(id, &profile, contract, checked, retried);
+        self.keep_answer(&fact).await;
+        let mut detail = self.fields_line(&fact);
+        if !fact.valid {
+            detail = format!("The answer did not follow the profile's output contract: {}\n{detail}", fact.problems.join("; "));
+        }
         Some(Checked { output, detail })
     }
 

@@ -19,6 +19,7 @@ use crate::protocol::{Message, Via};
 use crate::session::{SessionMeta, SessionOrigin};
 
 mod budget;
+pub mod answer_store;
 pub mod brief;
 mod coder;
 pub mod contract;
@@ -47,6 +48,7 @@ pub const WORKER_ONLY: [&str; 2] = ["report_progress", "ask"];
 pub use external::{coder_job_text, report_line, CoderEnd, CoderJob, CoderLauncher, CoderIsolation, CoderMeta, CoderMode, CoderProfile, CoderRequest, CoderTool, JOB_RULES};
 pub use steer::{TellError, MAX_MESSAGE_CHARS};
 pub use contract::OutputContract;
+pub use answer_store::AnswerFact;
 
 /// The built-in profiles (agents.md section 1).
 pub const GENERAL: &str = "general";
