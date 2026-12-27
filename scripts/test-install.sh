@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# gate-timeout: 2400
+# (1300 to 1450 s measured on a loaded machine; the gate's default is 900 s.)
 # scripts/install.sh against a temporary HOME, a fake git checkout with fake programs, a fake daemon (a small python server on a test
 # port that answers like /api/state), and stand-ins for systemctl, journalctl and id first on a PATH that holds NO real systemctl
 # (docs/specs/install.md section 7). The real home, the real systemd and the real service are never touched: one check lists the real
