@@ -1,0 +1,1 @@
+A subagent, coding agent or workflow can no longer be started with more tools than its starter holds, and a deny task denies its subagents' cards; nothing new on screen.
