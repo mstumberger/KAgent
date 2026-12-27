@@ -52,7 +52,7 @@ impl Desk {
     /// The models of the build: the implementer's of the go's run, once a worker of it ended.
     pub(super) fn build_model(&self, e: &Entry) -> Option<ModelRun> {
         let run = self.engine.get()?.get(e.build_run.as_deref()?)?;
-        let worker = run.tasks.iter().flat_map(|t| &t.workers).filter(|w| w.role == Role::Implementer.word() && w.ended_at.is_some()).next_back()?;
+        let worker = run.tasks.iter().flat_map(|t| &t.workers).rfind(|w| w.role == Role::Implementer.word() && w.ended_at.is_some())?;
         let asked = run.definition.step(Role::Implementer).and_then(|s| s.model.clone());
         Some(ModelRun::new(asked, worker.model.clone()))
     }

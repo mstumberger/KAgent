@@ -70,13 +70,11 @@ impl Definition {
             }
             (None, true) => return Err(format!("{at}.worker: a {} step needs {{kind: subagent, profile: <name>}}", s.role.word())),
             (Some(_), false) => return Err(format!("{at}.worker: the orchestrator step has no worker")),
-            (Some(w), true) => {
-                if !known_profile(w.kind, &w.profile) {
-                    return Err(match w.kind {
-                        Kind::Subagent => format!("{at}.worker.profile: no profile '{}' (Settings -> Subagents, or planner, implementer, reviewer, general, explore)", w.profile),
-                        Kind::Coder => format!("{at}.worker.profile: no coding agent profile '{}' (Settings -> Coding agents: claude-plan, claude-edit, agy-plan, agy-edit, opencode-plan, opencode-edit)", w.profile),
-                    });
-                }
+            (Some(w), true) if !known_profile(w.kind, &w.profile) => {
+                return Err(match w.kind {
+                    Kind::Subagent => format!("{at}.worker.profile: no profile '{}' (Settings -> Subagents, or planner, implementer, reviewer, general, explore)", w.profile),
+                    Kind::Coder => format!("{at}.worker.profile: no coding agent profile '{}' (Settings -> Coding agents: claude-plan, claude-edit, agy-plan, agy-edit, opencode-plan, opencode-edit)", w.profile),
+                });
             }
             _ => {}
         }
