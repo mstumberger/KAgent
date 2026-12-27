@@ -20,14 +20,17 @@ every non-privileged call from chat, `always_ask` tools included); `always_ask` 
 privileged (always ask); per-tool overrides; remembered rules; ask-first; trusted; then
 the call's own needs.
 
+First of all, before the `deny` override: a call with a refusal (a credential read, KAgent's own API, `token-guard.md` section 2) is
+denied in every mode, without a card.
+
 So in `full` these still ask: root (privileged) actions, destructive calls
 (`rm -rf`, `process_signal`, edits of protected files, which `assess` marks
 destructive), per-tool `ask` overrides, and every call from voice/Telegram that is
 `always_ask`. On top of the engine, the `settings` tool refuses its protected keys in
 every mode (`settings_tool/keys.rs`: `permissionMode`, `rules`, `toolOverrides`,
 `toolGroups`, `hooks`, `netguard`, `workflows`, `coders`, `mcp`, `routing`, `tracker`,
-`markets`, `training`, `media`, ...), the file tools and the shell refuse KAgent's own
-protected files and credentials in every mode (`agent/hooks/protect.rs`,
+`markets`, `training`, `media`, ...), the file tools and the shell refuse KAgent's credentials and ask for its own
+protected files in every mode (`agent/hooks/protect.rs`,
 `hooks.md` section 5), and a coder profile with `skipPermissions` needs the owner's
 confirm sentence (`coders/owner_http.rs`, S36).
 
@@ -42,9 +45,9 @@ When `permissionMode: full`, two things change, and nothing else:
    subagents alike. This covers `rm -rf *` of a build folder, overwriting project
    files, and every ordinary edit/build/run step. A shell redirect may also go to the
    scratch folder (`/tmp`): a build leaves its log there while it runs in the
-   background. A destructive call that escapes the folder still asks, and a line that
-   reads a credential, changes KAgent's own configuration or calls its own API is
-   never confined, whatever the mode (`token-guard.md`, `hooks.md` section 5). A call that
+   background. A destructive call that escapes the folder still asks, a line that changes KAgent's own configuration is
+   never confined (`hooks.md` section 5), and one that reads a credential or calls KAgent's own API is
+   refused, whatever the mode (`token-guard.md` section 2). A call that
    asks in every mode (`full_asks`: an install, a search of the whole disk, `tools.md`
    section 5; a coder run in the owner's checkout) is never taken by this step, even when
    the rest of its line is confined: `rm -rf ./build && flatpak install x` raises the

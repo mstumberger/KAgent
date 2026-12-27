@@ -328,12 +328,10 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   command that is not read-only, never from Telegram, tasks, workflows, subagents or outside agents.
   The card's Always makes the narrowest entry (the exact command); a two-word rule of the shell tool
   in `settings.rules` allows nothing any more.
-- Asks in every mode, never rememberable (the destructive gate, `token-guard.md`): a
-  command that names one of KAgent's credential files (`<config>/token`, the `*.secret`
-  files: as an argument, inside `$(...)` or backticks, after a `cd`, through a wildcard),
-  that runs `journalctl` on the daemon, or that contains `7878`, the port of KAgent's own
-  API. With the token, a command could change the settings and hooks or answer an approval
-  card.
+- Refused in every mode, never asked (`token-guard.md` section 2): a command that reads one of KAgent's credential files or calls KAgent's
+  own API. `journalctl` on the daemon asks in every mode.
+- The working folder of a call without `cwd` is the conversation's project folder (a subagent's: its parent's), else the owner's home; a
+  relative `cwd` starts there too. Never the folder the daemon was started in (the installed release). The checks use the same folder.
 - Redirects (`safety::looks_destructive`, the scanner in `safety/scan.rs`): the command text
   is scanned like bash reads it (single and double quotes, `\` escapes, `#` comments,
   `$(...)`, backticks, `;`, `&&`, `||`, `|`, `&`, `(`, `)`, newlines). A redirect is an
@@ -350,8 +348,8 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   `sh -c`/`bash -c` (the `-c` argument, also as `-lc`, of a command that names a shell, or of
   a root program such as `su -c`; not `grep -c`), the words after `find -exec`, the arguments of
   `eval` and a quoted word used as a program are scanned as commands too. A here-document's
-  body is checked as plain text: any `>` followed by an absolute or variable target there is
-  destructive. When the text has a `>` anywhere and also an odd construct (process
+  body is data when a program that only reads data gets it (`cat`, `tee`, `python3`...) and no shell runs in the line; else it
+  is checked as plain text, fail closed: any `>` followed by an absolute or variable target there is destructive. When the text has a `>` anywhere and also an odd construct (process
   substitution `>(...)`, a here-string `<<<`, `eval`, unbalanced quotes or an unclosed
   `$(` or backtick), the command is destructive.
 - Root in the text: a command that would run a program as root is assessed exactly as
@@ -363,11 +361,10 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   (`A=1 sudo x`) and after the prefixes `env`, `nice`, `nohup`, `time`, `exec`, `xargs`,
   `command`, `builtin`, `stdbuf`, `timeout`, `ionice`, `chrt`, `taskset`, `setsid`, `watch`
   (with their options), and inside every nested command string named above. A here-document
-  body counts when any word in it is a root program. The word as an argument is not root:
+  body counts when any word in it is a root program (not in a body that is data, above). The word as an argument is not root:
   `grep sudo /var/log/auth.log`, `echo "use sudo"`, `man sudo`, `which sudo`. The card's
-  reason says why: "the command runs a program as root (sudo): needs your confirmation"
-  (the assessment's `askReason`, used for a privileged call; a call that is also destructive
-  keeps the destructive reason).
+  reason says what: "runs as root: swapoff -a" (the assessment's `askReason`); a call that is
+  also destructive says "runs as root: " and what it destroys.
   Approved, it runs as written as the owner's user (`bash -c`), not through the root helper:
   `sudo` then asks for its own password or fails without a terminal. The approval's audit
   record keeps the card's reason (`reason`).
@@ -388,8 +385,7 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   is not the program) is `full_asks`: a card in every mode,
   `full` and `trusted` included, before any allow-list entry, session allowance, remembered rule or `allow` override; never
   read-only. A destructive part of the same line that is confined to the project (`full-control.md` section 2.1) does not take
-  the card away, and the engine checks `full_asks` before the destructive check, so the card names the install (`... ; also
-  potentially destructive`). The card offers no Always and no "for this conversation". Its card names the manager and the
+  the card away, and the engine checks `full_asks` before the destructive check, so the card names the install, then the loss (`...; also: deletes files under ~/x`). The card offers no Always and no "for this conversation". Its card names the manager and the
   packages, a name with characters outside `[A-Za-z0-9._+:@/=-]` in quotes: `installs software (apt-get: carla): asks every
   time`. Installs are (one table, `install_of`): `apt`, `apt-get`, `aptitude` `install|reinstall`; `dpkg -i|--install`; `rpm`
   `-i|-U|-F` (first letter of a cluster: `-ivh`, not the query `-qi`) or `--install|--upgrade|--freshen|--reinstall`; `dnf`,
@@ -693,7 +689,17 @@ Potentially destructive calls always show a confirmation, also with `full` contr
 regardless of tool overrides or "always allow" rules; read-only mode denies them.
 Covered: `system_power` reboot/poweroff, `process_signal` TERM/KILL/INT/HUP/QUIT,
 `windows close`, `shell` / `terminal send` / `input type` whose text matches
-`safety::looks_destructive` (for redirects: only a file target, section 5). Voice: the card is answered only by an explicit phrase
+`safety::looks_destructive` (for redirects: only a file target, section 5). A danger word (`rm`, `kill`, `dd`...) counts where a program runs:
+at a command position, behind `sudo`, `xargs`, `find -exec`, `bash -c`, `$(...)`, or anywhere in the words of a program that runs other
+commands (`ssh`, `docker`, `eval`, `trap`...). `echo "rm"`, `grep kill x` and a commit message are not. A line that cannot be read surely, or whose
+program is built at run time, is judged by the words anywhere in it, as before; so is text typed into a window or terminal whose first word is
+no program on this machine (a sentence to another agent).
+
+Every card names what it is about (`safety/loss.rs`, `CallAssessment.danger`): "deletes files under ~/x", "overwrites /etc/hosts (existing file,
+158 bytes)", "creates the file /tmp/out", "removes the package htop", "ends process 1234 (firefox), not started by KAgent", "writes directly to
+/dev/sdb", "throws away uncommitted git work in ~/x", "changes KAgent's own settings: ~/.config/kagent/settings.json". A name that is built when the command runs is said so. The
+risk follows the check: critical (a disk), high (delete, power, git, packages, root, KAgent's own files), medium (a process, an overwrite,
+any other change), low (a new file, an added line). The card shows the whole command, a hidden character written as `U+XXXX`. Voice: the card is answered only by an explicit phrase
 ("confirm", "approve", "potrdi", or yes + the action word). Reboot/power off now is
 refused within 10 minutes of boot.
 
