@@ -159,8 +159,10 @@ pub fn assess_call(contract: &ToolContract, launcher: Option<&dyn children::Code
             a.risk = if p.mode == CoderMode::Edit { Risk::Medium } else { Risk::Low };
             a.research = p.mode.reads_only();
         }
-        // A profile that skips the tool's permission checks, or one that is not known: the highest bar, never remembered.
+        // A profile that skips the tool's permission checks, or one that is not known: the highest bar, never remembered; from a phone
+        // it is signed (remote.md section 9.2).
         _ => {
+            a.widens = true;
             a.always_ask = true;
             a.risk = Risk::High;
         }

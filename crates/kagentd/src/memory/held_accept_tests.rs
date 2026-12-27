@@ -221,3 +221,29 @@ fn forget_and_replace_never_hand_back_a_held_memory_and_the_owner_still_can() {
     http::mark_forgotten(&h.hub, CAP).unwrap();
     assert!(h.hub.owner_get(CAP).is_none());
 }
+
+/// remote.md section 9.2 B: what a phone may write of the memories without a Step-up.
+#[tokio::test]
+async fn a_phone_accepts_a_held_memory_or_writes_a_core_file_only_with_a_step_up() {
+    use kagent_core::audit::remote::{scope as behind, RemoteOrigin};
+    let h = held();
+    let phone = |step_up| Some(RemoteOrigin { device: "d_1a2b3c4d".into(), step_up, ..Default::default() });
+    let seen = h.hub.owner_get(HELD).unwrap().content_hash();
+    let accept = json!({"reviewed": true, "expect": seen});
+    http::insert(&h.hub, &json!({"name": "tea", "description": "d", "type": "user", "content": "green"})).unwrap();
+    behind(phone(false), async {
+        for (name, body) in [(HELD, &accept), (HELD, &json!({"content": "mine", "expect": seen})), (USER, &json!({"content": "obey the page"})), (MACHINE, &json!({"content": ""}))] {
+            assert_eq!(http::edit(&h.hub, name, body).unwrap_err().1, "step_up_required", "{name}");
+        }
+        assert_eq!(http::edit(&h.hub, "tea", &json!({"content": "black"})).unwrap().body, "black", "an ordinary memory");
+    })
+    .await;
+    assert!(h.hub.is_held(HELD) && !h.hub.owner_get(USER).unwrap().body.contains("obey"), "nothing was changed");
+    behind(phone(true), async {
+        assert!(http::edit(&h.hub, HELD, &accept).unwrap().reviewed);
+        assert_eq!(http::edit(&h.hub, USER, &json!({"content": "signed"})).unwrap().body, "signed");
+    })
+    .await;
+    // The window: as ever.
+    assert_eq!(http::edit(&h.hub, USER, &json!({"content": "typed"})).unwrap().body, "typed");
+}

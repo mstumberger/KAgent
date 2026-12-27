@@ -245,6 +245,6 @@ impl CallAssessment {
 
     /// Whether a phone behind this call makes it ask in every mode, for a signed yes (remote.md section 9.2).
     pub fn signed_from_phone(&self) -> bool {
-        self.widens || self.guard_action
+        self.widens || self.guard_action || self.owner_only
     }
 }

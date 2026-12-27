@@ -143,6 +143,12 @@ pub fn widens(path: &str) -> bool {
     touches(path, WIDENING_KEYS)
 }
 
+/// Whether `value` at `path` lets pictures go to a model (ocr.md section 10.6): `vision.images` with anything but `textOnly`, and a value that
+/// replaces the whole group. From a phone it is signed, whatever the setting is now.
+pub fn lets_pictures_out(path: &str, value: Option<&Value>) -> bool {
+    touches(path, &["vision.images"]) && value.and_then(Value::as_str) != Some("textOnly")
+}
+
 /// A path that is one of `keys`, or stands under or above one.
 pub fn touches(path: &str, keys: &[&str]) -> bool {
     keys.iter().any(|k| under(path, k) || under(k, path))

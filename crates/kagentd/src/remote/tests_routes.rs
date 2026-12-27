@@ -55,7 +55,7 @@ fn the_tables_hold_no_route_that_is_gone_and_none_twice() {
 fn what_sends_code_out_or_widens_what_the_agent_may_do_needs_a_step_up() {
     // The rows are data (`routes_pinned.txt`), as the table is: source walks of other modules count who names their routes in `.rs` files.
     let rows: Vec<&str> = include_str!("routes_pinned.txt").lines().filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
-    assert_eq!(rows.len(), 39, "a pinned row was taken out");
+    assert_eq!(rows.len(), 49, "a pinned row was taken out");
     for row in rows {
         let parts: Vec<&str> = row.split_whitespace().collect();
         let [class, method, path] = parts[..] else { panic!("not a row: {row}") };
@@ -83,11 +83,13 @@ fn what_nobody_decided_is_refused() {
 #[test]
 fn what_the_body_asks_decides() {
     let is = |route: &str, body: &str| of_body(route, body.as_bytes());
-    let (switch, project, settings) = ("/api/skills/{name}/enabled", "/api/projects/{name}", "/api/settings");
+    let (switch, project, settings, plan) = ("/api/skills/{name}/enabled", "/api/projects/{name}", "/api/settings", "/api/runs/{id}/plan");
     for (route, body) in [
         (switch, r#"{"enabled":false}"#),
         (project, r#"{"name":"Tower","note":"x","hidden":true}"#),
         (settings, r#"{"memory":{"enabled":true},"desktop":{"editor":"kate"},"skills":{"indexBudgetChars":900}}"#),
+        (settings, r#"{"vision":{"images":"textOnly"}}"#),
+        (plan, r#"{"action":"reject","reason":"no"}"#),
     ] {
         assert_eq!(is(route, body), Class::Pass, "{route} {body}");
     }
@@ -106,6 +108,15 @@ fn what_the_body_asks_decides() {
         (settings, r#"{"desktop":{"projectRoots":["/"]}}"#),
         (settings, r#"{"desktop":null}"#),
         (settings, r#"{"skills":{"disabled":[]}}"#),
+        (settings, r#"{"vision":{"images":"picture"}}"#),
+        (settings, r#"{"vision":{"images":"textFirst"}}"#),
+        (settings, r#"{"vision":{"images":null}}"#),
+        (settings, r#"{"vision":null}"#),
+        (settings, r#"{"vision":{}}"#),
+        (plan, r#"{"action":"approve"}"#),
+        (plan, r#"{"action":"reject","action":"approve"}"#),
+        (plan, "{}"),
+        (plan, ""),
         ("/api/other", r#"{"enabled":false}"#),
     ] {
         assert_eq!(is(route, body), Class::StepUp, "{route} {body}");

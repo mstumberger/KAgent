@@ -1,8 +1,8 @@
 # What a phone may do with every route (docs/specs/remote.md sections 6.4 and 9.2). One route per line:
 #   path under /api | methods that pass | methods that need a Step-up
 # The routes a phone never gets are in class.rs. A route in neither is refused, and the walk (tests_routes.rs) fails for it.
-# PUT /settings, PUT /skills/{name}/enabled and PATCH /projects/{name} are not here: the body decides (class::of_body).
-# POST /sessions, PUT /sessions/{id}/project, POST /runs and POST /compare are not here or without that method: the handler decides (class::BY_HANDLER).
+# PUT /settings, PUT /skills/{name}/enabled, PATCH /projects/{name} and POST /runs/{id}/plan are not here: the body decides (class::of_body).
+# POST /sessions, PUT /sessions/{id}/project, POST /runs, POST /compare and PUT /memory/{name} are not here or without that method: the handler decides (class::BY_HANDLER).
 # A data file: it names routes and calls nothing, so the source tests that look for callers of a module do not count it.
 /state | GET |
 /providers/templates | GET |
@@ -115,7 +115,7 @@
 /memory | GET POST |
 /memory/search | GET |
 /memory/embedding | GET |
-/memory/{name} | PUT DELETE |
+/memory/{name} | DELETE |
 /memory/{name}/forget | POST |
 /voice/levels | GET |
 /voice/demo | POST |
@@ -155,7 +155,6 @@
 /runs/{id}/stop | POST |
 /runs/{id}/pause | POST |
 /runs/{id}/continue | POST |
-/runs/{id}/plan | POST |
 /runs/{id}/tasks/{task}/decision | POST |
 /runs/{id}/tasks/{task}/comments | POST |
 /runs/{id}/worktrees/cleanup | POST |
@@ -227,7 +226,7 @@
 /training/hub/datasets | GET POST |
 /training/hub/datasets/{key} |  | DELETE
 /training/hub/datasets/{key}/cancel | POST |
-/training/hub/datasets/{key}/prepare | POST |
+/training/hub/datasets/{key}/prepare |  | POST
 /training/env/setup | DELETE | POST
 /training/runs |  | POST
 /training/runs/{id} | GET | DELETE
@@ -343,7 +342,7 @@
 /code-graph | GET |
 /mcp/servers |  | POST
 /mcp/servers/{name} |  | PUT DELETE
-/mcp/servers/{name}/restart | POST |
+/mcp/servers/{name}/restart |  | POST
 /mcp/servers/{name}/tools/{tool} |  | PUT
 /mcp/servers/{name}/tools |  | POST
 /mcp/test |  | POST

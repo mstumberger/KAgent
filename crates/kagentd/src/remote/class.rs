@@ -34,11 +34,11 @@ pub enum Class {
 }
 
 /// `(path under /api, method)` of the routes whose class is read from the body.
-pub(super) const BY_BODY: &[(&str, &str)] = &[("/settings", "PUT"), ("/skills/{name}/enabled", "PUT"), ("/projects/{name}", "PATCH")];
+pub(super) const BY_BODY: &[(&str, &str)] = &[("/settings", "PUT"), ("/skills/{name}/enabled", "PUT"), ("/projects/{name}", "PATCH"), ("/runs/{id}/plan", "POST")];
 
 /// `(path under /api, method)` of the routes whose handler asks for the Step-up (`audit::remote::unsigned`): the text of the request does not
-/// say whether a folder is one of the owner's projects.
-pub(super) const BY_HANDLER: &[(&str, &str)] = &[("/sessions", "POST"), ("/sessions/{id}/project", "PUT"), ("/runs", "POST"), ("/compare", "POST")];
+/// say whether a folder is one of the owner's projects, or whether a memory waits for his review.
+pub(super) const BY_HANDLER: &[(&str, &str)] = &[("/sessions", "POST"), ("/sessions/{id}/project", "PUT"), ("/runs", "POST"), ("/compare", "POST"), ("/memory/{name}", "PUT")];
 
 const REMOTE_ITSELF: &str = "remote access is changed in Settings -> Remote access";
 /// Why a route that is in no table is refused.
@@ -121,6 +121,8 @@ pub fn of_body(route: &str, body: &[u8]) -> Class {
         "/api/skills/{name}/enabled" => asked().is_some_and(|b| b.get("enabled") == Some(&Value::Bool(false))),
         // A coder profile can be one that skips the checks of its tool.
         "/api/projects/{name}" => asked().is_some_and(|b| b.as_object().is_some_and(|b| !b.contains_key("coderProfile"))),
+        // A yes starts the workers of the run.
+        "/api/runs/{id}/plan" => asked().is_some_and(|b| b.get("action") == Some(&Value::String("reject".into()))),
         _ => false,
     };
     if harmless {
@@ -137,8 +139,8 @@ fn of_settings(body: &[u8]) -> Class {
     if keys.contains_key("remote") {
         return Class::Refused(REMOTE_ITSELF);
     }
-    use crate::settings_tool::keys::{leaves, touches_protected, widens};
-    let protected = leaves(&patch).iter().any(|leaf| touches_protected(leaf) || widens(leaf));
+    use crate::settings_tool::keys::{leaves, lets_pictures_out, path_get, touches_protected, widens};
+    let protected = leaves(&patch).iter().any(|leaf| touches_protected(leaf) || widens(leaf) || lets_pictures_out(leaf, path_get(&patch, leaf)));
     if protected {
         Class::StepUp
     } else {

@@ -105,3 +105,28 @@ fn tasks_add() -> CallAssessment {
     let dir = tempfile::tempdir().unwrap();
     crate::tool_catalog::full_registry(dir.path()).get("tasks").unwrap().assess(&json!({"action": "add"}))
 }
+
+/// Home Assistant's locks, alarms and doors (home-assistant.md section 7): "the owner's own click" is a signed one from a phone.
+#[tokio::test]
+async fn an_action_only_the_owner_allows_is_signed_from_a_phone() {
+    use kagent_core::tool::Tool;
+    let r = crate::home::tool_tests::rig(true).await;
+    for (entity, command, signed) in [("lock.front_door", "unlock", true), ("cover.garage", "open", true), ("light.kitchen", "turn_on", false)] {
+        let input = json!({"action": "act", "entity_ids": [entity], "command": command});
+        r.tool.prime(&input).await;
+        let a = r.tool.assess(&input);
+        assert_eq!((a.owner_only, is_signed("home", &a).await), (signed, signed), "{entity} {command}: {a:?}");
+        the_window_is_as_before("home", &a);
+    }
+}
+
+/// The card of a project's rule (`click_only`) is the owner's click: not Telegram, not a stored rule, and from a phone a signed one.
+#[test]
+fn a_card_of_a_projects_rule_is_signed_from_a_phone() {
+    let plain = ApprovalRequest { privileged: false, ..card() };
+    let ruled = ApprovalRequest { click_only: true, ..plain.clone() };
+    for yes in [ApprovalDecision::AllowOnce, ApprovalDecision::AllowSession] {
+        assert!(needs_step_up(&ruled, &yes) && !needs_step_up(&plain, &yes));
+    }
+    assert!(!needs_step_up(&ruled, &ApprovalDecision::Deny { reason: None }), "a no is free");
+}

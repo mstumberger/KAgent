@@ -156,7 +156,7 @@ pub fn needs_step_up(request: &ApprovalRequest, decision: &ApprovalDecision) -> 
     match decision {
         ApprovalDecision::Deny { .. } => false,
         ApprovalDecision::AllowAlways => true,
-        ApprovalDecision::AllowOnce | ApprovalDecision::AllowSession | ApprovalDecision::Answer { .. } => request.privileged || request.root_action || request.destructive || request.widens,
+        ApprovalDecision::AllowOnce | ApprovalDecision::AllowSession | ApprovalDecision::Answer { .. } => request.privileged || request.root_action || request.destructive || request.widens || request.click_only,
     }
 }
 

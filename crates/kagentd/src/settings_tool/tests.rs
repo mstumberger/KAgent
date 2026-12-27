@@ -292,6 +292,10 @@ async fn vision_images_can_be_set_to_text_only_but_only_the_screen_changes_it_ba
     assert!(!run(&t, json!({"action": "set", "changes": {"vision.images": "textOnly"}})).await.is_error);
     h.settings.write().unwrap().patch(json!({"vision": {"images": "picture"}})).unwrap();
     assert_eq!(h.settings().vision_config().images, crate::ocr::settings::Images::Picture);
+    // From a phone (remote.md section 9.2): what sends pictures to a model is signed, what keeps them here is not.
+    for (to, signed) in [("textFirst", true), ("picture", true), ("textOnly", false)] {
+        assert_eq!(t.assess(&json!({"action": "set", "changes": {"vision.images": to}})).signed_from_phone(), signed, "{to}");
+    }
     // From picture to textFirst is free (nothing to protect yet).
     assert!(!run(&t, json!({"action": "set", "changes": {"vision.images": "textFirst"}})).await.is_error);
     assert!(!keys::is_protected("vision.images"), "the key is free; only the direction is a rule");
