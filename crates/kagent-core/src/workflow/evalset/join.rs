@@ -5,6 +5,7 @@ use super::{Revision, SetRun, MAX_NOTE, MAX_RUNS};
 use crate::workflow::definition::{valid_name, Role};
 use crate::workflow::engine::{Engine, EngineError};
 use crate::workflow::model::Run;
+use crate::workflow::gitrun::is_commit_id;
 use crate::workflow::pins::{hash_of, Signed};
 
 impl Engine {
@@ -23,14 +24,22 @@ impl Engine {
                 }
             }
         }
-        if run.base.is_none() {
-            missing.push("it has no recorded base commit (it did not work in worktrees)".to_string());
+        match &run.base {
+            None => missing.push("it has no recorded base commit (it did not work in worktrees)".to_string()),
+            Some(base) if !is_commit_id(&base.sha) => missing.push("its recorded base is not a commit id".to_string()),
+            Some(_) => {}
         }
+        let mut plan = None;
         if !self.plan_recorded(&run) {
             missing.push("its plan file is missing".to_string());
+        } else {
+            match self.recorded_plan(&run) {
+                Ok(p) => plan = Some(p),
+                Err(why) => missing.push(why),
+            }
         }
-        match (&run.base, missing.is_empty()) {
-            (Some(base), true) => Ok(SetRun { run: run.id.clone(), workflow: run.workflow.clone(), base: base.sha.clone(), definition_hash: hash_of(&run.definition), goal_hash: hash_of(&run.goal) }),
+        match (&run.base, plan, missing.is_empty()) {
+            (Some(base), Some(plan), true) => Ok(SetRun { run: run.id.clone(), workflow: run.workflow.clone(), base: base.sha.clone(), definition_hash: hash_of(&run.definition), goal_hash: hash_of(&run.goal), plan_hash: hash_of(&plan), protected_hash: hash_of(&run.protected) }),
             _ => Err(EngineError::Invalid(format!("run {id} cannot join a set: {}", missing.join("; ")))),
         }
     }

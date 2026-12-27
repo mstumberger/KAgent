@@ -28,6 +28,12 @@ pub struct SetRun {
     pub base: String,
     pub definition_hash: String,
     pub goal_hash: String,
+    /// Over the plan as a replay reads it. Empty in a row written before rows held it: such a row is not replayed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub plan_hash: String,
+    /// Over the run's protected paths; empty as for `plan_hash`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub protected_hash: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

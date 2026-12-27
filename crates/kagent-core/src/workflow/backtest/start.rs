@@ -10,8 +10,10 @@ use super::super::evalset::SetRun;
 use super::super::model::{PlanDoc, Run, RunBase, Task};
 use super::super::pins::hash_of;
 use super::super::rerun::Pinned;
-use super::super::team::TaskTeam;
-use super::super::worktree;
+use super::super::protect::patterns;
+use super::super::team::{self, TaskTeam};
+use super::super::writeset::pattern_problem;
+use super::super::{worktree, writeset_check};
 use super::{BacktestTag, Variant};
 
 /// A source that passed [`Engine::checked_source`].
@@ -31,6 +33,15 @@ pub(in crate::workflow) struct Replay {
     pub base: RunBase,
     pub plan: PlanDoc,
     pub tag: BacktestTag,
+}
+
+/// What a planner's plan passes before it is taken, for the loaded one and for the run's protected paths.
+fn plan_checks(run: &Run, plan: &mut PlanDoc) -> Result<(), String> {
+    writeset_check::plan_problems(&run.definition, plan)?;
+    team::plan_problems(&run.definition, plan)?;
+    let protected = patterns(&run.protected);
+    let written = plan.tasks.iter().flat_map(|t| t.may_change.iter().flatten());
+    written.chain(&protected).find_map(|p| pattern_problem(p)).map_or(Ok(()), Err)
 }
 
 /// The task as the plan had it: what was planned and nothing of what happened.
@@ -55,7 +66,7 @@ fn planned(t: &Task) -> Task {
 
 impl Engine {
     /// The plan of a run as it was approved: the plan file of a planner, else the run's one task.
-    fn recorded_plan(&self, run: &Run) -> Result<PlanDoc, String> {
+    pub(in crate::workflow) fn recorded_plan(&self, run: &Run) -> Result<PlanDoc, String> {
         let plan = if run.definition.step(Role::Planner).is_some() {
             self.store.load_plan(&run.id).map_err(|e| format!("the plan file of run {} cannot be read: {e}", run.id))?
         } else {
@@ -88,7 +99,14 @@ impl Engine {
         if base.sha != row.base || hash_of(&run.definition) != row.definition_hash || hash_of(&run.goal) != row.goal_hash {
             return Err(invalid(format!("the record of run {} changed since it joined the set", run.id)));
         }
-        let plan = self.recorded_plan(&run).map_err(invalid)?;
+        if row.plan_hash.is_empty() || row.protected_hash.is_empty() {
+            return Err(invalid(format!("run {} joined the set before sets recorded its plan and protections: remove it from the set and add it again", run.id)));
+        }
+        let mut plan = self.recorded_plan(&run).map_err(invalid)?;
+        if hash_of(&plan) != row.plan_hash || hash_of(&run.protected) != row.protected_hash {
+            return Err(invalid(format!("the record of run {} changed since it joined the set", run.id)));
+        }
+        plan_checks(&run, &mut plan).map_err(|why| invalid(format!("the recorded plan of run {} does not pass the checks of a plan: {why}", run.id)))?;
         let (project, sha) = (run.project.clone(), base.sha.clone());
         if !tokio::task::spawn_blocking(move || worktree::has_commit(&project, &sha)).await.map_err(|e| EngineError::Failed(e.to_string()))? {
             return Err(invalid(gone_base(&base.sha)));

@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use super::super::gitrun::is_commit_id;
+
 pub const GIB: u64 = 1 << 30;
 
 /// The free space of the filesystem a path is on (tests give their own: they never fill a disk).
@@ -28,6 +30,10 @@ fn available_of(out: &str) -> Option<u64> {
 
 /// The bytes of the files of the commit `rev` of the project: about what each replay checks out.
 pub fn checkout_bytes(project: &str, rev: &str) -> Option<u64> {
+    // Only a commit id is given to git: nothing that could be read as an option or a name.
+    if !is_commit_id(rev) {
+        return None;
+    }
     let mut cmd = crate::gitsafe::command(Path::new(project), "ls-tree", &["-r", "-l", "--full-tree", rev]).ok()?;
     let out = cmd.env("LC_ALL", "C").output().ok()?;
     out.status.success().then_some(())?;
@@ -45,5 +51,11 @@ mod tests {
         assert_eq!(available_of(out), Some(145_500_000 * 1024));
         assert_eq!(available_of("Filesystem\n"), None);
         assert_eq!(available_of("h\n/dev/x - - - - /\n"), None);
+    }
+
+    #[test]
+    fn only_a_commit_id_is_given_to_git() {
+        assert_eq!(checkout_bytes(env!("CARGO_MANIFEST_DIR"), "HEAD"), None);
+        assert_eq!(checkout_bytes(env!("CARGO_MANIFEST_DIR"), "--all"), None);
     }
 }

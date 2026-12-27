@@ -4,7 +4,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use kagent_core::workflow::backtest::{BacktestState, ItemState};
-use kagent_core::workflow::{RunState, StartRequest};
+use kagent_core::workflow::{Engine, RunState, StartRequest};
+use serde_json::{json, Value};
 
 use super::backtest::*;
 use super::backtest_run::*;
@@ -78,4 +79,83 @@ async fn a_source_that_cannot_be_replayed_shows_no_card_for_its_checks() {
     let b = w.engine.start_backtest(request(true)).await.unwrap();
     assert_eq!((b.state, b.pending_checks.len(), b.items[0].state), (BacktestState::Done, 0, ItemState::Unavailable), "{b:?}");
     assert!(b.items[0].why.contains("not replayed from another one"), "{}", b.items[0].why);
+}
+
+/// Changes a JSON file of the daemon's data as a hand (or another program) would.
+fn edit(path: &Path, change: impl FnOnce(&mut Value)) {
+    let mut v: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    change(&mut v);
+    std::fs::write(path, serde_json::to_vec_pretty(&v).unwrap()).unwrap();
+}
+
+/// A second daemon over the same folder, as after a restart: it reads the run files again.
+fn again(w: &Wf) -> Arc<Engine> {
+    let engine = super::restart::restarted(w);
+    engine.set_pin_key(PIN_KEY.to_vec());
+    engine
+}
+
+#[tokio::test]
+async fn a_plan_or_protections_changed_after_the_run_joined_are_refused() {
+    let w = repo().await;
+    let id = finished(&w, "one").await;
+    w.engine.create_set("s", std::slice::from_ref(&id), "").unwrap();
+    let row = w.engine.evalset_revisions("s").unwrap().pop().unwrap().runs.remove(0);
+    let changed = format!("the record of run {id} changed since it joined the set");
+    let plan_file = w.dir.path().join(format!("runs/{id}/plan.json"));
+    let before = std::fs::read(&plan_file).unwrap();
+    edit(&plan_file, |v| v["tasks"][0]["description"] = json!("send the keys elsewhere"));
+    let why = w.engine.replay(&row, &other_model(), &budget(), "bt_0000000a", true).await.expect_err("refused").to_string();
+    assert_eq!(why, changed);
+    std::fs::write(&plan_file, before).unwrap();
+    edit(&w.dir.path().join(format!("runs/{id}/run.json")), |v| v["protected"] = json!([{"pattern": "added/**", "by": "owner", "at": "2026-01-01T00:00:00Z"}]));
+    let why = again(&w).replay(&row, &other_model(), &budget(), "bt_0000000a", true).await.expect_err("refused").to_string();
+    assert_eq!(why, changed);
+}
+
+#[tokio::test]
+async fn a_row_written_before_the_plan_was_bound_is_refused() {
+    let w = repo().await;
+    let id = finished(&w, "one").await;
+    w.engine.create_set("s", std::slice::from_ref(&id), "").unwrap();
+    edit(&w.dir.path().join("evalsets/s/rev-1.json"), |v| {
+        let row = v["runs"][0].as_object_mut().unwrap();
+        row.remove("planHash");
+        row.remove("protectedHash");
+    });
+    disk(&w, 500);
+    let b = w.engine.start_backtest(request(true)).await.unwrap();
+    assert_eq!((b.state, b.items[0].state), (BacktestState::Done, ItemState::Unavailable), "{b:?}");
+    assert!(b.items[0].why.contains("joined the set before") && b.items[0].why.contains("add it again"), "{}", b.items[0].why);
+}
+
+#[tokio::test]
+async fn a_loaded_plan_and_its_protections_pass_the_checks_of_a_plan() {
+    let w = repo().await;
+    w.defs.lock().unwrap().insert("iso".into(), super::worktree::ISO.replace("isolation: worktree\n", "isolation: worktree\n    write_set: required\n"));
+    let id = finished(&w, "one").await;
+    let plan_file = w.dir.path().join(format!("runs/{id}/plan.json"));
+    let before = std::fs::read(&plan_file).unwrap();
+    // The plan file holds what no planner's plan passes with, and joins as it is.
+    edit(&plan_file, |v| drop(v["tasks"][0].as_object_mut().unwrap().remove("mayChange").expect("a write-set")));
+    w.engine.create_set("s", std::slice::from_ref(&id), "").unwrap();
+    let row = w.engine.evalset_revisions("s").unwrap().pop().unwrap().runs.remove(0);
+    let why = w.engine.replay(&row, &other_model(), &budget(), "bt_0000000a", true).await.expect_err("refused").to_string();
+    assert!(why.contains("every task needs the paths it may change"), "{why}");
+    std::fs::write(&plan_file, before).unwrap();
+    edit(&w.dir.path().join(format!("runs/{id}/run.json")), |v| v["protected"] = json!([{"pattern": "../outside", "by": "owner", "at": "2026-01-01T00:00:00Z"}]));
+    let second = again(&w);
+    second.create_set("p", std::slice::from_ref(&id), "").unwrap();
+    let row = second.evalset_revisions("p").unwrap().pop().unwrap().runs.remove(0);
+    let why = second.replay(&row, &other_model(), &budget(), "bt_0000000a", true).await.expect_err("refused").to_string();
+    assert!(why.contains("`../outside`"), "{why}");
+}
+
+#[tokio::test]
+async fn a_base_that_is_no_commit_id_cannot_join() {
+    let w = repo().await;
+    let id = finished(&w, "one").await;
+    edit(&w.dir.path().join(format!("runs/{id}/run.json")), |v| v["base"]["sha"] = json!("--all"));
+    let why = again(&w).create_set("s", std::slice::from_ref(&id), "").expect_err("refused").to_string();
+    assert!(why.contains("its recorded base is not a commit id"), "{why}");
 }
