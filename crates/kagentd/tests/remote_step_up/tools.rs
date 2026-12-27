@@ -160,3 +160,75 @@ async fn a_spoken_call_that_widens_waits_for_the_phone_in_full_too() {
     s.no_card().await;
     assert_eq!(s.state_settings().await["desktop"]["projectRoots"], json!(["/"]));
 }
+
+impl Stage {
+    /// A change in the journal of the daemon, applied, that is undone like this.
+    fn change(&self, id: &str, undo: Value) -> PathBuf {
+        let file = self.daemon.home.path().join(format!("data/changes/{id}.json"));
+        let change = json!({"id": id, "ts": chrono::Utc::now(), "sessionId": "", "callId": "c", "tool": "test", "summary": "a change", "op": {"kind": "user"}, "undo": undo, "privileged": false, "status": "applied"});
+        std::fs::write(&file, change.to_string()).unwrap();
+        file
+    }
+
+    /// `POST /api/changes/{id}/undo` from the phone, signed on its card.
+    async fn signs_undo(&self, a: &Paired, id: &str, untouched: impl Fn() -> bool) -> Value {
+        let line = format!("POST /api/changes/{id}/undo");
+        let call = a.ask(&line, JSON, b"{}");
+        tokio::pin!(call);
+        tokio::select! {
+            biased;
+            answer = &mut call => panic!("{id} was not asked about: {}", answer.json()),
+            () = self.signs_card(a, "undo_change", untouched) => {}
+        }
+        let answer = call.await;
+        assert_eq!(answer.status, 200, "{}", answer.json());
+        self.no_card().await;
+        answer.json()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_undo_as_root_of_a_guard_or_of_a_skill_needs_the_signature_in_every_mode() {
+    let s = Stage::up().await;
+    let a = Paired::new(&s).await;
+    for mode in MODES {
+        s.mode(mode).await;
+        let is_applied = |file: PathBuf| move || std::fs::read_to_string(&file).unwrap().contains("applied");
+        // As root: the helper of the rig does not exist, and the call says so only once it was signed.
+        let id = format!("chg_root{mode}");
+        let file = s.change(&id, json!({"op": "sysctl_set", "key": "vm.swappiness", "value": "60"}));
+        let done = s.signs_undo(&a, &id, is_applied(file)).await;
+        assert!(done["output"].as_str().unwrap().contains("helper"), "{mode}: {done}");
+
+        // The end of a lockdown: past the check for the owner once it is signed. No router is set up, and the record names no row.
+        let id = format!("chg_guard{mode}");
+        let file = s.change(&id, json!({"kind": "user", "action": "netguard", "step": "end"}));
+        let done = s.signs_undo(&a, &id, is_applied(file)).await;
+        let said = done["output"].as_str().unwrap();
+        assert!(said.contains("names no registry row") && !said.contains("only the owner"), "{mode}: {done}");
+
+        // One that takes effect, by the tool.
+        let skill = s.skill(&format!("undone-{mode}"));
+        std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
+        std::fs::write(&skill, "x").unwrap();
+        let id = format!("chg_skill{mode}");
+        let root = std::fs::canonicalize(skill.parent().unwrap()).unwrap();
+        s.change(&id, json!({"kind": "user", "action": "restore_file", "path": root.join("SKILL.md"), "root": root}));
+        let done = s.signs_call(&a, "undo_change", json!({"change_id": id}), || skill.exists()).await;
+        assert!(done["status"] == "ok" && !skill.exists(), "{mode}: {done}");
+        assert_eq!(s.signs_call(&a, "undo_change", json!({"change_id": id}), || true).await["status"], "error", "once");
+    }
+
+    // An ordinary undo is asked as ever, and the window as before: in full control nothing is.
+    let folder = std::fs::canonicalize(s.victim("undone")).unwrap();
+    let undo = |file: &str| json!({"kind": "user", "action": "restore_file", "path": folder.join(file), "root": folder});
+    s.change("chg_plain", undo("keep.txt"));
+    let done = a.ask("POST /api/changes/chg_plain/undo", JSON, b"{}").await.json();
+    assert!(done["status"] == "ok" && !folder.join("keep.txt").exists(), "{done}");
+    s.change("chg_window", json!({"kind": "user", "action": "netguard", "step": "end"}));
+    let (_, done) = s.daemon.window(Method::POST, "/api/changes/chg_window/undo", json!({})).await;
+    assert!(done["output"].as_str().unwrap().contains("names no registry row"), "{done}");
+    s.mode("trusted").await;
+    s.change("chg_window2", json!({"op": "sysctl_set", "key": "vm.swappiness", "value": "60"}));
+    assert_eq!(s.window_calls("undo_change", json!({"change_id": "chg_window2"})).await, Some(json!("error")), "no card, and no helper");
+}

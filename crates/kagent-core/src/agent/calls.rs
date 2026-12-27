@@ -18,6 +18,16 @@ use crate::scheduler::parallel_groups;
 use crate::tool::{CallAssessment, PrivilegeMethod};
 use crate::util::{normalize_input, truncate_str};
 
+/// How a call got past `authorize`.
+pub(super) enum Passed {
+    /// An entry of the allow list allowed it without a card (allow-list.md section 1).
+    Listed,
+    /// No card was raised.
+    Unasked,
+    /// A card was answered with a yes. `signed`: by the owner's click at the machine, or by a phone's Step-up.
+    Answered { signed: bool },
+}
+
 impl Agent {
     /// Put a tool group behind a switch read at every check (an integration that is off: its tools are neither offered nor run).
     pub fn set_group_gate(&self, group: &'static str, on: GroupGate) {
@@ -165,7 +175,6 @@ impl Agent {
 
     /// Ask the broker for `call` (hooks.md section 3 for `hook_ask`: what the engine
     /// would allow gets its card too, and a hook is never satisfied by a remembered rule).
-    /// `Ok(true)`: the allow list allowed it without a card (allow-list.md section 1).
     #[allow(clippy::too_many_arguments)]
     async fn authorize(
         &self,
@@ -178,14 +187,14 @@ impl Agent {
         rule_ask: Option<&str>,
         origin: Origin,
         listed: Option<&crate::allowlist::ListedRun>,
-    ) -> Result<bool, String> {
+    ) -> Result<Passed, String> {
         // A call the owner approved as a proposal (agent-integration.md section 5): the engine can still refuse it, but he
         // is not asked a second time, unless a hook of his own asks.
         let caller = self.callers.get(&call.id);
         if caller.as_ref().is_some_and(|c| c.preapproved) && hook_ask.is_none() && rule_ask.is_none() {
             return match self.permissions.evaluate_from(session_id, &call.name, assessment, origin) {
                 Decision::Deny { reason } => Err(reason),
-                _ => Ok(false),
+                _ => Ok(Passed::Unasked),
             };
         }
         // A hook's `ask` gets its card where the engine would allow the call (hooks.md
@@ -210,7 +219,7 @@ impl Agent {
             if let Some(project) = project {
                 if crate::permission::full::confined(call, Path::new(&project)) {
                     tracing::info!(session = session_id, tool = call.name, "full control: destructive call confined to the project {project}: {}", self.without_credentials(&assessment.summary));
-                    return Ok(false);
+                    return Ok(Passed::Unasked);
                 }
             }
         }
@@ -223,7 +232,7 @@ impl Agent {
             Decision::Allow { reason: why } => match (hook_ask.as_deref(), rule_ask) {
                 (Some(reason), _) => with_rule(format!("a PreToolUse hook asks for your confirmation: {reason}")),
                 (None, Some(rule)) => rule.to_string(),
-                (None, None) => return Ok(self.listed_allowed(call, &why, listed)),
+                (None, None) => return Ok(if self.listed_allowed(call, &why, listed) { Passed::Listed } else { Passed::Unasked }),
             },
             Decision::Deny { reason } => return Err(reason),
             Decision::Ask { reason } => with_rule(match hook_ask.as_deref() {
@@ -268,6 +277,7 @@ impl Agent {
         let can_remember = request.can_remember;
         let (request_id, request_summary, request_reason) = (request.request_id.clone(), request.summary.clone(), request.reason.clone());
         let (decision, via, by) = self.broker.request_answered(request, cancel).await;
+        let signed = via == crate::permission::ApprovalVia::Click && by.as_ref().is_none_or(|by| by.step_up);
         if let Some(audit) = &self.audit {
             let mut data = serde_json::json!({
                 "requestId": request_id,
@@ -283,14 +293,14 @@ impl Agent {
                 tracing::warn!("audit append failed: {e:#}");
             }
         }
-        match decision {
+        let allowed = match decision {
             // By voice there is no "for this conversation" to say: a yes to a call that only reads is that allowance
             // (coders.md section 4), so the next plan run of the same profile and project does not ask again.
             ApprovalDecision::AllowOnce if assessment.research && can_remember && origin == Origin::Voice && via == crate::permission::ApprovalVia::Voice => {
                 self.permissions.add_session_rule(session_id, AllowRule { tool: call.name.clone(), prefix: assessment.rule_key.clone() });
-                Ok(false)
+                Ok(())
             }
-            ApprovalDecision::AllowOnce => Ok(false),
+            ApprovalDecision::AllowOnce => Ok(()),
             ApprovalDecision::AllowSession => {
                 if can_remember {
                     self.permissions.add_session_rule(session_id, AllowRule {
@@ -298,7 +308,7 @@ impl Agent {
                         prefix: assessment.rule_key.clone(),
                     });
                 }
-                Ok(false)
+                Ok(())
             }
             // The shell tool's Always makes the narrowest entry of the allow list, on the owner's click only.
             ApprovalDecision::AllowAlways if call.name == "shell" => {
@@ -309,7 +319,7 @@ impl Agent {
                         Err(why) => tracing::info!("allow list: Always not remembered: {why}"),
                     }
                 }
-                Ok(false)
+                Ok(())
             }
             ApprovalDecision::AllowAlways => {
                 if can_remember {
@@ -321,15 +331,16 @@ impl Agent {
                         sink(self.permissions.rules());
                     }
                 }
-                Ok(false)
+                Ok(())
             }
             ApprovalDecision::Deny { reason } => {
                 Err(reason.unwrap_or_else(|| "the user denied this action".into()))
             }
             // An answer belongs to a question card (`ask_owner`), never to a tool call; whoever
             // sent one here meant to allow the call.
-            ApprovalDecision::Answer { .. } => Ok(false),
-        }
+            ApprovalDecision::Answer { .. } => Ok(()),
+        };
+        allowed.map(|()| Passed::Answered { signed })
     }
 
     #[allow(clippy::too_many_arguments)]

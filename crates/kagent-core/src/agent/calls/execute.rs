@@ -8,6 +8,7 @@ use tokio_util::sync::CancellationToken;
 use super::super::hooks::HookRefusal;
 use super::super::rule_doors::DoorGate;
 use super::super::Agent;
+use super::Passed;
 use crate::permission::{Decision, Origin};
 use crate::protocol::{AgentEvent, Message, ToolCall, ToolCallStatus};
 use crate::tool::{PrivilegeMethod, ResultKind, ToolContext};
@@ -208,9 +209,14 @@ impl Agent {
         if assessment.guard_action && (turn_id != "live" || self.take_click_only(&call.id)) {
             assessment.unsayable = true;
         }
+        let mut signed = false;
         let listed = match self.authorize(session_id, &call, &assessment, preview, cancel, hook_ask, rule_ask.as_deref(), origin, listed.as_ref()).await {
-            Ok(true) => listed,
-            Ok(false) => None,
+            Ok(Passed::Listed) => listed,
+            Ok(Passed::Unasked) => None,
+            Ok(Passed::Answered { signed: by_the_owner }) => {
+                signed = by_the_owner;
+                None
+            }
             Err(reason) => {
                 let status = if cancel.is_cancelled() { ToolCallStatus::Cancelled } else { ToolCallStatus::Denied };
                 // Refused at a door of a project's rule: one sentence that names the rule, never the content (routes.md section 12.12.2).
@@ -247,6 +253,8 @@ impl Agent {
         let scope = crate::tools::change::judged::Scope::new(judged);
         let run = crate::tools::change::judged::JUDGED.scope(scope.clone(), tool.call(call.input.clone(), ctx.clone()));
         let run = crate::allowlist::LISTED.scope(listed, crate::content_rule::UNSCOPED.scope(unscoped, crate::sandbox::worker::CURRENT.scope(wbox, run)));
+        // A tool that lets only the owner do a thing sees whether the phone behind the call signed it (remote.md section 9.2).
+        let run = crate::audit::remote::answered_call(signed, run);
         let outcome = tokio::select! {
             r = run => Some(r),
             // A timed-out call is cancelled too: a write still waiting on a blocking thread then does not start (tools.md section 4).

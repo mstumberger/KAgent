@@ -119,3 +119,22 @@ async fn no_model_session_ends_a_lockdown_and_the_owners_changes_route_does() {
     assert!(entries(&r, LOCKDOWN_LIST).is_empty());
     assert_eq!(r.net.guard.journal().unwrap().get(&id).unwrap().status, ChangeStatus::Undone);
 }
+
+/// remote.md section 9.2: a phone's call comes as session `ui` too, and is the owner's only when its card was signed.
+#[tokio::test]
+async fn a_phone_ends_a_lockdown_only_with_its_signature() {
+    use kagent_core::audit::remote::{answered_call, scope, RemoteOrigin};
+    let r = rig(true).await;
+    with_rule(&r);
+    assert!(lockdown::start(&r.net, None, &Who::owner()).await.unwrap().ok);
+    let id = change(&r, "network_lockdown");
+    let phone = || Some(RemoteOrigin { device: "d_1a2b3c4d".into(), ..Default::default() });
+    let (ok, text) = scope(phone(), undo(&r, &id, OWNER.0, OWNER.1)).await;
+    assert!(!ok && text.contains("only the owner"), "{text}");
+    let (ok, text) = scope(phone(), answered_call(true, undo(&r, &id, "6f1c-chat", "toolu_03"))).await;
+    assert!(!ok && text.contains("only the owner"), "a model's call, signed or not: {text}");
+    assert_eq!(entries(&r, LOCKDOWN_LIST).len(), 1, "the lockdown stays");
+    let (ok, text) = scope(phone(), answered_call(true, undo(&r, &id, OWNER.0, OWNER.1))).await;
+    assert!(ok, "{text}");
+    assert!(entries(&r, LOCKDOWN_LIST).is_empty());
+}

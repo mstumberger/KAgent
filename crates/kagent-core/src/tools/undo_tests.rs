@@ -7,9 +7,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
-use super::run_undo;
+use super::{run_undo, UndoChange};
 use crate::journal::{Change, ChangeJournal, ChangeStatus};
-use crate::tool::{ToolContext, ToolServices, UndoHandler, UndoOutcome};
+use crate::tool::{Tool, ToolContext, ToolServices, UndoHandler, UndoOutcome};
 use crate::tools::privop::PrivClient;
 
 /// Answers each call with the next outcome of its list, and counts the calls.
@@ -164,4 +164,46 @@ async fn what_changed_withholds_a_ruled_projects_changes_like_list_changes() {
     ruled(dir.path(), &mut ctx, "c", None, &["remote::m"]);
     let out = crate::tools::timeline::WhatChanged::new().call(json!({"hours": 1}), ctx.clone()).await.unwrap().content;
     assert!(!out.contains("secret-plan") && out.contains("beta/readme.md") && out.contains(super::WITHHELD), "{out}");
+}
+
+struct Guard;
+
+#[async_trait]
+impl UndoHandler for Guard {
+    fn action(&self) -> &'static str {
+        "guard"
+    }
+    fn widens(&self) -> bool {
+        true
+    }
+    async fn undo(&self, _undo: &Value) -> (bool, String) {
+        (true, String::new())
+    }
+}
+
+/// remote.md section 9.2: what the undo does decides whether a phone signs it, and what nobody looked up is signed.
+#[tokio::test]
+async fn the_undo_of_a_root_change_of_a_guard_or_of_a_skill_widens() {
+    let (_dir, journal, ctx) = world(Vec::new());
+    ctx.services().unwrap().undo.write().unwrap().push(Arc::new(Guard));
+    let tool = UndoChange::new();
+    let config = crate::agent::hooks::protect::dirs().0;
+    for (undo, signed) in [
+        (json!({"op": "sysctl_set", "key": "vm.swappiness", "value": "60"}), true),
+        (json!({"kind": "user", "action": "guard"}), true),
+        (json!({"kind": "user", "action": "restore_file", "path": config.join("skills/a/SKILL.md")}), true),
+        (json!({"kind": "user", "action": "restore_moved", "from": "/tmp/t", "to": config.join("agents/a.md")}), true),
+        (json!({"kind": "user", "action": "restore_file", "path": "/tmp/notes.md"}), false),
+        (json!({"kind": "user", "action": "scripted"}), false),
+        (json!({"kind": "user", "action": "command", "argv": ["true"]}), false),
+    ] {
+        let id = applied(&journal);
+        let mut change = journal.get(&id).unwrap();
+        change.undo = Some(undo.clone());
+        journal.save(&change).unwrap();
+        let input = json!({"change_id": id});
+        assert!(tool.assess(&input).widens, "not looked up yet");
+        tool.prime_with(&input, &ctx).await;
+        assert_eq!(tool.assess(&input).widens, signed, "{undo}");
+    }
 }

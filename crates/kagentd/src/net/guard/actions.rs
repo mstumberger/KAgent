@@ -299,9 +299,10 @@ pub(super) async fn remove(net: &Net, kind: &Kind, address: &str, also_unknown: 
 }
 
 /// The owner's own window: the Changes route and the window's direct tool calls run as session `ui` with a call id `ui_...`
-/// (api.rs). Every other caller is a model's call: a chat turn in any mode, voice, a worker, an agent token's proposal.
+/// (api.rs). Every other caller is a model's call: a chat turn in any mode, voice, a worker, an agent token's proposal. A phone's call
+/// comes the same way, and is the owner's only when it was signed (remote.md section 9.2).
 fn owner_window(session_id: &str, call_id: &str) -> bool {
-    session_id == crate::api::UI_SESSION && call_id.starts_with("ui_")
+    session_id == crate::api::UI_SESSION && call_id.starts_with("ui_") && !kagent_core::audit::remote::unsigned()
 }
 
 impl Net {
@@ -348,6 +349,10 @@ impl Net {
 impl kagent_core::tool::UndoHandler for Net {
     fn action(&self) -> &'static str {
         "netguard"
+    }
+
+    fn widens(&self) -> bool {
+        true
     }
 
     /// Without a caller: never the owner's window.

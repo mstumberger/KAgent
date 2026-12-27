@@ -72,6 +72,17 @@ pub fn current() -> Option<RemoteOrigin> {
     behind().map(|by| RemoteOrigin { step_up: false, ..by })
 }
 
+/// Whether a device is behind the running code and neither its request nor the card of the running tool call came with a Step-up: what is
+/// done here is what an unsigned word of a phone may do (section 9.2). Never for the machine itself.
+pub fn unsigned() -> bool {
+    behind().is_some_and(|by| !by.step_up)
+}
+
+/// Run a tool call whose card was answered: `signed` when it was by a Step-up, or by the owner's click at the machine.
+pub async fn answered_call<F: Future>(signed: bool, f: F) -> F::Output {
+    scope(behind().map(|by| RemoteOrigin { step_up: by.step_up || signed, ..by }), f).await
+}
+
 /// Whether work of `by` may not begin, or go on: its device is out. Never for the machine itself.
 pub fn is_out(by: &Option<RemoteOrigin>) -> bool {
     by.as_ref().is_some_and(|by| by.stay.is_over())
@@ -134,8 +145,22 @@ mod tests {
         scope(Some(RemoteOrigin { step_up: true, ..phone() }), async {
             assert_eq!(stamp(AuditKind::Approval, record())["stepUp"], true, "what the request itself allowed");
             assert!(!current().unwrap().step_up, "what it starts has no Step-up");
+            assert!(!unsigned());
         })
         .await;
+        assert!(!unsigned(), "the machine itself");
+        scope(Some(phone()), async {
+            assert!(unsigned());
+            answered_call(false, async { assert!(unsigned()) }).await;
+            answered_call(true, async {
+                assert!(!unsigned() && !current().unwrap().step_up);
+                assert!(scope(current(), async { unsigned() }).await, "what the call starts is not signed");
+            })
+            .await;
+            assert!(unsigned(), "only that call");
+        })
+        .await;
+        answered_call(true, async { assert!(current().is_none()) }).await;
     }
 
     #[tokio::test]

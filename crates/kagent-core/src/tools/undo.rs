@@ -1,7 +1,9 @@
 //! measure, undo_change, list_changes (docs/specs/tools.md section 8). Split from
 //! change.rs to keep files small.
 
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Mutex;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -9,8 +11,9 @@ use serde_json::{json, Value};
 use super::exec::exec;
 use super::read_trim;
 use super::undo_path::{self, Undone};
+use crate::agent::hooks::protect;
 use crate::journal::{Change, ChangeStatus};
-use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput, UndoOutcome};
+use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput, ToolServices, UndoOutcome};
 
 // ---------------------------------------------------------------- measure
 
@@ -82,6 +85,20 @@ impl Tool for Measure {
 
 pub struct UndoChange {
     contract: ToolContract,
+    /// What `prime_with` read of a change: whether its undo widens (`assess` cannot read the journal).
+    looked_up: Mutex<HashMap<String, bool>>,
+}
+
+/// The most changes `looked_up` holds.
+const LOOKED_UP: usize = 256;
+
+/// Whether an undo is one a phone signs (remote.md section 9.2): it runs as root, takes a guard of the machine away, or writes a file that
+/// a file tool may write only with a card or a Step-up (KAgent's own configuration, a skill).
+fn widens(undo: &Value, services: &ToolServices) -> bool {
+    let text = |key: &str| undo.get(key).and_then(Value::as_str);
+    let guard = || text("action").is_some_and(|a| services.undo.read().unwrap().iter().any(|h| h.action() == a && h.widens()));
+    let file = || ["path", "to"].into_iter().filter_map(text).any(|p| protect::is_protected(p) || protect::instructions::is_skill(p));
+    undo.get("op").is_some() || guard() || file()
 }
 
 impl UndoChange {
@@ -94,6 +111,7 @@ impl UndoChange {
             )
             .mutating(SideEffect::System, Risk::Medium)
             .timeout(120_000, 600_000),
+            looked_up: Mutex::default(),
         }
     }
 }
@@ -174,10 +192,21 @@ impl Tool for UndoChange {
     }
     fn assess(&self, input: &Value) -> CallAssessment {
         let id = input.get("change_id").and_then(Value::as_str).unwrap_or("?").to_string();
-        // Undoing a root change needs root: look it up so the card says so.
         let mut a = CallAssessment::from_contract(&self.contract, format!("undo {id}"), format!("undo {id}"));
         a.summary = format!("undo change {id}");
+        // A change nobody looked up is judged as one that does.
+        a.widens = self.looked_up.lock().unwrap().get(&id).copied().unwrap_or(true);
         a
+    }
+    async fn prime_with(&self, input: &Value, ctx: &ToolContext) {
+        let (Some(id), Ok(services)) = (input.get("change_id").and_then(Value::as_str), ctx.services()) else { return };
+        let Ok(change) = services.journal.get(id) else { return };
+        let known = change.undo.is_some_and(|undo| widens(&undo, services));
+        let mut all = self.looked_up.lock().unwrap();
+        if all.len() >= LOOKED_UP {
+            all.clear();
+        }
+        all.insert(id.to_string(), known);
     }
     async fn preview(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
         let id = input.get("change_id")?.as_str()?;
