@@ -1264,7 +1264,7 @@ the page says so once, plainly.
   never lowered. `Task.parks` (cleared by Retry, capped at 3) is not used.
 - **The store**: `<data>/scorecard.jsonl` (mode 0600, one JSON row per line, appended; a replaced row rewrites the file atomically), read at start.
   Beside the runs, **not inside a run's folder**: a run's folder removed by the owner leaves the rows (decision: the aggregate is the owner's record of
-  what the models did; deleting a run does not make the model better or worse). No run can be deleted from KAgent today. A line that cannot be read is
+  what the models did; deleting a run does not make the model better or worse). No run can be deleted from KAgent today, and a run that is in an evaluation set never will be (32.2). A line that cannot be read is
   skipped with a warning and the rest is used. Runs that ended before this version are read back once, as marked rows (18.8).
 - **A cap of its own**: at most 20 000 rows (about 4 MB). Past it the oldest rows are dropped by the store (never by the sweep), `dropped` counts them
   and the page says "n older rows were dropped". **The growth sweep never opens it** (`footprint.md` section 7.2: the file is on the never-trimmed
@@ -2594,7 +2594,7 @@ A run without pins shows only "This run was made before runs recorded what they 
 ### 28.4 Not built, and not verified
 
 Not built: pins of the engine's own brief texts (only the program's version names them); pins of the skills a worker may read or of the project's rules at the time; a diff between the pins of two runs;
-a re-run that takes a new model on purpose (a new run with models is a new run). A recorded coder profile is checked for the tool's availability today, not recorded as installed. Tests: the core's `tests/workflow/pins.rs`
+a re-run that takes a new model on purpose (a replay with another model is a backtest, section 32). A recorded coder profile is checked for the tool's availability today, not recorded as installed. Tests: the core's `tests/workflow/pins.rs`
 (record, re-run with a profile edited and a model changed meanwhile, what is gone, a run without pins, a record changed with its hashes made to match, another key), `pins_today.rs` (a profile narrowed between two workers and before a re-run, for a subagent and a coder, a profile that is gone, the provider rule on the pinned model), `workflow/pins/tests.rs` (hash, secret, tamper), the daemon's `runs/pins_tests.rs` (no prompt in the run's JSON, the button's reasons), the agent walk (no agent route), `scripts/test-runs-web.py` (the card).
 
 ## 29. A worker's commands run in the sandbox (H9 for workers, v0.0.3, security work)
@@ -3278,6 +3278,125 @@ Known limits:
 restart, re-run), on the scripted model; units in `workflow/protect.rs`,
 `crates/kagentd/src/runs/protect_tests.rs` (the route, no DELETE or PUT, no agent or MCP way), `tests/sandbox/worker.rs` (the read-only
 binds, with the real `bwrap`), `scripts/runs_protect_web.py` (the card and the form).
+
+## 32. Evaluation sets and backtest
+
+The owner collects past runs in a named **set**; every change of a set is a new **revision** that is never overwritten. A **backtest**
+replays the runs of one revision, each at its recorded base commit and with its recorded plan, with another model, route or worker
+profile, and shows the recorded facts of the old and the new run side by side. A value that was not reported stays "not reported". No
+score, no winner, no judged number (section 18).
+
+Code: `workflow/evalset/` (the store, who can join, the facts), `workflow/backtest/` (the record, the replay's start, what comes next),
+`runs/{evalsets,backtests}.rs` (the routes), `web/src/views/runs/backtest/` (the page).
+
+"Re-run with the same pins" (28.2) stays as it is: it takes the definition, the goal and the folder and plans again on today's code.
+The replay of this section is the one that starts from the recorded base commit with the recorded plan.
+
+### 32.1 A set
+
+`<data>/evalsets/<name>/rev-<n>.json`, mode 0600, created exclusively and never rewritten; `<data>/evalsets` and `<data>/backtests` are
+protected paths like `<data>/runs` (28.5). `name` is like a workflow name. A revision lists 1 to 50 runs, each with what a replay needs:
+
+```json
+{"name": "auth-work", "revision": 3, "createdAt": "...", "note": "added the two refactors",
+ "runs": [{"run": "run_1a2b3c4d", "workflow": "plan-implement-review", "base": "<40 hex>", "definitionHash": "<sha256>", "goalHash": "<sha256>"}]}
+```
+
+Adding or removing a run writes revision n+1 with the runs of revision n changed. Revisions are never deleted.
+
+### 32.2 Who can join
+
+A run joins only when it is **final**, has pins that verify (28.5), has a recorded base commit (`Run.base`, so it worked in worktrees)
+and has its plan recorded. For a definition with a planner step the plan is the run's `plan.json`; a definition without one has no plan
+file, its plan is the one task made from the goal, which the run record holds. The refusal names what is missing, every part of it.
+
+**A run that is in any revision of any set cannot be deleted, and its record folder is never trimmed.** `Engine::deletable(run)` is the
+one test every delete or trim of a run's folder calls; today nothing deletes a run, and a test fails when a new function removes a run
+folder without calling it. A set file that cannot be read makes every run not deletable.
+
+### 32.3 A backtest and its variant
+
+A backtest (`bt_<8 hex>`, `<data>/backtests/<id>.json`) is a set revision, one variant and a budget:
+
+```json
+{"id": "bt_9f8e7d6c", "set": "auth-work", "revision": 3, "variant": {"models": {"implementer": "ollama::qwen3:32b"}},
+ "budget": {"requests": 200}, "removeWorktrees": true, "state": "running",
+ "items": [{"source": "run_1a2b3c4d", "replay": "run_5e6f7a8b", "state": "done"},
+           {"source": "run_2b3c4d5e", "replay": null, "state": "unavailable", "why": "..."}]}
+```
+
+- The **variant** names `models {implementer?, reviewer?}` (model refs, a route included) and/or `profiles {implementer?, reviewer?}`
+  (names of profiles that exist). A variant that changes nothing, or names the planner, is refused; so is one for a role a run's
+  definition does not have, and any variant of a role that a team decides (26.1). A model of the implementer replaces the model of both
+  the routine and the hard worker (19.2), and a profile replaces both workers.
+- The **budget** (requests, tokens, minutes) is required: at least one. It is merged over the definition's run limits for each replay.
+- One backtest at a time on the daemon, and in it one replay at a time, in the set's order. `workflows.maxRuns` counts a replay.
+
+### 32.4 A replay
+
+A replay of a source run is an ordinary run with: the source's recorded definition with the variant applied, the source's pins for what
+the variant does not change, the source's goal, **the source's recorded base commit as its base**, **the source's plan as recorded** (no
+planner runs and there is no plan gate; the tasks with their classes, members, write-sets and titles are the source's) and the source's
+protected paths (31). It carries `backtest: {id, source}`. It takes no ticket, conversation or schedule, and its definition has **no
+push step and no pull request step**: a replay sends nothing anywhere.
+
+Everything else is a normal run: worktrees, the engine's checks (approved per project as always: unapproved ones make the backtest wait
+in `awaiting_checks` with the card, as in 22.3), the budget, the provider rule, parks, and cards that wait for the owner like any
+attended run. Before a replay starts the source's record is checked again (signature, hashes, the goal). A base commit that is no
+longer in the repository makes that item `unavailable` with the reason; it is **never** replayed from another commit. So does a project
+folder that is gone, a profile that is gone or a model that cannot be used.
+
+### 32.5 States, disk and worktrees
+
+A backtest is `running`, `awaiting_checks`, `waiting_disk`, `halted` (the daemon restarted: nothing goes on by itself, Continue does),
+`done` or `stopped`. An item is `queued`, `running`, `done` (its replay ended, whatever its outcome), `unavailable`, `failed` (the
+replay could not be started) or `stopped`.
+
+**Disk.** Before each replay the daemon reads the free space of the project's filesystem. Under `workflows.backtest.minFreeGb` (default
+60, 10 to 500) the backtest waits (`waiting_disk`, with both numbers) and goes on when the owner frees space and presses Continue. A
+figure that cannot be read counts as too little. The start form shows that each replay checks out about the size of the tracked tree and
+that build output comes on top.
+
+**Worktrees.** With `removeWorktrees` (ticked by default) the worktrees of a finished replay, successful, failed or stopped, are removed
+by the rules of 13.7: never forced, the branch stays. A refusal is listed on the item (`kept`). The next replay starts only after that,
+so never more than one replay's worktrees exist unless one was kept.
+
+Stop stops the running replay and starts no more. A backtest a Paired device started stops when the device is revoked.
+
+### 32.6 The facts side by side
+
+Per source run, task and role (implementer and reviewer: no planner ran in a replay), the numbers of 18.2 of the source and of the
+replay: outcome, rounds, first pass, checks failed, attempts, requests, tokens, minutes. A value that was not reported is `null` ("not
+reported"), never 0: no checks run is `null` for checks failed, tokens need both the input and the output count, and a side with no
+finished run is `null` in every field. A total per role is given only with `pairs`, the number of task pairs where BOTH sides reported
+that number; a pair where one side is missing is left out of the total and counted as `missing`. No rate, no winner, no highlight; under
+5 pairs the words "too few to compare" (18.3).
+
+Replays write scorecard rows like any run (they are real work of that model) with `backtest: true`. The Scorecard leaves them out unless
+"Include backtests" is ticked, and `workflow_status` never counts them.
+
+### 32.7 Who can do what
+
+Only the owner starts, continues and stops a backtest: no tool, no `/api/agent/*` route, no MCP tool, no schedule, no event trigger and
+no bot command. Routes:
+
+| Route | What |
+|---|---|
+| `GET /api/evalsets` | every set with its latest revision |
+| `POST /api/evalsets` `{name, add, note}` | a new set (revision 1) |
+| `GET /api/evalsets/:name` | its revisions, the size of the checkout and the free space |
+| `POST /api/evalsets/:name/revisions` `{add, remove, note}` | the next revision |
+| `GET /api/backtests`, `GET /api/backtests/:id` | the records; one with its comparison |
+| `POST /api/backtests` `{set, revision, variant, budget, removeWorktrees}` | start |
+| `POST /api/backtests/:id/stop`, `/continue` | |
+| `POST /api/backtests/:id/checks/approve` `{hashes}` | the card of check commands |
+
+For a phone (remote.md 9.2) reading passes; every other method needs a Step-up.
+
+### 32.8 Tests
+
+`crates/kagent-core/tests/workflow/{evalset,backtest}.rs` on the scripted model, temporary repositories and a fake figure of free space;
+units in `workflow/evalset/facts.rs`; `runs/backtests_tests.rs` (the routes, no tool and no agent route); `scripts/test-backtest-web.py`.
 
 ## 33. Export of a run (v0.0.3, security work)
 
