@@ -1,6 +1,8 @@
 // Pairing (remote.md section 7): the click that makes a code, its QR code with the time left, and Stop. The code lives in this card only
-// and is drawn only while the daemon's view names it; when it ends the card says how. Leaving the page stops nothing.
+// and is drawn only while the daemon's view names it; when it ends the card says how. Leaving the page (another section or view, a
+// close or a reload) ends the code this card made (section 7.6); a window that only loses the focus ends nothing.
 import { useEffect, useRef, useState } from "react";
+import { sendOnExit } from "../../api";
 import { GroupCard } from "../ui";
 import { reason, remoteApi, type PairingCode, type RemoteView } from "./api";
 import QrCode from "./QrCode";
@@ -13,6 +15,9 @@ interface Made extends PairingCode {
 }
 
 const LOCKED = "Pairing was stopped after 5 wrong codes. Make a new code.";
+
+/** End the code without waiting for an answer: the page is going away. */
+const endOnLeave = () => sendOnExit("DELETE", "/api/remote/pairing-code");
 
 /** How a code that is no longer drawn ended. */
 function ending(made: Made, view: RemoteView, stopped: boolean, seconds: number): string {
@@ -47,6 +52,28 @@ export default function PairingCard({ view, seq, reload }: { view: RemoteView; s
   // A code this card does not draw: made before the page was opened again, or in another window.
   const elsewhere = !live && !making && view.pairing !== null && view.pairing.expiresAt !== made?.expiresAt;
 
+  // Whether a code this card made is in force now: what leaving the page has to end. A code of another window is not this card's.
+  const mine = useRef(false);
+  const here = useRef(true);
+  useEffect(() => {
+    mine.current = live;
+  }, [live]);
+
+  useEffect(() => {
+    here.current = true;
+    const leave = () => {
+      if (!mine.current) return;
+      mine.current = false;
+      endOnLeave();
+    };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      here.current = false;
+      leave();
+    };
+  }, []);
+
   useEffect(() => {
     if (!live) return;
     const timer = setInterval(() => setNow(Date.now()), 500);
@@ -60,10 +87,14 @@ export default function PairingCard({ view, seq, reload }: { view: RemoteView; s
     busy.current = true;
     setMaking(true);
     setError(null);
-    setMade(null);
-    setStopped(false);
     try {
       const code = await remoteApi.pairingCode();
+      // The page was left while the code was being made: it is drawn nowhere, so it ends now.
+      if (!here.current) {
+        endOnLeave();
+        return;
+      }
+      setStopped(false);
       setNow(Date.now());
       setMade({ ...code, seq: reload(), known: view.devices.map((d) => d.id) });
     } catch (e) {
@@ -77,6 +108,7 @@ export default function PairingCard({ view, seq, reload }: { view: RemoteView; s
 
   const stop = async () => {
     setStopped(true);
+    mine.current = false;
     setError(null);
     pair.current?.focus();
     try {
@@ -87,7 +119,7 @@ export default function PairingCard({ view, seq, reload }: { view: RemoteView; s
     reload();
   };
 
-  const over = made !== null && !live ? ending(made, view, stopped, seconds) : view.pairingStopped && made === null ? LOCKED : null;
+  const over = made !== null && !live && !making ? ending(made, view, stopped, seconds) : view.pairingStopped && made === null ? LOCKED : null;
 
   return (
     <GroupCard title="Pair a phone" description="A code works once, for two minutes. The phone scans it in your home network. It is shown as a QR code only.">
@@ -113,7 +145,7 @@ export default function PairingCard({ view, seq, reload }: { view: RemoteView; s
             {seconds} second{seconds === 1 ? "" : "s"} left
           </p>
           {view.gateway.fingerprint && (
-            <p className="hint">
+            <p className="remote-compare">
               Certificate fingerprint, to compare with the phone: <code className="remote-fingerprint">{grouped(view.gateway.fingerprint)}</code>
             </p>
           )}

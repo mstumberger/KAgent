@@ -40,7 +40,17 @@
   height: auto;
 }
 
+.remote-compare {
+  margin: 6px 0 0;
+  color: var(--ink);
+}
+
 .remote-fingerprint {
+  background: none;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 1em;
+  padding: 0;
   overflow-wrap: anywhere;
 }
 

@@ -4,7 +4,7 @@ page talks to the daemon's own routes and event stream. No Gateway is started: t
 phone's side of one exchange with keys it computes itself (test keys, private numbers 1 and 2: they guard nothing).
 
 The state sentences, a refusal under its field, mode public and its acknowledgement, the Gateway key issued and revoked, the QR code module
-for module against the daemon's matrix with its countdown, how a code ends (stopped, 5 wrong codes, used, expired, the Gateway gone), the
+for module against the daemon's matrix with its countdown, how a code ends (stopped, 5 wrong codes, used, expired, the page left or reloaded, the Gateway gone), the
 device list from the device file, dark and light. Screenshots go to <temp>/kagent-remote-web-shots/. Run from the repo root after
 `cargo build -p kagentd` and `pnpm build` in web/; KAGENT_TEST_PORT and KAGENT_TEST_CDP choose the ports."""
 import asyncio, base64, hashlib, hmac, json, os, shutil, subprocess, sys, tempfile, time, urllib.error, urllib.request
@@ -321,15 +321,62 @@ async def checks(page, home, token, results):
     results["an expired code is not drawn, and the page says so"] = await page.js(TEXT(".remote-over")) == "The code expired. Make a new one."
     await page.js("Date.now = window.__now")
 
+    def pairing():
+        return call("GET", "/api/remote", token)[1]["pairing"]
+
+    async def ended():
+        for _ in range(50):
+            if pairing() is None:
+                return True
+            await asyncio.sleep(0.1)
+        return False
+
+    section = lambda name: f"[...document.querySelectorAll('.settings-nav-item')].find(b => b.textContent.trim() === {q(name)}).click()"
+
+    async def back():
+        await page.js(section("Remote access"))
+        await page.until(f"!!{BUTTON('Pair a phone')}", "back")
+        await asyncio.sleep(0.5)
+
     await new_code(page)
-    await page.js("[...document.querySelectorAll('.settings-nav-item')].find(b => b.textContent.trim() === 'General').click()")
+    await page.js("window.dispatchEvent(new Event('blur')); document.dispatchEvent(new Event('visibilitychange'))")
     await asyncio.sleep(0.5)
-    away = await page.js(f"!{SVG}")
-    await page.js("[...document.querySelectorAll('.settings-nav-item')].find(b => b.textContent.trim() === 'Remote access').click()")
-    await page.until(f"!!{BUTTON('Stop')}", "back")
-    results["leaving the page stops nothing; on return the code is in force, not drawn, and can be stopped"] = (
-        away and await page.js(f"!{SVG}") and "A pairing code is in force." in await page.js(PAGE_TEXT) and call("GET", "/api/remote", token)[1]["pairing"] is not None)
+    results["a window that only loses the focus ends nothing: the code stays and is drawn"] = pairing() is not None and await page.js(f"!!{SVG}")
+
+    await page.js(section("General"))
+    gone = await ended()
+    await back()
+    results["another settings section: the code is ended on the daemon, and on return nothing is drawn and there is nothing to stop"] = (
+        gone and await page.js(f"!{SVG} && !{BUTTON('Stop')}") and "A pairing code is in force." not in await page.js(PAGE_TEXT))
+
+    await new_code(page)
+    await page.js("document.querySelector('.settings-back, .sb-back') ? document.querySelector('.settings-back, .sb-back').click() : [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Back').click()")
+    left = await page.until("!document.querySelector('.remote-state')", "another view") is None
+    results["another view: the code is ended on the daemon"] = left and await ended()
+    await load(page, token, "dark")
+
+    await new_code(page)
+    before = pairing()
+    await page.send("Page.reload")
+    results["a reload of the window ends the code (the request goes out as the page unloads)"] = before is not None and await ended()
+    await load(page, token, "dark")
+
+    await page.js("window.__made = null")
+    await page.js(f"(() => {{ {BUTTON('Pair a phone')}.click(); {section('General')}; }})()")
+    await asyncio.sleep(1)
+    results["left while the code is being made: it ends when it arrives"] = await page.js("!!window.__made") and await ended()
+    await back()
+
+    status = call("POST", "/api/remote/pairing-code", token)[0]
+    await page.until(f"!!{BUTTON('Stop')}", "a code made elsewhere")
+    told = "A pairing code is in force." in await page.js(PAGE_TEXT) and await page.js(f"!{SVG}")
+    await page.js(section("General"))
+    await asyncio.sleep(1)
+    kept = pairing() is not None
+    await back()
+    results["a code made elsewhere is named and not drawn, leaving does not end it, and Stop does"] = status == 200 and told and kept
     await press(page, "Stop")
+    results["a code made elsewhere is named and not drawn, leaving does not end it, and Stop does"] &= await ended()
 
     await new_code(page)
     await gateway.close()

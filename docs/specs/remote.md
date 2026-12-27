@@ -413,7 +413,7 @@ A device that is not seen within 10 minutes after pairing (the answer was lost) 
 
 ### 7.6 Who cannot start it
 
-A Remote session and the Gateway key (403 `machine_only`), an agent token (403), any tool (section 3.3), a program without KAgent's `Origin` (403 `not_the_window`; known limit in 15.2). `DELETE /api/remote/pairing-code` ends a code early; the page sends it from its button "Stop". Leaving the page or the window stops nothing: the code ends at its own time, and its QR code is drawn nowhere else.
+A Remote session and the Gateway key (403 `machine_only`), an agent token (403), any tool (section 3.3), a program without KAgent's `Origin` (403 `not_the_window`; known limit in 15.2). `DELETE /api/remote/pairing-code` ends a code early; closing the page does so too.
 
 ## 8. The Remote session
 
