@@ -37,6 +37,8 @@ mod tests_interview;
 #[cfg(test)]
 mod tests_kind;
 #[cfg(test)]
+mod tests_callers;
+#[cfg(test)]
 mod tests_mover;
 #[cfg(test)]
 mod tests_tool;

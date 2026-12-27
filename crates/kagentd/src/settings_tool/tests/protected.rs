@@ -130,11 +130,12 @@ async fn the_network_guard_kill_switch_and_caps_are_the_owners() {
 async fn the_desks_switch_and_cap_are_the_owners() {
     let h = host();
     let t = tool(&h);
-    for (key, value) in [("desk.autoPlan", json!(true)), ("desk.plansPerDay", json!(100)), ("desk", json!({"plansPerDay": 100}))] {
+    for (key, value) in [("desk.autoPlan", json!(true)), ("desk.plansPerDay", json!(100)), ("desk", json!({"plansPerDay": 100})), ("desk.auto", json!({"/p": {"on": true}})), ("desk.auto./p.on", json!(true)), ("desk", json!({"auto": {"/p": {"on": true}}}))] {
         let out = run(&t, json!({"action": "set", "changes": {key: value}})).await;
         assert!(out.is_error && out.content.contains("changed on the screen only"), "{key}: {}", out.content);
     }
     assert_eq!(h.settings().desk_config().plans_per_day, 10);
+    assert!(h.settings().desk_config().auto.is_empty(), "no project was switched on (factory.md section 12.2)");
 }
 
 /// factory.md section 9.6: whether the session review sends sessions to Claude Code, and how many a day, is the owner's.
