@@ -83,6 +83,19 @@ pub fn of(method: &str, route: &str) -> Class {
     decided(method, route).unwrap_or(Class::Refused(UNDECIDED))
 }
 
+/// Whether a request that would be sent like this may need a Step-up: only for whether a challenge is made. What the request really is, is
+/// judged when it comes, from the route the router matched, so a wrong word here lets nothing run.
+pub fn may_need_step_up(method: &str, target: &str) -> bool {
+    let path = target.split('?').next().unwrap_or_default();
+    let Some(path) = path.strip_prefix("/api").filter(|p| p.starts_with('/')) else { return false };
+    let parts: Vec<&str> = path.split('/').collect();
+    let is = |row: &str| {
+        let row: Vec<&str> = row.split('/').collect();
+        row.len() == parts.len() && row.iter().zip(&parts).all(|(r, p)| r == p || (r.starts_with('{') && !p.is_empty()))
+    };
+    (method, path) == ("PUT", "/settings") || rows().any(|(row, _, step_up)| step_up.split_whitespace().any(|m| m == method) && is(row))
+}
+
 /// Whether a refusal counts toward the ten failures that unpair a device (section 8.4): what the table of refused rows names. A wrong method,
 /// an unknown route and one nobody decided about are refused all the same, and are more often an older or newer app than an attack.
 pub fn counts(what: &str) -> bool {

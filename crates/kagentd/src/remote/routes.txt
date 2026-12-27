@@ -396,3 +396,4 @@
 /remote | GET |
 /remote/devices | GET |
 /remote/devices/{id} | DELETE |
+/remote/step-up/challenge | POST |

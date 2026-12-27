@@ -15,6 +15,7 @@ pub struct Daemon(Weak<AppState>);
 /// From now on a revoke stops the work of this daemon. A workflow run read back from the disk goes on only for a device that is still Paired:
 /// one that was revoked while the daemon was down, or just before it ended, has its runs stopped here.
 pub async fn follow(st: &Arc<AppState>) {
+    st.remote.answers_cards_of(st.agent.broker().clone());
     st.remote.works_through(Arc::new(Daemon(Arc::downgrade(st))));
     let stopped = st.runs.engine.adopt(|device| st.remote.stay_of(device)).await;
     if stopped > 0 {

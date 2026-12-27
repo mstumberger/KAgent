@@ -53,15 +53,23 @@ pub struct RemoteOrigin {
     pub remote_session: Option<String>,
     #[serde(skip)]
     pub stay: Stay,
+    /// This request, or this answer to a card, came with a checked Step-up: for the audit record, it permits nothing. Work that goes on
+    /// after the request does not have it (`current`).
+    #[serde(skip)]
+    pub step_up: bool,
 }
 
 tokio::task_local! {
     static BEHIND: Option<RemoteOrigin>;
 }
 
-/// The device behind the running code; `None`: the machine itself.
-pub fn current() -> Option<RemoteOrigin> {
+fn behind() -> Option<RemoteOrigin> {
     BEHIND.try_with(Clone::clone).ok().flatten()
+}
+
+/// The device behind the running code; `None`: the machine itself. A Step-up is for one request, so whoever keeps this does not keep it.
+pub fn current() -> Option<RemoteOrigin> {
+    behind().map(|by| RemoteOrigin { step_up: false, ..by })
 }
 
 /// Whether work of `by` may not begin, or go on: its device is out. Never for the machine itself.
@@ -78,8 +86,7 @@ pub async fn scope<F: Future>(origin: Option<RemoteOrigin>, f: F) -> F::Output {
 pub fn answered(data: &mut Value, by: Option<RemoteOrigin>) {
     if let Some(by) = by {
         data["remote"] = json!(by);
-        // No card that needs a Step-up is allowed without one, and there is none yet (remote.md section 9).
-        data["stepUp"] = json!(false);
+        data["stepUp"] = json!(by.step_up);
     }
 }
 
@@ -94,7 +101,7 @@ pub(super) fn stamp(kind: AuditKind, mut data: Value) -> Value {
     if !carries || !data.is_object() || data.get("remote").is_some() {
         return data;
     }
-    match current() {
+    match behind() {
         Some(by) if kind == AuditKind::Approval => answered(&mut data, Some(by)),
         Some(by) => data["remote"] = json!(by),
         None => {}
@@ -124,6 +131,11 @@ mod tests {
         })
         .await;
         assert!(current().is_none());
+        scope(Some(RemoteOrigin { step_up: true, ..phone() }), async {
+            assert_eq!(stamp(AuditKind::Approval, record())["stepUp"], true, "what the request itself allowed");
+            assert!(!current().unwrap().step_up, "what it starts has no Step-up");
+        })
+        .await;
     }
 
     #[tokio::test]

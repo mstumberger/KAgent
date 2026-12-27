@@ -53,6 +53,7 @@ use serde_json::{json, Value};
 use tokio::sync::{broadcast, watch};
 
 use crate::notify::Notifier;
+use kagent_core::permission::PermissionBroker;
 use crate::settings::Settings;
 
 /// Refusals of a request with no device behind it are written at most this often per code: whoever reaches the port could fill the log.
@@ -86,6 +87,10 @@ pub struct Remote {
     left: watch::Sender<()>,
     /// How long each device may be here.
     stays: stays::Stays,
+    /// The Step-ups that were asked and not answered yet.
+    challenges: step_up::Challenges,
+    /// The waiting cards; set when the daemon stands.
+    cards: OnceLock<Arc<PermissionBroker>>,
     /// The devices whose connections the Gateway said it closed.
     dropped: broadcast::Sender<String>,
     /// Stops what a device started; set when the daemon stands.
@@ -143,6 +148,8 @@ impl Remote {
             dropped: broadcast::channel(64).0,
             work: OnceLock::new(),
             quiet: Default::default(),
+            challenges: Default::default(),
+            cards: OnceLock::new(),
         };
         remote.after_settings();
         Arc::new(remote)
@@ -190,6 +197,7 @@ impl Remote {
     fn key_changed(&self) {
         self.cut_off();
         let _ = self.events.send(AgentEvent::RemoteChanged);
+        self.challenges.forget(&revoke::Whose::Every);
     }
 
     /// Changes when every remote socket must close. Subscribe before `authenticate`, so an end between the two is seen.

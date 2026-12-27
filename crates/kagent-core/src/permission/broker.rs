@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::audit::remote::{self, RemoteOrigin};
 use crate::protocol::AgentEvent;
+use crate::remote::step_up::{self, StepUpProof};
 use crate::tool::Risk;
 
 use super::root;
@@ -217,28 +218,54 @@ impl PermissionBroker {
     /// Answer a card, saying how (`via`). Returns false when the request is unknown
     /// (already resolved or expired).
     pub fn resolve(&self, request_id: &str, decision: ApprovalDecision, via: ApprovalVia) -> bool {
-        self.resolve_with(request_id, decision, via, false, None)
+        self.resolve_with(request_id, decision, via, None, false, None)
+    }
+
+    /// The click of a Paired device that came with a checked Step-up (remote.md section 9.4). The proof allows this card only as it waits
+    /// now, with this decision; for a card that needs none it changes nothing.
+    pub fn resolve_proven(&self, request_id: &str, decision: ApprovalDecision, proof: Option<&StepUpProof>) -> bool {
+        self.resolve_with(request_id, decision, ApprovalVia::Click, proof, false, None)
+    }
+
+    /// What the card that waits under this id shows now, as the text whose hash a Step-up signs; `None`: none waits.
+    pub fn content(&self, request_id: &str) -> Option<String> {
+        self.pending.lock().unwrap().get(request_id).and_then(|(r, _, _)| step_up::content(r))
+    }
+
+    /// The tool of the card that waits under this id.
+    pub fn tool_of(&self, request_id: &str) -> Option<String> {
+        self.pending.lock().unwrap().get(request_id).map(|(r, _, _)| r.tool.clone())
     }
 
     /// Answer a card with the owner's own spoken words. `full`: the permission mode is `full` at this moment (the daemon reads
     /// it when his words arrive): only then does his yes allow a root card or a rule's card marked `voiceOk` (voice.md section 12,
     /// the owner's decision of 2026-12-16), so a switch out of `full` counts at once.
     pub fn resolve_spoken(&self, request_id: &str, decision: ApprovalDecision, full: bool) -> bool {
-        self.resolve_with(request_id, decision, ApprovalVia::Voice, full, None)
+        self.resolve_with(request_id, decision, ApprovalVia::Voice, None, full, None)
     }
 
     /// `resolve_spoken` for a card whose spoken question ended at `asked_end` (its card went up before the question was said): the
     /// root card's 30 s count from the end of the question, never from before the card (voice.md section 12, the review of 2026-12-17).
     pub fn resolve_spoken_since(&self, request_id: &str, decision: ApprovalDecision, full: bool, asked_end: std::time::Instant) -> bool {
-        self.resolve_with(request_id, decision, ApprovalVia::Voice, full, Some(asked_end))
+        self.resolve_with(request_id, decision, ApprovalVia::Voice, None, full, Some(asked_end))
     }
 
-    fn resolve_with(&self, request_id: &str, decision: ApprovalDecision, via: ApprovalVia, full_voice: bool, asked_end: Option<std::time::Instant>) -> bool {
-        let by = remote::current();
+    fn resolve_with(&self, request_id: &str, decision: ApprovalDecision, via: ApprovalVia, proof: Option<&StepUpProof>, full_voice: bool, asked_end: Option<std::time::Instant>) -> bool {
+        let mut by = remote::current();
         let mut pending = self.pending.lock().unwrap();
-        // Refused here and not only in the route, so no handler can allow such a card for a phone (remote.md section 9.4).
-        if by.is_some() && pending.get(request_id).is_some_and(|(r, _, _)| needs_step_up(r, &decision)) {
-            return false;
+        // Refused here and not only in the route, so no handler can allow such a card for a phone (remote.md section 9.4). The card is
+        // compared with the proof under the lock it is answered under: it cannot be another one in between.
+        if let Some(phone) = &mut by {
+            // A no is always taken: a turn that is stopped with its phone denies its own cards.
+            if phone.stay.is_over() && !matches!(decision, ApprovalDecision::Deny { .. }) {
+                return false;
+            }
+            if let Some((card, _, _)) = pending.get(request_id).filter(|(r, _, _)| needs_step_up(r, &decision)) {
+                if !proof.is_some_and(|p| p.covers(phone, card, &decision)) {
+                    return false;
+                }
+                phone.step_up = true;
+            }
         }
         // A root action is allowed only by the owner's click, or by his voice where the card says so (priv-ops.md section 8).
         if let Some((request, _, at)) = pending.get(request_id) {

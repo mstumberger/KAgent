@@ -521,9 +521,12 @@ instruction files that wait for the owner's review (`/import/instructions`), and
 
 1. The app sends the request as the window would. The daemon answers 403 `step_up_required` and does nothing. The app needs no table of its own.
 2. `POST /api/remote/step-up/challenge` with one of
-   `{"kind":"approval","requestId","decision"}` or `{"kind":"request","method","target","bodySha256"}` (`target`: the path with its query as it will be sent; `bodySha256`: hex of the exact body bytes, of the empty string when there is none).
+   `{"kind":"approval","requestId","decision"}` or `{"kind":"request","method","target","bodySha256"}` (`target`: the path with its query as it will be sent; `bodySha256`: lower case hex of the exact body bytes, of the empty string when there is none).
+   `decision` is `allowOnce`, `allowSession` or `allowAlways`. A field that is not named here is refused. Errors: 400 `invalid_input` for another shape, and for a request or an answer that needs no Step-up or can have none; 404 `not_found` when no such card waits; 429 `slow_down` (8.4); 403 `forbidden` for anybody but a Paired device.
+   Whether a `target` may need one is only read from its text here; what the request is, is judged when it comes. The answer is `Cache-Control: no-store`.
 3. The answer: `{challengeId: "su_<16 hex>", content, statement, expiresAt}`. For an approval `content` is the waiting card as canonical JSON (sorted keys, no spaces, as in the audit log); for a request it is `""`.
-4. The daemon keeps the challenge in memory: the device, the subject, the decision, the digest, the nonce, the expiry. At most 8 per device (a 9th drops the oldest). Valid **60 s**, **one use**.
+4. The daemon keeps the challenge in memory: the device, the subject, the decision, the digest, the nonce, the expiry. At most 8 per device (a 9th drops the oldest). Valid **60 s**, by the clock of the day and by one that nobody sets, whichever is over first; **one use**.
+   It is bound to the **Remote session** that asked, too. That is not in the statement, because the app does not know the id of its session: after a new connection to the Gateway a new challenge is asked. A revoke forgets those of the device; mode `off`, new settings of the Gateway and the end of the key forget all.
 
 **What is signed** is the statement, exactly these UTF-8 lines, each ended by `\n`:
 

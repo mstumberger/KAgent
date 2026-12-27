@@ -8,6 +8,7 @@ pub mod pair;
 mod refusal;
 mod settings;
 pub mod shown;
+pub mod step_up;
 pub mod suggest;
 #[cfg(test)]
 mod tests;

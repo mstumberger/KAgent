@@ -282,7 +282,7 @@ pub mod root;
 pub use root::{is_guard, root_confirmation, RootConfirm, GUARD_TOOLS, ROOT_VOICE_WINDOW};
 
 mod broker;
-pub use broker::{AgentAsk, ApprovalDecision, ApprovalKind, ApprovalRequest, ApprovalVia, PermissionBroker};
+pub use broker::{needs_step_up, AgentAsk, ApprovalDecision, ApprovalKind, ApprovalRequest, ApprovalVia, PermissionBroker};
 
 #[cfg(test)]
 mod tests;

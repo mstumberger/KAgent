@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use kagent_core::remote::pair::PairRequest;
+use kagent_core::remote::pair::{PairRequest, P256};
 use kagent_core::remote::{Around, Listen, Mode, SourceRule};
 use ring::hmac;
 use ring::rand::SystemRandom;
@@ -38,8 +38,8 @@ fn key(pkcs8: &str) -> EcdsaKeyPair {
     EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &URL_SAFE_NO_PAD.decode(pkcs8).unwrap(), &SystemRandom::new()).unwrap()
 }
 
-fn public(key: &EcdsaKeyPair) -> String {
-    URL_SAFE_NO_PAD.encode([&proof::P256[..], key.public_key().as_ref()].concat())
+pub fn public(key: &EcdsaKeyPair) -> String {
+    URL_SAFE_NO_PAD.encode([&P256[..], key.public_key().as_ref()].concat())
 }
 
 /// The whole file, with these signatures.

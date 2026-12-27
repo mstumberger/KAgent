@@ -85,7 +85,7 @@ fn hash_hex(v: &Value) -> String {
 
 /// Canonical JSON: keys sorted, no whitespace (serde_json maps are BTreeMap-ordered
 /// when using the preserve_order feature off, which is our default).
-fn canonical(v: &Value) -> String {
+pub(crate) fn canonical(v: &Value) -> String {
     serde_json::to_string(&sorted(v)).unwrap_or_default()
 }
 
