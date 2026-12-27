@@ -43,7 +43,7 @@ read together, `tools.md` section 5). It is decided in the call's assessment (`C
 (`agent/calls/execute.rs`), by the permission engine (`Deny` before every other step) and once more when the tool runs.
 The reason is one plain sentence for the model and the owner: what is refused, why, and what to do instead, for example "refused: this reads
 KAgent's own access token; with it a command could approve its own requests. Do not try another way: use the tool for this, or ask the
-owner to do it in the app." The code is `agent/hooks/protect/boundary.rs` (credentials) and `own_api.rs`.
+owner to do it in the app." The code is `agent/hooks/protect/boundary.rs` with `boundary/` (credentials) and `own_api.rs`.
 
 **One list.** The credential files are those of section 1, from `hooks/protect.rs`, for every tool: `read_file`, `read_text`, the project
 notes, the restore after a compaction and the commands. Every `<config>/*.secret` is on it, whatever its name, also the agent token of the
@@ -51,26 +51,41 @@ notes, the restore after a compaction and the commands. Every `<config>/*.secret
 
 **What is caught by reading the command** (quotes removed as bash does, `safety/shape.rs`):
 
-- the path as an argument, an option's value (`--file=`, `if=`, `@path`, `file://`), or the target of a redirect (`< path`);
-- written with `~`, `$HOME`, `KAGENT_HOME` and the XDG variables, `..`, a relative name after a `cd` or `pushd` of the line, from the call's
+- the path as an argument, an option's value (`--file=`, `if=`, `@path`, `file://`, also with a host or `%65` in it), or the target of a
+  redirect (`< path`);
+- written with `~`, `~user`, `$HOME`, `${HOME%/}`, `$PWD`, `~+`, `KAGENT_HOME` and the XDG variables, `..`, a relative name after a `cd` or `pushd` of the line, from the call's
   `cwd`, through a link that exists, or with quotes or escapes inside the name;
-- a wildcard, a `[...]` or a `{a,b}` that covers one; a part of the name that is built at run time counts as a wildcard (`<config>/$(...)`);
+- a wildcard, a `[...]`, a `{a,b}` or a `{a..z}` that covers one, also in the folder of a `cd`; a part of the name that is built at run time
+  counts as a wildcard (`<config>/$(...)`), and so does the `{}` of `xargs`;
+- a path whose start is not known (`$X/...`, `$(...)/...`, `~other/...`) and whose end is the folder and name of a credential (`kagent/token`);
 - a variable or a `for` loop of the same line that holds the path or a part of it;
 - inside `$(...)`, backticks, `<(...)`, `bash -c`, `eval`, `xargs`, `find -exec`, a wrapper, and a here-document or text fed to a shell;
-- in the text of an interpreter (`python3 -c`, `node -e`, `perl -e`, a here-document), also as neighbouring string pieces joined into the path;
-- a program that takes whole folders (`grep`, `cp`, `tar`, `rsync`, `ln`, `mv`...) given the config folder itself, or `find` there with `-exec`.
+- in the text of an interpreter (`python3 -c`, `node -e`, `perl -e`, `awk`, a here-document), also as neighbouring string pieces joined into the path. In code
+  the end of the path is enough, whatever stands before it (`os.environ['HOME'] + '/.config/kagent/token'`), and so is the config folder
+  by itself, unless a file of another name follows it;
+- a program that takes whole folders (`grep`, `cp`, `tar`, `rsync`, `ln`, `mv`...) given the config folder itself;
+- a copy, an archive, a move, a link or a mount (`cp -r`, `tar c`, `rsync -a`, `zip -r`, `ln -s`, `mount --bind`, `docker run -v`, `docker cp`) of a
+  folder ABOVE it: `~/.config`, `~`, `/`. So an archive of the whole home folder is refused, and the owner makes it in his own terminal;
+- `find` from such a folder whose names go to a program that reads (`-exec`, `xargs`, `while read`, `$(find ...)`), unless its `-name` or `-path`
+  leaves every credential out, or the program only lists, counts or removes.
 
-Not refused: listing names (`ls`, `stat`, `find` without `-exec`), a path that is only printed or stands in a commit message, reading
+Every folder a line goes to counts for every relative name in it, also the one it starts in: from the home folder, `cd /srv/x && tar cf y .` is
+refused as well; `tar cf y /srv/x` is not.
+
+A line whose commands stand more than 6 texts deep inside each other is refused too: nobody can read it before it runs.
+
+Not refused: listing names (`ls`, `stat`, `find` without `-exec`), a search with `grep -r` in a folder above the config folder (the redactor
+of section 3 stands behind it), a path that is only printed or stands in a commit message, reading
 `settings.json`, and a name such as `token` anywhere else. `journalctl` on the daemon still asks, with its true reason: old entries may hold
 the start line with the token, and the redactor of section 3 takes it out.
 
 **KAgent's own API** is the port the daemon really has (`protect::own_port`: 7878, or `KAGENT_PORT` under `KAGENT_HOME`) on a loopback address:
 `127.0.0.0/8` in dotted, short, decimal, octal or hex form, `localhost` and `*.localhost`, `[::1]`, `0.0.0.0`, the machine's own name, and bash's
-`/dev/tcp/`. It counts as an address (`host:port`, or host and port as two arguments), in any program except those that only print or search
+`/dev/tcp/`; for `http` and `xh` also `:port` alone. Braces and curl's ranges are written out first (`localhost:{7878,1}`). It counts as an address (`host:port`, or host and port as two arguments), in any program except those that only print or search
 text. The digits alone (`grep 7878 x`, `ss -ltn | grep 7878`, a file name) are not a hit.
 
 **The limit.** A shell cannot be analysed fully. A path or a port computed at run time (`base64 -d`, arithmetic, `dirname` of another file), a
-script file written earlier and run by name, a folder far above the config folder copied whole, a program of its own, and another name that
+script file written earlier and run by name, a program of its own, and another name that
 resolves to loopback are not seen by this reading. Behind it stand: the redactor (section 3), which keeps the value itself out of the
 conversation; the file mode 0600, which keeps other users out but not a program of the owner; and the sandbox of a workflow worker
 (`workflows.md` section 29), which does not have these files at all. An ordinary shell call has no sandbox: a command that hides what it does
@@ -99,7 +114,7 @@ can still USE the token without printing it. Only a separate proof for the owner
   `..`, `.`), and what is not one (`settings.json`, `token.bak`, `/tmp/token`); shell
   commands that read a credential or call the API (as an argument, quoted, inside `$(...)`,
   in backticks, through a wildcard, after a `cd`, a call to the own port), and those that do not.
-- `agent/hooks/protect/boundary_tests.rs`: each shape of section 2, and the false alarms that must run.
+- `agent/hooks/protect/boundary_tests.rs`, `boundary_more_tests.rs`: each shape of section 2, and the false alarms that must run.
 - `tests/refused_credentials.rs`: each shape through the whole call path, with a program that would leave a marker file, in `ask`, `trusted` and
   `full`, with a session allowance, an Always rule, an override and an allow-list entry present: no card, nothing ran.
 - `redact/tests.rs`: whole, partial, encoded and short secrets, and text that must stay.

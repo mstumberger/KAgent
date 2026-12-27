@@ -263,7 +263,7 @@ impl Protected {
     }
 }
 
-/// `~`, `$HOME` and `${HOME}` expanded; the quotes, the brackets and the backticks of the
+/// `~`, `~user` of this user, `$HOME` and `${HOME}` expanded; the quotes, the brackets and the backticks of the
 /// line taken off.
 fn expand(text: &str) -> String {
     let text = text.trim_matches(|c| matches!(c, '"' | '\'' | ')' | '}' | ';' | '`' | '(')).replace('"', "");
@@ -272,6 +272,11 @@ fn expand(text: &str) -> String {
     }
     let home = home().to_string_lossy().to_string();
     let text = text.replace("${HOME}", &home).replace("$HOME", &home);
+    // `~name` of this very user.
+    let own = Path::new(&home).file_name().and_then(|n| n.to_str()).and_then(|n| text.strip_prefix('~')?.strip_prefix(n)).filter(|rest| rest.is_empty() || rest.starts_with('/'));
+    if let Some(rest) = own {
+        return format!("{home}{rest}");
+    }
     match text.strip_prefix("~/") {
         Some(rest) => Path::new(&home).join(rest).to_string_lossy().to_string(),
         None => text,

@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::boundary::INSTEAD;
+use super::boundary::{braces, INSTEAD};
 use crate::safety::shape::{line, variants, Cmd, Role, MESSAGES};
 
 /// The port of the API: 7878, or `KAGENT_PORT` for an instance under `KAGENT_HOME`. Without `KAGENT_HOME` the variable is ignored: the
@@ -40,6 +40,26 @@ pub fn refusal_at(command: &str, port: u16) -> Option<String> {
 
 const CLIENTS: &[&str] = &["curl", "wget", "aria2c", "nc", "ncat", "netcat", "socat"];
 
+/// Clients that read `:7878/path` as a path on this machine.
+const HOSTLESS: &[&str] = &["http", "https", "httpie", "xh", "xhs"];
+
+/// `text`, and what its braces and number ranges write out (`localhost:{7878,1}`, curl's own `[7870-7880]`).
+fn written_out(text: &str, port: u16) -> String {
+    static RANGE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\[{]([0-9]{1,5})(?:\.\.|-)([0-9]{1,5})(?:(?:\.\.|:)[0-9]+)?[\]}]").expect("static"));
+    if text.len() > 2000 || !text.contains(['{', '[']) {
+        return text.to_string();
+    }
+    let ranges = RANGE.replace_all(text, |c: &regex::Captures| {
+        let (a, b) = (c[1].parse::<u32>().unwrap_or(0), c[2].parse::<u32>().unwrap_or(0));
+        let (a, b) = (a.min(b), a.max(b));
+        let port = u32::from(port);
+        let mut all: Vec<String> = (a..=b).take(32).map(|n| n.to_string()).collect();
+        all.push(if (a..=b).contains(&port) { port.to_string() } else { a.to_string() });
+        format!("{{{}}}", all.join(","))
+    });
+    std::iter::once(text.to_string()).chain(braces(&ranges)).collect::<Vec<_>>().join(" ")
+}
+
 fn calls(c: &Cmd, port: u16, fed: bool) -> bool {
     if SHOWS.contains(&c.name.as_str()) || (c.role() == Role::Prose && !fed && !c.sub) {
         // A redirect still opens it (`cat < /dev/tcp/127.0.0.1/...`).
@@ -49,13 +69,16 @@ fn calls(c: &Cmd, port: u16, fed: bool) -> bool {
     if c.role() == Role::Code || !(MESSAGES.contains(&c.name.as_str()) || matches!(c.name.as_str(), "patch" | "mail")) {
         texts.extend(c.inputs.iter().map(String::as_str));
     }
-    let all = texts.join(" ");
+    let digits = port.to_string();
+    if HOSTLESS.contains(&c.name.as_str()) && texts.iter().filter_map(|t| t.strip_prefix(':')?.strip_prefix(digits.as_str())).any(|rest| rest.is_empty() || rest.starts_with(['/', '?'])) {
+        return true;
+    }
+    let all = texts.iter().map(|t| written_out(t, port)).collect::<Vec<_>>().join(" ");
     if addressed(&all, port) {
         return true;
     }
     // Host and port apart: `nc 127.0.0.1 7878`, `connect(("127.0.0.1", 7878))`, `"http://127.0.0.1:%d" % 7878`.
     let apart = c.role() == Role::Code || matches!(c.name.as_str(), "nc" | "ncat" | "netcat" | "telnet" | "socat") || (c.name == "curl" && c.args.iter().any(|a| a.text.starts_with("--resolve") || a.text.starts_with("--connect-to")));
-    let digits = port.to_string();
     apart && all.split(|ch: char| !ch.is_ascii_alphanumeric()).any(|w| w == digits) && words(&all).any(|w| w != "0" && (local(w) || w.rsplit(':').next().is_some_and(|h| h != "0" && local(h))))
 }
 
