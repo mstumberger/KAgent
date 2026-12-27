@@ -5,6 +5,7 @@
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
+use crate::agent::hooks::protect;
 use crate::protocol::{Message, Role};
 use crate::session::{SessionMeta, SessionStore};
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
@@ -152,6 +153,8 @@ impl Tool for Sessions {
         let action = input.get("action").and_then(Value::as_str).unwrap_or("");
         let a = CallAssessment::from_contract(&self.contract, format!("sessions {action}"), format!("sessions {action}"));
         match action {
+            // The export writes a file, as `write_file` does: not into KAgent's own folders without the phone's signature.
+            "export" if input.get("path").and_then(Value::as_str).is_some_and(|p| protect::is_protected(p) || protect::instructions::is_skill(p)) => a.widening(),
             "export" | "archive" => a,
             // The folder decides what a conversation is told and may touch: `PUT /api/sessions/:id/project` (remote.md section 9.2).
             "move" => a.widening(),

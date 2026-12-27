@@ -40,6 +40,11 @@ fn tool(h: &Arc<TestHost>) -> SettingsTool {
     SettingsTool::new(cell)
 }
 
+/// The tool with a host, for the tests of other modules.
+pub(crate) fn with_a_host() -> SettingsTool {
+    tool(&host())
+}
+
 async fn run(t: &SettingsTool, input: Value) -> ToolOutput {
     t.call(input, ToolContext::standalone(std::time::Duration::from_secs(5), 24_000)).await.unwrap()
 }

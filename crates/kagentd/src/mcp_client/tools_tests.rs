@@ -188,3 +188,16 @@ async fn worklog_writes_of_any_server_are_hidden_and_refused() {
     assert!(!owner.is_error && owner.text.contains("worklog 10001 added to KA-1"), "{}", owner.text);
     r.mcp.stop("fake", State::Off).await;
 }
+
+/// remote.md section 9.2: what a server's tool does is not known here, so from a phone none is signed; each asks the first time, and which
+/// servers there are is signed. A phone behind the call changes nothing.
+#[tokio::test]
+async fn a_tool_of_a_server_is_plain_for_a_phone() {
+    use crate::remote::tests_tools::{is_signed, the_window_is_as_before};
+    let r = ready("normal", &[("echo", false)]).await;
+    let tool = source(&r.mcp).get("mcp__fake__echo").unwrap();
+    let a = tool.assess(&json!({"text": "x"}));
+    assert!(!a.read_only && a.ask_first && !is_signed("mcp__fake__echo", &a).await, "{a:?}");
+    the_window_is_as_before("mcp__fake__echo", &a);
+    r.mcp.stop("fake", State::Off).await;
+}

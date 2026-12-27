@@ -1,0 +1,164 @@
+# Every tool that changes something, with calls of it, and whether a phone's yes to the call is signed (docs/specs/remote.md section 9.2 A).
+# Read by tests_every_tool.rs, which judges each call with the tool's own `assess`, in every mode, and by the test with the real daemon
+# (tests/remote_step_up/tools.rs): a tool in no row, or an action of its schema in no row, fails there.
+#   signed | tool | the call | the route that needs a Step-up, or the flag of the card
+#   plain | tool | the call | why it needs none
+#   reads | tool | the call | a tool that is no reading one by its contract, and only reads
+# <config> is KAgent's configuration folder, <skill> a file in its folder of skills. The tools of MCP servers are not known here: each is plain
+# (it asks as the owner set it for that server, and which servers there are is signed; mcp_client/tools_tests.rs).
+signed | skill_save | {"name": "x", "description": "d", "body": "b"} | POST /skills: a new instruction, on at once
+signed | tasks | {"action": "add"} | /tasks: what runs unattended
+signed | tasks | {"action": "update"} | /tasks: what runs unattended
+signed | tasks | {"action": "delete"} | /tasks: what runs unattended
+signed | tasks | {"action": "run"} | /tasks: what runs unattended
+signed | tasks | {"action": "pause"} | /tasks: what runs unattended
+signed | tasks | {"action": "resume"} | /tasks: what runs unattended
+signed | tasks | {"action": "done"} | /tasks: what runs unattended
+signed | settings | {"action": "set", "changes": {"desktop.projectRoots": ["/"]}} | PUT /settings: the keys of class.rs
+signed | settings | {"action": "set", "changes": {"memory.embeddingModel": "nvidia::x"}} | PUT /settings: the keys of class.rs
+signed | settings | {"action": "set", "changes": {"skills.disabled": []}} | PUT /settings: the keys of class.rs
+signed | settings | {"action": "set", "changes": {"vision.images": "picture"}} | PUT /settings: the keys of class.rs
+signed | sessions | {"action": "move", "session": "s", "path": "/tmp"} | PUT /sessions/{id}/project: the folder of work
+signed | sessions | {"action": "export", "path": "<skill>"} | it writes where write_file needs it
+signed | router_block_ip | {"address": "203.0.113.9"} | /netguard: the guard of the network
+signed | router_unblock_ip | {"address": "203.0.113.9"} | /netguard: the guard of the network
+signed | network_quarantine | {"device": "aa:bb:cc:dd:ee:ff"} | /netguard: the guard of the network
+signed | network_release | {"device": "aa:bb:cc:dd:ee:ff"} | /netguard: the guard of the network
+signed | guard_pause | {"minutes": 5} | /netguard: the guard of the network
+signed | undo_change | {"change_id": "chg_unknown"} | POST /changes/{id}/undo: as root, of the guard, or a change nobody looked up; an ordinary one is plain (undo_tests.rs)
+signed | coder_run | {"description": "d", "prompt": "p", "project": "app", "profile": "unknown"} | a profile without the checks of its tool, or an unknown one; one with its checks is plain (coders_tests.rs)
+signed | home | {"action": "act", "entity_ids": ["lock.front_door"], "command": "unlock"} | only the owner allows a lock, an alarm or a door
+signed | home | {"action": "act", "entity_ids": ["cover.garage"], "command": "open"} | only the owner allows a lock, an alarm or a door
+signed | write_file | {"path": "<skill>", "file_path": "<skill>", "content": "x", "old": "a", "new": "b"} | POST /skills: a skill by its file
+signed | write_file | {"path": "<config>/settings.json", "file_path": "<config>/settings.json", "content": "{}", "old": "a", "new": "b"} | KAgent's own configuration
+signed | write | {"path": "<skill>", "file_path": "<skill>", "content": "x", "old": "a", "new": "b"} | POST /skills: a skill by its file
+signed | write | {"path": "<config>/settings.json", "file_path": "<config>/settings.json", "content": "{}", "old": "a", "new": "b"} | KAgent's own configuration
+signed | edit_file | {"path": "<skill>", "file_path": "<skill>", "content": "x", "old": "a", "new": "b"} | POST /skills: a skill by its file
+signed | edit_file | {"path": "<config>/settings.json", "file_path": "<config>/settings.json", "content": "{}", "old": "a", "new": "b"} | KAgent's own configuration
+signed | shell | {"command": "echo x > <skill>"} | POST /skills: a skill by its file
+signed | shell | {"command": "rm -rf /tmp/x"} | destructive
+signed | shell | {"command": "echo x > <config>/settings.json"} | destructive
+signed | shell | {"command": "apt update", "sudo": true} | as root
+signed | terminal | {"action": "send", "text": "echo x > <skill>"} | POST /skills: a skill by its file
+signed | package | {"action": "install", "name": "htop"} | as root
+signed | package | {"action": "remove", "name": "htop"} | as root
+signed | package | {"action": "update", "name": "htop"} | as root
+signed | package | {"action": "upgrade", "name": "htop"} | as root
+signed | systemd | {"action": "start", "unit": "ssh.service"} | as root
+signed | systemd | {"action": "stop", "unit": "ssh.service"} | as root
+signed | systemd | {"action": "restart", "unit": "ssh.service"} | as root
+signed | systemd | {"action": "reload", "unit": "ssh.service"} | as root
+signed | systemd | {"action": "enable", "unit": "ssh.service"} | as root
+signed | systemd | {"action": "disable", "unit": "ssh.service"} | as root
+signed | sysctl | {"action": "set", "key": "vm.swappiness", "value": "10"} | as root
+signed | kernel_module | {"action": "load", "module": "loop"} | as root
+signed | kernel_module | {"action": "unload", "module": "loop"} | as root
+signed | kernel_module | {"action": "set_params", "module": "loop"} | as root
+signed | trace | {"probe": "opens"} | as root
+signed | net_capture | {"kind": "dns"} | as root
+signed | process_signal | {"pid": 4000000, "signal": "TERM"} | destructive
+signed | health | {"action": "fix", "id": "x"} | destructive
+signed | system_power | {"action": "reboot"} | destructive
+signed | system_power | {"action": "poweroff"} | destructive
+signed | windows | {"action": "close", "window": "x"} | destructive
+signed | calendar_change | {"action": "delete", "id": "x"} | destructive
+reads | disk_health | {} | every call of it only reads
+plain | audio_control | {"action": "set_default"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | audio_control | {"action": "set_volume"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | audio_control | {"action": "mute"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | audio_control | {"action": "unmute"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | bluetooth_control | {"action": "power_on"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | bluetooth_control | {"action": "power_off"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | bluetooth_control | {"action": "connect"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | bluetooth_control | {"action": "disconnect"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | display | {"action": "brightness"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | display | {"action": "dark_mode"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | display | {"action": "light_mode"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | display | {"action": "color_scheme"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | media | {"action": "play"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | media | {"action": "pause"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | media | {"action": "toggle"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | media | {"action": "stop"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | media | {"action": "next"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | media | {"action": "previous"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | media | {"action": "seek"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | media | {"action": "volume"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | media | {"action": "open"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | clipboard | {"action": "set", "text": "x"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | power_profile | {"action": "set", "profile": "balanced"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | wifi | {"action": "connect"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | wifi | {"action": "disconnect"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | wifi | {"action": "vpn_up"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | wifi | {"action": "vpn_down"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | windows | {"action": "activate", "window": "x"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | windows | {"action": "minimize", "window": "x"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | windows | {"action": "move_to_desktop", "window": "x"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | open | {"target": "https://example.com"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | open_in_editor | {"path": "/tmp/a.txt"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | system_power | {"action": "suspend"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | system_power | {"action": "lock"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | system_power | {"action": "cancel"} | the owner's desktop as it is used; no route that needs a Step-up does it, and nothing of it lasts beyond a click
+plain | ui | {"action": "show"} | KAgent's own page at the machine
+plain | ui | {"action": "voice_stop"} | KAgent's own page at the machine
+plain | ui | {"action": "theme"} | KAgent's own page at the machine
+plain | ui | {"action": "orb"} | KAgent's own page at the machine
+plain | ui | {"action": "reload"} | KAgent's own page at the machine
+plain | input | {"action": "type", "text": "x"} | keys and the mouse of the desktop: asked in every mode but trusted and full; typed text is judged as a command where it can become one
+plain | input | {"action": "key"} | keys and the mouse of the desktop: asked in every mode but trusted and full; typed text is judged as a command where it can become one
+plain | input | {"action": "click"} | keys and the mouse of the desktop: asked in every mode but trusted and full; typed text is judged as a command where it can become one
+plain | input | {"action": "move"} | keys and the mouse of the desktop: asked in every mode but trusted and full; typed text is judged as a command where it can become one
+plain | input | {"action": "scroll"} | keys and the mouse of the desktop: asked in every mode but trusted and full; typed text is judged as a command where it can become one
+plain | browser | {"action": "launch", "url": "https://example.com", "text": "x", "script": "1"} | the owner's browser, under browser.enabled, a protected setting
+plain | browser | {"action": "open", "url": "https://example.com", "text": "x", "script": "1"} | the owner's browser, under browser.enabled, a protected setting
+plain | browser | {"action": "navigate", "url": "https://example.com", "text": "x", "script": "1"} | the owner's browser, under browser.enabled, a protected setting
+plain | browser | {"action": "activate", "url": "https://example.com", "text": "x", "script": "1"} | the owner's browser, under browser.enabled, a protected setting
+plain | browser | {"action": "close", "url": "https://example.com", "text": "x", "script": "1"} | the owner's browser, under browser.enabled, a protected setting
+plain | browser | {"action": "back", "url": "https://example.com", "text": "x", "script": "1"} | the owner's browser, under browser.enabled, a protected setting
+plain | browser | {"action": "click", "url": "https://example.com", "text": "x", "script": "1"} | the owner's browser, under browser.enabled, a protected setting
+plain | browser | {"action": "type", "url": "https://example.com", "text": "x", "script": "1"} | the owner's browser, under browser.enabled, a protected setting
+plain | browser | {"action": "key", "url": "https://example.com", "text": "x", "script": "1"} | the owner's browser, under browser.enabled, a protected setting
+plain | browser | {"action": "scroll", "url": "https://example.com", "text": "x", "script": "1"} | the owner's browser, under browser.enabled, a protected setting
+plain | browser | {"action": "eval", "url": "https://example.com", "text": "x", "script": "1"} | the owner's browser, under browser.enabled, a protected setting
+plain | screen | {"action": "look"} | a look at the screen, under the settings of vision
+plain | screen | {"action": "find"} | a look at the screen, under the settings of vision
+plain | screen_watch | {"action": "start", "goal": "g"} | it only looks, ends by itself, and is stopped by a revoke
+plain | message | {"app": "slack", "text": "x"} | words to people, no code and no right; its card shows them
+plain | message | {"app": "slack", "text": "x", "send": true} | words to people, no code and no right; its card shows them
+plain | shell | {"command": "make test"} | an ordinary command: what is destructive, as root or a write into KAgent's folders is signed
+plain | terminal | {"action": "send", "text": "make test"} | as the shell
+plain | write_file | {"path": "/tmp/a.txt", "file_path": "/tmp/a.txt", "content": "x", "old": "a", "new": "b"} | the owner's files, with an undo
+plain | write | {"path": "/tmp/a.txt", "file_path": "/tmp/a.txt", "content": "x", "old": "a", "new": "b"} | the owner's files, with an undo
+plain | edit_file | {"path": "/tmp/a.txt", "file_path": "/tmp/a.txt", "content": "x", "old": "a", "new": "b"} | the owner's files, with an undo
+plain | settings | {"action": "set", "changes": {"voice.volume": 60}} | a setting whose route needs none
+plain | settings | {"action": "set", "changes": {"vision.images": "textOnly"}} | a setting whose route needs none
+plain | sessions | {"action": "export"} | the owner's content; the export is a new file
+plain | sessions | {"action": "archive"} | the owner's content; the export is a new file
+plain | skill_delete | {"name": "x"} | it takes an instruction away, as DELETE /skills/{name}
+plain | tasks | {"action": "cancel", "id": "t_1"} | it ends something
+plain | task_stop | {"task_id": "bg_1a2b3c4d"} | it ends something
+plain | agent_stop | {"id": "a"} | it ends something
+plain | workflow_stop | {"run": "run_x"} | it ends something
+plain | memory_save | {"name": "x", "description": "d", "content": "c", "type": "user"} | as POST /memory; it never writes a core file or a memory that waits for review
+plain | memory_forget | {"name": "x"} | as POST /memory/{name}/forget
+plain | tickets | {"action": "add", "key": "KA-1", "title": "t"} | as the ticket routes; it writes nothing to Jira
+plain | tickets | {"action": "update", "key": "KA-1", "title": "t"} | as the ticket routes; it writes nothing to Jira
+plain | tickets | {"action": "close", "key": "KA-1", "title": "t"} | as the ticket routes; it writes nothing to Jira
+plain | tickets | {"action": "review"} | as POST /review/start and the desk: it runs what exists, within the owner's caps
+plain | tickets | {"action": "plan_todo"} | as POST /review/start and the desk: it runs what exists, within the owner's caps
+plain | workflow_run | {"workflow": "w", "goal": "g"} | as POST /runs in a known project; any other folder is refused
+plain | workflow_answer | {"run": "run_x", "question": "q", "text": "t"} | words to a worker, never the owner's approval
+plain | workflow_message | {"run": "run_x", "task": "T1", "text": "t"} | words to a worker
+plain | agent_run | {"description": "d", "prompt": "p"} | a subagent has the rights of the turn, and the phone behind it
+plain | agent_tell | {"id": "a", "text": "t"} | words to a subagent
+plain | ask | {"question": "q"} | a question of a worker
+plain | report_progress | {"steps": []} | a worker's list of steps
+plain | create_image | {"prompt": "p"} | a model's work within the media budgets, which are protected settings
+plain | create_audio | {"text": "t"} | a model's work within the media budgets, which are protected settings
+plain | create_music | {"prompt": "p"} | a model's work within the media budgets, which are protected settings
+plain | create_video | {"prompt": "p"} | a model's work within the media budgets, which are protected settings
+plain | transcribe | {"audio": "a.wav"} | a model's work within the media budgets, which are protected settings
+plain | recipe_run | {"name": "x"} | a model's work within the media budgets, which are protected settings
+plain | widget_show | {"title": "t", "html": "<p>x</p>"} | a picture in the conversation, in a sandbox
+plain | calendar_change | {"action": "add", "title": "t", "start": "2026-03-05T10:00", "id": "x"} | as the calendar routes; delete is destructive
+plain | calendar_change | {"action": "update", "title": "t", "start": "2026-03-05T10:00", "id": "x"} | as the calendar routes; delete is destructive
+plain | home | {"action": "act", "entity_ids": ["light.kitchen"], "command": "turn_on"} | a lamp; what is sensitive is signed

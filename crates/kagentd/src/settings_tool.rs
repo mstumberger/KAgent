@@ -242,4 +242,4 @@ fn mask(value: &Value, path: &str) -> Value {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

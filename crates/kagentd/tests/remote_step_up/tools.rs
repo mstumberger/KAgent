@@ -324,3 +324,15 @@ async fn is_there(file: &std::path::Path) {
     }
     panic!("the command did not run");
 }
+
+/// The table of the tools (`src/remote/tools_pinned.txt`) names what the running daemon has registered, not only what a test puts together.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn every_tool_the_daemon_registers_is_in_the_table() {
+    let s = Stage::up().await;
+    let (_, all) = s.daemon.window(Method::GET, "/api/tools", Value::Null).await;
+    let listed: std::collections::BTreeSet<&str> = include_str!("../../src/remote/tools_pinned.txt").lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split(" | ").nth(1)).collect();
+    let tools = all["tools"].as_array().unwrap();
+    assert!(tools.len() > 90, "{}", tools.len());
+    let missing: Vec<&str> = tools.iter().map(|t| &t["contract"]).filter(|c| c["readOnly"] == json!(false)).filter_map(|c| c["name"].as_str()).filter(|name| !listed.contains(name)).collect();
+    assert!(missing.is_empty(), "give each a row in tools_pinned.txt: {missing:?}");
+}
