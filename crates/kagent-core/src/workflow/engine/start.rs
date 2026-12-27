@@ -83,9 +83,9 @@ impl Engine {
             return Err(EngineError::Invalid(format!("a self build runs only in a worktree: workflow {} works in the project's folder", def.name)));
         }
         // What the run runs with, written now and used by its workers (workflows.md section 28); a re-run carries the old run's.
-        let pins = match pinned {
-            Some(p) => p.pins,
-            None => self.make_pins(&def),
+        let (pins, carried) = match pinned {
+            Some(p) => (p.pins, p.protected),
+            None => (self.make_pins(&def), Vec::new()),
         };
         let attended = req.attended;
         let goal = req.goal.trim().to_string();
@@ -128,6 +128,8 @@ impl Engine {
         meta.project = Some(project.clone());
         self.agent.store().save_meta(&meta).await.map_err(|e| EngineError::Failed(e.to_string()))?;
         let now = Utc::now();
+        // The protected paths, copied now: the run enforces this copy (workflows.md section 31.1).
+        let protected = super::super::protect::at_start(&def, carried, now);
         let planned = def.step(Role::Planner).is_some();
         let id = format!("run_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
         let pins = self.signed_pins(pins, &super::super::pins::Signed { id: &id, workflow: &def.name, project: &project, goal: &goal });
@@ -172,6 +174,7 @@ impl Engine {
             desk: req.desk,
             started_by: remote::current(),
             words: Vec::new(),
+            protected,
             created_at: now,
             updated_at: now,
         };

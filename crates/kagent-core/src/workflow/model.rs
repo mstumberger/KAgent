@@ -229,6 +229,9 @@ pub struct Run {
     /// The Paired devices that wrote into a run others started (section 9.2): behind the calls of its workers; a revoke does not stop the run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub words: Vec<crate::audit::remote::RemoteOrigin>,
+    /// The paths no worker of the run may change (workflows.md section 31): only ever added to (`Engine::protect_add`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protected: Vec<super::protect::Protected>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

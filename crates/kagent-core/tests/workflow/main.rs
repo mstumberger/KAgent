@@ -43,6 +43,7 @@ mod relay;
 mod writeset;
 mod usage;
 mod worker_box;
+mod protect;
 mod plan_repair;
 mod run_control;
 mod briefs;

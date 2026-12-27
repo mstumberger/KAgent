@@ -129,6 +129,9 @@ pub struct Step {
     /// The NAME of the remote a `do: push` step pushes to (workflows.md section 30.4); default `origin`. Never a URL or a path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote: Option<String>,
+    /// The paths no worker of the run may change (workflows.md section 31). Implementer only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protect: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

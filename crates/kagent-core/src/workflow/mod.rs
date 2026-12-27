@@ -37,6 +37,7 @@ pub mod stack;
 pub mod mailbox;
 pub mod model;
 pub mod prompts;
+pub mod protect;
 pub mod push;
 pub mod push_config;
 pub mod push_def;

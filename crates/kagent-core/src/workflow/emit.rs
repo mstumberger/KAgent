@@ -179,6 +179,10 @@ fn step(s: &Step, i: usize) -> Result<String, String> {
     if let Some(c) = s.commit {
         out.push_str(&format!("    commit: {c}\n"));
     }
+    if !s.protect.is_empty() {
+        let list = s.protect.iter().enumerate().map(|(n, p)| quote(&at(&format!("protect[{n}]")), p)).collect::<Result<Vec<_>, _>>()?;
+        out.push_str(&format!("    protect: [{}]\n", list.join(", ")));
+    }
     if let Some(h) = &s.hard {
         let model = match &h.model {
             Some(m) => format!(", model: {}", quote(&at("hard.model"), m)?),
@@ -235,6 +239,17 @@ mod tests {
         let mut bad = json;
         bad["steps"][1]["parallel"] = 12.into();
         assert!(from_json(&bad, &known).unwrap_err().contains("parallel: 1 to 8, not 12"));
+    }
+
+    #[test]
+    fn the_protected_paths_of_the_implementer_round_trip() {
+        let mut d = shipped::all(&known).into_iter().find(|d| d.name == "plan-implement-review").unwrap();
+        assert!(!to_yaml(&d).unwrap().contains("protect"), "absent when there is none");
+        let step = d.steps.iter_mut().find(|s| s.role == Role::Implementer).unwrap();
+        step.protect = vec!["scripts/gate.sh".into(), "tests/fixtures/**".into(), ".env".into(), "a, \"b\" #c".into()];
+        let text = to_yaml(&d).unwrap();
+        assert_eq!(Definition::parse(&text, &d.name, &known).unwrap(), d, "{text}");
+        assert_eq!(from_json(&serde_json::to_value(&d).unwrap(), &known).unwrap(), d);
     }
 
     #[test]

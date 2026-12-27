@@ -14,6 +14,8 @@ use super::pins::{hash_of, models_of, workers_of, PinnedProfile, Pins, Signed, P
 pub(super) struct Pinned {
     pub definition: Definition,
     pub pins: Pins,
+    /// The protections the old run ended with (section 31.1): the new run never has fewer.
+    pub protected: Vec<super::protect::Protected>,
 }
 
 impl Engine {
@@ -110,7 +112,7 @@ impl Engine {
         let mut pins = old.pins.clone().ok_or_else(|| EngineError::Invalid("no pins".into()))?;
         pins.rerun_of = Some(old.id.clone());
         let req = StartRequest { workflow: old.workflow.clone(), project: old.project.clone(), goal: old.goal.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended, desk: false };
-        self.start_inner_on(req, None, None, Some(Pinned { definition: old.definition.clone(), pins }), None).await
+        self.start_inner_on(req, None, None, Some(Pinned { definition: old.definition.clone(), pins, protected: old.protected.clone() }), None).await
     }
 
     /// The profile of a run's subagent worker: today's, with the prompt and the model the run recorded (workflows.md section 28). `None`: the
