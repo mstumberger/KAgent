@@ -61,7 +61,7 @@ impl Net {
             match contain::read(&self.router).await {
                 Ok(c) => {
                     if let Some(h) = contain::missing_hit(&c) {
-                        self.alerts.hit(h);
+                        self.alerts.hit_standing(h, "");
                     }
                 }
                 Err(e) => tracing::debug!("router firewall rules not read: {e:#}"),

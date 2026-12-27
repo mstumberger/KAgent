@@ -206,6 +206,7 @@ fn sample_alert() -> Value {
         dedupe_key: "disk:/".into(),
         note: None,
         acked_by: None,
+        state: None,
     })
     .unwrap()
 }

@@ -263,6 +263,7 @@ async fn an_alert_reaches_the_hooks_of_its_event() {
         dedupe_key: "disk:/".into(),
         note: None,
         acked_by: None,
+        state: None,
     };
     let out = tempfile::tempdir().unwrap();
     let r = rig(vec![sh("hook_alert05", Event::AlertRaised, format!("cat > '{}'", out.path().join("alert.json").display()))]);

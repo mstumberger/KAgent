@@ -128,7 +128,7 @@ async fn periodic(alerts: Arc<AlertManager>, cancel: CancellationToken, priv_ok:
             let df = sh(&kagent_core::health::disk::DF_ARGV).await.unwrap_or_default();
             for (mount, pct) in kagent_core::health::disk::usage_rows(&kagent_core::health::disk::parse_df(&df)) {
                 if let Some(h) = rules::disk_hit(&mount, pct) {
-                    alerts.hit(h);
+                    alerts.hit_standing(h, "");
                 }
             }
         }

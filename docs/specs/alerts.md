@@ -15,7 +15,7 @@
 ```
 - `note` and `ackedBy` are there once the alert was acknowledged. `agent`: KAgent did it, asked in the conversation `sessionId`.
 - Same `dedupeKey` within the rule's cooldown -> increment `count`, update `lastSeen`,
-  emit `alertUpdated` (no new notification unless severity rises).
+  emit `alertUpdated` (no new notification unless severity rises or the alert opens again, section 1.2).
 - `proposal` text: rules give a static template; for `review`/`high` the daemon may
   replace it with a fast-model suggestion (single call, evidence only, 15 s timeout,
   static template on failure). The model never acts from a watcher; actions happen
@@ -66,6 +66,21 @@ is `watch/ack.rs`; its schema and output are in `tools.md` section 10.
 
 The Alerts view has **Acknowledge all shown**: a dialog names the count and lists the alerts that are `high`, and only the alerts that were
 in the list when it opened are acknowledged (`POST /api/alerts/:id/ack` for each).
+
+### 1.2 An acknowledged alert opens again
+
+Acknowledging covers what the owner saw, not what comes after it. When an acknowledged alert's key is hit again within its cooldown:
+
+- **its severity rose**, or it is one that **always asks** (section 1.1, rule 2) and something new happened: the same alert is `open`
+  again, without its note and `ackedBy`, with the text of the new hit, and it is notified like a new one. Later hits only count, until
+  the owner acknowledges it again.
+- **a health rule at the same severity**: it stays acknowledged; `count` and `lastSeen` go on.
+
+Some checks read the same thing on every pass and find the same trouble until it is gone: the persistence watch (against its baseline,
+every 10 minutes), the disk check, `guard-containment-missing` and `guard-sniffer-stuck`. They give what they read (`hit_standing`,
+kept as `state`): the persistence watch the hash of the content, the others nothing more than that it is still so. The same state again
+is no new occurrence: it does not add to `count` and opens nothing. So an acknowledged unit file stays quiet as it is, and another edit of
+it opens its alert again. After the cooldown a hit raises a new alert, as before.
 
 ## 2. Watcher framework (S13)
 

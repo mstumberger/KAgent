@@ -56,6 +56,9 @@ pub struct Alert {
     /// Who acknowledged it (section 1.1); `None` for an open alert and for one acknowledged before this was kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acked_by: Option<ack::AckedBy>,
+    /// What a check that reads the same thing on every pass saw last (`AlertManager::hit_standing`); `None` for an event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
 }
 
 struct Inner {
@@ -81,7 +84,7 @@ const MAX_ALERTS: usize = 500;
 
 /// What the Telegram push of alerts needs; the bots module registers it.
 pub trait AlertPush: Send + Sync {
-    /// An alert was raised, or its severity rose: the cases the desktop is told of.
+    /// An alert was raised, its severity rose, or it is open again: the cases the desktop is told of.
     fn raised(&self, alert: &Alert);
 }
 
@@ -162,7 +165,17 @@ impl AlertManager {
         self.hit_at(h, Instant::now())
     }
 
+    /// A hit of a check that reads the same thing on every pass (a file against the baseline, a full disk). `state` is what it read: the
+    /// same state again is no new occurrence, so an acknowledged alert is not opened again by it.
+    pub fn hit_standing(&self, h: Hit, state: &str) -> Option<Alert> {
+        self.hit_with(h, Some(state.to_string()), Instant::now())
+    }
+
     pub fn hit_at(&self, h: Hit, now: Instant) -> Option<Alert> {
+        self.hit_with(h, None, now)
+    }
+
+    fn hit_with(&self, h: Hit, state: Option<String>, now: Instant) -> Option<Alert> {
         let mut g = self.inner.lock().unwrap();
         if let Some((count, window)) = h.threshold {
             let q = g.hits.entry(h.key.clone()).or_default();
@@ -179,14 +192,23 @@ impl AlertManager {
         let (alert, is_new) = match existing {
             Some(i) if in_cooldown || g.alerts[i].status == AlertStatus::Open => {
                 let a = &mut g.alerts[i];
-                a.count += 1;
+                let again = state.is_none() || state != a.state;
+                a.count += u32::from(again);
                 a.last_seen = Utc::now();
-                let raised = h.severity > a.severity;
-                if raised {
+                a.state = state;
+                let rose = h.severity > a.severity;
+                if rose {
                     a.severity = h.severity;
                     a.title = h.title.clone();
                 }
-                (a.clone(), raised)
+                // Acknowledging covers what the owner saw (section 1.2): not a rise, and not new activity that can be an intruder's.
+                let reopened = a.status == AlertStatus::Acked && (rose || (again && ack::always_asks(a)));
+                if reopened {
+                    a.status = AlertStatus::Open;
+                    (a.note, a.acked_by) = (None, None);
+                    (a.title, a.cause, a.evidence, a.proposal) = (h.title.clone(), h.cause.clone(), rules::evidence_json(&h), h.proposal.clone());
+                }
+                (a.clone(), rose || reopened)
             }
             _ => {
                 let a = Alert {
@@ -204,6 +226,7 @@ impl AlertManager {
                     dedupe_key: h.key.clone(),
                     note: None,
                     acked_by: None,
+                    state,
                 };
                 g.alerts.push(a.clone());
                 if g.alerts.len() > MAX_ALERTS {
