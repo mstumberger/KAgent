@@ -1,0 +1,1 @@
+On the System Interface skin the voice orb that hears you is now light green instead of blue, and it follows a skin or theme change at once.
