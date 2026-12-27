@@ -61,3 +61,7 @@ async def own_server(page, show, results):
     await page.until("document.body.textContent.includes('its model list could not be read')", "the failure in words")
     results["own server: a model list that cannot be read says the provider is there and what to press"] = await page.js("document.body.textContent.includes('Press Fetch models there')")
     FETCH["status"] = 200
+    # The browser logs the 502 this check provokes on purpose: exactly that one line is expected, every other error still fails the suite.
+    expected = [e for e in page.errors if "status of 502" in e and e.endswith("/api/providers/own1/fetch-models")]
+    results["own server: the only error the browser logged is the refused fetch"] = len(expected) == 1 and len(page.errors) == 1
+    page.errors[:] = [e for e in page.errors if e not in expected]
