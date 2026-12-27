@@ -575,6 +575,28 @@ The lengths and characters of the header are judged before anything else is done
 
 The Step-up key: P-256, purpose sign, digest SHA-256, `setUserAuthenticationRequired(true)`, `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG or AUTH_DEVICE_CREDENTIAL)`: timeout 0 means **every single signature** needs the owner. It is used through `BiometricPrompt` with a `CryptoObject` holding the `Signature`, both authenticators allowed (a fingerprint or the device PIN). A phone without a screen lock cannot be paired; when the lock is removed later Android destroys the key, and the app says "Step-up no longer works on this phone: pair it again."
 
+What the app does, in order:
+
+1. It sends the request. On 403 `step_up_required` it keeps method, target and body **as bytes** and asks for the challenge (9.3) over the same connection to the Gateway.
+2. Before the prompt it shows what will be signed. An approval: the sheet drawn from `content` (tool, `summary`, `reason`, the whole `input`, the preview, whether it runs as root or deletes) and the decision in words; "Always allow" says that it holds from now on. A request: what the owner changed, in the app's own words, from the body it is going to send.
+3. It builds the statement itself (9.3): its own machine id and device id, the kind, `<requestId>` or `<METHOD> <target>`, the decision or `-`, the SHA-256 in lower case hex of the `content` bytes or of its body bytes, and from the answer only `nonce` and `expires`. The text must equal `statement`, byte for byte; else it stops with the sentence of 9.3.
+4. The prompt; then `SHA256withECDSA` over the UTF-8 bytes of the statement.
+5. The same bytes again with `X-KAgent-Step-Up: <challengeId>.<signature>`: the DER of the signature in base64url without padding, no space, once. For an approval that is `POST /api/approvals/<requestId>` without a query and with the decision that was signed. At most once: a try uses the challenge up, whatever the answer.
+
+| Answer | What the app does |
+|---|---|
+| 2xx | done |
+| 403 `step_up_expired` | asks a new challenge and shows the prompt again, once by itself |
+| 403 `step_up_unknown` | the same (the connection or the daemon was new); after a second one it stops: "The machine did not know this confirmation. Try again." |
+| 403 `step_up_mismatch` | an approval: reads the cards again and shows the card as it is now, "This request changed. Look at it again."; a request: stops with the same words |
+| 403 `step_up_bad_signature` | stops: "Step-up no longer works on this phone: pair it again." |
+| 404 `not_found` (an approval) | closes the sheet: "This was answered already." |
+| 429 `slow_down` | waits `Retry-After` seconds and says so; no prompt before |
+| 403 `device_revoked` | the phone was removed (`remote-app.md` 3.1) |
+| the connection breaks after step 5 | never sends it again by itself: reads the state and says what is known |
+
+A cancelled prompt sends nothing; the challenge ends by itself. The three wrong answers count as failures (8.4), so the app never tries in a loop. `remote-vectors.json` has one whole Step-up of each kind and the refusals (`remote-app.md` 3.3).
+
 ## 10. Revoke
 
 ### 10.1 Who and how
