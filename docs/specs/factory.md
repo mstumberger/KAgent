@@ -1268,6 +1268,7 @@ last, and its own report is printed when it fails even after another failure (it
 | `hygiene` | `git diff --check` against the base; no em dash in an added line (any file) | files looked at |
 | `silenced` | no silenced check in an added line of code (11.3) | files looked at |
 | `whats-new` | `python3 scripts/whats-new.py --check --base BASE` and `python3 scripts/test-whats-new.py` (`whats-new.md` section 8): the list is current, every entry is valid, a feature branch carries its entry. Passes with its own line ("no docs/whats-new in this tree") on a tree without the folder | entries, pictures |
+| `links` | two rules on the Markdown files (tracked, and new ones git does not ignore). One: every Markdown link or image leads to a path that exists inside the repository and that git does not ignore (fenced blocks and inline code are not read; web links, mail links and anchors are not checked; an anchor or a query is cut off and the file is checked). Two: no ADDED line names, in backticks, a path under a top folder git ignores, unless the line says `git-ignored` or `local`. Added is counted from the fork point of `HEAD` and the base (11.3); a base that cannot be found fails. Each finding is `file:line: target: why` | files, links, added lines |
 | `format` | **left out**: the repository's style is long lines that `rustfmt` cannot keep (every configuration tried, `max_width` up to 1000 and `use_small_heuristics = "Max"`, still rewrites more than a thousand places); the line says so | |
 | `clippy` | `cargo clippy --workspace --all-targets` with every finding an error: the findings of all crates are listed once (`--cap-lints warn`, because a crate that fails to lint hides the ones behind it) and compared with `scripts/gate-known.txt` (11.4) | findings, known |
 | `tests` | `cargo test --workspace --no-fail-fast` | tests passed |
@@ -1346,11 +1347,13 @@ expression); the failure says so.
 ### 11.8 Tests
 
 `scripts/test-gate.sh` (seconds, no cargo, no browser): a temporary repository holding a copy of the gate and stand-in commands. Planted: a Rust
-`allow` attribute, a failing test, an unused import (a stand-in `clippy` that reports it), an em dash, a leftover file under `/tmp` - each
+`allow` attribute, a failing test, an unused import (a stand-in `clippy` that reports it), an em dash, a broken Markdown link, a leftover file under `/tmp` - each
 fails with its clear line and a non-zero exit; a clean tree passes; `--list`, `--only`, `--from`, `--without` and the last line; a step
 that cannot run fails; a suite out of time is ended with its children after its trap ran, and a suite's own limit holds; the `window` step is left out, with the reason, when the headers are missing (a stand-in `pkg-config` that finds none); the known-findings file (a stale entry fails, a known finding passes). `kagent-core` tests: a gate check's result is
 `no_gate` for a project without the script, its lines are facts, the verdict of a run, the pending set leaves the absent gate out; `kagentd`:
 the ticket of a desk build with a failed gate is not `in_review`, with a passed one it is, without one it says "no gate".
+
+`scripts/test-gate-links.py` (temporary repositories) tests the two rules of the `links` step, and runs the first one on this repository.
 
 Fake programs in Rust tests (a stand-in `git`, `bwrap`, a browser, a hook): a test writes one with `kagent_core::testkit::write_program(path, body)`
 (`crates/kagent-core/src/testkit.rs`, behind the feature `testkit`, on in the dev-dependencies of every crate, not in a release build). The
@@ -1359,7 +1362,7 @@ file is written and made executable by a short-lived `sh` child, so the test pro
 exec fails with "Text file busy" (os error 26) at times (a rename does not help: the busy state belongs to the inode).
 `crates/kagent-core/tests/testprog_guard.rs` scans every test source and fails on a line that sets an exec mode or runs `chmod` itself.
 
-Files: `scripts/gate.sh`, `scripts/gate-known.txt`, `scripts/test-gate.sh`, `crates/kagent-core/src/workflow/checks/gate.rs`,
+Files: `scripts/gate.sh`, `scripts/gate_links.py`, `scripts/gate-known.txt`, `scripts/test-gate.sh`, `scripts/test-gate-links.py`, `crates/kagent-core/src/workflow/checks/gate.rs`,
 `crates/kagentd/src/runs/tickets.rs`, `workflows/implement-review-ticket.yaml`, `workflows/team-ticket.yaml`.
 
 ## 12. A move to todo starts the plan (security work)
