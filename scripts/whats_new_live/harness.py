@@ -125,6 +125,8 @@ class Stack:
     def restart(self, **env_extra):
         self.stop_daemon()
         self.env_extra.update(env_extra)
+        for k in [k for k, v in self.env_extra.items() if v is None]:
+            del self.env_extra[k]
         self.start_daemon()
 
     def log_tail(self, n=30):
@@ -159,6 +161,31 @@ class Stack:
             self._project = live_return.git_project(self.work)
             self.api("POST", "/api/projects", {"path": self._project})
         return self._project
+
+    def fake_ocr(self, text, tesseract=None):
+        """Restart the daemon with fake OCR programs (the seam KAGENT_FAKE_OCR): `lit` says `text` for every page, `tesseract` (when
+        given) says it too. Undo with `restart(KAGENT_FAKE_OCR=None)`."""
+        folder = os.path.join(self.work, "ocr")
+        os.makedirs(folder, exist_ok=True)
+        item = {"text": text, "x": 72.0, "y": 72.0, "width": 300.0, "height": 20.0, "font_name": "OCR", "font_size": 18.0, "confidence": 0.99}
+        out = {"total_pages": 1, "pages": [{"page": 1, "width": 612.0, "height": 792.0, "text": text, "text_items": [item]}]}
+        with open(os.path.join(folder, "out.json"), "w") as f:
+            json.dump(out, f)
+        self.script(os.path.join(folder, "lit"), f"cat {folder}/out.json")
+        if tesseract is not None:
+            rows = ["level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"]
+            rows += [f"5\t1\t1\t1\t1\t{i}\t{i * 40}\t10\t30\t12\t96\t{w}" for i, w in enumerate(tesseract.split(), 1)]
+            self.script(os.path.join(folder, "tesseract"), "cat <<'T'\n" + "\n".join(rows) + "\nT")
+            os.makedirs(os.path.join(folder, "tessdata"), exist_ok=True)
+            open(os.path.join(folder, "tessdata", "slv.traineddata"), "w").close()
+        self.restart(KAGENT_FAKE_OCR=folder)
+
+    def script(self, path, body):
+        """A fake program: a shell script."""
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n" + body + "\n")
+        os.chmod(path, 0o755)
+        return path
 
     def session(self, title="walk", **extra):
         return self.api("POST", "/api/sessions", {"title": title, **extra})["id"]
