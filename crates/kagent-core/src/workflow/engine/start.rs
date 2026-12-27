@@ -69,7 +69,10 @@ impl Engine {
         }
         let profiles = self.profiles.clone();
         let agent = self.agent.clone();
+        // A replay runs no planner (section 32.4): its worker is not asked for today, here and in the checks below.
+        let idle = replay.as_ref().and_then(|_| def.step(Role::Planner)).and_then(|s| s.worker.clone());
         def.check(&|kind, p| match kind {
+            _ if idle.as_ref().is_some_and(|w| w.kind == kind && w.profile == p) => true,
             Kind::Subagent => profiles(p).is_some(),
             Kind::Coder => agent.coder_profile(p).is_some(),
         })
@@ -81,7 +84,11 @@ impl Engine {
         if let Some(why) = super::super::push_def::setting_problem(&def, &self.config().push) {
             return Err(EngineError::Invalid(why));
         }
-        self.check_coders(&def)?;
+        let mut working = def.clone();
+        if replay.is_some() {
+            working.steps.retain(|s| s.role != Role::Planner);
+        }
+        self.check_coders(&working)?;
         if self_branch.is_some() && !def.isolated() {
             return Err(EngineError::Invalid(format!("a self build runs only in a worktree: workflow {} works in the project's folder", def.name)));
         }
@@ -115,7 +122,7 @@ impl Engine {
             }
         }
         // The project's provider rule (workflows.md section 21): the workers that run whatever the plan says are checked now.
-        self.check_rule_at_start(&def, &project, Some(&pins))?;
+        self.check_rule_at_start(&working, &project, Some(&pins))?;
         // The protected paths, copied now: the run enforces this copy, and it does not start when they cannot be read (section 31).
         let protected = super::super::protect::at_start(&def, carried, Utc::now());
         let base = super::super::protect_run::readable(&project, &super::super::protect::patterns(&protected)).await?;

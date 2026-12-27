@@ -1,9 +1,12 @@
 //! What a backtest checks of a source before it does anything (workflows.md section 32.4), and what it binds the set's row to.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use kagent_core::workflow::backtest::{BacktestState, ItemState};
+use kagent_core::agent::children::ModelInfo;
+use kagent_core::workflow::backtest::{BacktestState, ItemState, Variant};
+use kagent_core::workflow::evalset::SetRun;
 use kagent_core::workflow::{Engine, RunState, StartRequest};
 use serde_json::{json, Value};
 
@@ -158,4 +161,58 @@ async fn a_base_that_is_no_commit_id_cannot_join() {
     edit(&w.dir.path().join(format!("runs/{id}/run.json")), |v| v["base"]["sha"] = json!("--all"));
     let why = again(&w).create_set("s", std::slice::from_ref(&id), "").expect_err("refused").to_string();
     assert!(why.contains("its recorded base is not a commit id"), "{why}");
+}
+
+/// Models the daemon cannot use any more.
+fn retired(w: &Wf, gone: &'static [&'static str]) {
+    w.agent.set_usable_models(Arc::new(move |m: &str| if gone.contains(&m) { Err("the provider was removed") } else { Ok(ModelInfo { context_tokens: 8192, max_output_tokens: None, reasoning_levels: vec![] }) }));
+}
+
+/// A finished run of the isolated workflow whose planner and implementer were given models of their own.
+async fn finished_with_models(w: &Wf, implementer: &str) -> SetRun {
+    w.model.script("Plan: one", vec![plan(&[("T1", &[], &[])])]);
+    script_replay(w, say(REPORT));
+    let models = HashMap::from([("planner".to_string(), "x::planner".to_string()), ("implementer".to_string(), implementer.to_string())]);
+    let req = StartRequest { workflow: "iso".into(), project: w.project.to_string_lossy().into(), goal: "one".into(), origin_session: None, ticket: None, models, schedule: None, attended: true, desk: false };
+    let id = w.engine.start_run(req).await.unwrap().id;
+    w.until_state(&id, RunState::Done).await;
+    w.engine.can_join(&id).unwrap()
+}
+
+async fn accepted(w: &Wf, engine: &Arc<Engine>, row: &SetRun) {
+    script_replay(w, say(REPORT));
+    let run = engine.replay(row, &other_model(), &budget(), "bt_0000000a", true).await.unwrap_or_else(|e| panic!("refused: {e}"));
+    until(10, "the replay ended", || engine.get(&run.id).is_some_and(|r| r.state == RunState::Done)).await;
+}
+
+#[tokio::test]
+async fn a_replay_is_not_refused_for_what_it_does_not_run() {
+    let w = repo().await;
+    let row = finished_with_models(&w, "x::old").await;
+    // The planner does not run, and the variant replaces the implementer's model.
+    retired(&w, &["x::planner", "x::old"]);
+    accepted(&w, &w.engine, &row).await;
+    super::rule::ruled(&w, &["x::planner", "x::old"], &[]);
+    accepted(&w, &w.engine, &row).await;
+    // The planner's profile is gone.
+    let profiles = Arc::new(|n: &str| lookup_profile(n).filter(|_| n != "planner"));
+    let engine = Engine::new(w.agent.clone(), w.dir.path().join("runs"), profiles, definitions(w.defs.clone()));
+    engine.set_pin_key(PIN_KEY.to_vec());
+    engine.set_differ(Arc::new(|_, files| format!("diff of {}", files.join(","))));
+    engine.recover();
+    accepted(&w, &engine, &row).await;
+}
+
+#[tokio::test]
+async fn a_replaced_model_of_a_profile_does_not_refuse_and_a_kept_one_does() {
+    let w = repo().await;
+    w.defs.lock().unwrap().insert("iso".into(), super::worktree::ISO.replace("profile: implementer}", "profile: custom-a}"));
+    let id = finished(&w, "one").await;
+    let row = w.engine.can_join(&id).unwrap();
+    retired(&w, &["ownprov::custom-a-own"]);
+    accepted(&w, &w.engine, &row).await;
+    // A variant of the reviewer keeps the implementer's model, which is gone.
+    let reviewer = Variant { models: roles(None, Some(OTHER)), ..Default::default() };
+    let why = w.engine.replay(&row, &reviewer, &budget(), "bt_0000000a", true).await.expect_err("refused").to_string();
+    assert!(why.contains("ownprov::custom-a-own") && why.contains("cannot be used now"), "{why}");
 }

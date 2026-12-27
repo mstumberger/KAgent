@@ -122,7 +122,7 @@ impl Engine {
         definition.budget.run = budget.or(definition.budget.run);
         let recorded = source.pins.as_ref().ok_or_else(|| invalid(format!("run {} has no recorded pins", source.id)))?;
         let pins = variant.pins(&definition, recorded, self.make_pins(&definition));
-        self.pins_usable(&pins)?;
+        self.replay_usable(&definition, &pins)?;
         let req = StartRequest { workflow: source.workflow.clone(), project: source.project.clone(), goal: source.goal.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended, desk: false, trigger: None, event: source.event.clone() };
         let pinned = Pinned { definition, pins, protected: source.protected.clone() };
         let replay = Replay { base, plan, tag: BacktestTag { id: id.to_string(), source: source.id.clone() } };

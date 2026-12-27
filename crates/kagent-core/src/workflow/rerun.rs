@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use super::definition::{Definition, Kind};
+use super::definition::{Definition, Kind, Role};
 use super::engine::{Engine, EngineError, StartRequest};
 use super::model::Run;
 use super::pins::{hash_of, models_of, workers_of, PinnedProfile, Pins, Signed, PINS_VERSION};
@@ -16,6 +16,14 @@ pub(super) struct Pinned {
     pub pins: Pins,
     /// The protections the old run ended with (section 31.1): the new run never has fewer.
     pub protected: Vec<super::protect::Protected>,
+}
+
+fn gone_profile(name: &str) -> EngineError {
+    EngineError::Invalid(format!("the profile '{name}' no longer exists: nothing is started with another one"))
+}
+
+fn gone_model(model: &str, who: &str, why: &str) -> EngineError {
+    EngineError::Invalid(format!("the model {model} ({who}) cannot be used now: {why}. Nothing is started with another model"))
 }
 
 impl Engine {
@@ -98,12 +106,33 @@ impl Engine {
                 Kind::Coder => self.agent.coder_profile(&p.name).is_some(),
             };
             if !found {
-                return Err(EngineError::Invalid(format!("the profile '{}' no longer exists: nothing is started with another one", p.name)));
+                return Err(gone_profile(&p.name));
             }
         }
         for (who, model) in pins.model_refs() {
-            if let Err(why) = self.agent.model_usable(&model) {
-                return Err(EngineError::Invalid(format!("the model {model} ({who}) cannot be used now: {why}. Nothing is started with another model")));
+            self.agent.model_usable(&model).map_err(|why| gone_model(&model, &who, &why))?;
+        }
+        Ok(())
+    }
+
+    /// What a replay needs today (section 32.4): the profile and the effective model of every worker it can start, which is the
+    /// implementer's (routine and hard), the reviewer's and the team members'. The planner does not run.
+    pub(super) fn replay_usable(&self, def: &Definition, pins: &Pins) -> Result<(), EngineError> {
+        let steps = def.steps.iter().filter(|s| matches!(s.role, Role::Implementer | Role::Reviewer));
+        let of_steps = steps.flat_map(|s| {
+            let routine = s.worker.iter().map(move |w| (s.role.word().to_string(), w, &s.model));
+            routine.chain(s.hard.iter().map(move |h| (format!("{} (hard)", s.role.word()), &h.worker, &h.model)))
+        });
+        for (who, worker, own) in of_steps.chain(def.team.iter().map(|m| (m.name.clone(), &m.worker, &m.model))) {
+            let today = match worker.kind {
+                Kind::Subagent => (self.profiles)(&worker.profile).map(|p| p.model),
+                Kind::Coder => self.agent.coder_profile(&worker.profile).map(|p| p.model),
+            };
+            let today = today.ok_or_else(|| gone_profile(&worker.profile))?;
+            let pinned = pins.profile(worker.kind, &worker.profile).map(|p| p.model.clone());
+            let model = own.clone().filter(|m| !m.trim().is_empty()).or(pinned).unwrap_or(today);
+            if !model.trim().is_empty() {
+                self.agent.model_usable(&model).map_err(|why| gone_model(&model, &who, &why))?;
             }
         }
         Ok(())
