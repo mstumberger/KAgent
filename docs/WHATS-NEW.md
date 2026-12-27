@@ -74,6 +74,7 @@ Many more models and providers, ordered by route, with limits, cost and local mo
 
 A wish becomes a ticket, a plan is made for it, and the build starts only on your go.
 
+- Pick the model for plans and builds: a plan now recommends which Claude model should build it, you see that before you say go, and the ticket shows the model that was really used. You can also fix the models yourself (not tried for real yet).
 - The self queue: switched on in Settings -> Coding agents, the self queue plans KAgent's own accepted tickets on the day and hour you choose, within the caps you set, and builds one only on your word, in a separate copy of the project (not tried for real yet).
 - KAgent reviews its own sessions: review in the Tickets view sends today's finished sessions where something went wrong to Claude Code, and lists each finding with the quotes it is based on and a proposed ticket. You accept, drop or join each one (not tried for real yet).
 - Plan a ticket, then say go: a ready ticket is planned by Claude Code. The plan stands on the ticket with Go, Ask for changes and Drop, and only your go starts the build, which the ticket then follows (not tried for real yet).
