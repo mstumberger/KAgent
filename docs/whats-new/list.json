@@ -730,6 +730,20 @@
      "notTried": true
     },
     {
+     "id": "agent-answer-shape",
+     "area": "Settings and safety",
+     "title": "Answer shape for a subagent",
+     "text": "A subagent profile can declare the fields its answer must have. KAgent checks the answer by code, asks once more when it does not follow, and shows the fields on the card. A workflow worker is not held to it.",
+     "steps": [
+      "Open Settings, then Subagents, and pick or make a profile.",
+      "Press Add a field under Answer shape: a name, a JSON pointer such as /verdict, and a type.",
+      "Save, then ask KAgent to run a subagent with that profile.",
+      "Read the fields under the card, or the note that it did not follow the shape."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "alerts-ack",
      "area": "Settings and safety",
      "title": "Acknowledge alerts by asking",

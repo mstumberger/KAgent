@@ -118,6 +118,7 @@ KAgent has its own window and a new look.
 
 One Settings place for everything, and tighter rules for what runs on your machine.
 
+- Answer shape for a subagent: a subagent profile can declare the fields its answer must have. KAgent checks the answer by code, asks once more when it does not follow, and shows the fields on the card. A workflow worker is not held to it (not tried for real yet).
 - Acknowledge alerts by asking: say "ack all alerts", or name some of them, and KAgent acknowledges them. A card lists them. High severity and anything that could be an intruder's work asks you every time. An acknowledged one opens again if something new happens. The Alerts view has a button for all alerts shown (not tried for real yet).
 - Allowed commands and root: allowed commands in Settings -> Tools and permissions run without a card: one program with fixed arguments. Root, shells and interpreters are never allowed there, a root command with hidden characters is refused, and every command with sudo asks you.
 - Approval cards that say what they are about: a card names the exact thing (which files go, which process ends) and shows the whole command. Text that only mentions rm raises no card. A command that reads KAgent's own keys or calls its own API is refused in every mode, and you are not asked (not tried for real yet).
