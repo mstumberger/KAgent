@@ -137,6 +137,8 @@ pub struct AppWindows {
     health: Mutex<fallback::Health>,
     /// The host the daemon asked to quit last (its end is not a failure).
     quit_gen: std::sync::atomic::AtomicU64,
+    /// Told when the window goes out of sight (`when_out_of_sight`).
+    out_of_sight: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
     /// Where the toast of the way back goes (`set_notices`).
     notices: std::sync::OnceLock<tokio::sync::broadcast::Sender<kagent_core::protocol::AgentEvent>>,
     /// One switch of the window at a time, with the layout command that goes with it (`switching`).
@@ -179,6 +181,7 @@ impl AppWindows {
             me: std::sync::OnceLock::new(),
             health: Mutex::new(fallback::Health::default()),
             quit_gen: std::sync::atomic::AtomicU64::new(0),
+            out_of_sight: std::sync::OnceLock::new(),
             notices: std::sync::OnceLock::new(),
             switch: tokio::sync::Mutex::new(()),
             #[cfg(test)]

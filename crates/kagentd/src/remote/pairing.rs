@@ -53,6 +53,8 @@ struct State {
     stopped: bool,
     /// A code is being made: who waits for the Gateway's word that the listener is open.
     opening: Option<oneshot::Sender<Result<(), String>>>,
+    /// How often the owner ended a code or the window went out of sight: a code that was being made then is not given.
+    ends: u64,
 }
 
 struct Code {
@@ -106,6 +108,7 @@ impl Remote {
     /// Make a pairing code; the one before ends. The error is the sentence of section 7.2.
     pub async fn make_code(self: &Arc<Self>) -> Result<Made, String> {
         let _one = self.pairing.making.lock().await;
+        let ends = self.pairing.state.lock().unwrap().ends;
         let listen = self.listens().map_err(|why| match why {
             Refusal::Off => "turn remote access on first".to_string(),
             why => format!("the Gateway is not running: {why}"),
@@ -131,6 +134,11 @@ impl Remote {
         let made = Made { payload: payload(fields, &host_name()), expires_at };
         {
             let mut state = self.pairing.state.lock().unwrap();
+            if state.ends != ends {
+                drop(state);
+                self.tell_gateway(ToGateway::Pairing { open: false, until: None });
+                return Err("the code was ended before it was shown".into());
+            }
             state.stopped = false;
             state.code = Some(Code { text, until, expires_at, wrong: 0, machine, fingerprint: gateway.hello.fingerprint });
         }
@@ -193,9 +201,16 @@ impl Remote {
         let _ = self.events.send(AgentEvent::RemoteChanged);
     }
 
-    /// The owner ends the code early.
+    /// The owner ends the code early, or does not look at it any more (the window went out of sight).
     pub fn delete_code(&self) {
+        self.pairing.state.lock().unwrap().ends += 1;
         self.end_code(ENDED);
+    }
+
+    /// A code stands only while the owner looks at the window (section 7.6).
+    pub fn follow_window(self: &Arc<Self>, windows: &crate::appwin::AppWindows) {
+        let remote = self.clone();
+        windows.when_out_of_sight(move || remote.delete_code());
     }
 
     /// The Gateway is gone, and its listeners with it.

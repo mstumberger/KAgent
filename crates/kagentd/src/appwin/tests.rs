@@ -175,6 +175,22 @@ async fn the_count_of_a_hidden_window_starts_when_it_is_hidden_and_ends_when_it_
     assert_eq!(w.current_mode(), Mode::Hidden, "the mode is the daemon's, the count is only the clock");
 }
 
+#[tokio::test]
+async fn going_out_of_sight_is_told_once_for_each_time_the_window_was_shown() {
+    let d = tempfile::tempdir().unwrap();
+    let w = AppWindows::new(d.path(), 7878);
+    w.note_hidden(Mode::Full, Mode::Hidden);
+    let told = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = told.clone();
+    w.when_out_of_sight(move || {
+        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    });
+    for (previous, mode, times) in [(Mode::Compact, Mode::Full, 0), (Mode::Full, Mode::Hidden, 1), (Mode::Hidden, Mode::Hidden, 1), (Mode::Hidden, Mode::Full, 1), (Mode::Full, Mode::Hidden, 2)] {
+        w.note_hidden(previous, mode);
+        assert_eq!(told.load(std::sync::atomic::Ordering::SeqCst), times, "{previous:?} to {mode:?}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn one_change_of_the_window_wakes_the_corner_guard_and_the_lifecycle() {
     // A `Notify` wakes one waiter: the two loops that sleep on the window each have their own (the first test of the

@@ -204,12 +204,42 @@ async fn the_hosts_places_are_kept_its_junk_is_ignored_and_a_killed_host_is_repl
     w.close();
 }
 
+/// How often the window was said to be out of sight.
+fn out_of_sight(w: &AppWindows) -> std::sync::Arc<std::sync::atomic::AtomicUsize> {
+    let told = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = told.clone();
+    w.when_out_of_sight(move || {
+        count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    });
+    told
+}
+
+#[tokio::test]
+async fn a_host_that_ends_while_it_was_shown_is_out_of_sight() {
+    let d = tempfile::tempdir().unwrap();
+    let host = d.path().join(BINARY);
+    kagent_core::testkit::write_program(&host, "#!/bin/sh\nhead -n 1 > /dev/null\n");
+    let w = std::sync::Arc::new(AppWindows::new(d.path(), 7878));
+    let gone = out_of_sight(&w);
+    w.watch_host();
+    *w.mode.lock().unwrap() = Mode::Full;
+    w.launch_tauri(&host, Mode::Full, "resume", "", false, None).await.unwrap();
+    for _ in 0..200 {
+        if w.child_ended() && w.current_mode() == Mode::Hidden {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!((w.current_mode(), gone.load(std::sync::atomic::Ordering::SeqCst)), (Mode::Hidden, 1));
+}
+
 #[tokio::test]
 async fn the_close_of_the_window_manager_is_a_hide_in_the_daemon() {
     let d = tempfile::tempdir().unwrap();
     let host = d.path().join(BINARY);
     kagent_core::testkit::write_program(&host, "#!/bin/sh\nhead -n 1 > /dev/null\necho '{\"ev\":\"closeRequested\"}'\ncat > /dev/null\n");
     let w = std::sync::Arc::new(AppWindows::new(d.path(), 7878));
+    let gone = out_of_sight(&w);
     w.watch_host();
     *w.mode.lock().unwrap() = Mode::Full;
     w.launch_tauri(&host, Mode::Full, "resume", "", false, None).await.unwrap();
@@ -221,6 +251,7 @@ async fn the_close_of_the_window_manager_is_a_hide_in_the_daemon() {
     }
     assert_eq!(w.current_mode(), Mode::Hidden, "Alt+F4 hid the window: the daemon knows");
     assert!(w.hidden_since().is_some(), "the count to the end of the host starts");
+    assert_eq!(gone.load(std::sync::atomic::Ordering::SeqCst), 1, "and what stood for the shown window ends (remote.md section 7.6)");
     assert!(w.tauri_running(), "the host and its page live on until the delay is over");
     w.close();
 }

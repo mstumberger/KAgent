@@ -416,6 +416,8 @@ A device that is not seen within 10 minutes after pairing (the answer was lost) 
 
 A Remote session and the Gateway key (403 `machine_only`), an agent token (403), any tool (section 3.3), a program without KAgent's `Origin` (403 `not_the_window`; known limit in 15.2). `DELETE /api/remote/pairing-code` ends a code early; closing the page does so too.
 
+**The code ends when the window goes out of sight.** A window that is hidden is not unloaded, so its page says nothing: the daemon ends the code itself (cause `ended`) when KAgent's window goes from shown to hidden (its close button, the shortcut, the tray, Alt+F4 in the window of its own) or its host ends while it was shown. A code that is being made at that moment is not given. Known limit: the daemon does not learn that the owner minimised the window with the window manager, or closed a plain browser tab in a way that sends nothing; there the 120 s end it.
+
 ## 8. The Remote session
 
 ### 8.1 What it is
@@ -615,7 +617,7 @@ One new `kind`, `remote` (`config.md` section 6), session `owner`. `data` has `e
 | `paired` | `device`, `source` | 7.3 |
 | `pairingRefused` | `code`, `wrong` (how many so far), `source` | `wrong_code`, `wrong_key`, `locked`, `conflict` |
 | `pairingRefused` | `code`, `count` | `no_code`, `invalid_input`: at most one line a minute per code |
-| `pairingClosed` | `cause`: `paired`, `expired`, `ended` (by the owner), `replaced`, `locked`, `lost` (the Gateway or its listener) | a code ended |
+| `pairingClosed` | `cause`: `paired`, `expired`, `ended` (by the owner, or the window went out of sight), `replaced`, `locked`, `lost` (the Gateway or its listener) | a code ended |
 | `refusedHandshakes` | `count`, `sources`, `since` | at most one line a minute, never one per try |
 | `sessionOpened`, `sessionClosed` | `device`, `remoteSession`; on close `requests` (`null`: the Gateway went away before it said), `seconds` | 8.1 |
 | `request` | `device`, `remoteSession`, `method`, `route` (the pattern, `/api/tasks/:id`), `status` | each remote request that is not a `GET`; reads are only counted |
