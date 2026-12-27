@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The gate's own test (docs/specs/factory.md section 11.8): a temporary git repository with a copy of scripts/gate.sh and stand-in commands for
-# the steps that need cargo, node or a browser. The steps hygiene, silenced and sweep run for real. Plants, one at a time: a Rust allow
-# attribute, a failing test, an unused import, an em dash, a leftover file under /tmp. No cargo, no browser, no network; seconds.
+# the steps that need cargo, node or a browser. The steps hygiene, silenced, links and sweep run for real. Plants, one at a time: a Rust allow
+# attribute, a failing test, an unused import, an em dash, a broken Markdown link, a leftover file under /tmp. No cargo, no browser, no network; seconds.
 set -u
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/kagent-gate-selftest.XXXXXX")"
@@ -25,7 +25,7 @@ unset TMPDIR
 mk() { # a fresh repository with the gate copied in and one commit on master
   local d="$work/$1"
   mkdir -p "$d/scripts" "$d/src"
-  cp "$repo/scripts/gate.sh" "$repo/scripts/gate_clippy.py" "$repo/scripts/gate_suites.py" "$d/scripts/"
+  cp "$repo/scripts/gate.sh" "$repo/scripts/gate_clippy.py" "$repo/scripts/gate_suites.py" "$repo/scripts/gate_links.py" "$d/scripts/"
   : >"$d/scripts/gate-known.txt"
   echo 'fn main() {}' >"$d/src/lib.rs"
   git -C "$d" init -q -b master && git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -qm base
@@ -42,12 +42,12 @@ gate() { (cd "$1" && shift && bash scripts/gate.sh "$@" 2>&1); }
 # 1. A clean tree passes; one line per step; the last line says what was left out.
 d=$(mk clean); out=$(gate "$d"); rc=$?
 check "a clean tree passes" "$rc" "$out"
-check "one line per step, the last line names what was left out" "$([ "$(grep -c '^\[gate\] ' <<<"$out")" = 14 ] && has "$out" '[gate] PASSED; left out: format' && echo 0 || echo 1)" "$out"
+check "one line per step, the last line names what was left out" "$([ "$(grep -c '^\[gate\] ' <<<"$out")" = 15 ] && has "$out" '[gate] PASSED; left out: format' && echo 0 || echo 1)" "$out"
 
 # 2. A planted allow attribute.
 d=$(mk allow); printf '#[%s(dead_code)]\nfn unused() {}\n' "al""low" >"$d/src/extra.rs"; out=$(gate "$d"); rc=$?
 check "a planted allow attribute fails" "$([ $rc = 1 ] && has "$out" 'silenced check at src/extra.rs:1' && has "$out" 'STOP and ask the owner' && has "$out" 'FAILED at silenced' && echo 0 || echo 1)" "$out"
-check "the steps after the first failure are not run (and the sweep still is)" "$(has "$out" 'not run: whats-new format clippy tests' && has "$out" '[gate] sweep' && echo 0 || echo 1)" "$out"
+check "the steps after the first failure are not run (and the sweep still is)" "$(has "$out" 'not run: whats-new links format clippy tests' && has "$out" '[gate] sweep' && echo 0 || echo 1)" "$out"
 
 # 3. A planted failing test: the whole output once, an exit status that is not 0.
 d=$(mk test); out=$(KAGENT_GATE_CMD_TESTS="echo THE-FAILING-TEST; exit 1" gate "$d"); rc=$?
@@ -71,6 +71,10 @@ check "an entry without a reason is refused" "$([ $rc = 1 ] && has "$out" 'with 
 d=$(mk dash); printf '// a note %s here\n' "$(printf '\xe2\x80\x94')" >>"$d/src/lib.rs"; out=$(gate "$d"); rc=$?
 check "a planted em dash fails" "$([ $rc = 1 ] && has "$out" 'em dash at src/lib.rs:2' && has "$out" 'FAILED at hygiene' && echo 0 || echo 1)" "$out"
 
+# 5b. A planted link to a file that is not there.
+d=$(mk link); printf '# Notes\n\n[gone](docs/gone.md)\n' >"$d/notes.md"; out=$(gate "$d"); rc=$?
+check "a planted broken link fails and names file, line and target" "$([ $rc = 1 ] && has "$out" 'notes.md:3: docs/gone.md: no such file' && has "$out" 'FAILED at links' && echo 0 || echo 1)" "$out"
+
 # 6. A planted leftover file under /tmp.
 d=$(mk leak); out=$(KAGENT_GATE_CMD_TESTS="touch $leak" gate "$d"); rc=$?
 check "a leftover file under /tmp fails the sweep" "$([ $rc = 1 ] && has "$out" 'left under /tmp' && has "$out" "$(basename "$leak")" && has "$out" 'FAILED at sweep' && echo 0 || echo 1)" "$out"
@@ -89,7 +93,7 @@ check "an untracked file the run made fails the sweep" "$([ $rc = 1 ] && has "$o
 
 # 6b. The step "whats-new" (whats-new.md section 8): a stand-in that fails is reported; the real step runs for real on temporary trees.
 d=$(mk wn-fail); out=$(KAGENT_GATE_CMD_WHATS_NEW="echo THE-STALE-LIST; exit 1" gate "$d"); rc=$?
-check "a failing whats-new step is reported with its output" "$([ $rc = 1 ] && has "$out" 'FAILED at whats-new' && [ "$(grep -c THE-STALE-LIST <<<"$out")" = 1 ] && has "$out" 'not run: format clippy' && echo 0 || echo 1)" "$out"
+check "a failing whats-new step is reported with its output" "$([ $rc = 1 ] && has "$out" 'FAILED at whats-new' && [ "$(grep -c THE-STALE-LIST <<<"$out")" = 1 ] && has "$out" 'not run: links format clippy' && echo 0 || echo 1)" "$out"
 d=$(mk wn-none); out=$(env -u KAGENT_GATE_CMD_WHATS_NEW bash -c "cd $d && bash scripts/gate.sh --only whats-new 2>&1"); rc=$?
 check "a tree without docs/whats-new is not half checked: it passes and says so" "$([ $rc = 0 ] && has "$out" 'no docs/whats-new in this tree' && echo 0 || echo 1)" "$out"
 d=$(mk wn-half); mkdir -p "$d/docs/whats-new"; git -C "$d" add -A; out=$(env -u KAGENT_GATE_CMD_WHATS_NEW bash -c "cd $d && bash scripts/gate.sh --only whats-new 2>&1"); rc=$?
@@ -142,7 +146,7 @@ check "a base that is not an ancestor fails clearly (an unrelated ref never pass
 
 # 7. The options.
 d=$(mk opts)
-out=$(gate "$d" --list); check "--list prints every step and runs nothing" "$([ "$(wc -l <<<"$out")" = 13 ] && has "$out" 'suites' && echo 0 || echo 1)" "$out"
+out=$(gate "$d" --list); check "--list prints every step and runs nothing" "$([ "$(wc -l <<<"$out")" = 14 ] && has "$out" 'suites' && has "$out" 'links' && echo 0 || echo 1)" "$out"
 out=$(gate "$d" --only tests); check "--only runs one step" "$([ $? = 0 ] && [ "$(grep -c '^\[gate\] ' <<<"$out")" = 2 ] && echo 0 || echo 1)" "$out"
 out=$(gate "$d" --from clippy); check "--from skips the steps before it" "$(has "$out" 'PASSED; not run: hygiene silenced' && echo 0 || echo 1)" "$out"
 out=$(gate "$d" --without suites,release); check "--without leaves steps out and says so" "$(has "$out" 'suites (--without)' && has "$out" 'release (--without)' && echo 0 || echo 1)" "$out"

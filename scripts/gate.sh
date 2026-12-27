@@ -12,11 +12,12 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null) || { echo "[gate] not inside a git repository" >&2; exit 2; }
 cd "$ROOT" || exit 2
 
-STEPS=(hygiene silenced whats-new format clippy tests window web-types web-build daemon suites release sweep)
+STEPS=(hygiene silenced whats-new links format clippy tests window web-types web-build daemon suites release sweep)
 declare -A WHAT=(
   [hygiene]="git diff --check, and no em dash in an added line"
   [silenced]="no silenced check in an added line (allow, ignore, ts-ignore, eslint-disable, noqa, skip, or-true)"
   [whats-new]="the list of what is new is current, every entry is valid, a feature branch carries its entry (scripts/whats-new.py --check, scripts/test-whats-new.py)"
+  [links]="Markdown links lead to paths that exist and are not git-ignored; no added line names an ignored path in backticks (scripts/gate_links.py)"
   [format]="left out: no rustfmt configuration keeps this repository's long-line style"
   [clippy]="cargo clippy --workspace --all-targets, warnings as errors, against scripts/gate-known.txt"
   [tests]="cargo test --workspace --no-fail-fast"
@@ -27,7 +28,7 @@ declare -A WHAT=(
   [suites]="every scripts/test-*-web.py and the voice suites, two at a time, on that build and daemon"
   [release]="cargo build --release --workspace"
   [sweep]="the leak sweep: files under /tmp, ports, child processes, worktrees, untracked files that were not there at the start")
-declare -A NEEDS=([whats-new]="python3" [clippy]="cargo python3" [tests]="cargo" [window]="cargo" [daemon]="cargo" [release]="cargo" [web-types]="node pnpm" [web-build]="node pnpm" [suites]="python3 google-chrome ss" [sweep]="ss ps")
+declare -A NEEDS=([whats-new]="python3" [links]="python3" [clippy]="cargo python3" [tests]="cargo" [window]="cargo" [daemon]="cargo" [release]="cargo" [web-types]="node pnpm" [web-build]="node pnpm" [suites]="python3 google-chrome ss" [sweep]="ss ps")
 
 FAST=0 FROM="" ONLY="" BASE="${KAGENT_GATE_BASE:-}" WITHOUT="" KEEP=0 LIST=0
 while [ $# -gt 0 ]; do
@@ -130,6 +131,14 @@ step_whats_new() {
   done
   n=$(grep -Eo '^Ran [0-9]+ tests' "$WORK/whats-new-tests.out" | awk '{s+=$2} END{print s}')
   COUNTS="$(sed 's/^whats-new: //' <<<"$out"), $n script tests"
+}
+step_links() {
+  need_base || return 1
+  local rc=0
+  python3 "$HERE/gate_links.py" --base "$BASE" >"$WORK/links.out" 2>&1 || rc=1
+  cat "$WORK/links.out"
+  [ $rc = 0 ] && COUNTS=$(tail -n 1 "$WORK/links.out")
+  return $rc
 }
 step_format() { echo "left out: ${WHAT[format]}"; return 3; }
 step_clippy() {
