@@ -96,6 +96,8 @@ pub struct StartRequest {
     /// The owner can be shown a card now (the board, a chat or voice conversation). A schedule, Telegram, a task: false, and a run
     /// whose check commands are not approved does not start (workflows.md section 16.3).
     pub attended: bool,
+    /// The desk starts it: the build of a ticket the owner said go to (factory.md section 5.6). Only `Desk::go` sets it.
+    pub desk: bool,
 }
 
 pub struct Engine {

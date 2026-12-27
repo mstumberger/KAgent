@@ -14,9 +14,11 @@ pub const BUILD_WORKFLOW: &str = "implement-review-ticket";
 /// The shipped workflow of a team build (factory.md section 7, workflows.md section 26): `desk.teamWorkflow`'s default.
 pub const TEAM_WORKFLOW: &str = "team-ticket";
 
-/// Is this run the build of a ticket the owner said go to: the single build, or a team's run of a ticket (factory.md section 7.2)?
+/// Is this run the build of a ticket (factory.md section 5.6)? The go records it on the run, whatever the workflow is called. A run without
+/// the record (older than it, or a run with a ticket started by hand) still counts by the single build's name or a team, so it never ends
+/// its ticket as `done`.
 pub fn is_build(run: &kagent_core::workflow::Run) -> bool {
-    run.ticket.is_some() && (run.workflow == BUILD_WORKFLOW || run.definition.has_team())
+    run.ticket.is_some() && (run.desk || run.workflow == BUILD_WORKFLOW || run.definition.has_team())
 }
 pub const ONLY_OWNER: &str = "only the owner says go, in the window";
 pub const STALE: &str = "the ticket or the plan changed after you read it: read it again";
@@ -112,7 +114,7 @@ impl Desk {
             } else {
                 None
             };
-            let req = StartRequest { workflow: workflow.clone(), project, goal: brief::build_goal(&t, e.round, &plan), origin_session: None, ticket: Some(key.to_string()), models: Default::default(), schedule: None, attended: true };
+            let req = StartRequest { workflow: workflow.clone(), project, goal: brief::build_goal(&t, e.round, &plan), origin_session: None, ticket: Some(key.to_string()), models: Default::default(), schedule: None, attended: true, desk: true };
             let started = match &self_bar {
                 Some((_, branch)) => engine.start_self_run(req, branch).await,
                 None => engine.start_run(req).await,

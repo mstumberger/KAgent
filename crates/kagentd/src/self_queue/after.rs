@@ -112,24 +112,29 @@ impl SelfQueue {
     pub fn follow(self: &Arc<Self>, mut events: broadcast::Receiver<AgentEvent>) {
         let me = self.clone();
         tokio::spawn(async move {
-            let all = |me: &Arc<SelfQueue>| {
+            // Each check under the desk's lock: it writes the ticket's desk state, which the desk writes too when the build ends.
+            async fn check(me: &SelfQueue, run: &Run) {
+                let _desk = me.desk.hold_state().await;
+                me.run_changed(run);
+            }
+            async fn all(me: &SelfQueue) {
                 if let Some(engine) = me.engine.get() {
                     for run in engine.list(None) {
-                        me.run_changed(&run);
+                        check(me, &run).await;
                     }
                 }
-            };
-            all(&me);
+            }
+            all(&me).await;
             loop {
                 match events.recv().await {
                     Ok(AgentEvent::RunUpdated { run_id, .. }) => {
                         let run = me.engine.get().and_then(|e| e.get(&run_id));
                         if let Some(run) = run {
-                            me.run_changed(&run);
+                            check(&me, &run).await;
                         }
                     }
                     Ok(_) => {}
-                    Err(broadcast::error::RecvError::Lagged(_)) => all(&me),
+                    Err(broadcast::error::RecvError::Lagged(_)) => all(&me).await,
                     Err(broadcast::error::RecvError::Closed) => return,
                 }
             }

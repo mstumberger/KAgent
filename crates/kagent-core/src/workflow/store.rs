@@ -113,7 +113,7 @@ mod tests {
             over: Vec::new(),
             warned: Vec::new(),
             compare: None,
-            joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![], push_address: None,
+            joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![], push_address: None, desk: false,
             created_at: now,
             updated_at: now,
         }
@@ -133,6 +133,16 @@ mod tests {
         assert_eq!((runs.len(), runs[0].id.as_str(), skipped.len()), (1, "run_aaaa1111", 1));
         assert_eq!(std::fs::read_to_string(store.run_dir("run_bad").join("run.json")).unwrap(), "{oops");
         assert_eq!(std::fs::read_dir(store.run_dir("run_aaaa1111")).unwrap().count(), 1, "no temporary file is left");
+    }
+
+    #[test]
+    fn a_run_file_from_before_the_desk_record_reads_as_not_a_desk_build() {
+        let run = sample_run();
+        let old = serde_json::to_value(&run).unwrap();
+        assert!(old.get("desk").is_none(), "only a desk build carries the field: an older file has the same shape");
+        assert!(!serde_json::from_value::<Run>(old).unwrap().desk);
+        let desk = serde_json::to_value(Run { desk: true, ..run }).unwrap();
+        assert!(serde_json::from_value::<Run>(desk).unwrap().desk, "and it is read back");
     }
 
     /// Eight threads save the same run at once (the same file, as the driver, a route and a worker's tap can): every save

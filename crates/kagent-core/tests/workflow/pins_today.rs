@@ -23,7 +23,7 @@ fn engine_over(w: &Wf, today: &Today) -> Arc<Engine> {
 }
 
 fn request(w: &Wf, workflow: &str) -> StartRequest {
-    StartRequest { workflow: workflow.into(), project: w.project.to_string_lossy().to_string(), goal: "build the thing".into(), origin_session: None, ticket: None, models: HashMap::new(), schedule: None, attended: true }
+    StartRequest { workflow: workflow.into(), project: w.project.to_string_lossy().to_string(), goal: "build the thing".into(), origin_session: None, ticket: None, models: HashMap::new(), schedule: None, attended: true, desk: false }
 }
 
 const DEF: &str = "name: pinned\ndescription: d\nsteps:\n  - id: build\n    role: implementer\n    for_each: task\n    worker: {kind: subagent, profile: custom-a}\n  - id: review\n    role: reviewer\n    for_each: task\n    worker: {kind: subagent, profile: reviewer}\n    on_changes: {back_to: build, max_rounds: 3, then: owner}\n  - id: wrap\n    role: orchestrator\n    do: summary\n";

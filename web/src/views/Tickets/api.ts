@@ -136,7 +136,7 @@ export interface RelatedWork {
 export interface DeskView {
   key: string;
   kind: Ticket["kind"] | null;
-  phase: "waiting" | "planning" | "planned" | "failed" | "building" | "dropped";
+  phase: "waiting" | "planning" | "planned" | "failed" | "building" | "built" | "dropped";
   round: number;
   reason: string;
   planRun: string | null;

@@ -220,6 +220,9 @@ pub struct Run {
     /// The push address recorded when the run started, before any worker ran (section 30.6); none without a push step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push_address: Option<super::push::PushAddress>,
+    /// The build of a ticket the owner said go to, recorded at its start (factory.md section 5.6). Absent in older run files.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub desk: bool,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

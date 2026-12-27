@@ -16,6 +16,8 @@ pub enum Phase {
     /// The last plan run failed, stopped or hit a limit: `reason`.
     Failed,
     Building,
+    /// The build's run ended (done, failed or stopped): `reason` says how; a plan can start again (factory.md section 5.4).
+    Built,
     Dropped,
 }
 
@@ -27,6 +29,7 @@ impl Phase {
             Self::Planned => "planned",
             Self::Failed => "failed",
             Self::Building => "building",
+            Self::Built => "built",
             Self::Dropped => "dropped",
         }
     }
