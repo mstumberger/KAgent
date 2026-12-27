@@ -322,8 +322,15 @@ of the ticket is queued or running another start answers 409 "a plan of KA-14 is
 |---|---|---|
 | `autoPlan` | `true` | a ready ticket of `project` or `self` is planned at once; off: it waits for the Plan button |
 | `plansPerDay` | `10` (1..100) | plan runs the desk starts in one local day, every start counted (the seam, Plan, Ask for changes) |
+| `planModel` | `fable` | the model a plan run asks for (`claude --model`); empty: none |
+| `buildModel` | `sonnet` | the model the implementer of a single build asks for; empty: none. A team build ignores it |
+| `securityBuildModel` | `opus` | the same for a ticket marked security (5.3); empty: none |
 
-Both are **protected** (`settings_tool/keys.rs` `PROTECTED_KEYS` holds `desk`): the `settings` tool cannot set them and the agent API has
+The three models follow `coders.md` section 3.2 (shape only; the aliases are from documentation, not tried). "Empty" means the
+profile's own model, else no `--model` at all. A machine ticket's research run takes none of them. `fable` may be billed as usage
+credits on some plans: look at Claude Code's `/model` before relying on the default.
+
+All are **protected** (`settings_tool/keys.rs` `PROTECTED_KEYS` holds `desk`): the `settings` tool cannot set them and the agent API has
 no route that writes settings. The count is kept in `<data>/desk/count.json` (`{"day": "2026-12-15", "count": 3}`, the local date), read
 before and written after each start, so a restart does not reset it. A day that is not today counts 0.
 
@@ -336,6 +343,8 @@ before and written after each start, so a restart does not reset it. A day that 
   (`Agent::notify` gives a turn only to a chat or voice session). The plan's return starts no turn of any chat model.
 - **The tool is not installed, the rate cap of `coders.launchesPerMinute`, a project that is gone**: the start fails at once; the ticket
   says why (5.5) and keeps the Plan button. A failed start is not counted against the day.
+- **The model**: `desk.planModel` (5.2). The model asked for and the one the run reported are kept on the desk's state
+  (`planModelAsked`, `planModelUsed`) when the run ends.
 - **The brief** (the prompt of the run; the coder's job text adds the fixed last paragraph of `coders.md` section 3):
 
   ```
@@ -389,7 +398,8 @@ One file per ticket, `<data>/desk/<key>.json` (0600, atomic; a key that is not `
 | `reason` | the words the ticket shows for `waiting`, `failed` and `built` |
 
 `GET /api/tickets/:key/desk` answers `{phase, round, reason, planRun, buildRun, security, plan, planHash, stale, autoPlan,
-canPlan, canGo, planBlocked, research}`: `research` is true for a `machine` ticket (its "plan" is the research report); `plan` is the text of the file; `stale` is true when the ticket's brief now differs from the one the plan
+canPlan, canGo, planBlocked, research, planModel, buildModel}` (the last two are `{asked, used, differs}` or null: `used` is what
+the run reported, null when it reported nothing; `differs` when both are there and `used` does not contain `asked`): `research` is true for a `machine` ticket (its "plan" is the research report); `plan` is the text of the file; `stale` is true when the ticket's brief now differs from the one the plan
 was made from; `canPlan` is false for a refused rule, the research switch off, and while planning or building.
 
 **The phases** (who moves a ticket from one to another):
@@ -454,6 +464,10 @@ the phase stays `built`.
   Everything that treats a build as one (the end in `in_review`, the outcomes of section 6, the check of 10.8) reads that flag. A run
   file from before the flag, and a run with a ticket that somebody started by hand, has no flag: it still counts when its workflow is
   `implement-review-ticket` or has a team, so it ends in `in_review` and never closes a ticket by itself.
+
+**The build's model** (single build only): the go passes `desk.buildModel`, or `desk.securityBuildModel` for a security ticket,
+as the implementer's model of the run (`workflows.md` section 2.1), when the workflow's implementer is a coding agent. An empty
+setting leaves the workflow's own. The plan hash does not cover the models: they are the owner's protected settings.
 
 ### 5.7 Ask for changes, Drop
 

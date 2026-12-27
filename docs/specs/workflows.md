@@ -59,8 +59,8 @@ Types are `deny_unknown_fields`; an error names the field and the step ("steps[1
 - `name` (`^[a-z0-9][a-z0-9-]{0,63}$`, equal to the file name), `description` (1..300), `steps` (1..8).
 - A step: `id` (same pattern as a name, unique), `role` (`planner`, `implementer`, `reviewer`, `orchestrator`), `worker`
   (`{kind: subagent, profile: <name>}` or `{kind: coder, profile: <coder profile>}`; required for the three worker roles, absent
-  for `orchestrator`), `model` (a ref
-  `<providerId>::<modelId>`), `gate` (`owner`; planner only), `for_each` (`task`; implementer and reviewer only), `parallel`
+  for `orchestrator`), `model` (for a subagent a ref
+  `<providerId>::<modelId>`; for a coder the tool's own model name, section 2.1), `gate` (`owner`; planner only), `for_each` (`task`; implementer and reviewer only), `parallel`
   (1..8, implementer only, default 1), `on_changes` (reviewer only: `back_to` an earlier implementer step, `max_rounds` 1..5,
   `then: owner`), `do` (`summary`, and from A-push `push` and `pull_request`, section 30; orchestrator only). `output` and `isolation` are accepted for the plan's sake as `plan` and
   `none` only on every step but the implementer; on the implementer `isolation: worktree` is accepted from W5 (section 13.6), and
@@ -79,6 +79,18 @@ Types are `deny_unknown_fields`; an error names the field and the step ("steps[1
   `implement-review-coder` (Claude Code is the implementer with `claude-edit`, a subagent reviews it), and from the factory flow part 4
   `implement-review-ticket` (as `implement-review-coder`, with `isolation: worktree`: the build of a ticket the owner said go to,
   `factory.md` section 5.6; a `done` run moves its ticket to `in_review`, not `done`).
+
+### 2.1 The model of a coding-agent step
+
+A `kind: coder` step (and a `hard` worker of kind `coder`) may name a `model`: the word the tool gets as `--model`
+(`coders.md` section 3.2), never a `<providerId>::<modelId>` (refused with its own message). Only the shape is checked,
+`^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,99}$`, so it can never be read as a flag; whether the tool knows the name is the tool's to
+say. None: the profile's model, else the tool's own default. A member of a team still has none (section 26). The run's stored
+definition holds the step's model, so a new attempt, a worker started after a restart and a re-run with the same pins name
+the same model. A `models` entry of a start (`api.md` section 13) is the same word for a coder step.
+
+The model a run **really** used is what the tool reported, recorded on the worker (`workers[].model`); a tool that reports
+none leaves it empty and the page says "not reported". It is never filled in from what was asked.
 
 ## 3. The run
 
@@ -1327,11 +1339,11 @@ and nothing switches a task's worker during an attempt. Nothing is chosen by a s
     for_each: task
     worker: {kind: subagent, profile: implementer}      # the routine worker
     model: "ollama::qwen2.5-coder"                       # optional, as before
-    hard: {worker: {kind: coder, profile: claude-edit}}  # the worker for hard tasks; `model` allowed for a subagent
+    hard: {worker: {kind: coder, profile: claude-edit}}  # the worker for hard tasks; `model` as in section 2.1
 ```
 
-- `hard` is accepted on the **implementer step only**; `hard.worker` is validated exactly like `worker` (a known profile; a coder's profile; no `model`
-  with a coder; `deny_unknown_fields`); `hard` equal to the step's own worker and model is refused ("the hard worker is the same as the routine one:
+- `hard` is accepted on the **implementer step only**; `hard.worker` is validated exactly like `worker` (a known profile; a coder's profile; `model` as
+  in section 2.1; `deny_unknown_fields`); `hard` equal to the step's own worker and model is refused ("the hard worker is the same as the routine one:
   leave `hard` out"). `isolation`, `parallel`, the budget and the checks are the step's and apply to both.
 - **The reviewer is checked per class**: it may not be the same profile and model as the routine implementer **or** as the hard one (section 2).
 - A definition without `hard` has **one worker**: a task's class is shown and recorded, **not used** ("class: hard, not used: this workflow has one
