@@ -1,0 +1,155 @@
+//! The receipts (triggers.md section 4): what is written before a run starts, so one event never starts two runs. The exclusive create in
+//! `claim` is the only way to a start. A file that exists and cannot be read counts as a claim: nothing starts.
+
+use std::io::Write;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+
+use chrono::{DateTime, Duration, Local};
+use kagent_core::atomic::{write_with, Options};
+use kagent_core::workflow::event::{sha256_hex, Event};
+use serde::{Deserialize, Serialize};
+
+/// The owner's decision D7. A poll looks back at most 7 days, so an older key cannot come again.
+pub const KEEP_DAYS: i64 = 90;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReceiptState {
+    /// Written before the start. With no run after a restart: claimed, never started.
+    Claimed,
+    Started,
+    /// The engine refused the start: no run was made.
+    Refused,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Receipt {
+    pub key: String,
+    pub payload_hash: String,
+    pub at: DateTime<Local>,
+    pub state: ReceiptState,
+    pub event: Event,
+    pub depth: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl Receipt {
+    /// The name of its file, from its key.
+    pub fn hash(&self) -> String {
+        sha256_hex(self.key.as_bytes())
+    }
+
+    /// The record is the one the receipt was written for.
+    pub fn intact(&self) -> bool {
+        self.event.check().is_ok() && self.event.key() == self.key && self.event.payload_hash() == self.payload_hash
+    }
+}
+
+/// What a claim found.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Claim {
+    /// This call wrote the receipt: it, and only it, may start the run.
+    Mine(Box<Receipt>),
+    /// The same event was claimed before; the run it started, if one did.
+    Duplicate(Option<String>),
+    /// The same key with another record.
+    Mismatch,
+}
+
+pub struct Receipts {
+    dir: PathBuf,
+}
+
+fn make_dir(dir: &Path) -> std::io::Result<()> {
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)
+}
+
+impl Receipts {
+    /// `<data>/triggers/receipts`.
+    pub fn new(dir: PathBuf) -> Self {
+        Self { dir }
+    }
+
+    fn path(&self, trigger: &str, hash: &str) -> PathBuf {
+        self.dir.join(trigger).join(format!("{hash}.json"))
+    }
+
+    /// What is there for this event already; `None`: nothing.
+    pub fn found(&self, trigger: &str, event: &Event) -> Option<Claim> {
+        let path = self.path(trigger, &sha256_hex(event.key().as_bytes()));
+        // A link or an unreadable file is there too.
+        std::fs::symlink_metadata(&path).ok()?;
+        Some(match read(&path) {
+            Some(r) if r.payload_hash != event.payload_hash() => Claim::Mismatch,
+            Some(r) => Claim::Duplicate(r.run),
+            None => Claim::Duplicate(None),
+        })
+    }
+
+    /// Claim the event. The file is made with exclusive create and is on the disk before this returns; an error means nothing may start.
+    pub fn claim(&self, trigger: &str, event: &Event, depth: u32, now: DateTime<Local>) -> std::io::Result<Claim> {
+        let receipt = Receipt { key: event.key(), payload_hash: event.payload_hash(), at: now, state: ReceiptState::Claimed, event: event.clone(), depth, run: None, reason: None };
+        let path = self.path(trigger, &receipt.hash());
+        let folder = self.dir.join(trigger);
+        make_dir(&folder)?;
+        let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(self.found(trigger, event).unwrap_or(Claim::Duplicate(None))),
+            Err(e) => return Err(e),
+        };
+        file.write_all(&serde_json::to_vec_pretty(&receipt)?)?;
+        file.sync_all()?;
+        std::fs::File::open(&folder)?.sync_all()?;
+        Ok(Claim::Mine(Box::new(receipt)))
+    }
+
+    /// Write what became of a claimed receipt.
+    pub fn save(&self, trigger: &str, receipt: &Receipt) -> std::io::Result<()> {
+        write_with(&self.path(trigger, &receipt.hash()), &serde_json::to_vec_pretty(receipt)?, Options::PRIVATE_SYNCED)
+    }
+
+    /// The receipt a route names; anything but 64 hex names none.
+    pub fn get(&self, trigger: &str, hash: &str) -> Option<Receipt> {
+        let ok = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+        ok.then(|| read(&self.path(trigger, hash))).flatten()
+    }
+
+    fn files(&self, trigger: &str) -> Vec<(PathBuf, DateTime<Local>)> {
+        let entries = std::fs::read_dir(self.dir.join(trigger)).into_iter().flatten().flatten();
+        entries.filter(|e| e.path().extension().is_some_and(|x| x == "json")).filter_map(|e| Some((e.path(), e.metadata().ok()?.modified().ok()?.into()))).collect()
+    }
+
+    /// The readable receipts, newest first.
+    pub fn list(&self, trigger: &str) -> Vec<Receipt> {
+        let mut all: Vec<Receipt> = self.files(trigger).iter().filter_map(|(p, _)| read(p)).collect();
+        all.sort_by_key(|r| std::cmp::Reverse(r.at));
+        all
+    }
+
+    /// The runs of this day (a refused start is none). A file not written since midnight is not of today and is not read.
+    pub fn today(&self, trigger: &str, now: DateTime<Local>) -> usize {
+        let day = now.date_naive();
+        self.files(trigger).iter().filter(|(_, written)| written.date_naive() >= day).filter_map(|(p, _)| read(p)).filter(|r| r.at.date_naive() == day && r.state != ReceiptState::Refused).count()
+    }
+
+    /// Remove the receipts older than `KEEP_DAYS`; how many.
+    pub fn trim(&self, now: DateTime<Local>) -> usize {
+        let folders = std::fs::read_dir(&self.dir).into_iter().flatten().flatten();
+        let old = |(path, written): &(PathBuf, DateTime<Local>)| now - read(path).map_or(*written, |r| r.at) > Duration::days(KEEP_DAYS);
+        folders.flat_map(|f| self.files(&f.file_name().to_string_lossy())).filter(old).filter(|(path, _)| std::fs::remove_file(path).is_ok()).count()
+    }
+
+    /// The trigger is gone.
+    pub fn remove(&self, trigger: &str) {
+        let _ = std::fs::remove_dir_all(self.dir.join(trigger));
+    }
+}
+
+fn read(path: &Path) -> Option<Receipt> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}

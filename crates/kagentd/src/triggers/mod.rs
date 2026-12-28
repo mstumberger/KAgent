@@ -2,6 +2,8 @@
 //! writes a trigger, approves the exact workflow by its hash and switches it on; only his routes write one (`http.rs`). The text of an event
 //! is a stranger's: it is a closed, checked record (`kagent_core::workflow::event`) and never chooses anything.
 
+mod claim;
+mod filter;
 pub mod store;
 
 #[cfg(test)]

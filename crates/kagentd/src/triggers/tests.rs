@@ -3,11 +3,13 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use chrono::{DateTime, Local, TimeZone};
-use kagent_core::workflow::event::Outcome;
+use chrono::{DateTime, Duration, Local, TimeZone};
+use kagent_core::workflow::event::{Event, Outcome, PrEvent};
 
 use super::{Source, Trigger, TriggerPolicy};
 
+mod claim;
+mod filter;
 mod store;
 
 const HASH: &str = "h1";
@@ -41,4 +43,28 @@ fn after_run() -> Source {
 fn trigger(source: Source) -> Trigger {
     let policy = TriggerPolicy { cooldown_sec: 0, ..Default::default() };
     Trigger { id: String::new(), name: "look".into(), enabled: false, workflow: "plan-only".into(), definition_hash: HASH.into(), project: "/tmp".into(), goal: "Look at it.".into(), source, policy }
+}
+
+/// Pull request 7 with a commit made of `c`.
+fn pr(c: char) -> Event {
+    Event::Github {
+        repository: "me/app".into(),
+        number: 7,
+        event: PrEvent::PrUpdated,
+        branch: "fix/parser".into(),
+        commit: c.to_string().repeat(40),
+        review: None,
+        author: "octocat".into(),
+        bot: false,
+        draft: false,
+        labels: vec![],
+        title: "Fix the parser".into(),
+    }
+}
+
+/// The same record with one field changed.
+fn changed(event: &Event, field: &str, value: serde_json::Value) -> Event {
+    let mut v = serde_json::to_value(event).unwrap();
+    v[field] = value;
+    serde_json::from_value(v).unwrap()
 }
