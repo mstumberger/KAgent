@@ -7,6 +7,7 @@ mod filter;
 pub mod fire;
 pub mod http;
 mod log;
+mod source_github;
 mod source_run;
 pub mod start;
 mod state;

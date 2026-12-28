@@ -93,6 +93,11 @@ pub enum CheckError {
 }
 
 impl Readiness {
+    /// The guard, for the poll of the event triggers: one `gh` at a time over both.
+    pub fn runner(&self) -> Arc<Runner> {
+        self.d.runner.clone()
+    }
+
     pub fn new(d: Deps) -> Readiness {
         let store = Store::new(&d.dir);
         let file = store.load();

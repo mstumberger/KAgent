@@ -15,6 +15,7 @@ use crate::tasks::store::policy::Word;
 mod claim;
 mod filter;
 mod fire;
+mod github;
 mod http;
 mod run;
 mod store;

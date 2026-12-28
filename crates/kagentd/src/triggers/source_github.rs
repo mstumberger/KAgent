@@ -1,0 +1,312 @@
+//! The source "a pull request changed on GitHub" (triggers.md section 7): the owner's `gh`, only through the guard of `readiness/gh.rs`,
+//! one pinned query per repository. What a reading says is compared with what the trigger has seen (`compare`, a pure function); the first
+//! reading only records.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+
+use chrono::{DateTime, Duration, Local, Utc};
+use kagent_core::workflow::event::{Event, PrEvent};
+use serde::Deserialize;
+
+use super::fire::{Poll, Triggers};
+use super::state::{PullSeen, RepoSeen};
+use super::{Source, Trigger};
+use crate::readiness::gh::{Failure, GhCall, Runner};
+use crate::readiness::poll::Pace;
+use crate::readiness::values::Repo;
+
+/// What changed longer ago is recorded and is no event; receipts are kept far longer (`claim::KEEP_DAYS`).
+const LOOK_BACK_DAYS: i64 = 7;
+/// The pull requests remembered of one repository.
+const MAX_SEEN: usize = 300;
+const MAX_REVIEWS_SEEN: usize = 50;
+
+#[derive(Deserialize)]
+struct Reply {
+    data: Data,
+}
+
+#[derive(Deserialize)]
+struct Data {
+    repository: Option<Repository>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Repository {
+    pull_requests: Nodes<Pull>,
+}
+
+#[derive(Deserialize)]
+struct Nodes<T> {
+    nodes: Vec<T>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct Pull {
+    number: u32,
+    title: String,
+    is_draft: bool,
+    head_ref_name: String,
+    head_ref_oid: String,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    author: Option<Actor>,
+    labels: Option<Nodes<Label>>,
+    status_check_rollup: Option<Rollup>,
+    reviews: Option<Nodes<Review>>,
+}
+
+#[derive(Deserialize)]
+struct Actor {
+    #[serde(rename = "__typename")]
+    kind: String,
+    login: String,
+}
+
+#[derive(Deserialize)]
+struct Label {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct Rollup {
+    state: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Review {
+    id: String,
+    submitted_at: Option<DateTime<Utc>>,
+    author: Option<Actor>,
+}
+
+/// The pull requests of a reply; the error is a fixed sentence.
+pub(super) fn parse(text: &str) -> Result<Vec<Pull>, &'static str> {
+    let reply: Reply = serde_json::from_str(text).map_err(|_| "the answer of gh was not understood")?;
+    Ok(reply.data.repository.ok_or("the repository was not found")?.pull_requests.nodes)
+}
+
+fn is_bot(who: &Option<Actor>) -> bool {
+    who.as_ref().is_some_and(|a| a.kind == "Bot")
+}
+
+fn event(repo: &Repo, p: &Pull, what: PrEvent, review: Option<&Review>) -> Event {
+    let who = review.map_or(&p.author, |r| &r.author);
+    Event::Github {
+        repository: repo.shown(),
+        number: p.number,
+        event: what,
+        branch: p.head_ref_name.clone(),
+        commit: p.head_ref_oid.clone(),
+        review: review.map(|r| r.id.clone()),
+        // GitHub shows a deleted account as "ghost".
+        author: who.as_ref().map_or_else(|| "ghost".to_string(), |a| a.login.clone()),
+        bot: is_bot(who) || is_bot(&p.author),
+        draft: p.is_draft,
+        labels: p.labels.iter().flat_map(|l| &l.nodes).map(|l| l.name.clone()).collect(),
+        title: p.title.clone(),
+    }
+}
+
+/// The events of a reading, oldest pull request first, and what is seen after it. No `seen`: the first reading, which has none.
+pub(super) fn compare(repo: &Repo, seen: Option<&RepoSeen>, pulls: &[Pull], now: DateTime<Utc>) -> (Vec<Event>, RepoSeen) {
+    let mut after = seen.cloned().unwrap_or_else(|| RepoSeen { since: now, pulls: BTreeMap::new() });
+    let since = after.since;
+    let recent = |t: DateTime<Utc>| seen.is_some() && now - t <= Duration::days(LOOK_BACK_DAYS);
+    let mut events = Vec::new();
+    for p in pulls.iter().rev() {
+        let known = after.pulls.get(&p.number);
+        let opened = known.is_none() && p.created_at >= since;
+        if opened && recent(p.created_at) {
+            events.push(event(repo, p, PrEvent::PrOpened, None));
+        }
+        if known.is_some_and(|k| k.head != p.head_ref_oid) && recent(p.updated_at) {
+            events.push(event(repo, p, PrEvent::PrUpdated, None));
+        }
+        let failing = p.status_check_rollup.as_ref().is_some_and(|r| matches!(r.state.as_str(), "FAILURE" | "ERROR"));
+        let told = known.is_some_and(|k| k.failed.as_ref() == Some(&p.head_ref_oid));
+        // One that was not seen and is older than the first reading: when its checks failed is not known, so it is only recorded.
+        if failing && !told && (known.is_some() || opened) && recent(p.updated_at) {
+            events.push(event(repo, p, PrEvent::ChecksFailed, None));
+        }
+        let failed = if failing { Some(p.head_ref_oid.clone()) } else { known.and_then(|k| k.failed.clone()) };
+        let mut reviews = known.map(|k| k.reviews.clone()).unwrap_or_default();
+        for r in p.reviews.iter().flat_map(|r| &r.nodes) {
+            let Some(at) = r.submitted_at.filter(|_| !reviews.contains(&r.id)) else { continue };
+            if at >= since && recent(at) {
+                events.push(event(repo, p, PrEvent::ReviewSubmitted, Some(r)));
+            }
+            reviews.push(r.id.clone());
+        }
+        reviews.drain(..reviews.len().saturating_sub(MAX_REVIEWS_SEEN));
+        after.pulls.insert(p.number, PullSeen { head: p.head_ref_oid.clone(), failed, reviews, updated: p.updated_at });
+    }
+    while after.pulls.len() > MAX_SEEN {
+        let oldest = after.pulls.iter().min_by_key(|(_, p)| p.updated).map(|(n, _)| *n);
+        oldest.and_then(|n| after.pulls.remove(&n));
+    }
+    (events, after)
+}
+
+/// What the readings share over all triggers.
+pub struct Github {
+    runner: Arc<Runner>,
+    pace: Mutex<Pace>,
+    /// When a cause was logged last.
+    logged: Mutex<BTreeMap<&'static str, DateTime<Local>>>,
+}
+
+/// Why nothing was read: a fixed sentence for the card and the log, and whether another repository would say the same.
+struct NoReading {
+    why: &'static str,
+    all: bool,
+}
+
+impl Github {
+    pub fn new(runner: Arc<Runner>) -> Self {
+        Self { runner, pace: Mutex::new(Pace::new()), logged: Default::default() }
+    }
+
+    async fn call(&self, call: &GhCall, now: DateTime<Utc>) -> Result<String, NoReading> {
+        {
+            let mut pace = self.pace.lock().unwrap();
+            if !pace.room_for(now, 1) {
+                return Err(NoReading { why: "KAgent made its 120 calls of this hour: it goes on later", all: true });
+            }
+            pace.record(now);
+        }
+        self.runner.run(call).await.map(|out| out.stdout).map_err(|f| {
+            let (why, all) = match f.failure {
+                Failure::GhMissing => ("gh is not installed or cannot be used, so no repository is read", true),
+                Failure::NotLoggedIn => ("gh is not logged in to github.com, so no repository is read: run gh auth login", true),
+                Failure::RateLimited => ("GitHub's limit is reached", true),
+                Failure::NotFound => ("the repository was not found", false),
+                Failure::TooLong => ("gh printed more than KAgent reads", false),
+                Failure::TimedOut => ("gh did not answer in time", false),
+                Failure::Refused | Failure::Error => ("gh gave an error", false),
+            };
+            if f.failure == Failure::NotLoggedIn {
+                self.pace.lock().unwrap().auth_needed = true;
+            }
+            NoReading { why, all }
+        })
+    }
+
+    async fn read(&self, repo: &Repo, now: DateTime<Utc>) -> Result<Vec<Pull>, NoReading> {
+        if self.pace.lock().unwrap().auth_needed {
+            self.call(&GhCall::AuthStatus, now).await?;
+            self.pace.lock().unwrap().auth_needed = false;
+        }
+        let text = self.call(&GhCall::Pulls(repo.clone()), now).await?;
+        parse(&text).map_err(|why| NoReading { why, all: false })
+    }
+
+    /// A line per cause at most once an hour.
+    fn log(&self, why: &'static str, now: DateTime<Local>) {
+        let mut logged = self.logged.lock().unwrap();
+        if logged.get(why).is_none_or(|t| now - *t >= Duration::hours(1)) {
+            tracing::warn!("the triggers did not read GitHub: {why}");
+            logged.insert(why, now);
+        }
+    }
+}
+
+impl Triggers {
+    fn due(&self, t: &Trigger) -> DateTime<Local> {
+        let Source::Github { poll_minutes, .. } = &t.source else { return DateTime::<Utc>::MAX_UTC.into() };
+        match self.polls.lock().unwrap().get(&t.id) {
+            Some(p) => p.again,
+            None => self.states.get(&t.id).polled_at.map_or_else(|| self.now(), |at| at.with_timezone(&Local) + Duration::minutes((*poll_minutes).into())),
+        }
+    }
+
+    /// How long nothing has to be done; `None`: no github trigger is on and no event waits, so there is no timer at all.
+    pub(super) fn rest(&self) -> Option<std::time::Duration> {
+        let now = self.now();
+        let on = self.store.list();
+        let poll = on.iter().filter(|t| t.polls()).map(|t| (self.due(t) - now).to_std().unwrap_or_default()).min();
+        let kept = on.iter().any(|t| t.enabled && self.states.get(&t.id).queued.is_some()).then_some(std::time::Duration::from_secs(60));
+        // At most ten minutes: after a suspend the clock has moved and a timer has not.
+        poll.into_iter().chain(kept).min().map(|d| d.clamp(std::time::Duration::from_secs(1), std::time::Duration::from_secs(600)))
+    }
+
+    /// Read the repositories of every trigger that is due, each once, and handle what changed.
+    pub(super) async fn poll(&self, gh: &Github) {
+        let now = self.now();
+        let due: Vec<Trigger> = self.store.list().into_iter().filter(|t| t.polls() && self.due(t) <= now).collect();
+        let mut read: BTreeMap<String, Result<Vec<Pull>, &'static str>> = BTreeMap::new();
+        let mut stopped: Option<&'static str> = None;
+        for t in due {
+            let Source::Github { repositories, poll_minutes, .. } = &t.source else { continue };
+            let (mut problem, mut all) = (None, false);
+            for repo in repositories {
+                let name = repo.shown().to_ascii_lowercase();
+                if let (None, false) = (stopped, read.contains_key(&name)) {
+                    let answer = gh.read(repo, now.with_timezone(&Utc)).await;
+                    if let Err(no) = &answer {
+                        gh.log(no.why, now);
+                        stopped = no.all.then_some(no.why);
+                    }
+                    read.insert(name.clone(), answer.map_err(|no| no.why));
+                }
+                match read.get(&name) {
+                    Some(Ok(pulls)) => self.reading(&t, repo, &name, pulls, now).await,
+                    Some(Err(why)) => problem = Some(format!("{}: {why}", repo.shown())),
+                    None => {}
+                }
+                if let Some(why) = stopped {
+                    (problem, all) = (Some(why.to_string()), true);
+                    break;
+                }
+            }
+            // What all repositories would answer is tried again after an hour, or at the trigger's own pace when that is slower.
+            let minutes = if all { (*poll_minutes).max(60) } else { *poll_minutes };
+            if self.same(&t) {
+                self.polls.lock().unwrap().insert(t.id.clone(), Poll { again: now + Duration::minutes(minutes.into()), problem });
+            }
+        }
+    }
+
+    /// The trigger is still what the reading was made for: not switched off, deleted or given another source meanwhile.
+    fn same(&self, t: &Trigger) -> bool {
+        self.store.get(&t.id).is_ok_and(|now| now.enabled && now.source == t.source)
+    }
+
+    /// The events first, then what was seen: a crash between repeats the events, and their receipts start nothing twice.
+    async fn reading(&self, t: &Trigger, repo: &Repo, name: &str, pulls: &[Pull], now: DateTime<Local>) {
+        let at = now.with_timezone(&Utc);
+        let (events, seen) = compare(repo, self.states.get(&t.id).seen.get(name), pulls, at);
+        for event in &events {
+            self.handle(&t.id, event, 0).await;
+        }
+        if self.same(t) {
+            self.states.change(&t.id, |s| {
+                s.seen.insert(name.to_string(), seen);
+                s.polled_at = Some(at);
+            });
+        }
+    }
+
+    /// The loop of the readings and of the kept events. It sleeps without a timer while there is nothing to wait for.
+    pub fn follow_github(self: &Arc<Self>, runner: Arc<Runner>) {
+        let (me, gh) = (self.clone(), Github::new(runner));
+        tokio::spawn(async move {
+            loop {
+                match me.rest() {
+                    Some(d) => {
+                        let _ = tokio::time::timeout(d, me.wake.notified()).await;
+                    }
+                    None => me.wake.notified().await,
+                }
+                me.poll(&gh).await;
+                for t in me.store.list() {
+                    me.retry_kept(&t.id).await;
+                }
+            }
+        });
+    }
+}
