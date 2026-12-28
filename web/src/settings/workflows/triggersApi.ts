@@ -16,7 +16,7 @@ export const DEFAULT_TRIGGER_POLICY: TriggerPolicy = { overlap: "skip", cooldown
 
 /** The closed record of an event (triggers.md section 3). */
 export type EventRecord =
-  | { source: "github"; repository: string; number: number; event: PrEvent; branch: string; commit: string; review?: string; author: string; bot: boolean; draft: boolean; labels: string[]; title: string }
+  | { source: "github"; repository: string; number: number; event: PrEvent; branch: string; commit: string; review?: string; author: string; bot: boolean; draft: boolean; fork: boolean; labels: string[]; title: string }
   | { source: "run"; run: string; workflow: string; outcome: Outcome; project: string; title: string };
 
 export interface Receipt {

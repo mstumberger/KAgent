@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 /// One pull request of a reply.
 fn pull(number: u32, head: char, more: Value) -> Value {
     let mut p = json!({
-        "number": number, "title": "Fix the parser", "isDraft": false, "headRefName": "fix/parser", "headRefOid": head.to_string().repeat(40),
+        "number": number, "title": "Fix the parser", "isDraft": false, "isCrossRepository": false, "headRefName": "fix/parser", "headRefOid": head.to_string().repeat(40),
         "createdAt": "2026-06-01T08:00:00Z", "updatedAt": "2026-06-15T09:00:00Z", "author": {"__typename": "User", "login": "octocat"},
         "labels": {"nodes": [{"name": "bug"}]}, "statusCheckRollup": {"state": "SUCCESS"}, "reviews": {"nodes": []}
     });
@@ -109,6 +109,42 @@ async fn an_event_with_a_bad_branch_or_login_is_dropped() {
     let mut words = h.rig.words(&h.t, &h.id);
     words.sort_by_key(|w| w.to_string());
     assert_eq!(words, [Word::Filtered, Word::Filtered, Word::InvalidEvent, Word::InvalidEvent, Word::InvalidEvent]);
+}
+
+/// The owner's decision: a stranger's pull request starts nothing, whatever happens to it, and the page says why.
+#[tokio::test]
+async fn a_pull_request_from_a_fork_never_fires() {
+    let h = Hub::new();
+    h.read(&[pull(7, 'a', json!({"isCrossRepository": true}))]).await;
+    let review = json!({"nodes": [{"id": "PRR_1", "submittedAt": "2026-06-15T12:05:00Z", "author": {"__typename": "User", "login": "stranger"}}]});
+    let mut unsaid = pull(9, 'c', json!({"createdAt": "2026-06-15T12:01:00Z"}));
+    unsaid.as_object_mut().unwrap().remove("isCrossRepository");
+    h.read(&[
+        pull(7, 'b', json!({"isCrossRepository": true, "statusCheckRollup": {"state": "FAILURE"}, "reviews": review})),
+        pull(8, 'c', json!({"isCrossRepository": true, "createdAt": "2026-06-15T12:01:00Z"})),
+        unsaid,
+        pull(10, 'd', json!({"isCrossRepository": null, "createdAt": "2026-06-15T12:01:00Z"})),
+    ])
+    .await;
+    let said = h.t.log.list(&h.id);
+    assert_eq!(said.len(), 6, "an update, failed checks and a review of 7, and three that opened: {said:?}");
+    assert!(said.iter().all(|d| d.decision == Word::Filtered && d.reason == "from a fork" && d.key.is_some()), "{said:?}");
+    assert!(h.rig.fake.starts() == 0 && h.t.receipts.list(&h.id).is_empty(), "dropped before the claim");
+    // One in the repository itself fires in the same reading's place.
+    h.read(&[pull(11, 'e', json!({"createdAt": "2026-06-15T12:15:00Z"}))]).await;
+    assert_eq!(h.keys(), [format!("github:me/app#11:pr_opened:{}", "e".repeat(40))]);
+}
+
+/// A kept event is read back from a file: one of a fork (or that does not say so) does not pass there either.
+#[tokio::test]
+async fn a_kept_event_of_a_fork_does_not_start() {
+    let (rig, event) = (Rig::new(), changed(&pr('a'), "fork", true.into()));
+    let t = rig.boot();
+    let id = rig.on(&t, trigger(github()));
+    let at = *rig.now.lock().unwrap();
+    t.states.change(&id, |s| s.queued = Some(crate::triggers::state::Queued { at, event, depth: 1 }));
+    assert_eq!(t.retry_kept(&id).await, Some(Fired::Not(Word::Filtered)));
+    assert_eq!(rig.fake.starts(), 0);
 }
 
 #[test]

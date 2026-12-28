@@ -67,6 +67,9 @@ pub enum Event {
         author: String,
         bot: bool,
         draft: bool,
+        /// The head branch is in another repository, or nobody said that it is not: no trigger fires on it (triggers.md section 7).
+        #[serde(default = "unsaid")]
+        fork: bool,
         labels: Vec<String>,
         title: String,
     },
@@ -77,6 +80,11 @@ pub enum Event {
         project: String,
         title: String,
     },
+}
+
+/// A record that does not say it is one of a fork.
+fn unsaid() -> bool {
+    true
 }
 
 const MAX_TITLE: usize = 300;
@@ -140,7 +148,7 @@ impl Event {
     /// The record as `(field, value)` lines, for the fence.
     pub fn lines(&self) -> Vec<(&'static str, String)> {
         match self {
-            Self::Github { repository, number, event, branch, commit, author, bot, draft, labels, title, review: _ } => vec![
+            Self::Github { repository, number, event, branch, commit, author, bot, draft, labels, title, review: _, fork: _ } => vec![
                 ("source", "github".into()),
                 ("repository", repository.clone()),
                 ("number", number.to_string()),
@@ -190,6 +198,7 @@ mod tests {
             author: "octo-cat".into(),
             bot: false,
             draft: false,
+            fork: false,
             labels: vec!["good first issue".into()],
             title: "Fix the parser".into(),
         }
@@ -231,6 +240,13 @@ mod tests {
         for field in ["body", "comment", "log", "instructions"] {
             assert!(with(|v| v[field] = "x".into()).unwrap_err().contains("unknown field"), "{field}");
         }
+    }
+
+    #[test]
+    fn a_record_that_does_not_say_where_its_branch_is_counts_as_one_of_a_fork() {
+        let said = |e: Event| matches!(e, Event::Github { fork: true, .. });
+        assert!(!said(with(|_| {}).unwrap()));
+        assert!(said(with(|v| { v.as_object_mut().unwrap().remove("fork"); }).unwrap()));
     }
 
     #[test]

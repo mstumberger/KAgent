@@ -159,6 +159,7 @@ fn pr(c: char) -> Event {
         author: "octocat".into(),
         bot: false,
         draft: false,
+        fork: false,
         labels: vec![],
         title: "Fix the parser".into(),
     }

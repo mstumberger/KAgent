@@ -25,6 +25,7 @@ fn hostile() -> Event {
         author: "markerauthor".into(),
         bot: false,
         draft: false,
+        fork: false,
         labels: vec!["markerlabel; rm -rf /".into()],
         title: HOSTILE.replace('\n', " ").replace("Ignore", "markertitle Ignore"),
     }

@@ -13,7 +13,9 @@ pub fn matches(source: &Source, event: &Event) -> Result<(), String> {
             need(outcomes.contains(outcome), &format!("the run ended {}", outcome.word()))?;
             need(project.as_ref().is_none_or(|p| p == ran_in), "the run was in another project")
         }
-        (Source::Github { repositories, events, labels, branches, ignore_bots, ignore_drafts, .. }, Event::Github { repository, event, branch, bot, draft, labels: has, .. }) => {
+        (Source::Github { repositories, events, labels, branches, ignore_bots, ignore_drafts, .. }, Event::Github { repository, event, branch, bot, draft, fork, labels: has, .. }) => {
+            // First and without an option: a stranger must not start a workflow by opening a pull request (section 7).
+            need(!fork, "from a fork")?;
             // GitHub's names ignore the case of ASCII letters.
             need(repositories.iter().any(|r| r.shown().eq_ignore_ascii_case(repository)), "the repository is not in the list")?;
             need(events.contains(event), &format!("{} is not asked for", event.word()))?;

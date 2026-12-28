@@ -11,7 +11,7 @@ T = {}
 
 
 def fresh_triggers():
-    event = {"source": "github", "repository": "me/app", "number": 7, "event": "pr_updated", "branch": "fix/parser", "commit": "a" * 40, "author": "octocat", "bot": False, "draft": False, "labels": [], "title": HOSTILE}
+    event = {"source": "github", "repository": "me/app", "number": 7, "event": "pr_updated", "branch": "fix/parser", "commit": "a" * 40, "author": "octocat", "bot": False, "draft": False, "fork": False, "labels": [], "title": HOSTILE}
     T.clear()
     T.update({"trg_1": {"id": "trg_1", "name": "look-at-pulls", "enabled": True, "workflow": "implement-review", "definitionHash": "old", "project": "/home/me/code/app", "goal": "Look at the pull request.",
                         "source": {"type": "github", "repositories": ["me/app"], "events": ["pr_updated"], "labels": [], "branches": [], "ignoreBots": True, "ignoreDrafts": True, "pollMinutes": 10},

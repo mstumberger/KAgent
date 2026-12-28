@@ -49,6 +49,8 @@ pub(super) struct Pull {
     number: u32,
     title: String,
     is_draft: bool,
+    /// The head branch is in another repository. Not said: it counts as one that is.
+    is_cross_repository: Option<bool>,
     head_ref_name: String,
     head_ref_oid: String,
     created_at: DateTime<Utc>,
@@ -107,6 +109,7 @@ fn event(repo: &Repo, p: &Pull, what: PrEvent, review: Option<&Review>) -> Event
         author: who.as_ref().map_or_else(|| "ghost".to_string(), |a| a.login.clone()),
         bot: is_bot(who) || is_bot(&p.author),
         draft: p.is_draft,
+        fork: p.is_cross_repository != Some(false),
         labels: p.labels.iter().flat_map(|l| &l.nodes).map(|l| l.name.clone()).collect(),
         title: p.title.clone(),
     }

@@ -227,6 +227,9 @@ impl Triggers {
         if let Err(why) = kept.event.check() {
             return Some(self.not(&t, Word::InvalidEvent, why, None, None));
         }
+        if let Err(why) = filter::matches(&t.source, &kept.event) {
+            return Some(self.not(&t, Word::Filtered, why, Some(kept.event.key()), None));
+        }
         if let Err(no) = self.approved(&t, &kept.event) {
             return Some(no);
         }
