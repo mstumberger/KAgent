@@ -83,9 +83,9 @@ impl Engine {
             return Err(EngineError::Invalid(format!("a self build runs only in a worktree: workflow {} works in the project's folder", def.name)));
         }
         // What the run runs with, written now and used by its workers (workflows.md section 28); a re-run carries the old run's.
-        let pins = match pinned {
-            Some(p) => p.pins,
-            None => self.make_pins(&def),
+        let (pins, carried) = match pinned {
+            Some(p) => (p.pins, p.protected),
+            None => (self.make_pins(&def), Vec::new()),
         };
         let attended = req.attended;
         let goal = req.goal.trim().to_string();
@@ -95,6 +95,10 @@ impl Engine {
         let project = std::fs::canonicalize(req.project.trim()).ok().filter(|p| p.is_dir()).ok_or_else(|| EngineError::Invalid(format!("project: '{}' is not a folder", req.project)))?.to_string_lossy().to_string();
         // The project's provider rule (workflows.md section 21): the workers that run whatever the plan says are checked now.
         self.check_rule_at_start(&def, &project, Some(&pins))?;
+        // The protected paths, copied now: the run enforces this copy, and it does not start when they cannot be read (section 31).
+        let protected = super::super::protect::at_start(&def, carried, Utc::now());
+        let base = super::super::protect_run::readable(&project, &super::super::protect::patterns(&protected)).await?;
+        let protect_base = (!def.isolated()).then_some(base);
         // `isolation: worktree` needs a repository with a commit: nothing runs without worktrees behind the owner's back (section 13.6).
         if def.isolated() {
             let p = project.clone();
@@ -172,6 +176,8 @@ impl Engine {
             desk: req.desk,
             started_by: remote::current(),
             words: Vec::new(),
+            protected,
+            protect_base,
             created_at: now,
             updated_at: now,
         };

@@ -142,6 +142,9 @@ impl Definition {
         if s.commit.is_some() && s.role != Role::Implementer {
             return Err(format!("{at}.commit: only the implementer step has `commit`"));
         }
+        if let Some(why) = super::super::protect::step_problem(s) {
+            return Err(format!("{at}.{why}"));
+        }
         match s.isolation.as_deref() {
             None | Some("none") => {}
             Some("worktree") if s.role == Role::Implementer => {}

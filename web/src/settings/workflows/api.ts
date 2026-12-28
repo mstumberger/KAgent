@@ -30,6 +30,8 @@ export interface Step {
   budget?: BudgetLimits | null;
   /** The implementer's second worker, for tasks of the class hard (workflows.md section 19.2). */
   hard?: { worker: WorkerRef; model?: string | null } | null;
+  /** The paths no worker of a run may change (workflows.md section 31.1), on the implementer step. */
+  protect?: string[];
 }
 
 /** At most so many requests, tokens and minutes; a unit that is not there is not limited. Set in the file: the form keeps it, it does not edit it. */

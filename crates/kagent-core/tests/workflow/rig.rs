@@ -234,6 +234,11 @@ pub async fn wf() -> Wf {
 
 /// The rig; `approvals`: with the rig's approvals store (the project set to Not sandboxed), or none at all.
 pub async fn wf_with(approvals: bool) -> Wf {
+    wf_extra(approvals, super::protect_tools::Extra::default()).await
+}
+
+/// The rig with `extra`.
+pub async fn wf_extra(approvals: bool, extra: super::protect_tools::Extra) -> Wf {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::new(dir.path().join("sessions")).unwrap();
     let (etx, erx) = broadcast::channel(8192);
@@ -245,7 +250,17 @@ pub async fn wf_with(approvals: bool) -> Wf {
     tools.register(Arc::new(common::WideProbe(ProbeTool::mut_("probe_wide", &spans))));
     // Stand-ins of the file tool and the shell, for the write-set's guard (workflows.md section 25.6): they record, they write nothing.
     tools.register(Arc::new(ProbeTool::mut_("write_file", &spans)));
-    tools.register(Arc::new(ProbeTool::mut_("shell", &spans)));
+    if extra.real_shell {
+        tools.register(Arc::new(kagent_core::tools::shell::Shell::new()));
+    } else {
+        tools.register(Arc::new(ProbeTool::mut_("shell", &spans)));
+    }
+    let services = extra.hook_input.map(|input| {
+        let journal = Arc::new(kagent_core::journal::ChangeJournal::new(dir.path().join("changes")).unwrap());
+        let services = kagent_core::tool::ToolServices::new(journal, Arc::new(kagent_core::tools::privop::PrivClient::with_path("/nonexistent/kagent-priv")));
+        *services.hooks.write().unwrap() = Some(Arc::new(super::protect_tools::PutIn(input)));
+        Arc::new(services)
+    });
     access.register(&mut tools);
     let waccess = WorkflowAccess::default();
     waccess.register(&mut tools);
@@ -253,7 +268,7 @@ pub async fn wf_with(approvals: bool) -> Wf {
     let mut cfg = common::config();
     cfg.system_prompt = "BASE PROMPT.".into();
     let agent = Agent::new(AgentDeps {
-        services: None,
+        services,
         hooks: None,
         audit: None,
         model: Arc::new(model.clone()),

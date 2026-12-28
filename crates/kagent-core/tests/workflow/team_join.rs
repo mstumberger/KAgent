@@ -133,7 +133,7 @@ async fn a_second_conflict_goes_to_the_owner_who_accepts_it_unjoined() {
     assert!(t2.error.contains("conflicts again"), "{}", t2.error);
     assert!(w.notices().iter().any(|n| n.contains("conflicts again")));
     let tip = w.run(&id).joined.unwrap().tip;
-    w.engine.decide(&id, "T2", Decision::Accept).unwrap();
+    w.engine.decide(&id, "T2", Decision::Accept).await.unwrap();
     let run = w.until_state(&id, RunState::Done).await;
     assert_eq!(run.joined.as_ref().unwrap().tip, tip, "nothing was forced into the run's branch");
     assert!(run.report.contains("- not joined: T2"), "{}", run.report);

@@ -46,7 +46,7 @@ async fn status_report_and_view_say_what_the_engine_enforces() {
     let v = budget_view::view(&run);
     assert_eq!((v["run"]["limits"]["requests"].clone(), v["run"]["used"]["requests"].clone(), v["tasks"]["T1"]["limits"]["tokens"].clone(), v["tasks"]["T1"]["used"]["tokens"].clone()), (9.into(), 2.into(), 300.into(), 360.into()));
     // A dropped task says where it stopped in the report, with the overshoot.
-    w.engine.decide(&id, "T1", kagent_core::workflow::Decision::Drop).unwrap();
+    w.engine.decide(&id, "T1", kagent_core::workflow::Decision::Drop).await.unwrap();
     let run = w.until_state(&id, RunState::Failed).await;
     assert!(run.report.contains("stopped at its budget: 360 of 300 tokens") && run.report.contains("Over its limit: task T1, tokens: 360 of 300"), "{}", run.report);
 }

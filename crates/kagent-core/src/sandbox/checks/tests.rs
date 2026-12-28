@@ -9,7 +9,7 @@ fn job(dir: &Path, network: bool) -> CheckJob {
     std::fs::write(home.join(".cargo/credentials.toml"), "t").unwrap();
     let root = dir.join("proj");
     std::fs::create_dir_all(&root).unwrap();
-    CheckJob { argv: vec!["cargo".into(), "test".into()], cwd: root.clone(), root, grants: vec![home.join(".cargo")], network, env: vec![("PATH".into(), "/usr/bin".into()), ("SSH_AUTH_SOCK".into(), "/run/user/1/ssh".into()), ("TMPDIR".into(), "/var/x".into())], forbidden: Forbidden::new(&home, &[]), timeout: Duration::from_secs(60), memory_mb: 512, tasks_max: 64, scratch: dir.join("scratch") }
+    CheckJob { argv: vec!["cargo".into(), "test".into()], cwd: root.clone(), root, grants: vec![home.join(".cargo")], read_only: vec![], network, env: vec![("PATH".into(), "/usr/bin".into()), ("SSH_AUTH_SOCK".into(), "/run/user/1/ssh".into()), ("TMPDIR".into(), "/var/x".into())], forbidden: Forbidden::new(&home, &[]), timeout: Duration::from_secs(60), memory_mb: 512, tasks_max: 64, scratch: dir.join("scratch") }
 }
 
 #[test]

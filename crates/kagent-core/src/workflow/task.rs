@@ -14,6 +14,8 @@ use super::model::{Finding, Round, Run, Task, TaskState, Verdict};
 use super::budget;
 use super::prompts;
 use super::answers::Answered;
+use super::protect_gate::Touched;
+use super::protect_run::not_read;
 use super::worker::{Prompt, Stop};
 
 /// The words of the transient reason of an error.
@@ -59,6 +61,7 @@ pub(super) fn after_checks(t: &mut Task, mut round: Round, limit: u32) {
             t.state = TaskState::Changes;
         }
     } else {
+        round.accepted = true;
         t.rounds.push(round);
         t.state = TaskState::InReview;
     }
@@ -135,7 +138,7 @@ impl Engine {
         let findings: Vec<&Finding> = if task.state == TaskState::Changes { task.open_findings() } else { Vec::new() };
         let restarted = task.workers.iter().any(|w| w.role == Role::Implementer.word() && w.round == task.round) && task.rounds.iter().all(|r| r.round != task.round);
         // A brief without what done means fails its worker before it starts (agent-loop.md F.1).
-        let fresh = prompts::implementer(&run.goal, task, &prompts::dependency_lines(&deps), &findings, restarted, &budget::task_limits(run, &task.id, Role::Implementer)).map_err(|why| Stop::Failed(format!("the implementer could not start: {why}")))?;
+        let fresh = prompts::implementer(&run.goal, task, &prompts::dependency_lines(&deps), &findings, restarted, &budget::task_limits(run, &task.id, Role::Implementer), &super::protect::patterns(&run.protected)).map_err(|why| Stop::Failed(format!("the implementer could not start: {why}")))?;
         // The same implementer session goes on with the findings (workflows.md section 3.3), when it still can.
         // A worker of an earlier attempt is not resumed: a new attempt starts a new worker (workflows.md section 15.1).
         let last = task.workers.iter().rev().find(|w| w.role == Role::Implementer.word() && w.attempt == task.attempt_n()).map(|w| w.session.clone());
@@ -150,13 +153,18 @@ impl Engine {
         let what = format!("Implement {}: {}", task.id, task.title);
         // HEAD and, in a shared folder, the baseline of a task with a write-set (workflows.md section 25.6).
         let head = self.round_start(run, task).await;
+        self.protect_round_start(&run.id, &task.id).await?;
         let sent = prompts::answer_ids(&findings);
         let first = self.run_worker(&run.id, &task.id, Role::Implementer, &what, Prompt { fresh: fresh.clone(), resume }, task.round, cancel).await?;
         let round = task.round;
         // Every finding id is answered (workflows.md section 27.2); a return that misses one twice is not accepted.
         let (out, answers) = match self.implementer_answers(super::answers::Asked { run: &run.id, task: &task.id, what: &what, fresh: &fresh, round }, &sent, first, cancel).await? {
             Answered::Kept(out, answers) => (out, answers),
-            Answered::Missing(out, gone) => return self.unanswered(run, task, round, out.text, gone, cancel),
+            // Every way out of a round tells what it did to the protected paths (section 31.3).
+            Answered::Missing(out, gone) => {
+                let touched = self.protect_look(&run.id, &task.id).await.map_err(not_read)?;
+                return self.unanswered(run, task, Round { answers_missing: gone, ..Round::new(round, out.text) }, &touched, cancel);
+            }
         };
         // The worker's own test commands, from its tool log (section 27.7).
         let ran = self.ran_in(task, &out.session).await;
@@ -167,14 +175,28 @@ impl Engine {
             return Err(Stop::Failed(format!("the diff check of the round did not run: {why}")));
         }
         if !outside.is_empty() {
-            return self.refuse_round(run, task, round, out.text, outside, cancel);
+            let touched = self.protect_look(&run.id, &task.id).await.map_err(not_read)?;
+            return self.refuse_round(run, task, Round::new(round, out.text), outside, &touched, cancel);
+        }
+        // The protected paths of the run, read again: nothing is committed or checked when one changed (workflows.md section 31.3).
+        if self.protect_gate(run, task, round, &out.text, cancel).await? {
+            return Ok(());
         }
         // What the round left in the worktree is committed by KAgent, so the branch holds it (workflows.md section 13.6).
         let commit = self.commit_round(run, task, round).await?;
+        // What is accepted is the commit: it holds the protected paths as they were, or the round is not accepted and nothing is checked.
+        let touched = self.protect_committed(&run.id, &task.id).await.map_err(not_read)?;
+        if !touched.is_empty() {
+            return self.refuse_protected(run, task, Round { commit, ran, ..Round::new(round, out.text) }, &touched, " (the commit of the round holds another content)", cancel);
+        }
         // Which branches its work would not merge cleanly with: facts for the reviewer and the owner (workflows.md section 20).
         self.check_conflicts(&run.id, Some(task.id.clone()), Some(cancel)).await;
         // The project's checks, run by the engine itself, before any reviewer (workflows.md section 16).
-        let checks = if run.definition.checks.is_empty() { Vec::new() } else { self.run_checks(run, task, round, cancel).await? };
+        let (checks, touched) = if run.definition.checks.is_empty() { Default::default() } else { self.run_checks(run, task, round, cancel).await? };
+        let record = Round { checks, commit, ran, ..Round::new(round, out.text.clone()) };
+        if !touched.is_empty() {
+            return self.refuse_protected(run, task, record, &touched, " (it changed while the project's checks ran)", cancel);
+        }
         let limit = run.definition.max_rounds() + task.extra_rounds;
         let applied = self.set_task(&run.id, &task.id, cancel, |t| {
             for f in &out.changed {
@@ -185,7 +207,7 @@ impl Engine {
             t.after_limit = false;
             t.resume_line = None;
             super::findings::record_answers(t, &answers, round);
-            after_checks(t, Round { checks: checks.clone(), commit: commit.clone(), ran: ran.clone(), ..Round::new(round, out.text.clone()) }, limit);
+            after_checks(t, record, limit);
         });
         if !applied {
             return Err(Stop::Interrupted);
@@ -198,8 +220,10 @@ impl Engine {
 
     /// A round that changed what its write-set does not cover: recorded, and sent back as a failing check would be; a commit the task
     /// may not make goes to the owner at once (the worker cannot undo it within its actions).
-    fn refuse_round(&self, run: &Run, task: &Task, round: u32, report: String, outside: super::writeset_check::Outside, cancel: &CancellationToken) -> Result<(), Stop> {
+    fn refuse_round(&self, run: &Run, task: &Task, record: Round, outside: super::writeset_check::Outside, touched: &Touched, cancel: &CancellationToken) -> Result<(), Stop> {
         let mut findings: Vec<Finding> = outside.paths.iter().map(|p| Finding::engine(p.clone(), 0, format!("{p} is outside may_change"), "undo the change, or keep it out and report it as a proposal".into())).collect();
+        let (protected, again) = self.protect_beside(run, task, touched);
+        findings.extend(protected);
         super::findings::assign_ids(task, &mut findings);
         for p in &outside.paths {
             self.record_refusal(&run.id, &task.id, "diff", "", p, &format!("{p} is outside may_change: the round was not accepted"));
@@ -210,10 +234,10 @@ impl Engine {
         let limit = run.definition.max_rounds() + task.extra_rounds;
         let committed = outside.committed.is_some();
         let applied = self.set_task(&run.id, &task.id, cancel, |t| {
-            t.rounds.push(Round { verdict: Some(Verdict::Changes), findings, ..Round::new(round, report) });
+            t.rounds.push(Round { verdict: Some(Verdict::Changes), findings, ..record });
             t.after_limit = false;
             t.resume_line = None;
-            if committed || t.round >= limit {
+            if committed || again || t.round >= limit {
                 t.state = TaskState::NeedsOwner;
             } else {
                 t.round += 1;
@@ -225,7 +249,7 @@ impl Engine {
         }
         if self.get(&run.id).and_then(|r| r.task(&task.id).map(|t| t.state)) == Some(TaskState::NeedsOwner) {
             let why = if committed { "its worker committed, which the task's actions do not allow" } else { "it still changes files outside its write-set" };
-            self.needs_owner(&run.id, &format!("task {}: {why}: keep going, accept it or drop it", task.id));
+            self.needs_owner(&run.id, &format!("task {}: {why}{}: keep going, accept it or drop it", task.id, touched.also()));
         }
         Ok(())
     }
@@ -234,10 +258,13 @@ impl Engine {
 impl Engine {
     /// A return that still misses finding ids after the one retry (workflows.md section 27.2): the round is recorded with them and not
     /// accepted (nothing is committed or checked), and the owner decides.
-    fn unanswered(&self, run: &Run, task: &Task, round: u32, report: String, gone: Vec<String>, cancel: &CancellationToken) -> Result<(), Stop> {
-        let ids = gone.join(", ");
+    fn unanswered(&self, run: &Run, task: &Task, record: Round, touched: &Touched, cancel: &CancellationToken) -> Result<(), Stop> {
+        let ids = record.answers_missing.join(", ");
+        let (mut findings, _) = self.protect_beside(run, task, touched);
+        super::findings::assign_ids(task, &mut findings);
+        let verdict = (!findings.is_empty()).then_some(Verdict::Changes);
         let applied = self.set_task(&run.id, &task.id, cancel, |t| {
-            t.rounds.push(Round { answers_missing: gone.clone(), ..Round::new(round, report.clone()) });
+            t.rounds.push(Round { findings, verdict, ..record });
             t.after_limit = false;
             t.resume_line = None;
             t.state = TaskState::NeedsOwner;
@@ -245,7 +272,7 @@ impl Engine {
         if !applied {
             return Err(Stop::Interrupted);
         }
-        self.needs_owner(&run.id, &format!("task {}: the implementer did not answer finding {ids}: one more round, accept it or drop it", task.id));
+        self.needs_owner(&run.id, &format!("task {}: the implementer did not answer finding {ids}{}: one more round, accept it or drop it", task.id, touched.also()));
         Ok(())
     }
 }

@@ -19,7 +19,7 @@ fn worker(r: &Rig, description: &str) -> ChildRequest {
 
 fn unsandboxed(root: &std::path::Path) -> WorkerBox {
     let state: StateSource = Arc::new(|| Box::pin(async { State::unavailable("not used") }));
-    WorkerBox { root: root.to_path_buf(), project: root.to_path_buf(), commands: Commands::Unsandboxed, coder_files: false, forbidden: Forbidden::new(root, &[]), state, missing: None }
+    WorkerBox { root: root.to_path_buf(), project: root.to_path_buf(), commands: Commands::Unsandboxed, coder_files: false, forbidden: Forbidden::new(root, &[]), state, missing: None, protected: None }
 }
 
 #[tokio::test]

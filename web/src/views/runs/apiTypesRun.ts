@@ -41,6 +41,8 @@ export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   providerRule?: ProviderRule | null;
   /** What the run ran with; null for a run of before they were recorded. */
   pins?: Pins | null;
+  /** The paths no worker of the run may change (workflows.md section 31); only added to. */
+  protected?: { pattern: string; by: "definition" | "owner"; at: string }[];
   /** What the workers' commands run in (workflows.md section 29.8); `missing`: a command was refused, no sandbox here. */
   workerSandbox?: { mode: "sandboxed" | "unsandboxed"; network?: boolean; coders?: boolean; legacy?: boolean; missing?: string | null } | null;
   /** The same in the page's words, from the daemon. */

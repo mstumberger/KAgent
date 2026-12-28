@@ -61,7 +61,7 @@ async fn a_return_that_skips_an_id_is_sent_back_once_and_a_second_miss_waits_for
     assert!(w.notices().iter().any(|n| n.contains("the implementer did not answer finding f1")), "{:?}", w.notices());
     assert!(w.model.of(REVIEW).len() == 1, "a refused return is not reviewed");
     // One more round: the same finding goes back, is answered, and the review passes.
-    w.engine.decide(&run.id, "T1", Decision::MoreRound).unwrap();
+    w.engine.decide(&run.id, "T1", Decision::MoreRound).await.unwrap();
     let run = w.until_state(&run.id, RunState::Done).await;
     let f1 = &run.tasks[0].rounds[0].findings[0];
     assert_eq!(f1.answer.as_ref().map(|a| a.kind), Some(AnswerKind::Fixed));

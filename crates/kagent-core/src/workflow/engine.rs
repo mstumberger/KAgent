@@ -57,6 +57,8 @@ pub(super) struct Cell {
     pub wake: Notify,
     pub cancel: Mutex<CancellationToken>,
     pub driving: AtomicBool,
+    /// One look at the protected paths of the run at a time: a pattern is added with its base, or not yet (workflows.md section 31.3).
+    pub protect: tokio::sync::Mutex<()>,
 }
 
 #[derive(Debug, Clone)]
@@ -297,7 +299,7 @@ impl Engine {
     }
 
     fn insert_cell(&self, run: Run) -> Arc<Cell> {
-        let cell = Arc::new(Cell { run: Mutex::new(run.clone()), wake: Notify::new(), cancel: Mutex::new(CancellationToken::new()), driving: AtomicBool::new(false) });
+        let cell = Arc::new(Cell { run: Mutex::new(run.clone()), wake: Notify::new(), cancel: Mutex::new(CancellationToken::new()), driving: AtomicBool::new(false), protect: tokio::sync::Mutex::new(()) });
         self.cells.lock().unwrap().insert(run.id.clone(), cell.clone());
         cell
     }

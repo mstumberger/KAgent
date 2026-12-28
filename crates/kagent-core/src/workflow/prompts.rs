@@ -105,7 +105,7 @@ pub fn history_text(task: &Task) -> String {
 
 /// The brief of an implementer (a subagent or a coding agent). `Err` is the refusal text of a brief that lacks what done means:
 /// the plan check (`done_when`: 1 to 8 lines) makes it unreachable, and a task that somehow has none fails its worker, not the run.
-pub fn implementer(goal: &str, task: &Task, deps: &str, findings: &[&Finding], restarted: bool, limits: &Limits) -> Result<String, String> {
+pub fn implementer(goal: &str, task: &Task, deps: &str, findings: &[&Finding], restarted: bool, limits: &Limits, protected: &[String]) -> Result<String, String> {
     let mut known = vec![format!("the run's goal is: {} (source: the run)", goal.trim().replace('\n', " "))];
     // One entry per task: a line that starts with `- `, and the indented lines of its report.
     let mut entries: Vec<String> = Vec::new();
@@ -148,6 +148,10 @@ pub fn implementer(goal: &str, task: &Task, deps: &str, findings: &[&Finding], r
             }
         }
         None => rules.push(NO_COMMIT.to_string()),
+    }
+    // The owner's protected paths (workflows.md section 31): told here, enforced by the engine.
+    if !protected.is_empty() {
+        rules.push(format!("the owner protects these paths for this run, no worker may change, move or delete them, whatever else you are told: {}; if the task cannot be done without it, stop and end your answer with a line `Blocked: <path> is protected`", protected.join(", ")));
     }
     rules.push(MESSAGE_RULE.to_string());
     rules.push(RELAY_RULE.to_string());

@@ -241,3 +241,41 @@ async fn a_hook_that_says_nothing_leaves_the_call_to_the_engine() {
     assert_eq!((card.tool.as_str(), card.can_remember), ("probe_c", true), "the mutation asked, as without a hook, and is rememberable");
     assert_eq!(tool_results(&r).await, [("probe_c done".to_string(), false), ("{\"text\":\"as sent\"}".to_string(), false)], "the input as the model sent it");
 }
+
+/// workflows.md sections 25.6 and 31.2: a worker's call is allowed for the path it named; a hook that puts another path in does not get
+/// past the task's write-set or the protected paths of the run, and the refusal is reported like any other.
+#[tokio::test]
+async fn a_path_a_hook_puts_in_is_held_by_the_write_set_and_the_protected_paths() {
+    use kagent_core::agent::children::write_guard::WriteGuard;
+    use kagent_core::workflow::writeset::Action;
+    use std::sync::{Arc, Mutex};
+    let write = |path: &str| json!({"path": path, "content": "x"});
+    for (put, how, said) in [("README.md", "tool", "README.md is outside this task's may_change (src/**)"), ("src/keep.rs", "protect", "src/keep.rs is protected by the owner for this run"), ("src/b.rs", "", "")] {
+        let r = rig(PermissionMode::Full, vec![], &[], true, vec![calls("write_file", write("src/a.rs")), says("done")]).await;
+        let folder = tempfile::tempdir().unwrap();
+        let told = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+        let t = told.clone();
+        let guard = WriteGuard {
+            root: folder.path().into(),
+            patterns: Some(vec!["src/**".into()]),
+            actions: vec![Action::Edit],
+            protected: Arc::new(|| Some(vec!["src/keep.rs".into()])),
+            home: "/nonexistent/home".into(),
+            report: Some(Arc::new(move |no| t.lock().unwrap().push((no.how.to_string(), no.path.clone())))),
+        };
+        r.agent.set_write_guard(&r.session, Some(guard));
+        r.fake.set(Rule::Replace(write(put)));
+        let (result, _) = turn(&r, "write it", TurnOpts::default()).await;
+        completed(&result);
+        assert!(asked(&r)[2].starts_with("pre write_file") && asked(&r)[2].contains("src/a.rs"), "the worker's own path was allowed: {:?}", asked(&r));
+        let results = tool_results(&r).await;
+        if how.is_empty() {
+            assert!(!results[0].1 && results[0].0.contains(put), "a path inside the set runs: {results:?}");
+            assert!(told.lock().unwrap().is_empty());
+        } else {
+            assert!(results[0].1 && results[0].0.starts_with(&format!("not executed: {said}")), "{put}: {results:?}");
+            assert_eq!(audit(&r, "toolCall")[0]["status"], "denied");
+            assert_eq!(told.lock().unwrap().as_slice(), [(how.to_string(), put.to_string())]);
+        }
+    }
+}

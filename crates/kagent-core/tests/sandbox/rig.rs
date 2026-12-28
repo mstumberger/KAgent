@@ -41,7 +41,9 @@ pub async fn rig(name: &str) -> Option<Rig> {
         if std::env::var("KAGENT_IT_SANDBOX").as_deref() == Ok("1") {
             panic!("KAGENT_IT_SANDBOX=1 and the sandbox is not available here: {}", state.reason);
         }
-        eprintln!("SANDBOX NOT AVAILABLE, escape test {name} NOT RUN: {}", state.reason);
+        // Not `eprintln!`: the test program keeps that back for a test that passes, and this one did not run.
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "SANDBOX NOT AVAILABLE, escape test {name} NOT RUN: {}", state.reason);
         return None;
     }
     let dir = tempfile::Builder::new().prefix("kagent-sbx-").tempdir().unwrap();
@@ -77,7 +79,7 @@ impl Rig {
         let path = self.wt.join("check.sh");
         std::fs::write(&path, script).unwrap();
         let env = scrubbed_env(&["SSH_AUTH_SOCK".into(), "DBUS_SESSION_BUS_ADDRESS".into()], source);
-        let spec = RunSpec { argv: vec!["bash".into(), "check.sh".into()], dir: self.wt.clone(), env, timeout: Duration::from_secs(20), sandbox: Some(SandboxSpec { root: self.wt.clone(), grants: vec![self.home.join(".cargo")], network, forbidden: self.forbidden.clone() }) };
+        let spec = RunSpec { argv: vec!["bash".into(), "check.sh".into()], dir: self.wt.clone(), env, timeout: Duration::from_secs(20), sandbox: Some(SandboxSpec { root: self.wt.clone(), grants: vec![self.home.join(".cargo")], read_only: vec![], network, forbidden: self.forbidden.clone() }) };
         let out = self.runner.run(spec, CancellationToken::new()).await;
         let _ = std::fs::remove_file(&path);
         out

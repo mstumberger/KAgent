@@ -52,8 +52,8 @@ fn hidden(forbidden: &Forbidden, extra: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
-/// The bubblewrap line of a coder run of `tool` in `root` (canonical), wrapping `inner` (the agent's own command line).
-pub fn files_line(bwrap: &Path, tool: CoderTool, root: &Path, forbidden: &Forbidden, extra_hidden: &[PathBuf], inner: Vec<String>) -> Vec<String> {
+/// The bubblewrap line of a coder run of `tool` in `root` (canonical) with `read_only` (real paths in it) not writable, wrapping `inner` (the agent's own command line).
+pub fn files_line(bwrap: &Path, tool: CoderTool, root: &Path, forbidden: &Forbidden, extra_hidden: &[PathBuf], read_only: &[PathBuf], inner: Vec<String>) -> Vec<String> {
     let s = |p: &Path| p.to_string_lossy().to_string();
     let mut a: Vec<String> = vec![s(bwrap), "--ro-bind".into(), "/".into(), "/".into(), "--dev".into(), "/dev".into(), "--proc".into(), "/proc".into(), "--tmpfs".into(), "/tmp".into()];
     a.extend(["--unshare-user", "--disable-userns", "--unshare-ipc", "--unshare-pid", "--unshare-uts", "--unshare-cgroup-try", "--die-with-parent", "--new-session"].map(String::from));
@@ -86,6 +86,10 @@ pub fn files_line(bwrap: &Path, tool: CoderTool, root: &Path, forbidden: &Forbid
         }
     }
     a.extend(["--bind".into(), s(root), s(root)]);
+    // The protected paths of the run (section 31.4).
+    for p in read_only {
+        a.extend(["--ro-bind".into(), s(p), s(p)]);
+    }
     // KAgent's own folder in the task's folder (other runs' worktrees) stays as it is (section 29.4).
     let kagent = root.join(".kagent");
     if kagent.is_dir() && !kagent.is_symlink() {
@@ -113,8 +117,9 @@ impl super::worker::WorkerBox {
             return Err(super::worker::no_sandbox(&state.reason).replace("this project's workers run their commands in a sandbox", "this project's coding agents run in a files-only sandbox"));
         }
         let root = std::fs::canonicalize(root).map_err(|e| format!("{}: {e}", root.display()))?;
+        let read_only = self.read_only(&root).await?;
         let forbidden = self.forbidden.clone();
-        Ok(move |inner: Vec<String>| files_line(&state.program, tool, &root, &forbidden, &extra_hidden, inner))
+        Ok(move |inner: Vec<String>| files_line(&state.program, tool, &root, &forbidden, &extra_hidden, &read_only, inner))
     }
 }
 
@@ -133,7 +138,7 @@ mod tests {
         std::fs::write(home.join("wt/.git"), "gitdir: /x").unwrap();
         let forbidden = Forbidden::new(&home, &[]);
         let root = home.join("wt");
-        let line = files_line(Path::new("/usr/bin/bwrap"), CoderTool::Claude, &root, &forbidden, &[home.join("kagent-config")], vec!["claude".into(), "-p".into()]);
+        let line = files_line(Path::new("/usr/bin/bwrap"), CoderTool::Claude, &root, &forbidden, &[home.join("kagent-config")], &[root.join("src")], vec!["claude".into(), "-p".into()]);
         let text = line.join(" ");
         let h = home.to_string_lossy();
         assert!(text.starts_with("/usr/bin/bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --unshare-user --disable-userns --unshare-ipc --unshare-pid --unshare-uts --unshare-cgroup-try --die-with-parent --new-session --tmpfs /run"), "{text}");
@@ -141,6 +146,6 @@ mod tests {
         assert!(!line.iter().any(|a| a == "--unshare-net" || a == "--unshare-all"), "the network stays on");
         assert!(text.contains(&format!("--tmpfs {h}/.ssh")) && text.contains(&format!("--ro-bind /dev/null {h}/.netrc")) && text.contains(&format!("--tmpfs {h}/kagent-config")), "{text}");
         assert!(text.contains(&format!("--bind {h}/.claude {h}/.claude")), "{text}");
-        assert!(text.contains(&format!("--bind {h}/wt {h}/wt --ro-bind {h}/wt/.git {h}/wt/.git --chdir {h}/wt -- claude -p")), "{text}");
+        assert!(text.contains(&format!("--bind {h}/wt {h}/wt --ro-bind {h}/wt/src {h}/wt/src --ro-bind {h}/wt/.git {h}/wt/.git --chdir {h}/wt -- claude -p")), "{text}");
     }
 }

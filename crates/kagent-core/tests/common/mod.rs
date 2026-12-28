@@ -135,6 +135,8 @@ pub struct Spans {
     pub entries: Vec<(&'static str, Instant, Instant)>,
     /// The worker's box each call ran with (workflows.md section 29): the tool, the task's folder, sandboxed.
     pub boxes: Vec<(&'static str, std::path::PathBuf, bool)>,
+    /// The protected patterns the box of each such call was given (section 31.4); none: the box knows of no protection.
+    pub protected: Vec<Option<Vec<String>>>,
 }
 
 pub struct ProbeTool {
@@ -176,6 +178,7 @@ impl Tool for ProbeTool {
         spans.entries.push((self.name, start, Instant::now()));
         if let Some(b) = kagent_core::sandbox::worker::WorkerBox::current() {
             spans.boxes.push((self.name, b.root.clone(), b.sandboxed()));
+            spans.protected.push(b.protected.as_ref().and_then(|source| source()));
         }
         drop(spans);
         Ok(ToolOutput::ok(format!("{} done", self.name)))

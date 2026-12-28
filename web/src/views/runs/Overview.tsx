@@ -11,6 +11,7 @@ import { UsageLine } from "./Usage";
 import { RunBudget } from "./Budget";
 import { JoinedBranch } from "./Team";
 import { PinsCard } from "./Pins";
+import { ProtectCard } from "./Protect";
 
 export default function Overview({ run, onError, onChanged, onOpen }: { run: Run; onError: (m: string) => void; onChanged: (r: Run) => void; onOpen?: (id: string) => void }) {
   const [busy, setBusy] = useState(false);
@@ -78,6 +79,7 @@ export default function Overview({ run, onError, onChanged, onOpen }: { run: Run
         </>
       )}
       <RunBudget run={run} />
+      <ProtectCard key={run.id} run={run} onError={onError} onChanged={onChanged} />
       <Stack run={run} onError={onError} onChanged={onChanged} />
       <Pushes run={run} onError={onError} onChanged={onChanged} />
       <JoinedBranch run={run} />

@@ -38,6 +38,17 @@ fn every_rule_names_the_field() {
 }
 
 #[test]
+fn protected_paths_are_the_implementers_and_each_bad_one_is_named() {
+    let with = |list: &str| FULL.replace("worker: {kind: subagent, profile: implementer}", &format!("worker: {{kind: subagent, profile: implementer}}\n    protect: {list}"));
+    let d = Definition::parse(&with("[scripts/gate.sh, \"tests/fixtures/**\", .env]"), "full", &known).unwrap();
+    assert_eq!(d.steps[1].protect, ["scripts/gate.sh", "tests/fixtures/**", ".env"]);
+    assert!(err(&with("[ok, \"../x\"]")).starts_with("steps[1].protect[1]: "));
+    assert!(err(&with("[\".git/hooks\"]")).starts_with("steps[1].protect[0]: `.git/hooks` is under .git"));
+    let planner = FULL.replace("worker: {kind: subagent, profile: planner}", "worker: {kind: subagent, profile: planner}\n    protect: [a]");
+    assert_eq!(err(&planner), "steps[0].protect: only the implementer step has `protect`");
+}
+
+#[test]
 fn the_same_profile_with_another_model_is_a_review() {
     let t = FULL.replace("{kind: subagent, profile: reviewer}", "{kind: subagent, profile: implementer}\n    model: \"a::b\"");
     assert!(Definition::parse(&t, "full", &known).is_ok());

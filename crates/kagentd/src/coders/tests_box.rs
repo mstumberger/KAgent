@@ -17,7 +17,7 @@ use super::*;
 fn wbox(r: &Rig, state: StateSource, missing: Arc<Mutex<Vec<String>>>) -> WorkerBox {
     let home = r.dir.path().join("home");
     let tell: kagent_core::sandbox::worker::Missing = Arc::new(move |why: &str| missing.lock().unwrap().push(why.to_string()));
-    WorkerBox { root: r.project.clone(), project: r.project.clone(), commands: Commands::Sandboxed { grants: vec![], network: false }, coder_files: true, forbidden: Forbidden::new(&home, &[]), state, missing: Some(tell) }
+    WorkerBox { root: r.project.clone(), project: r.project.clone(), commands: Commands::Sandboxed { grants: vec![], network: false }, coder_files: true, forbidden: Forbidden::new(&home, &[]), state, missing: Some(tell), protected: None }
 }
 
 async fn start_boxed(r: &Rig, b: WorkerBox) -> String {

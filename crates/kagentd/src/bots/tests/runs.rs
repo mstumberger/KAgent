@@ -360,3 +360,21 @@ async fn a_refused_change_is_told_and_nothing_is_edited_into_a_lie() {
     assert!(r.agent.flows.calls().is_empty());
     assert!(!r.api.texts().iter().any(|t| t.contains("paused")));
 }
+
+#[tokio::test]
+async fn a_refused_accept_names_the_protected_paths_and_asks_again() {
+    let r = rig().await.paired(json!({})).await;
+    add(&r, run("run_1", RunState::Working, vec![task("M.3", "cfo plot", TaskState::NeedsOwner, 3)]));
+    updated(&r, "run_1");
+    assert!(r.api.until(|s| s.text.contains("needs your decision")).await, "{:?}", r.api.sent());
+    let first = under(&r, "Accept");
+    let why = format!("task M.3: it changed what you protect: {}scripts/gate.sh. Nothing was accepted. Accept again to take it like this", "a/long/path/of/a/fixture, ".repeat(8));
+    *r.agent.flows.refuse.lock().unwrap() = Some(why.clone());
+    r.api.update(press(2, 42, first, &last_data(&r.api, "Accept").unwrap()));
+    assert!(r.api.until(|s| s.edit == Some(first) && s.text.ends_with(&format!("Not done: {why}"))).await, "whole, in the message: {:?}", r.api.sent());
+    // The same question again, with buttons that work.
+    assert!(eventually(|| under(&r, "Accept") != first).await, "{:?}", r.api.sent());
+    *r.agent.flows.refuse.lock().unwrap() = None;
+    r.api.update(press(3, 42, under(&r, "Accept"), &last_data(&r.api, "Accept").unwrap()));
+    assert!(eventually(|| r.agent.flows.calls() == ["decide run_1 M.3 Accept"]).await, "{:?}", r.agent.flows.calls());
+}

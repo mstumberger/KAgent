@@ -84,12 +84,15 @@ pub struct Round {
     /// The test commands of the worker's own tool log in this round (section 27.7).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ran: Vec<super::super::ladder::Ran>,
+    /// The engine accepted the round and it went to review: set in `task::after_checks` only (workflows.md section 31.3).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub accepted: bool,
 }
 
 impl Round {
     /// A round with only its number and the implementer's report.
     pub fn new(round: u32, report: String) -> Self {
-        Self { round, report, verdict: None, findings: Vec::new(), checks: Vec::new(), axes: None, answers_missing: Vec::new(), commit: None, ran: Vec::new() }
+        Self { round, report, verdict: None, findings: Vec::new(), checks: Vec::new(), axes: None, answers_missing: Vec::new(), commit: None, ran: Vec::new(), accepted: false }
     }
 }
 

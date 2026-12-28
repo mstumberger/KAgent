@@ -79,7 +79,7 @@ async fn the_request_that_would_pass_the_tasks_requests_is_not_sent_and_the_task
     assert!(w.engine.continue_parked(&id, None).unwrap_err().to_string().contains("no task is parked"), "the run's Continue skips it too");
     assert!(w.model.of("Review T1: build the thing").is_empty(), "nothing else went on");
     // Stop: the owner drops it, and the report says where it stopped.
-    w.engine.decide(&id, "T1", kagent_core::workflow::Decision::Drop).unwrap();
+    w.engine.decide(&id, "T1", kagent_core::workflow::Decision::Drop).await.unwrap();
     let run = w.until_state(&id, RunState::Failed).await;
     assert!(run.tasks[0].error == "stopped at its budget: 2 of 2 requests" && run.report.contains("stopped at its budget: 2 of 2 requests"), "{}", run.report);
 }

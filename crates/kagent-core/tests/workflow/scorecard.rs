@@ -79,7 +79,7 @@ async fn a_retried_task_a_parked_task_and_a_stopped_run_are_counted_as_they_happ
     w.until_task(&id, "T1", TaskState::Parked).await;
     w.until_task(&id, "T2", TaskState::Done).await;
     assert!(sc.snapshot().0.is_empty(), "a run that has not ended has no rows");
-    w.engine.decide(&id, "T1", Decision::Drop).unwrap();
+    w.engine.decide(&id, "T1", Decision::Drop).await.unwrap();
     w.until_state(&id, RunState::Done).await;
 
     let rows = sc.snapshot().0;

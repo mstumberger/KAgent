@@ -139,8 +139,8 @@ async fn stop_ends_the_task_or_the_run_and_the_report_says_where_it_stopped() {
     // Nothing on the other choices once it is over.
     assert!(w.engine.raise_budget(&id, "T1", Scope::Task, limits(9)).is_err());
     let (w, id) = parked_at_two("").await;
-    assert!(w.engine.decide(&id, "T1", Decision::Accept).unwrap_err().to_string().contains("raise it, pick another model, continue it or drop it"));
-    w.engine.decide(&id, "T1", Decision::Drop).unwrap();
+    assert!(w.engine.decide(&id, "T1", Decision::Accept).await.unwrap_err().to_string().contains("raise it, pick another model, continue it or drop it"));
+    w.engine.decide(&id, "T1", Decision::Drop).await.unwrap();
     let run = w.until_state(&id, RunState::Failed).await;
     assert!(run.report.contains("stopped at its budget: 2 of 2 requests") && run.report.contains("budget: requests 2 of 2"), "{}", run.report);
 }

@@ -369,7 +369,9 @@ export interface RunJoined {
 
 export interface WriteRefusal {
   at: string;
-  how: "tool" | "diff";
+  /** The write-set refused the call or the round; `protect`, `protect_diff`: a protected path did (workflows.md section 31). */
+  how: "tool" | "diff" | "protect" | "protect_diff";
+  round?: number;
   tool: string;
   path: string;
   why: string;

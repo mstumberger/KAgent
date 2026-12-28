@@ -80,7 +80,7 @@ impl BotRuns for FakeAgent {
         Ok(())
     }
 
-    fn decide(&self, id: &str, task: &str, choice: Decision) -> Result<(), String> {
+    async fn decide(&self, id: &str, task: &str, choice: Decision) -> Result<(), String> {
         let needs = self.run(id).and_then(|r| r.tasks.iter().find(|t| t.id == task).map(|t| t.state == TaskState::NeedsOwner));
         if needs != Some(true) {
             return Err(format!("task {task} does not need a decision"));

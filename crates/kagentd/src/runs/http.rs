@@ -112,9 +112,9 @@ struct DecisionBody {
     choice: Decision,
 }
 
-pub fn decision(engine: &Arc<Engine>, id: &str, task: &str, body: &Value) -> Result<Run, HttpError> {
+pub async fn decision(engine: &Arc<Engine>, id: &str, task: &str, body: &Value) -> Result<Run, HttpError> {
     let b: DecisionBody = serde_json::from_value(body.clone()).map_err(|e| shape("expected {choice: more_round | accept | drop}", e))?;
-    Ok(engine.decide(id, task, b.choice)?)
+    Ok(engine.decide(id, task, b.choice).await?)
 }
 
 #[derive(Debug, Deserialize)]
@@ -152,6 +152,8 @@ pub(super) fn run_json(run: &Run) -> Value {
         o.insert("hasClasses".into(), Value::Bool(run.definition.has_classes()));
         // What it ran with, without the recorded prompts (section 28).
         o.insert("pins".into(), super::pins::pins_json(run));
+        // The hashes of the protected paths are the engine's, here and in the tasks (up to 5000 of them): the page has no use for them.
+        o.remove("protectBase");
         // What the workers' commands run in, in the page's words (workflows.md section 29.8).
         if let Some(ws) = &run.worker_sandbox {
             o.insert("workerSandboxWords".into(), Value::String(kagent_core::workflow::sandbox_worker::words(ws)));
@@ -160,6 +162,7 @@ pub(super) fn run_json(run: &Run) -> Value {
     if let Some(tasks) = v.get_mut("tasks").and_then(Value::as_array_mut) {
         for (json, task) in tasks.iter_mut().zip(&run.tasks) {
             if let Some(o) = json.as_object_mut() {
+                o.remove("protectBase");
                 o.insert("assigned".into(), serde_json::to_value(run.definition.assigned_to(task)).unwrap_or(Value::Null));
                 // What the task reached, from the records (workflows.md section 27.7).
                 o.insert("ladder".into(), serde_json::to_value(kagent_core::workflow::ladder::of(run, task)).unwrap_or(Value::Null));
@@ -227,7 +230,7 @@ pub async fn post_plan(State(st): State<Arc<AppState>>, Path(id): Path<String>, 
 }
 
 pub async fn post_decision(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>, Json(body): Json<Value>) -> ApiResult<Response> {
-    let run = decision(&st.runs.engine, &id, &task, &body)?;
+    let run = decision(&st.runs.engine, &id, &task, &body).await?;
     Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
 }
 

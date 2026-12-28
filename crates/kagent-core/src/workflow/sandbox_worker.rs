@@ -83,7 +83,7 @@ impl Engine {
                 engine.note_missing_sandbox(&id, why);
             }
         });
-        WorkerBox { root, project, commands, coder_files, forbidden, state, missing: Some(missing) }
+        WorkerBox { root, project, commands, coder_files, forbidden, state, missing: Some(missing), protected: Some(self.protected_of(&run.id)) }
     }
 
     /// The run's facts of its workers' sandbox, refreshed when a worker starts; a missing sandbox once recorded stays.

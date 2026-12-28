@@ -100,12 +100,13 @@ impl Task {
         }
     }
 
-    /// The stage a failed task goes back to (15.3), read from its rounds.
+    /// The stage a failed task goes back to (15.3), read from its rounds: to the reviewer only with a round the engine accepted. A blocked,
+    /// unanswered or refused round has not passed what a round must pass, so the implementer goes on (section 31.3).
     pub fn retry_stage(&self, implementer: bool) -> TaskState {
         match self.rounds.last() {
-            None if implementer => TaskState::Implementing,
-            None => TaskState::InReview,
-            Some(r) if r.verdict.is_none() => TaskState::InReview,
+            _ if !implementer => TaskState::InReview,
+            None => TaskState::Implementing,
+            Some(r) if r.accepted && r.verdict.is_none() => TaskState::InReview,
             Some(_) => TaskState::Changes,
         }
     }
@@ -303,6 +304,8 @@ mod tests {
         let mut t = Task::new("a", "a");
         assert_eq!((t.retry_stage(true), t.retry_stage(false)), (TaskState::Implementing, TaskState::InReview));
         t.rounds.push(super::super::model::Round::new(1, "r".into()));
+        assert_eq!(t.retry_stage(true), TaskState::Changes, "a round that is not marked as accepted (blocked, unanswered) is never reviewed");
+        t.rounds[0].accepted = true;
         assert_eq!(t.retry_stage(true), TaskState::InReview);
         t.rounds[0].verdict = Some(super::super::model::Verdict::Changes);
         assert_eq!(t.retry_stage(true), TaskState::Changes);

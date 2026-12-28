@@ -15,6 +15,8 @@ export const runsApi = {
   get: (id: string) => api.get<Run>(`/api/runs/${enc(id)}`),
   start: (body: NewRun) => api.post<Run>("/api/runs", body),
   /** Re-run with the same pins (workflows.md section 28): a new run from the recorded versions. */
+  /** Protect more paths of a run that goes on (workflows.md section 31); there is no way back. */
+  protect: (id: string, patterns: string[]) => api.post<Run>(`/api/runs/${enc(id)}/protect`, { patterns }),
   rerun: (id: string) => api.post<Run>(`/api/runs/${enc(id)}/rerun`, {}),
   pins: (id: string) => api.get<PinsFull>(`/api/runs/${enc(id)}/pins`),
   stop: (id: string) => api.post<Run>(`/api/runs/${enc(id)}/stop`, {}),

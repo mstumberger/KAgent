@@ -61,6 +61,8 @@ pub struct CheckJob {
     pub root: PathBuf,
     /// Canonical and validated (grants.rs): read-only at their own paths.
     pub grants: Vec<PathBuf>,
+    /// Real paths inside `root` that are read-only: the protected paths of a worker's run (workflows.md section 31.4).
+    pub read_only: Vec<PathBuf>,
     pub network: bool,
     /// The allowed environment (the caller's list; `DENIED_ENV` is dropped here again).
     pub env: Vec<(String, String)>,
@@ -176,6 +178,9 @@ pub fn bwrap_line(program: &Path, job: &CheckJob) -> Result<Vec<String>, String>
         }
     }
     a.extend(["--bind".into(), s(&job.root), s(&job.root)]);
+    for p in &job.read_only {
+        a.extend(["--ro-bind".into(), s(p), s(p)]);
+    }
     // KAgent's own folder in the task's folder (the worktrees of other runs, when the task works in the project itself) is read-only:
     // nothing in the box can point another worktree at a git folder of its own (workflows.md section 29.4).
     let own = job.root.join(".kagent");
@@ -266,7 +271,7 @@ pub async fn probe(search: Option<OsString>) -> State {
         return State::unavailable("the probe needs a temporary folder and a home folder to compare with");
     }
     let root = std::fs::canonicalize(&dir).unwrap_or(dir.clone());
-    let job = CheckJob { argv: vec!["bash".into(), "-c".into(), probe_script(port, &home)], cwd: root.clone(), root: root.clone(), grants: Vec::new(), network: false, env: vec![("PATH".into(), "/usr/bin:/bin".into())], forbidden: Forbidden::of_this_user(&[]), timeout: Duration::from_secs(10), memory_mb: 256, tasks_max: 64, scratch: root.join(".scratch") };
+    let job = CheckJob { argv: vec!["bash".into(), "-c".into(), probe_script(port, &home)], cwd: root.clone(), root: root.clone(), grants: Vec::new(), read_only: Vec::new(), network: false, env: vec![("PATH".into(), "/usr/bin:/bin".into())], forbidden: Forbidden::of_this_user(&[]), timeout: Duration::from_secs(10), memory_mb: 256, tasks_max: 64, scratch: root.join(".scratch") };
     let out = match bwrap_line(&program, &job) {
         Ok(line) => run_argv(&line, job.timeout, None).await,
         Err(e) => return State::unavailable(e),

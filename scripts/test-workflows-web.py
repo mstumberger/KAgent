@@ -207,6 +207,9 @@ async def settings_checks(env, results, theme):
     switch = "input[aria-label=\"Each task works in its own git worktree\"]"
     results[f"{t}: the implementer step has the switch for a git worktree per task, off by default, with what it needs"] = await page.js(f"document.querySelector('{switch}').checked") is False and "git repository with a commit" in await page.js("document.querySelector('.wf-step[data-role=implementer]').textContent") and "worktrees are not built" not in await page.js("document.body.textContent")
     await page.js(f"document.querySelector('{switch}').click()")
+    protect = "textarea[aria-label=\"Step 2 protected paths\"]"
+    await put(page, protect, "scripts/gate.sh\n\n tests/** \n")
+    results[f"{t}: the implementer step alone has the field for protected paths, and it keeps the lines as they are typed"] = await page.js(f"document.querySelector('{protect}').value") == "scripts/gate.sh\n\n tests/** \n" and await page.js("document.querySelectorAll('.wf-step textarea').length") == 1
     await put(page, "input[aria-label=\"Review rounds\"]", "4")
     await put(page, "input[aria-label=\"Workflow description\"]", "My copy")
     await click(page, "Save")
@@ -214,6 +217,7 @@ async def settings_checks(env, results, theme):
     put_call = next((c for c in reversed(calls()) if c.startswith("PUT /api/workflows/plan-implement-review-copy ")), "")
     sent = json.loads(put_call.split(" ", 2)[2])["definition"] if put_call else {}
     results[f"{t}: Save puts the whole definition (description, steps, rounds, the new planner step)"] = sent.get("description") == "My copy" and [s["role"] for s in sent.get("steps", [])] == ["planner", "implementer", "reviewer", "orchestrator"] and sent["steps"][2]["on_changes"]["max_rounds"] == 4 and sent["steps"][1]["isolation"] == "worktree"
+    results[f"{t}: the protected paths are saved, one per line, without blank lines"] = bool(sent) and sent["steps"][1].get("protect") == ["scripts/gate.sh", "tests/**"]
     results[f"{t}: after Save the detail shows the copy as Yours"] = await page.js("document.querySelector('.sb-detail .ui-badge').textContent") == "Yours"
     # a new workflow
     await click(page, "New workflow")

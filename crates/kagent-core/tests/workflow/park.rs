@@ -252,8 +252,8 @@ async fn dropping_a_parked_task_blocks_its_dependents() {
     w.model.script("Implement T1: Title T1", vec![fail("429 quota")]);
     let id = w.start("par2", "two").await.id;
     w.until_state(&id, RunState::Parked).await;
-    assert!(w.engine.decide(&id, "T1", Decision::Accept).unwrap_err().to_string().contains("parked for a usage limit"), "accept is not for a parked task");
-    w.engine.decide(&id, "T1", Decision::Drop).unwrap();
+    assert!(w.engine.decide(&id, "T1", Decision::Accept).await.unwrap_err().to_string().contains("parked for a usage limit"), "accept is not for a parked task");
+    w.engine.decide(&id, "T1", Decision::Drop).await.unwrap();
     let run = w.until_state(&id, RunState::Failed).await;
     assert_eq!((run.tasks[0].state, run.tasks[1].state, run.tasks[0].park.is_none()), (TaskState::Dropped, TaskState::Blocked, true));
 }

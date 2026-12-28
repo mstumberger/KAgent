@@ -108,7 +108,7 @@ pub trait BotRuns: Send + Sync {
     async fn stop_run(&self, id: &str) -> Result<(), String>;
     fn approve_plan(&self, id: &str) -> Result<(), String>;
     fn reject_plan(&self, id: &str, reason: &str) -> Result<(), String>;
-    fn decide(&self, id: &str, task: &str, choice: Decision) -> Result<(), String>;
+    async fn decide(&self, id: &str, task: &str, choice: Decision) -> Result<(), String>;
     fn answer(&self, id: &str, question: &str, text: &str) -> Result<(), String>;
 }
 
@@ -164,13 +164,13 @@ impl BotRuns for DaemonAgent {
         crate::runs::http::plan(&self.runs.engine, id, &json!({"action": "reject", "reason": reason})).map(|_| ()).map_err(why)
     }
 
-    fn decide(&self, id: &str, task: &str, choice: Decision) -> Result<(), String> {
+    async fn decide(&self, id: &str, task: &str, choice: Decision) -> Result<(), String> {
         let word = match choice {
             Decision::MoreRound => "more_round",
             Decision::Accept => "accept",
             Decision::Drop => "drop",
         };
-        crate::runs::http::decision(&self.runs.engine, id, task, &json!({"choice": word})).map(|_| ()).map_err(why)
+        crate::runs::http::decision(&self.runs.engine, id, task, &json!({"choice": word})).await.map(|_| ()).map_err(why)
     }
 
     fn answer(&self, id: &str, question: &str, text: &str) -> Result<(), String> {

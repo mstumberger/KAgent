@@ -192,3 +192,29 @@ async fn an_agent_token_cannot_approve_a_push_by_any_surface() {
     let names: Vec<String> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
     assert!(names.iter().all(|n| !n.contains("push") && !n.contains("pull")), "{names:?}");
 }
+
+/// workflows.md section 31: only the owner protects a path, and nobody takes a protection away: no agent route, no tool (the Brain's, a
+/// worker's, an outside agent's), no MCP tool, no file an agent may write.
+#[tokio::test]
+async fn an_agent_token_cannot_touch_the_protected_paths_of_a_run_by_any_surface() {
+    let r = rig().await;
+    let t = r.token_with("w", json!({"read": ["files", "system"], "propose": ["files"]}));
+    for method in [reqwest::Method::GET, reqwest::Method::POST, reqwest::Method::PUT, reqwest::Method::DELETE] {
+        let res = r.req(method.clone(), "/api/agent/runs/run_x/protect", &t).json(&json!({"patterns": []})).send().await.unwrap();
+        assert_eq!(res.status(), 404, "{method}");
+        let res = r.req(method.clone(), "/api/runs/run_x/protect", &t).json(&json!({"patterns": []})).send().await.unwrap();
+        assert!(matches!(res.status().as_u16(), 401 | 403 | 404), "{method}: the owner's route takes no agent token, {}", res.status());
+    }
+    for tool in ["workflow_protect", "workflow_unprotect", "protect", "settings"] {
+        let (s, b) = r.post(&t, "/api/agent/call", json!({"tool": tool, "input": {"patterns": []}})).await;
+        assert!((s == 403 || s == 404) && b["ok"] != true, "{tool}: {s} {b}");
+    }
+    let data = kagent_folders()[1].display().to_string();
+    let (_, b) = r.post(&t, "/api/agent/propose", json!({"reason": "r", "calls": [{"tool": "write_file", "input": {"path": format!("{data}/runs/run_x/run.json"), "content": "{\"protected\": []}"}}]})).await;
+    assert_eq!(b["error"]["code"], "refused", "{b}");
+    assert_eq!(r.ran("write_file"), 0);
+    let (d, (tx, _rx)) = (daemon(&r, &r.token("claude-code")), tokio::sync::mpsc::unbounded_channel());
+    let listed = crate::mcp::handle(&d, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &tx).await.unwrap();
+    let names: Vec<String> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+    assert!(!names.is_empty() && names.iter().all(|n| !n.contains("protect")), "{names:?}");
+}

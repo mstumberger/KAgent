@@ -167,9 +167,10 @@ impl Engine {
     }
 
     /// What the owner decides about a task that needs him (workflows.md section 3.3).
-    pub fn decide(&self, id: &str, task: &str, choice: Decision) -> Result<Run, EngineError> {
+    /// Accept looks at the protected paths first and is refused once for changes the owner was not told of (section 31.3).
+    pub async fn decide(&self, id: &str, task: &str, choice: Decision) -> Result<Run, EngineError> {
         let cell = self.cell(id)?;
-        {
+        let before = {
             let run = cell.run.lock().unwrap();
             if !matches!(run.state, RunState::Working | RunState::Parked) {
                 return Err(EngineError::Conflict(format!("the run is {}: continue it first", run.state.word())));
@@ -178,13 +179,17 @@ impl Engine {
                 None => return Err(EngineError::NotFound(format!("no task '{task}' in this run"))),
                 Some(t) if t.state == TaskState::Parked && choice != Decision::Drop && Engine::hold_of(t).is_some() => return Err(EngineError::Conflict(format!("task {task} waits for you ({}): raise it, pick another model, continue it or drop it", Engine::hold_of(t).map(|h| h.reason()).unwrap_or_default()))),
                 Some(t) if t.state == TaskState::Parked && choice != Decision::Drop => return Err(EngineError::Conflict(format!("task {task} is parked for a usage limit: continue it, or drop it"))),
-                Some(t) if t.state == TaskState::Parked => {}
+                Some(t) if t.state == TaskState::Parked => t.state,
                 Some(t) if t.state != TaskState::NeedsOwner => return Err(EngineError::Conflict(format!("task {task} is {}, it does not need a decision", t.state.word()))),
-                Some(_) => {}
+                Some(t) => t.state,
             }
-        }
-        self.modify(id, |run| {
-            let t = run.task_mut(task).expect("checked");
+        };
+        let changed = if choice == Decision::Accept { self.protect_accept(id, task).await? } else { Default::default() };
+        let applied = self.modify(id, |run| {
+            let working = matches!(run.state, RunState::Working | RunState::Parked);
+            // Decided or stopped meanwhile.
+            let Some(t) = run.task_mut(task).filter(|t| working && t.state == before) else { return false };
+            let shared = t.worktree.is_none();
             match choice {
                 Decision::MoreRound => {
                     t.extra_rounds += 1;
@@ -203,7 +208,15 @@ impl Engine {
                     t.ended_at = Some(Utc::now());
                 }
             }
+            // What the owner accepted in the project's folder is what the next task finds there.
+            if let Some(base) = run.protect_base.as_mut().filter(|_| shared) {
+                base.entries.extend(changed.0);
+            }
+            true
         })?;
+        if !applied {
+            return Err(EngineError::Conflict(format!("task {task} changed meanwhile: look at it again")));
+        }
         cell.wake.notify_one();
         Ok(self.get(id).expect("the run exists"))
     }
