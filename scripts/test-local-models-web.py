@@ -172,8 +172,8 @@ async def main():
         await page.until(idle, "no read of the page running")
         failed = [{"id": "bge-m3", "state": "failed", "doneMb": 0, "totalMb": 1200, "error": "pull model manifest: Get registry: connection reset"}]
         local(pulls=failed)
-        # The read the failed event starts (a pull left the list) answers only after Dismiss, as on a loaded machine, and still carries the failed row.
-        hold("/api/local-models/downloads")
+        # The read of the machine the failed event starts (a pull left the list) answers only after Dismiss, as on a loaded machine, and still carries the failed row.
+        hold("/api/local-models")
         await page.js(f"window.__emit({json.dumps({'type': 'localModelsChanged', 'pulls': failed})})")
         await page.until(f"{row('Embedding', 'bge-m3')}.textContent.includes('Download failed')", "the failed row")
         results["failed: the error stays on the row with Dismiss, no Retry, and the store's sentence"] = await page.js(f"{row('Embedding', 'bge-m3')}.textContent.includes('connection reset') && !{btn('Embedding', 'bge-m3', 'Retry')} && !!{btn('Embedding', 'bge-m3', 'Dismiss')} && {STORE('Embedding', 'bge-m3')}")
@@ -253,7 +253,7 @@ async def main():
         # A read of the page that began before a download event answers after it: the event's rows stay (the failed shard keeps its Resume).
         idle_llama = "document.querySelector('.ui-section-actions button[aria-busy]').getAttribute('aria-busy') === 'false'"
         await page.until(idle_llama, "no read of the page running")
-        hold("/api/local-models/downloads")
+        hold("/api/local-models")
         await page.js("[...document.querySelectorAll('.ui-section-actions button')].find(b => b.textContent.trim() === 'Refresh').click()")
         results["llama/stale read: the read that began before the event is still out"] = await held()
         failed_b = [two[0], dict(two[1], state="failed", error="the connection broke off after 12 MB; Resume continues from there")]
