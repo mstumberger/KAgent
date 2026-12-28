@@ -1,13 +1,15 @@
 //! The engine's side of the protected paths of a run (workflows.md section 31, security work): what the guards of the workers read, the
 //! base of a task or of the run, and what changed since. What cannot be read is never accepted.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 use super::engine::{Engine, EngineError};
-use super::model::{Run, TaskState};
+use super::model::{Run, Task, TaskState};
 use super::protect::{self, By, Source};
 use super::protect_gate::Touched;
+use super::protect_tree::changed_in_commits;
 use super::protect_walk::{binds, changed, grow, snapshot, Snapshot};
 use super::worker::Stop;
 
@@ -106,7 +108,7 @@ impl Engine {
         .map_err(|e| not_read(e.to_string()))
     }
 
-    /// What the task changed of the protected paths since its base.
+    /// What the task changed of the protected paths since its base: in its folder and, with a worktree, in its commits.
     pub(super) async fn protect_look(&self, run_id: &str, task_id: &str) -> Result<Touched, String> {
         let _one = self.protect_lock.lock().await;
         let run = self.get(run_id).ok_or("the run is gone")?;
@@ -117,7 +119,30 @@ impl Engine {
         let base = if task.worktree.is_some() { &task.protect_base } else { &run.protect_base };
         let base = base.as_ref().ok_or("nothing was recorded when the task started")?;
         let now = read(Self::task_folder(&run, task), protect::patterns(&run.protected)).await?;
-        Ok(Touched(changed(base, &now).into_iter().map(|p| { let what = now.entries.get(&p).cloned().unwrap_or_else(|| "absent".into()); (p, what) }).collect()))
+        let mut touched = Self::in_commits(&run, task, base).await?;
+        for p in changed(base, &now) {
+            let what = now.entries.get(&p).cloned().unwrap_or_else(|| "absent".into());
+            touched.entry(p).and_modify(|v| *v = format!("{what}+{v}")).or_insert(what);
+        }
+        Ok(Touched(touched))
+    }
+
+    /// The same of the task's commits only: right after KAgent's commit of the round.
+    pub(super) async fn protect_committed(&self, run_id: &str, task_id: &str) -> Result<Touched, String> {
+        let _one = self.protect_lock.lock().await;
+        let run = self.get(run_id).ok_or("the run is gone")?;
+        let task = run.task(task_id).ok_or("the task is gone")?;
+        match &task.protect_base {
+            Some(base) => Self::in_commits(&run, task, base).await.map(Touched),
+            None if run.protected.is_empty() || task.worktree.is_none() => Ok(Touched::default()),
+            None => Err("nothing was recorded when the task started".into()),
+        }
+    }
+
+    async fn in_commits(run: &Run, task: &Task, base: &Snapshot) -> Result<BTreeMap<String, String>, String> {
+        let Some(tree) = task.worktree.clone().filter(|_| !run.protected.is_empty()) else { return Ok(BTreeMap::new()) };
+        let (patterns, base) = (protect::patterns(&run.protected), base.clone());
+        tokio::task::spawn_blocking(move || changed_in_commits(&tree.path, &tree.base_sha, &tree.branch, &patterns, &base)).await.unwrap_or_else(|e| Err(e.to_string()))
     }
 
     /// The protected paths in `root` that a sandboxed check gets read-only (section 31.4).

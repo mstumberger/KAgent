@@ -3,9 +3,10 @@
 
 use std::collections::BTreeMap;
 
+use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use super::engine::Engine;
+use super::engine::{Engine, EngineError};
 use super::model::{Finding, Round, Run, Task, TaskState, Verdict};
 use super::protect;
 use super::protect_run::not_read;
@@ -13,6 +14,8 @@ use super::worker::Stop;
 
 /// Findings and records of one round at most; the rest is counted.
 const MAX_NAMED: usize = 50;
+/// Paths in one sentence at most.
+const MAX_SAID: usize = 10;
 
 /// The protected paths that differ from the base, each with what is there now.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -21,6 +24,24 @@ pub(super) struct Touched(pub BTreeMap<String, String>);
 impl Touched {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// What an Accept that was refused for these changes is known by: another change makes another one.
+    fn mark(&self) -> String {
+        format!("{:x}", Sha256::digest(serde_json::to_string(&self.0).unwrap_or_default()))
+    }
+
+    /// The first paths and how many more, for a sentence.
+    fn listed(&self) -> String {
+        let names = self.names();
+        let more = names.len().saturating_sub(MAX_SAID);
+        let first = names.into_iter().take(MAX_SAID).collect::<Vec<_>>().join(", ");
+        if more > 0 { format!("{first} and {more} more (all are on the run's page)") } else { first }
+    }
+
+    /// The end of a notice about a round that goes to the owner for another reason.
+    pub fn also(&self) -> String {
+        if self.is_empty() { String::new() } else { format!("; it also changed what you protect: {}", self.listed()) }
     }
 
     /// The paths as a line of data shows them.
@@ -46,6 +67,43 @@ impl Engine {
         Ok(true)
     }
 
+    /// The findings of a round that is not accepted for another reason and changed protected paths as well (recorded too), and whether that
+    /// is the task's second such round.
+    pub(super) fn protect_beside(&self, run: &Run, task: &Task, touched: &Touched) -> (Vec<Finding>, bool) {
+        let again = !touched.is_empty() && self.changed_before(run, task);
+        (self.protect_findings(run, task, &touched.names(), ""), again)
+    }
+
+    fn changed_before(&self, run: &Run, task: &Task) -> bool {
+        self.get(&run.id).and_then(|r| r.task(&task.id).map(|t| t.write_refusals.iter().any(|w| w.how == "protect_diff"))).unwrap_or(false)
+    }
+
+    /// The owner's Accept looks again, whatever brought the task to them. Changes that were not named to the owner refuse it with their
+    /// names; the next Accept takes exactly those. What is accepted is returned.
+    pub(super) async fn protect_accept(&self, id: &str, task_id: &str) -> Result<Touched, EngineError> {
+        let (touched, mark, why) = match self.protect_look(id, task_id).await {
+            Ok(t) if t.is_empty() => return Ok(t),
+            Ok(t) => {
+                let why = format!("it changed what you protect: {}", t.listed());
+                (t.clone(), t.mark(), why)
+            }
+            Err(e) => (Touched::default(), format!("unread: {e}"), format!("its protected paths could not be checked: {}", super::attempts::clean(&e))),
+        };
+        let run = self.get(id).ok_or_else(|| EngineError::NotFound(format!("no run '{id}'")))?;
+        let task = run.task(task_id).ok_or_else(|| EngineError::NotFound(format!("no task '{task_id}' in this run")))?;
+        if task.protect_named.as_ref() == Some(&mark) {
+            return Ok(touched);
+        }
+        self.protect_findings(&run, task, &touched.names(), " (found at the owner's Accept)");
+        self.modify(id, |r| {
+            if let Some(t) = r.task_mut(task_id) {
+                t.protect_named = Some(mark);
+            }
+        })?;
+        self.needs_owner(id, &format!("task {task_id} is not accepted yet, {why}. Accept again to take it like this, or ask for one more round"));
+        Err(EngineError::Conflict(format!("task {task_id}: {why}. Nothing was accepted. Accept again to take it like this, or ask for one more round")))
+    }
+
     /// Record each path, and make its finding. `found`: where it was found when that was not the folder after the worker's turn.
     fn protect_findings(&self, run: &Run, task: &Task, names: &[String], found: &str) -> Vec<Finding> {
         let more = names.len().saturating_sub(MAX_NAMED);
@@ -63,7 +121,7 @@ impl Engine {
     /// decides.
     pub(super) fn refuse_protected(&self, run: &Run, task: &Task, record: Round, touched: &Touched, found: &str, cancel: &CancellationToken) -> Result<(), Stop> {
         // Read before this round's own records are added.
-        let again = self.get(&run.id).and_then(|r| r.task(&task.id).cloned()).ok_or(Stop::Interrupted)?.write_refusals.iter().any(|w| w.how == "protect_diff");
+        let again = self.changed_before(run, task);
         let names = touched.names();
         let mut findings = self.protect_findings(run, task, &names, found);
         super::findings::assign_ids(task, &mut findings);

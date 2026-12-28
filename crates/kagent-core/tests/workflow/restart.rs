@@ -122,7 +122,7 @@ async fn a_task_that_needs_the_owner_and_the_final_states_survive() {
     assert_eq!((run.state, run.tasks[0].state), (RunState::Paused, TaskState::NeedsOwner), "the decision is still the owner's");
     w.engine.stop_run(&id).await.unwrap();
     second.continue_run(&id).await.unwrap();
-    second.decide(&id, "T1", Decision::Accept).unwrap();
+    second.decide(&id, "T1", Decision::Accept).await.unwrap();
     until(10, "done", || second.get(&id).is_some_and(|r| r.state == RunState::Done)).await;
     // Final states stay as they were.
     let third = restarted(&w);

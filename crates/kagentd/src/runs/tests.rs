@@ -150,8 +150,8 @@ async fn the_routes_check_their_bodies_and_answer_with_a_status_that_says_why() 
     assert_eq!(refused(http::plan(&engine, "run_nope", &json!({"action": "approve"}))).0, StatusCode::NOT_FOUND);
     assert_eq!(refused(http::plan(&engine, &run.id, &json!({"action": "maybe"}))).0, StatusCode::BAD_REQUEST);
     assert_eq!(refused(http::plan(&engine, &run.id, &json!({"action": "approve", "tasks": [{"id": "a", "approved": true}]}))).0, StatusCode::BAD_REQUEST);
-    assert_eq!(refused(http::decision(&engine, &run.id, "T1", &json!({"choice": "accept"}))).0, StatusCode::CONFLICT, "a run that ended takes no decision");
-    assert_eq!(refused(http::decision(&engine, &run.id, "T1", &json!({"choice": "shrug"}))).0, StatusCode::BAD_REQUEST);
+    assert_eq!(refused(http::decision(&engine, &run.id, "T1", &json!({"choice": "accept"})).await).0, StatusCode::CONFLICT, "a run that ended takes no decision");
+    assert_eq!(refused(http::decision(&engine, &run.id, "T1", &json!({"choice": "shrug"})).await).0, StatusCode::BAD_REQUEST);
     assert_eq!(refused(http::answer(&engine, &run.id, "q_none", &json!({"text": "x"}))).0, StatusCode::NOT_FOUND);
     assert_eq!(refused(http::answer(&engine, &run.id, "q_none", &json!({}))).0, StatusCode::BAD_REQUEST);
     assert_eq!(refused(engine.stop_run(&run.id).await.map_err(HttpError::from)).0, StatusCode::CONFLICT, "it ended already");

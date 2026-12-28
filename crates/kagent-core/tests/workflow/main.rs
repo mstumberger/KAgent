@@ -153,7 +153,7 @@ async fn after_three_rounds_the_owner_can_ask_for_one_more() {
     assert!(w.notices().iter().any(|n| n.contains("task T1 still has problems after 3 rounds")), "{:?}", w.notices());
     assert_eq!(w.run(&id).state, RunState::Working, "the run waits");
     assert_eq!(w.model.of("Implement T1: Title T1").len(), 3);
-    w.engine.decide(&id, "T1", Decision::MoreRound).unwrap();
+    w.engine.decide(&id, "T1", Decision::MoreRound).await.unwrap();
     let run = w.until_state(&id, RunState::Done).await;
     assert_eq!((run.tasks[0].state, run.tasks[0].rounds.len(), run.tasks[0].extra_rounds, run.tasks[0].accepted), (TaskState::Done, 4, 1, false));
 }
@@ -162,7 +162,7 @@ async fn after_three_rounds_the_owner_can_ask_for_one_more() {
 async fn after_three_rounds_the_owner_can_accept_as_it_is() {
     let w = wf().await;
     let id = three_rounds(&w, &[("T1", &[], &[])]).await;
-    w.engine.decide(&id, "T1", Decision::Accept).unwrap();
+    w.engine.decide(&id, "T1", Decision::Accept).await.unwrap();
     let run = w.until_state(&id, RunState::Done).await;
     assert!(run.tasks[0].accepted && run.tasks[0].state == TaskState::Done);
     assert!(run.report.contains("accepted by the owner"));
@@ -173,14 +173,14 @@ async fn after_three_rounds_the_owner_can_accept_as_it_is() {
 async fn after_three_rounds_a_dropped_task_blocks_its_dependents() {
     let w = wf().await;
     let id = three_rounds(&w, &[("T1", &[], &[]), ("T2", &["T1"], &[])]).await;
-    w.engine.decide(&id, "T1", Decision::Drop).unwrap();
+    w.engine.decide(&id, "T1", Decision::Drop).await.unwrap();
     let run = w.until_state(&id, RunState::Failed).await;
     assert_eq!((run.tasks[0].state, run.tasks[1].state), (TaskState::Dropped, TaskState::Blocked));
     assert!(run.tasks[1].error.contains("task T1 did not get done"));
     assert_eq!(run.reason, "0 task(s) failed, 1 blocked");
     assert!(w.model.of("Implement T2: Title T2").is_empty(), "a blocked task never starts");
     // A decision needs a task that needs one.
-    assert!(w.engine.decide(&id, "T1", Decision::Accept).is_err());
+    assert!(w.engine.decide(&id, "T1", Decision::Accept).await.is_err());
 }
 
 #[tokio::test]

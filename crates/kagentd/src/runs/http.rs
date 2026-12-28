@@ -112,9 +112,9 @@ struct DecisionBody {
     choice: Decision,
 }
 
-pub fn decision(engine: &Arc<Engine>, id: &str, task: &str, body: &Value) -> Result<Run, HttpError> {
+pub async fn decision(engine: &Arc<Engine>, id: &str, task: &str, body: &Value) -> Result<Run, HttpError> {
     let b: DecisionBody = serde_json::from_value(body.clone()).map_err(|e| shape("expected {choice: more_round | accept | drop}", e))?;
-    Ok(engine.decide(id, task, b.choice)?)
+    Ok(engine.decide(id, task, b.choice).await?)
 }
 
 #[derive(Debug, Deserialize)]
@@ -230,7 +230,7 @@ pub async fn post_plan(State(st): State<Arc<AppState>>, Path(id): Path<String>, 
 }
 
 pub async fn post_decision(State(st): State<Arc<AppState>>, Path((id, task)): Path<(String, String)>, Json(body): Json<Value>) -> ApiResult<Response> {
-    let run = decision(&st.runs.engine, &id, &task, &body)?;
+    let run = decision(&st.runs.engine, &id, &task, &body).await?;
     Ok(redacted(&st, StatusCode::OK, run_view(&st, &run)))
 }
 

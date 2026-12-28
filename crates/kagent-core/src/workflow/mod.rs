@@ -40,6 +40,7 @@ pub mod prompts;
 pub mod protect;
 mod protect_gate;
 mod protect_run;
+mod protect_tree;
 pub mod protect_walk;
 pub mod push;
 pub mod push_config;

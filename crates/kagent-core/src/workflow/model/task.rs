@@ -280,6 +280,9 @@ pub struct Task {
     /// undone is accepted. A task in the project's folder has none: its base is the run's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protect_base: Option<super::super::protect_walk::Snapshot>,
+    /// The changes of protected paths the owner's Accept was refused for and that were named: Accept again takes exactly these (31.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protect_named: Option<String>,
     /// The member a task of a team belongs to and its team history (workflows.md section 26.2); none without a team.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub team: Option<super::super::team::TaskTeam>,
@@ -327,6 +330,7 @@ impl Task {
             write_refusals: Vec::new(),
             baseline: None,
             protect_base: None,
+            protect_named: None,
             team: None,
         }
     }

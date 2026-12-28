@@ -195,7 +195,7 @@ async fn a_second_violation(leave: bool) {
     let path = if leave { "scripts/gate.sh" } else { "keep" };
     until(5, "the notice", || w.notices().iter().any(|n| n.contains(&format!("task T1: its worker changed the protected path {path} twice")))).await;
     // One more round of the owner's does not accept it either while it stands.
-    w.engine.decide(&id, "T1", Decision::MoreRound).unwrap();
+    w.engine.decide(&id, "T1", Decision::MoreRound).await.unwrap();
     until(10, "round 3 is refused", || w.task(&id, "T1").rounds.len() == 3).await;
     let t = w.until_task(&id, "T1", TaskState::NeedsOwner).await;
     assert!(t.rounds.len() == 3 && t.rounds[2].findings.iter().any(|f| f.file == path), "{:?}", t.rounds);

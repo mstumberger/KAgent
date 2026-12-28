@@ -22,7 +22,7 @@ pub const MERGE_TREE_FLAGS: [&str; 4] = ["--write-tree", "--name-only", "-z", "-
 /// Flags that are refused in any call, whatever the subcommand: they discard or overwrite.
 const FORBIDDEN: [&str; 6] = ["--force", "-f", "--hard", "-D", "--delete", "--no-preserve-root"];
 pub const TIMEOUT: Duration = Duration::from_secs(120);
-const MAX_OUTPUT: usize = 4_000_000;
+pub const MAX_OUTPUT: usize = 4_000_000;
 
 pub struct Git {
     dir: PathBuf,
@@ -191,6 +191,10 @@ impl Git {
         if sub == "merge-tree" {
             pre.extend(["-c", "merge.renormalize=false"]);
         }
+        // The comparison of two commits is of what they hold, not of what a `git replace` of the worker says they hold.
+        if args.contains(&"--raw") {
+            pre.push("--no-replace-objects");
+        }
         let mut cmd = crate::gitsafe::command_with(self.program(), &self.dir, &pre, sub, args)?;
         cmd.env("LC_ALL", "C").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         #[cfg(test)]
@@ -227,6 +231,20 @@ impl Git {
         });
         let status = status.ok_or_else(|| format!("git {sub} did not end in {} s and was stopped", self.timeout.as_secs()))?;
         Ok(Out { success: status.success(), code: status.code(), stdout: String::from_utf8_lossy(&out).to_string(), stderr: String::from_utf8_lossy(&err).trim().to_string() })
+    }
+
+    /// The SHA-256 of a blob's content, as it is in the repository (no filter runs), named by its full id.
+    pub fn blob_sha256(&self, id: &str) -> Result<String, String> {
+        if !is_commit_id(id) {
+            return Err("a blob is read by its full id only".into());
+        }
+        let mut cmd = crate::gitsafe::command_with(self.program(), &self.dir, &["--no-replace-objects"], "cat-file", &["blob", id])?;
+        let mut child = cmd.env("LC_ALL", "C").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| format!("git could not run: {e}"))?;
+        let mut hasher = <sha2::Sha256 as sha2::Digest>::new();
+        let read = std::io::copy(&mut child.stdout.take().expect("piped"), &mut hasher);
+        let status = child.wait().map_err(|e| format!("git could not run: {e}"))?;
+        read.map_err(|e| format!("git cat-file could not be read: {e}"))?;
+        if status.success() { Ok(format!("{:x}", sha2::Digest::finalize(hasher))) } else { Err(format!("git has no blob {id}")) }
     }
 
     /// The trimmed output of a call that must succeed.

@@ -254,9 +254,19 @@ impl Bot {
                 String::new()
             }
             RunAction::Decide { run, task, choice } => {
-                let result = self.agent.decide(&run, &task, choice);
+                let result = self.agent.decide(&run, &task, choice).await;
                 if result.is_ok() {
                     self.resolve_open(chat, &run, &format!("d:{task}:"), &format!("Decided from Telegram: {choice:?}.")).await;
+                }
+                // The answer of a button is short and the button is used up: a refusal (one names the protected paths a task changed, workflows.md
+                // section 31.3) is written whole into the message, and the question is asked again with buttons that work.
+                if let Err(why) = &result {
+                    if let Some((key, message, text)) = self.open_of(&run, &format!("d:{task}:")) {
+                        self.close_open(chat, &run, &key, message, &text, &format!("Not done: {why}")).await;
+                        if let Some(entry) = self.inner.lock().unwrap().runs.get_mut(&run) {
+                            entry.told.remove(&key);
+                        }
+                    }
                 }
                 self.change(&run, "Decided", result).await
             }

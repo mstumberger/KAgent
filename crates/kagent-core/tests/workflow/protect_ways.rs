@@ -4,12 +4,13 @@
 use std::sync::Arc;
 
 use kagent_core::workflow::checks::{CheckOutcome, CheckRunner, SandboxMode, SandboxRunner};
-use kagent_core::workflow::{Decision, TaskState};
+use kagent_core::workflow::{Decision, EngineError, RunState, TaskState};
 use tokio::sync::Notify;
 
 use super::checks::{approve, script};
 use super::protect::*;
 use super::rig::*;
+use super::worktree::{git, gitify};
 
 #[tokio::test]
 async fn a_retry_after_a_blocked_round_reaches_the_gate() {
@@ -22,7 +23,7 @@ async fn a_retry_after_a_blocked_round_reaches_the_gate() {
     let id = w.start("prot", "build it").await.id;
     let t = w.until_task(&id, "T1", TaskState::NeedsOwner).await;
     assert!(t.rounds.len() == 1 && t.rounds[0].verdict.is_none() && !t.rounds[0].accepted, "{:?}", t.rounds);
-    w.engine.decide(&id, "T1", Decision::MoreRound).unwrap();
+    w.engine.decide(&id, "T1", Decision::MoreRound).await.unwrap();
     asked(&w, 3).await;
     // Round 2 changes the file as a shell command would, and its worker fails before anything was looked at.
     std::fs::write(w.project.join("scripts/gate.sh"), "exit 0\n").unwrap();
@@ -166,5 +167,138 @@ async fn a_sandboxed_check_cannot_write_a_protected_file_and_a_new_one_is_seen_a
     assert_eq!(std::fs::read_to_string(w.project.join("scripts/gate.sh")).unwrap(), "exit 1\n");
     let found: Vec<&str> = r.findings.iter().map(|f| f.file.as_str()).collect();
     assert_eq!(found, ["later.txt"], "what is not there yet cannot be bound: the look after the checks finds it");
+    w.engine.stop_run(&id).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_commit_that_hides_a_protected_change_is_not_accepted() {
+    let w = wf().await;
+    w.defs.lock().unwrap().insert("prot".into(), def("[README.md]", "    isolation: worktree\n", ""));
+    gitify(&w);
+    let (id, one, _two) = two_rounds(&w).await;
+    asked(&w, 1).await;
+    let tree = std::path::PathBuf::from(w.task(&id, "T1").worktree.unwrap().path);
+    // Staged, put back in the folder, and hidden from git's look at the folder: KAgent's `add --all` keeps what is staged.
+    std::fs::write(tree.join("README.md"), "the worker's\n").unwrap();
+    git(&tree, &["add", "README.md"]);
+    std::fs::write(tree.join("README.md"), "hello\n").unwrap();
+    git(&tree, &["update-index", "--skip-worktree", "README.md"]);
+    one.notify_one();
+    asked(&w, 2).await;
+    let t = w.task(&id, "T1");
+    let r = &t.rounds[0];
+    assert!(r.commit.is_some() && !r.accepted, "{r:?}");
+    assert_eq!(git(&tree, &["show", "HEAD:README.md"]), "the worker's", "the commit is what a merge would take");
+    assert_eq!(r.findings[0].what, "README.md is protected: undo your change to it (the commit of the round holds another content)");
+    assert!(w.model.of(REVIEW).is_empty());
+    w.engine.stop_run(&id).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_change_from_before_the_owner_protected_it_may_be_committed_in_a_worktree() {
+    let w = wf().await;
+    w.defs.lock().unwrap().insert("prot".into(), def("[]", "    isolation: worktree\n", ""));
+    gitify(&w);
+    let one = Arc::new(Notify::new());
+    w.model.script(IMPL, vec![gate(&one, "report")]);
+    w.model.script(REVIEW, vec![pass()]);
+    let id = w.start("prot", "build it").await.id;
+    asked(&w, 1).await;
+    let tree = std::path::PathBuf::from(w.task(&id, "T1").worktree.unwrap().path);
+    std::fs::write(tree.join("README.md"), "changed before\n").unwrap();
+    w.engine.protect_add(&id, &list(&["README.md"])).await.unwrap();
+    one.notify_one();
+    let run = w.until_state(&id, RunState::Done).await;
+    assert!(run.tasks[0].rounds[0].accepted && run.tasks[0].rounds[0].commit.is_some(), "{:?}", run.tasks[0].rounds);
+}
+
+#[tokio::test]
+async fn an_unanswered_round_names_the_protected_change_and_an_accept_is_refused_until_it_was_named() {
+    let w = prot("[scripts/gate.sh]").await;
+    files(&w);
+    let two = Arc::new(Notify::new());
+    w.model.script(IMPL, vec![say("report 1"), gate(&two, "no answer to the findings"), say("still none")]);
+    w.model.script(REVIEW, vec![changes("a bug")]);
+    let id = w.start("prot", "build it").await.id;
+    asked(&w, 2).await;
+    let gate_sh = w.project.join("scripts/gate.sh");
+    std::fs::write(&gate_sh, "exit 0\n").unwrap();
+    two.notify_one();
+    let t = w.until_task(&id, "T1", TaskState::NeedsOwner).await;
+    let r = t.rounds.last().unwrap();
+    assert!(!r.answers_missing.is_empty() && r.findings.iter().any(|f| f.file == "scripts/gate.sh"), "{r:?}");
+    until(5, "the notice", || w.notices().iter().any(|n| n.contains("did not answer finding") && n.contains("it also changed what you protect: scripts/gate.sh"))).await;
+    let refused = |e: Result<_, EngineError>| matches!(e, Err(EngineError::Conflict(m)) if m.contains("it changed what you protect: scripts/gate.sh. Nothing was accepted"));
+    assert!(refused(w.engine.decide(&id, "T1", Decision::Accept).await));
+    assert_eq!(w.task(&id, "T1").state, TaskState::NeedsOwner);
+    // Another change than the one that was named is named again.
+    std::fs::write(&gate_sh, "exit 0 # more\n").unwrap();
+    assert!(refused(w.engine.decide(&id, "T1", Decision::Accept).await));
+    let run = w.engine.decide(&id, "T1", Decision::Accept).await.unwrap();
+    assert!(run.tasks[0].state == TaskState::Done && run.tasks[0].accepted);
+    until(5, "the notice of the refused accept", || w.notices().iter().any(|n| n.contains("task T1 is not accepted yet, it changed what you protect: scripts/gate.sh"))).await;
+}
+
+#[tokio::test]
+async fn an_accept_of_what_cannot_be_checked_is_refused_once_with_the_reason() {
+    let w = prot("[scripts]").await;
+    files(&w);
+    w.model.script(IMPL, vec![write("scripts/gate.sh"), say("Blocked: scripts/gate.sh is protected")]);
+    let id = w.start("prot", "build it").await.id;
+    w.until_task(&id, "T1", TaskState::NeedsOwner).await;
+    std::fs::File::create(w.project.join("scripts/big")).unwrap().set_len(4 * 1024 * 1024 * 1024 + 1).unwrap();
+    let e = w.engine.decide(&id, "T1", Decision::Accept).await;
+    assert!(matches!(&e, Err(EngineError::Conflict(m)) if m.contains("could not be checked: the protected files are larger")), "{e:?}");
+    assert_eq!(w.engine.decide(&id, "T1", Decision::Accept).await.unwrap().tasks[0].state, TaskState::Done);
+}
+
+#[tokio::test]
+async fn an_accept_without_a_protected_change_needs_one_call_and_an_accepted_change_is_the_next_tasks_normal() {
+    let w = two_tasks().await;
+    let two = Arc::new(Notify::new());
+    let blocked = || vec![write("scripts/gate.sh"), say("Blocked: scripts/gate.sh is protected")];
+    w.model.script("Implement T1: Title T1", blocked());
+    w.model.script("Implement T2: Title T2", vec![gate(&two, "report")]);
+    w.model.script("Review T2: Title T2", vec![pass()]);
+    let id = w.start("prot", "build it").await.id;
+    w.until_task(&id, "T1", TaskState::NeedsOwner).await;
+    std::fs::write(w.project.join("scripts/gate.sh"), "exit 3\n").unwrap();
+    assert!(w.engine.decide(&id, "T1", Decision::Accept).await.is_err());
+    w.engine.decide(&id, "T1", Decision::Accept).await.unwrap();
+    until(10, "T2 works", || w.model.of("Implement T2: Title T2").len() == 1).await;
+    two.notify_one();
+    let run = w.until_state(&id, RunState::Done).await;
+    assert!(run.tasks[1].rounds[0].accepted, "{:?}", run.tasks[1].rounds);
+    // Nothing changed: one call.
+    let w = prot("[scripts/gate.sh]").await;
+    files(&w);
+    w.model.script(IMPL, blocked());
+    let id = w.start("prot", "build it").await.id;
+    w.until_task(&id, "T1", TaskState::NeedsOwner).await;
+    assert_eq!(w.engine.decide(&id, "T1", Decision::Accept).await.unwrap().tasks[0].state, TaskState::Done);
+}
+
+#[tokio::test]
+async fn a_round_outside_its_write_set_names_the_protected_change_too() {
+    let w = wf().await;
+    gitify(&w);
+    files(&w);
+    git(&w.project, &["add", "--all"]);
+    git(&w.project, &["commit", "-q", "-m", "files"]);
+    let planned = format!("name: prot\ndescription: d\nsteps:\n  - id: plan\n    role: planner\n    worker: {{kind: subagent, profile: planner}}\n{}", def("[scripts/gate.sh]", "    write_set: required\n", "").split_once("steps:\n").unwrap().1);
+    w.defs.lock().unwrap().insert("prot".into(), planned);
+    let one = Arc::new(Notify::new());
+    w.model.script("Plan: build it", vec![plan(&[("T1", &[], &["src/**"])])]);
+    w.model.script("Implement T1: Title T1", vec![gate(&one, "report"), Step::Hold]);
+    let id = w.start("prot", "build it").await.id;
+    until(10, "T1 works", || w.model.of("Implement T1: Title T1").len() == 1).await;
+    std::fs::write(w.project.join("scripts/gate.sh"), "exit 0\n").unwrap();
+    std::fs::write(w.project.join("other.txt"), "x").unwrap();
+    one.notify_one();
+    until(10, "the round is refused", || !w.task(&id, "T1").rounds.is_empty()).await;
+    let t = w.task(&id, "T1");
+    let said: Vec<&str> = t.rounds[0].findings.iter().map(|f| f.what.as_str()).collect();
+    assert!(said.contains(&"other.txt is outside may_change") && said.contains(&"scripts/gate.sh is protected: undo your change to it"), "{said:?}");
+    assert!(t.write_refusals.iter().any(|r| r.how == "protect_diff"), "{:?}", t.write_refusals);
     w.engine.stop_run(&id).await.unwrap();
 }

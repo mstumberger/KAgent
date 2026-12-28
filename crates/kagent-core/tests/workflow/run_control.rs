@@ -147,7 +147,7 @@ async fn pause_and_continue_start_the_interrupted_stage_again_with_a_new_worker(
     let run = w.engine.pause_run(&id).await.unwrap();
     assert_eq!((run.state, run.tasks[0].state), (RunState::Paused, TaskState::Implementing), "the task keeps its state");
     until(10, "the worker is cancelled", || w.running_workers(&id) == 0).await;
-    assert!(w.engine.decide(&id, "T1", Decision::Accept).is_err(), "a paused run takes no decision");
+    assert!(w.engine.decide(&id, "T1", Decision::Accept).await.is_err(), "a paused run takes no decision");
     w.engine.continue_run(&id).await.unwrap();
     let run = w.until_state(&id, RunState::Done).await;
     assert_eq!(run.tasks[0].rounds.len(), 1);
