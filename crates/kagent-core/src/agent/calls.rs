@@ -3,20 +3,20 @@
 //! MCP callers.
 
 mod execute;
+mod spoken;
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use super::rule_doors::DoorGate;
 use super::{Agent, GroupGate};
 use crate::permission::{AllowRule, ApprovalDecision, ApprovalKind, ApprovalRequest, Decision, Origin, PermissionMode};
 use crate::protocol::{AgentEvent, Message, ToolCall, ToolCallStatus};
 use crate::scheduler::parallel_groups;
 use crate::tool::{CallAssessment, PrivilegeMethod};
-use crate::util::{normalize_input, truncate_str};
+use crate::util::truncate_str;
 
 /// How a call got past `authorize`.
 pub(super) enum Passed {
@@ -113,43 +113,8 @@ impl Agent {
         results.into_iter().map(|m| m.expect("every call has a result")).collect()
     }
 
-    /// Let the tool look up what its question will say (`Tool::prime`), before `voice_gate`.
-    pub async fn prime_call(&self, call: &ToolCall) {
-        self.prime_call_as("", call, PrivilegeMethod::Sudo).await
-    }
-
-    /// `prime_call` with the context of the call (a lookup through the root helper uses `privilege`).
-    pub async fn prime_call_as(&self, session_id: &str, call: &ToolCall, privilege: PrivilegeMethod) {
-        let Some(tool) = self.tools.get(&call.name) else { return };
-        // Not behind a project's door before the owner's click (routes.md section 12.12).
-        if !session_id.is_empty() && !matches!(self.door_gate(session_id, call, true).await, DoorGate::Pass) {
-            return;
-        }
-        let input = normalize_input(&tool.contract().input_schema, call.input.clone());
-        let ctx = self.lookup_ctx(session_id, &call.id, privilege, Duration::from_secs(20));
-        let _ = tokio::time::timeout(Duration::from_secs(20), tool.prime_with(&input, &ctx)).await;
-    }
-
     /// Execute one call through validation, permission and the tool itself. Always
     /// returns a tool-result message. Also used by the live voice bridge.
-    /// How a call that comes from voice is judged, without running anything: its
-    /// assessment, and whether it must be confirmed first. That is when the permission
-    /// engine would ask (a card), and also when the tool is `always_ask`: `full` lets
-    /// those through in chat, but a voice model must never type into a terminal or
-    /// change a setting on its own word (voice.md section 12). Hooks are not
-    /// consulted: a hook that asks still raises its card when the call runs.
-    pub fn voice_gate(&self, session_id: &str, call: &ToolCall) -> Option<(CallAssessment, bool)> {
-        let tool = self.tools.get(&call.name)?;
-        let input = normalize_input(&tool.contract().input_schema, call.input.clone());
-        let assessment = self.named(session_id, tool.assess_for(&input, &self.site(session_id, &call.id, Origin::Voice)));
-        // Every entry of the allow list applies from voice (allow-list.md section 9): a matched call is not asked out loud.
-        let listed = self.listed_sync(session_id, call, &assessment, Origin::Voice);
-        let engine_asks = matches!(self.permissions.evaluate_listed(session_id, &call.name, &assessment, Origin::Voice, listed.as_ref().map(|l| l.entry.as_str())), Decision::Ask { .. });
-        // What is refused in every mode is not asked out loud first: the call goes on and gets its refusal.
-        let ask = assessment.refuse.is_none() && (engine_asks || (assessment.always_ask && !assessment.read_only));
-        Some((assessment, ask))
-    }
-
     pub async fn execute_call(&self, session_id: &str, turn_id: &str, call: &ToolCall, cancel: &CancellationToken, privilege: PrivilegeMethod) -> (Message, ToolCallStatus) {
         // The live model's calls carry the turn id "live".
         let origin = if turn_id == "live" { Origin::Voice } else { Origin::Chat };

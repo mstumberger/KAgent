@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::asked::{Asked, Lost, Question};
 use super::speak::Chunker;
+pub(super) use super::spoken::{heard_end, Spoken};
 use super::timing::Timing;
 use crate::live::{brain, confirm};
 use crate::speech::SpeechError;
@@ -198,25 +199,6 @@ impl Ctl {
     fn epoch(&self) -> u64 {
         self.epoch.load(Ordering::SeqCst)
     }
-}
-
-/// The first end of playback the page reported for piece `s`: one that came with its last audio message or later. A report earlier than
-/// the piece's start is an older piece's (or a wrong clock) and is ignored.
-pub(super) fn heard_end(ends: &[(u64, Instant)], s: &Spoken) -> Option<Instant> {
-    ends.iter().filter(|(n, at)| *n >= s.last_chunk && *at >= s.from).map(|(_, at)| *at).min()
-}
-
-/// A piece KAgent said, and when its audio played.
-#[derive(Debug, Clone)]
-pub struct Spoken {
-    pub text: String,
-    pub from: Instant,
-    /// The daemon's reckoning of the end of its playback.
-    pub until: Instant,
-    /// The number of its last audio message.
-    pub last_chunk: u64,
-    /// When the page reported its playback over (with this piece played), if it did.
-    pub heard_end: Option<Instant>,
 }
 
 /// Make the audio of each piece, in order, and send it to the page.

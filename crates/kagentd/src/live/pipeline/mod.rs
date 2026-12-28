@@ -7,6 +7,7 @@ mod asked;
 mod gate;
 mod pause;
 mod speak;
+mod spoken;
 mod timing;
 mod vad;
 mod voice;
