@@ -9,7 +9,7 @@ use super::agent::Agents;
 use super::stores::Stores;
 use super::tools::Tools;
 use crate::{bots, calendar, disk_cleanup_api, local_models, markets, notify, ocr, paths, readiness, screen, screen_watch, secrets};
-use crate::{sentinel, tracker, training, watch};
+use crate::{sentinel, tracker, training, triggers, watch};
 
 /// What the services phase made; held by `run()` to its end.
 pub(super) struct Started {
@@ -26,6 +26,7 @@ pub(super) struct Started {
     pub(super) tracker: Arc<tracker::Tracker>,
     pub(super) markets: Arc<markets::Markets>,
     pub(super) readiness: Arc<readiness::Readiness>,
+    pub(super) triggers: Arc<triggers::fire::Triggers>,
 }
 
 pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, agents: &Agents) -> anyhow::Result<Started> {
@@ -159,5 +160,13 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     let readiness = readiness::start_daemon(&paths.data, settings_arc.clone(), events.clone(), audit.clone(), services.clone());
     // `workflow_status` with `pull_requests` reads the stored lines (read only, no call to GitHub).
     workflow_access.set_readiness(readiness.tool_lines());
-    Ok(Started { watch_cancel, sentinel, notifier, bots, calendar, local_models, ocr, training, hub_datasets, screen_watch, tracker, markets, readiness })
+    // Event triggers (triggers.md): off until the owner makes one and switches it on; nothing is started here.
+    let starter = Arc::new(triggers::start::EngineStarter(runs.clone()));
+    let key = crate::runs::key::load_or_create(&paths.config.join("runs.secret")).inspect_err(|e| tracing::warn!("the key of the runs cannot be used, so no trigger fires: {e}")).ok();
+    let triggers = Arc::new(triggers::fire::Triggers::new(&paths.config.join("triggers.json"), &paths.data.join("triggers"), starter, Arc::new(chrono::Local::now), Some(audit.clone()), triggers::seal::Seal::new(key)));
+    triggers.follow_runs(runs.engine.clone(), events.subscribe());
+    triggers.follow_github(readiness.runner());
+    let cards = crate::tasks::runner::AgentRunner { agent: agent.clone(), runs: Some(runs.engine.clone()), keeper: None, events: events.clone() };
+    triggers.follow_cards(Arc::new(cards), runs.engine.clone());
+    Ok(Started { watch_cancel, sentinel, notifier, bots, calendar, local_models, ocr, training, hub_datasets, screen_watch, tracker, markets, readiness, triggers })
 }

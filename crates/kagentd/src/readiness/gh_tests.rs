@@ -16,7 +16,7 @@ fn n() -> PrNumber {
 }
 
 fn all_calls() -> Vec<GhCall> {
-    vec![GhCall::AuthStatus, GhCall::View(repo(), n()), GhCall::Checks(repo(), n()), GhCall::Threads(repo(), n())]
+    vec![GhCall::AuthStatus, GhCall::View(repo(), n()), GhCall::Checks(repo(), n()), GhCall::Threads(repo(), n()), GhCall::Pulls(repo())]
 }
 
 fn v(x: &[&str]) -> Vec<String> {
@@ -33,6 +33,8 @@ fn every_call_has_exactly_its_documented_shape() {
     assert_eq!(GhCall::Checks(repo(), n()).argv(), v(&["pr", "checks", "12", "-R", "github.com/owner-1/my.repo_x", "--required", "--json", "name,state,bucket,workflow"]));
     let q = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved isOutdated}}}} rateLimit{remaining resetAt cost}}";
     assert_eq!(GhCall::Threads(repo(), n()).argv(), v(&["api", "--hostname", "github.com", "graphql", "-f", &format!("query={q}"), "-f", "owner=owner-1", "-f", "name=my.repo_x", "-F", "number=12"]));
+    let p = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id pullRequests(states:[OPEN],first:30,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title isDraft isCrossRepository headRefName headRefOid createdAt updatedAt author{__typename login} authorAssociation labels(first:20){nodes{name}} statusCheckRollup{state} reviews(last:10){nodes{id submittedAt authorAssociation authorCanPushToRepository author{__typename login}}}}}} rateLimit{remaining resetAt cost}}";
+    assert_eq!(GhCall::Pulls(repo()).argv(), v(&["api", "--hostname", "github.com", "graphql", "-f", &format!("query={p}"), "-f", "owner=owner-1", "-f", "name=my.repo_x"]));
     for c in all_calls() {
         assert!(shape(&c.argv()).is_some(), "the table's own argv passes the run-time check: {c:?}");
     }
@@ -56,6 +58,11 @@ async fn a_shape_without_the_host_or_with_another_is_refused() {
         v(&["pr", "view", "12", "-R", "owner-1/my.repo_x", "--json", VIEW_FIELDS]),
         v(&["pr", "checks", "12", "-R", "owner-1/my.repo_x", "--required", "--json", CHECK_FIELDS]),
         gq(None),
+        v(&["api", "graphql", "-f", &format!("query={PULLS_QUERY}"), "-f", "owner=owner-1", "-f", "name=my.repo_x"]),
+        // One query in the shape of the other, and the poll of another repository path.
+        v(&["api", "--hostname", "github.com", "graphql", "-f", &q, "-f", "owner=owner-1", "-f", "name=my.repo_x"]),
+        v(&["api", "--hostname", "github.com", "graphql", "-f", &format!("query={PULLS_QUERY}"), "-f", "owner=owner-1", "-f", "name=../x"]),
+        v(&["api", "--hostname", "github.com", "graphql", "-f", &format!("query={PULLS_QUERY} "), "-f", "owner=owner-1", "-f", "name=my.repo_x"]),
         // Another host, or the host in another place.
         v(&["pr", "view", "12", "-R", "example.com/owner-1/my.repo_x", "--json", VIEW_FIELDS]),
         v(&["pr", "view", "12", "-R", "github.com.evil/owner-1/my.repo_x", "--json", VIEW_FIELDS]),
@@ -74,7 +81,7 @@ async fn a_shape_without_the_host_or_with_another_is_refused() {
     for c in all_calls() {
         runner.run(&c).await.unwrap();
     }
-    assert_eq!(fake.calls().len(), 4, "the table's shapes do run");
+    assert_eq!(fake.calls().len(), 5, "the table's shapes do run");
 }
 
 #[test]
@@ -106,12 +113,12 @@ fn the_table_can_build_nothing_else() {
     let consts: Vec<String> = ["auth", "status", "--hostname", "github.com", "pr", "view", "checks", "-R", "--json", "--required", "api", "graphql", "-f", "-F", VIEW_FIELDS, CHECK_FIELDS]
         .iter()
         .map(|s| s.to_string())
-        .chain([format!("query={THREADS_QUERY}")])
+        .chain([format!("query={THREADS_QUERY}"), format!("query={PULLS_QUERY}")])
         .collect();
     for (r, k) in good {
         let (repo, num) = (Repo::parse(r).unwrap(), PrNumber::new(k).unwrap());
         let values = [repo.qualified(), num.to_string(), format!("owner={}", repo.owner()), format!("name={}", repo.name()), format!("number={num}")];
-        for c in [GhCall::View(repo.clone(), num), GhCall::Checks(repo.clone(), num), GhCall::Threads(repo.clone(), num)] {
+        for c in [GhCall::View(repo.clone(), num), GhCall::Checks(repo.clone(), num), GhCall::Threads(repo.clone(), num), GhCall::Pulls(repo.clone())] {
             for a in c.argv() {
                 assert!(consts.contains(&a) || values.contains(&a), "{a:?} of {c:?}");
             }
@@ -394,4 +401,12 @@ async fn auth_status_output_is_never_read() {
     fake.scene("gho_FAKEFAKEFAKE1234", "gho_FAKEFAKEFAKE1234", 1);
     let e = runner.run(&GhCall::AuthStatus).await.unwrap_err();
     assert_eq!((e.failure, e.detail.as_str()), (Failure::NotLoggedIn, ""));
+}
+
+/// `pr-readiness.md` section 5.2 shows both queries as they are asked.
+#[test]
+fn the_documented_queries_are_the_pinned_ones() {
+    let spec = include_str!("../../../../docs/specs/pr-readiness.md");
+    let shown: Vec<&str> = spec.lines().filter(|l| l.starts_with("query(")).collect();
+    assert_eq!(shown, [THREADS_QUERY, PULLS_QUERY]);
 }

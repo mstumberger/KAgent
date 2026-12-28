@@ -12,6 +12,7 @@ import { RunBudget } from "./Budget";
 import { JoinedBranch } from "./Team";
 import { PinsCard } from "./Pins";
 import { ProtectCard } from "./Protect";
+import StartedBy from "./StartedBy";
 
 export default function Overview({ run, onError, onChanged, onOpen }: { run: Run; onError: (m: string) => void; onChanged: (r: Run) => void; onOpen?: (id: string) => void }) {
   const [busy, setBusy] = useState(false);
@@ -55,6 +56,7 @@ export default function Overview({ run, onError, onChanged, onOpen }: { run: Run
       )}
       <h3>Goal</h3>
       <p className="rn-goal">{run.goal}</p>
+      <StartedBy run={run} />
       {run.planSummary && (
         <>
           <h3>Plan</h3>

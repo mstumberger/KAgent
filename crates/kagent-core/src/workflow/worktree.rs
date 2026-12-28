@@ -236,9 +236,9 @@ pub fn tip(project: &str, branch: &str) -> Option<String> {
 }
 
 /// A character a line of data loses: a control character, or one that reorders or hides text (bidirectional controls and
-/// isolates, zero-width characters, the byte order mark, the Arabic letter mark).
+/// isolates, zero-width and other invisible characters, the byte order mark, the Arabic letter mark, the tag characters).
 pub fn hides(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}' | '\u{061C}')
+    c.is_control() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}' | '\u{061C}' | '\u{2060}'..='\u{2064}' | '\u{00AD}' | '\u{180E}' | '\u{E0000}'..='\u{E007F}')
 }
 
 /// A line from a worker or a commit is data: one line, nothing that hides or reorders text, cut.

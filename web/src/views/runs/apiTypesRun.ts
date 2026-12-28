@@ -1,4 +1,5 @@
 // The runs routes: the types of a run, its steps, the pins and the forms (workflows.md section 6), moved from api.ts.
+import type { EventRecord } from "../../settings/workflows/triggersApi";
 import type { RunRow, PendingCheck, Totals, Limits, BudgetView, StackEntry, Conflicts, TaskClass, Task, MemberView, RunJoined, Question, Message } from "./apiTypes";
 export interface Step {
   id: string;
@@ -42,6 +43,9 @@ export interface Run extends Omit<RunRow, "done" | "total" | "needsOwner"> {
   /** What the run ran with; null for a run of before they were recorded. */
   pins?: Pins | null;
   /** The paths no worker of the run may change (workflows.md section 31); only added to. */
+  /** The trigger that started the run, and the event it is about (triggers.md): a stranger's text, shown as text. */
+  trigger?: { id: string; key: string; depth: number };
+  event?: EventRecord;
   protected?: { pattern: string; by: "definition" | "owner"; at: string }[];
   /** What the workers' commands run in (workflows.md section 29.8); `missing`: a command was refused, no sandbox here. */
   workerSandbox?: { mode: "sandboxed" | "unsandboxed"; network?: boolean; coders?: boolean; legacy?: boolean; missing?: string | null } | null;

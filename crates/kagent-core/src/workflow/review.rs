@@ -34,7 +34,7 @@ impl Engine {
         let merge = self.get(&run.id).map(|r| super::conflict_text::for_reviewer(&r.conflicts, &task.id)).unwrap_or_default();
         let facts = self.checks_for_reviewer(run, task).await;
         // A candidate of a comparison: the reviewer is not told who made it (workflows.md section 22.4).
-        let fresh = if run.compare.is_some() { self.blind_review_text(run, task, &diff, &facts, &merge) } else { format!("{}{facts}{merge}", prompts::reviewer(&run.goal, task, task.last_report(), &diff)) };
+        let fresh = if run.compare.is_some() { self.blind_review_text(run, task, &diff, &facts, &merge) } else { format!("{}{facts}{merge}", prompts::reviewer(&run.goal, task, task.last_report(), &diff)) } + &prompts::event_block(run.event.as_ref());
         let what = format!("Review {}: {}", task.id, task.title);
         let first = self.run_worker(&run.id, &task.id, Role::Reviewer, &what, Prompt { fresh: fresh.clone(), resume: None }, task.round, cancel).await?;
         let (review, session) = match super::verdict::parse(&first.text) {

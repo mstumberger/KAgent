@@ -18,19 +18,21 @@ const MAX_DEPTH: usize = 8;
 /// The guard of the children left behind looks again this often, also when it hears nothing.
 const LOOK: Duration = Duration::from_secs(5);
 
-/// Whether `asking` is `session` or was started below it.
-async fn below(runner: &dyn TaskRunner, session: &str, asking: &str) -> bool {
+/// From session `asking` up through what started it: what `find` says of the first session it knows.
+pub(crate) async fn above<T>(runner: &dyn TaskRunner, asking: &str, find: impl Fn(&str) -> Option<T> + Send + Sync) -> Option<T> {
     let mut at = asking.to_string();
     for _ in 0..MAX_DEPTH {
-        if at == session {
-            return true;
+        if let Some(found) = find(&at) {
+            return Some(found);
         }
-        match runner.parent_of(&at).await {
-            Some(parent) => at = parent,
-            None => return false,
-        }
+        at = runner.parent_of(&at).await?;
     }
-    false
+    None
+}
+
+/// Whether `asking` is `session` or was started below it.
+async fn below(runner: &dyn TaskRunner, session: &str, asking: &str) -> bool {
+    above(runner, asking, |at| (at == session).then_some(())).await.is_some()
 }
 
 /// Deny `card` when it comes from `session` or from below it: the line of the run's result, when it was denied here.

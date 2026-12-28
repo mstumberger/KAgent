@@ -1,4 +1,4 @@
-//! The guard through which KAgent runs the owner's `gh`, read only (pr-readiness.md section 5, security work). Four exact argv shapes
+//! The guard through which KAgent runs the owner's `gh`, read only (pr-readiness.md section 5, security work). Five exact argv shapes
 //! and nothing else: the only values that vary are a validated repository and a pull request number. The query is a constant pinned by
 //! its SHA-256. The child's environment is cleared, its output is capped in size and time, and its stderr is cleaned before anyone sees
 //! it. This is the only place of the readiness module that starts a process.
@@ -22,6 +22,10 @@ pub const CHECK_FIELDS: &str = "name,state,bucket,workflow";
 pub const THREADS_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved isOutdated}}}} rateLimit{remaining resetAt cost}}";
 /// The SHA-256 of `THREADS_QUERY`; a test pins it too, so a change of the query needs a reviewed change of the test.
 pub const THREADS_QUERY_SHA256: &str = "2ccafb2f1b98488f0b916148e5645fc2408cb864b5ca15995cca84542985f0a8";
+/// The poll of the event triggers (triggers.md section 7): what changed on the open pull requests. No body, comment, log or check name.
+pub const PULLS_QUERY: &str = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id pullRequests(states:[OPEN],first:30,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title isDraft isCrossRepository headRefName headRefOid createdAt updatedAt author{__typename login} authorAssociation labels(first:20){nodes{name}} statusCheckRollup{state} reviews(last:10){nodes{id submittedAt authorAssociation authorCanPushToRepository author{__typename login}}}}}} rateLimit{remaining resetAt cost}}";
+/// The SHA-256 of `PULLS_QUERY`, pinned the same way.
+pub const PULLS_QUERY_SHA256: &str = "3965c87b7a5ceb7bc977601356b11b13f3719602c7f0517d745e0e3425e8e554";
 pub const HOST: &str = "github.com";
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 pub const STDOUT_CAP: usize = 256 * 1024;
@@ -51,6 +55,8 @@ pub enum GhCall {
     View(Repo, PrNumber),
     Checks(Repo, PrNumber),
     Threads(Repo, PrNumber),
+    /// The open pull requests that changed last (the event triggers).
+    Pulls(Repo),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,6 +65,7 @@ enum Kind {
     View,
     Checks,
     Threads,
+    Pulls,
 }
 
 impl GhCall {
@@ -70,6 +77,7 @@ impl GhCall {
             GhCall::View(r, n) => s(&["pr", "view", &n.to_string(), "-R", &r.qualified(), "--json", VIEW_FIELDS]),
             GhCall::Checks(r, n) => s(&["pr", "checks", &n.to_string(), "-R", &r.qualified(), "--required", "--json", CHECK_FIELDS]),
             GhCall::Threads(r, n) => threads_argv(THREADS_QUERY, r, *n),
+            GhCall::Pulls(r) => s(&["api", "--hostname", HOST, "graphql", "-f", &format!("query={PULLS_QUERY}"), "-f", &format!("owner={}", r.owner()), "-f", &format!("name={}", r.name())]),
         }
     }
 }
@@ -83,20 +91,24 @@ fn threads_argv(query: &str, r: &Repo, n: PrNumber) -> Vec<String> {
 /// A read query: starts with `query(`, holds neither `mutation` nor `subscription` in any case, balanced braces, and exactly the
 /// pinned text by its SHA-256.
 pub fn is_read_query(text: &str) -> bool {
+    is_pinned_query(text, THREADS_QUERY_SHA256)
+}
+
+fn is_pinned_query(text: &str, sha256: &str) -> bool {
     let low = text.to_ascii_lowercase();
     let mut depth = 0i64;
     let balanced = text.chars().all(|c| {
         depth += i64::from(c == '{') - i64::from(c == '}');
         depth >= 0
     }) && depth == 0;
-    text.starts_with("query(") && !low.contains("mutation") && !low.contains("subscription") && balanced && sha256_hex(text) == THREADS_QUERY_SHA256
+    text.starts_with("query(") && !low.contains("mutation") && !low.contains("subscription") && balanced && sha256_hex(text) == sha256
 }
 
 pub fn sha256_hex(text: &str) -> String {
     Sha256::digest(text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Which of the four shapes `argv` is, checked again before every spawn: a future edit that builds argv another way is refused here.
+/// Which of the five shapes `argv` is, checked again before every spawn: a future edit that builds argv another way is refused here.
 /// Every shape names github.com itself (`-R github.com/<owner>/<name>`, `--hostname github.com`): a host-less one, which `gh` would send
 /// to its configured default host, is refused.
 fn shape(argv: &[String]) -> Option<Kind> {
@@ -110,6 +122,10 @@ fn shape(argv: &[String]) -> Option<Kind> {
             let (q, o, m, k) = (q.strip_prefix("query=")?, o.strip_prefix("owner=")?, m.strip_prefix("name=")?, k.strip_prefix("number=")?);
             let ok = is_read_query(q) && PrNumber::parse(k).is_ok() && Repo::parse(&format!("{o}/{m}")).is_ok();
             ok.then_some(Kind::Threads)
+        }
+        ["api", "--hostname", h, "graphql", "-f", q, "-f", o, "-f", m] if *h == HOST => {
+            let (q, o, m) = (q.strip_prefix("query=")?, o.strip_prefix("owner=")?, m.strip_prefix("name=")?);
+            (is_pinned_query(q, PULLS_QUERY_SHA256) && Repo::parse(&format!("{o}/{m}")).is_ok()).then_some(Kind::Pulls)
         }
         _ => None,
     }
@@ -274,7 +290,7 @@ impl Runner {
         let answered = match kind {
             Kind::Auth => code == Some(0),
             Kind::Checks => matches!(code, Some(0 | 1 | 8)),
-            Kind::View | Kind::Threads => code == Some(0),
+            Kind::View | Kind::Threads | Kind::Pulls => code == Some(0),
         };
         if code == Some(4) || (kind == Kind::Auth && !answered) {
             return Err(Failed { failure: Failure::NotLoggedIn, detail });
@@ -354,4 +370,4 @@ mod checks_tests;
 
 #[cfg(test)]
 #[path = "fake_gh_tests.rs"]
-pub(super) mod fake;
+pub(crate) mod fake;

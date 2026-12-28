@@ -1,4 +1,5 @@
-//! From a run to the conversation that started it and back: the policy of an unattended task follows these links (agents.md section 2c).
+//! From a run to what started it, a conversation or a trigger, and back: the policy of unattended work follows these links (agents.md section
+//! 2c, triggers.md section 2, rule 7).
 
 use super::*;
 
@@ -7,6 +8,11 @@ impl Engine {
     /// conversation started.
     pub fn origin_of(&self, run_session: &str) -> Option<String> {
         self.look(|run| (run.run_session == run_session).then(|| run.origin_session.clone()).flatten()).pop()
+    }
+
+    /// The trigger that started the run whose session is `run_session`; `None` for another session and for a run no trigger started.
+    pub fn trigger_of(&self, run_session: &str) -> Option<String> {
+        self.look(|run| (run.run_session == run_session).then(|| run.trigger.as_ref().map(|t| t.id.clone())).flatten()).pop()
     }
 
     /// The sessions of the runs `origin` started that have not ended.

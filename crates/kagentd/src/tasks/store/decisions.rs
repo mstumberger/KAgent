@@ -8,8 +8,8 @@ use super::{chars, Task, TaskError, TaskStore};
 const MAX_DECISIONS: usize = 100;
 const REASON_CHARS: usize = 200;
 
-pub(super) fn record(at: DateTime<Local>, slot: DateTime<Local>, decision: Word, reason: String, run: Option<String>) -> Decision {
-    Decision { at, slot, decision, reason: chars(&reason, REASON_CHARS).to_string(), count: None, run }
+pub(crate) fn record(at: DateTime<Local>, slot: DateTime<Local>, decision: Word, reason: String, run: Option<String>) -> Decision {
+    Decision { at, slot, decision, reason: chars(&reason, REASON_CHARS).to_string(), count: None, run, key: None }
 }
 
 pub(super) fn note(task: &mut Task, decision: Decision) {

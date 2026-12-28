@@ -53,6 +53,9 @@ impl Engine {
             (Some(c), _) => c.definition.clone(),
             (None, None) => (self.definitions)(&req.workflow).map_err(|e| EngineError::Invalid(format!("workflow '{}': {e}", req.workflow)))?,
         };
+        if let Some(event) = &req.event {
+            event.check().map_err(EngineError::Invalid)?;
+        }
         let team = def.has_team();
         for (role, model) in &req.models {
             let step = def.steps.iter_mut().find(|s| s.role.word() == role).ok_or_else(|| EngineError::Invalid(format!("models.{role}: the workflow has no {role} step")))?;
@@ -87,6 +90,17 @@ impl Engine {
             Some(p) => (p.pins, p.protected),
             None => (self.make_pins(&def), Vec::new()),
         };
+        // A trigger starts the definition and the profiles the owner approved, under the settings of the approval, and no others
+        // (triggers.md section 2, rule 4): tested here on the definition that runs and on the profiles recorded for the run.
+        if let Some(t) = &req.trigger {
+            let now = self.approval(&def, req.project.trim());
+            if now.hash != t.approved.hash || !now.covers(&pins) {
+                return Err(EngineError::Invalid(now.changed_since(&t.approved.parts)));
+            }
+            if let Some(why) = super::super::approval::wider(self.agent.permissions().mode(), t.mode) {
+                return Err(EngineError::Invalid(why));
+            }
+        }
         let attended = req.attended;
         let goal = req.goal.trim().to_string();
         if goal.is_empty() || goal.chars().count() > MAX_GOAL_CHARS {
@@ -178,6 +192,8 @@ impl Engine {
             words: Vec::new(),
             protected,
             protect_base,
+            trigger: req.trigger.map(|t| t.origin),
+            event: req.event,
             created_at: now,
             updated_at: now,
         };

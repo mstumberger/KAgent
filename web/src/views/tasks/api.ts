@@ -27,10 +27,15 @@ export const DEFAULT_POLICY: Policy = { missed: "skip", overlap: "skip", cooldow
 export interface Decision {
   at: string;
   slot: string;
-  decision: "missed" | "overlap" | "cooldown" | "too_old" | "not_usable" | "refused" | "queued" | "caught_up";
+  decision: "missed" | "overlap" | "cooldown" | "too_old" | "not_usable" | "refused" | "queued" | "caught_up"
+    // of an event of a trigger (triggers.md section 5)
+    | "filtered" | "daily_limit" | "duplicate" | "payload_mismatch" | "definition_changed" | "permission_wider" | "invalid_event" | "chain_limit";
   reason: string;
+  /** How many times: of missed times one run stands for, or of the same decision about events (`key` is the last one's). */
   count?: number;
   run?: string;
+  /** The key of the event, of a trigger's decision. */
+  key?: string;
 }
 
 export interface TaskRun {

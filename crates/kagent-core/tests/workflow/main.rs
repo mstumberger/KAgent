@@ -50,6 +50,7 @@ mod protect_ways;
 mod plan_repair;
 mod run_control;
 mod briefs;
+mod event;
 
 use std::sync::Arc;
 

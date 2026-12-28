@@ -34,7 +34,7 @@ Standing rules, never broken by any setting:
 - **gh's own default host.** Without `--hostname`, `gh api` uses the host its config names as the default, not github.com (api.go, read
   2026-12-23). So every argv names github.com itself (section 5.2): no config, variable or login change can send a call elsewhere.
 - **A planted `gh`.** A `gh` that another user or a shared group can write is refused (the trust rule of `local-models.md` section 13.1).
-- **Writing commands.** The guard is an allow-list of four exact argv shapes. There is no function that takes free arguments.
+- **Writing commands.** The guard is an allow-list of five exact argv shapes (the fifth is the poll of the event triggers). There is no function that takes free arguments.
 
 ## 3. The setting
 
@@ -102,6 +102,7 @@ or `Refused` pauses with `ghMissing` and the reason. Never through a shell.
 | View | `pr view <n> -R github.com/<owner>/<name> --json number,state,isDraft,isCrossRepository,headRefName,headRefOid,baseRefName,mergeable,mergeStateStatus,reviewDecision,autoMergeRequest` |
 | Checks | `pr checks <n> -R github.com/<owner>/<name> --required --json name,state,bucket,workflow` |
 | Threads | `api --hostname github.com graphql -f query=<the query> -f owner=<owner> -f name=<name> -F number=<n>` |
+| Pulls (`triggers.md` section 7, no watch uses it) | `api --hostname github.com graphql -f query=<the pulls query> -f owner=<owner> -f name=<name>` |
 
 - The host is in every argv: `-R` takes `[HOST/]OWNER/REPO` ("Select another repository using the [HOST/]OWNER/REPO format", the manual
   of `gh pr view` and `gh pr checks`), and `gh api --hostname` is "The GitHub hostname for the request". The run-time check accepts only
@@ -115,6 +116,13 @@ The query, verbatim (a constant, its SHA-256 pinned by a test):
 query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved isOutdated}}}} rateLimit{remaining resetAt cost}}
 ```
 
+The pulls query, verbatim (a constant too, pinned the same way; every field, argument and enum value is in GitHub's GraphQL reference, read
+2026-12-28; it asks for no body, comment, log or check name; a test compares both queries here with the constants):
+
+```
+query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id pullRequests(states:[OPEN],first:30,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title isDraft isCrossRepository headRefName headRefOid createdAt updatedAt author{__typename login} authorAssociation labels(first:20){nodes{name}} statusCheckRollup{state} reviews(last:10){nodes{id submittedAt authorAssociation authorCanPushToRepository author{__typename login}}}}}} rateLimit{remaining resetAt cost}}
+```
+
 - Every field of the two `--json` lists is on the documented lists of `gh pr view` and `gh pr checks`. `statusCheckRollup` is left out
   (the exact keys `gh` prints for it are not documented: UNVERIFIED), and so is `link` (KAgent builds the link from validated parts).
 - `-f` (raw string) for owner and name, `-F` (typed) only for the integer: a typed field reads a file when its value starts with `@`
@@ -124,7 +132,7 @@ query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$n
   pinned SHA-256. Any other text is refused before a process starts.
 - AuthStatus never takes `--show-token`, `-t` or `--json`. Its stdout and stderr are not read at all (they go to nowhere); only the exit
   code counts: 0 logged in, anything else not. It runs before the first poll after a start or a pause, and after an exit 4; never on every poll.
-- Before every spawn the whole argv is checked again against these four shapes (defence in depth).
+- Before every spawn the whole argv is checked again against these five shapes (defence in depth).
 - **Never built**, by construction and by test: `auth token`, `--show-token`, `-t`, `auth login|refresh|logout|setup-git`,
   `pr merge|review|comment|edit|close|reopen|ready|update-branch|create|checkout|lock`, `run *`, `workflow *`, `api` with `-X`,
   `--method`, `--input` or a REST path, `stack *`, `extension *`, `alias *`, `config *`, `repo *`, `--watch`, `--web`/`-w`, `-q`/`--jq`,

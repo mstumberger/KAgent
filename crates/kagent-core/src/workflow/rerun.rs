@@ -111,7 +111,7 @@ impl Engine {
         self.pins_missing(&old)?;
         let mut pins = old.pins.clone().ok_or_else(|| EngineError::Invalid("no pins".into()))?;
         pins.rerun_of = Some(old.id.clone());
-        let req = StartRequest { workflow: old.workflow.clone(), project: old.project.clone(), goal: old.goal.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended, desk: false };
+        let req = StartRequest { workflow: old.workflow.clone(), project: old.project.clone(), goal: old.goal.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended, desk: false, trigger: None, event: old.event.clone() };
         self.start_inner_on(req, None, None, Some(Pinned { definition: old.definition.clone(), pins, protected: old.protected.clone() }), None).await
     }
 

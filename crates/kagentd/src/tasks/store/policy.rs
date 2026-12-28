@@ -129,6 +129,23 @@ pub enum Word {
     Queued,
     /// One run for the missed times.
     CaughtUp,
+    // Of an event of a trigger (triggers.md section 5):
+    /// A filter of the trigger says no.
+    Filtered,
+    /// The most runs of a day were started.
+    DailyLimit,
+    /// The same event was claimed before.
+    Duplicate,
+    /// The same event was claimed before, with other contents.
+    PayloadMismatch,
+    /// The workflow is not the one the owner approved.
+    DefinitionChanged,
+    /// The permission mode allows more than when the owner approved it.
+    PermissionWider,
+    /// A field of the event failed its rule.
+    InvalidEvent,
+    /// Too many runs that started each other.
+    ChainLimit,
 }
 
 impl std::fmt::Display for Word {
@@ -142,6 +159,14 @@ impl std::fmt::Display for Word {
             Self::Refused => "refused",
             Self::Queued => "queued",
             Self::CaughtUp => "caught_up",
+            Self::Filtered => "filtered",
+            Self::DailyLimit => "daily_limit",
+            Self::Duplicate => "duplicate",
+            Self::PayloadMismatch => "payload_mismatch",
+            Self::DefinitionChanged => "definition_changed",
+            Self::PermissionWider => "permission_wider",
+            Self::InvalidEvent => "invalid_event",
+            Self::ChainLimit => "chain_limit",
         })
     }
 }
@@ -160,6 +185,9 @@ pub struct Decision {
     pub count: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
+    /// The key of the event, of a trigger's decision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 /// The last run of a task.

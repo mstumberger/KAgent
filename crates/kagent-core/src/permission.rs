@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::tool::CallAssessment;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+/// Narrowest first: the order of the variants is how much a mode allows (`<` is narrower).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum PermissionMode {
     ReadOnly,

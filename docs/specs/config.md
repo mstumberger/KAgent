@@ -1054,3 +1054,16 @@ key for everybody; only `PUT /api/remote/settings` from the owner's window write
 
 All of them are written atomically and never through a link. The first four rows are on the token guard's credential list, the unit is a protected file. A damaged file is moved to `.damaged` and
 means no key, or nobody paired. The pairing code, Step-up challenges and attention items are in memory only.
+
+## 36. triggers.json and `<data>/triggers/` (v0.0.3, `triggers.md`)
+
+- `<config>/triggers.json` (0600, atomic): `{triggers: [Trigger]}`, at most 50, typed (`deny_unknown_fields`); the shape is `triggers.md` section 2. Written only by the owner's
+  routes. A file that cannot be read fires nothing and is not overwritten.
+- `<data>/triggers/receipts/<trigger>/<sha256 of the key>.json` (0600): `{key, payloadHash, at, state: "claimed" | "started" | "refused", event, depth, run?, reason?, mac}`, made with exclusive
+  create before a run starts, kept 90 days.
+- `<data>/triggers/decisions/<trigger>.jsonl` (0600): the last 200 events that started no run, those of strangers counted in one line per reason.
+- `<data>/triggers/state/<trigger>.json` (0600): what the poll has seen (with each repository's id), when it is read next and why the last reading failed, the one kept event (signed), the mismatch that is shown.
+- `<data>/triggers/calls.json` (0600): the times of the `gh` calls of the last hour.
+- A trigger, a receipt and a kept event carry `mac`, an HMAC-SHA256 with `<config>/runs.secret`; one without a right one starts nothing (`triggers.md` section 2, rule 8).
+
+The file and the folder are on the protect list like `settings.json` (`hooks.md` section 5).

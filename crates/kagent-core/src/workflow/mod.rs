@@ -2,6 +2,7 @@
 //! that runs a run with KAgent's own subagents.
 
 pub mod answers;
+pub mod approval;
 pub mod attempts;
 pub mod behind;
 pub mod budget;
@@ -19,6 +20,7 @@ mod count;
 mod control;
 pub mod definition;
 pub mod emit;
+pub mod event;
 mod choose;
 mod drive;
 mod gate;
@@ -88,7 +90,7 @@ pub use compare::{CompareRequest, CompareState, Comparison, WorkerSpec};
 pub use definition::{Definition, Kind, Role};
 pub use store::RunStore;
 pub use model::{Run, RunState, Task, TaskState};
-pub use engine::{Clock, Decision, DefinitionLookup, Differ, Engine, EngineConfig, EngineError, ProfileLookup, StartRequest, TaskEdit};
+pub use engine::{Clock, Decision, DefinitionLookup, Differ, Engine, EngineConfig, EngineError, ProfileLookup, StartRequest, TaskEdit, TriggerStart};
 pub use git::relative as relative_files;
 pub use isolate::CleanupRow;
 pub use mailbox::Answerer;

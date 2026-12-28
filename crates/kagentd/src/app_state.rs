@@ -11,7 +11,7 @@ use crate::remote;
 use crate::{agent_api, allow_list, appwin, audio, bots, browser, calendar, capture, code_graph, coders, footprint_growth, home, hooks, import};
 use crate::{listen_start, live, local_models, markets, mcp_client, media, memory, net, notify, ocr, projects, readiness, review, routes};
 use crate::{runs, screen_watch, self_queue, sentinel, settings, skills, skills_sources, socket_ticket, speech, subagents, tasks, tickets};
-use crate::{tracker, training, ui, usage, voice_levels, watch, web, widgets};
+use crate::{tracker, training, triggers, ui, usage, voice_levels, watch, web, widgets};
 
 /// Shared daemon state for all handlers.
 pub struct AppState {
@@ -83,6 +83,8 @@ pub struct AppState {
     pub audit: Arc<kagent_core::audit::AuditLog>,
     /// The watches of pushed pull requests (pr-readiness.md): the owner's `gh` login, read only, off by default.
     pub readiness: Arc<readiness::Readiness>,
+    /// Event triggers (triggers.md): behind `/api/triggers`, the owner's only.
+    pub triggers: Arc<triggers::fire::Triggers>,
     /// Market watch (markets.md): off until the owner switches it on, on the screen.
     pub markets: Arc<markets::Markets>,
     /// The time tracker (time-tracker.md): off until the owner switches it on, on the screen.

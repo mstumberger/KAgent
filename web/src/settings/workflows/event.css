@@ -1,0 +1,2 @@
+/* The record of an event (triggers.md section 3), in Settings and on a run's page. */
+.wf-event { margin: 4px 0; padding: 6px 8px; border: 1px solid var(--rim); border-radius: 6px; font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
