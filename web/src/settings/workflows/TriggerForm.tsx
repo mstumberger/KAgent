@@ -2,6 +2,7 @@
 // the daemon refuses another one.
 import { useState, type FormEvent } from "react";
 import Select from "../Select";
+import NumberField from "../form/NumberField";
 import PolicyFields from "../../views/tasks/PolicyFields";
 import { DEFAULT_TRIGGER_POLICY, type Outcome, type PrEvent, type Source, type Trigger, type TriggerBody, type TriggerList } from "./triggersApi";
 
@@ -9,6 +10,20 @@ const OUTCOMES: [Outcome, string][] = [["done", "done"], ["failed", "failed"], [
 const EVENTS: [PrEvent, string][] = [["pr_opened", "opened"], ["pr_updated", "new commit"], ["checks_failed", "checks failed"], ["review_submitted", "review submitted"]];
 const RUN: Source = { type: "run", workflows: [], outcomes: ["done"], project: null };
 const GITHUB: Source = { type: "github", repositories: [], events: ["pr_updated"], labels: [], branches: [], ignoreBots: true, ignoreDrafts: true, pollMinutes: 10 };
+
+const LIMITS = { poll: [5, 1440], day: [1, 200] } as const;
+
+const outside = (n: number, [lo, hi]: readonly [number, number]) => n < lo || n > hi;
+
+/** A whole number with its range; an empty field is 0, which no range here holds. */
+function Whole({ label, value, range, unit, onChange }: { label: string; value: number; range: readonly [number, number]; unit: string; onChange: (n: number) => void }) {
+  return (
+    <div className="ui-field">
+      <span className="ui-field-label">{label}</span>
+      <NumberField value={value ? String(value) : ""} lo={range[0]} hi={range[1]} unit={unit} ariaLabel={label} problem={outside(value, range) ? `must be between ${range[0]} and ${range[1]}` : undefined} onChange={(v) => onChange(Number(v.replace(/\D/g, "").slice(0, 6)))} />
+    </div>
+  );
+}
 
 const split = (text: string) => text.split(",").map((s) => s.trim()).filter(Boolean);
 
@@ -71,10 +86,7 @@ function SourceFields({ source, onChange }: { source: Source; onChange: (s: Sour
         <input type="checkbox" checked={source.ignoreDrafts} onChange={(e) => onChange({ ...source, ignoreDrafts: e.target.checked })} />
         Ignore drafts
       </label>
-      <label className="ui-field">
-        <span className="ui-field-label">Read every (minutes)</span>
-        <input type="number" min={5} max={1440} value={source.pollMinutes} aria-label="Read every (minutes)" onChange={(e) => onChange({ ...source, pollMinutes: Math.floor(Number(e.target.value) || 0) })} />
-      </label>
+      <Whole label="Read every" unit="min" range={LIMITS.poll} value={source.pollMinutes} onChange={(pollMinutes) => onChange({ ...source, pollMinutes })} />
     </>
   );
 }
@@ -98,6 +110,7 @@ export default function TriggerForm({ trigger, workflows, busy, onSave, onCancel
   // The workflow as it was when this form opened is what the owner approves, not one that changes under it.
   const [shown] = useState(workflows);
   const hash = shown.find((w) => w.name === workflow)?.hash;
+  const wrong = outside(policy.maxPerDay, LIMITS.day) || (source.type === "github" && outside(source.pollMinutes, LIMITS.poll));
   const save = (e: FormEvent) => {
     e.preventDefault();
     if (hash) onSave({ name: name.trim(), workflow, definitionHash: hash, project: project.trim(), goal, source, policy });
@@ -137,12 +150,9 @@ export default function TriggerForm({ trigger, workflows, busy, onSave, onCancel
         <input value={project} placeholder="/home/me/code/project" aria-label="Trigger project folder" onChange={(e) => setProject(e.target.value)} />
       </label>
       <PolicyFields value={{ ...policy, missed: "skip" }} onChange={({ missed: _, ...p }) => setPolicy({ ...p, maxPerDay: policy.maxPerDay })} events />
-      <label className="ui-field">
-        <span className="ui-field-label">At most this many runs a day</span>
-        <input type="number" min={1} max={200} value={policy.maxPerDay} aria-label="At most this many runs a day" onChange={(e) => setPolicy({ ...policy, maxPerDay: Math.floor(Number(e.target.value) || 0) })} />
-      </label>
+      <Whole label="Most runs a day" unit="runs" range={LIMITS.day} value={policy.maxPerDay} onChange={(maxPerDay) => setPolicy({ ...policy, maxPerDay })} />
       <div className="row">
-        <button className="primary" type="submit" disabled={busy || !hash || !name.trim() || !goal.trim() || !project.trim()}>
+        <button className="primary" type="submit" disabled={busy || wrong || !hash || !name.trim() || !goal.trim() || !project.trim()}>
           {trigger ? "Save trigger" : "Make trigger"}
         </button>
         <button type="button" onClick={onCancel}>

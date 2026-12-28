@@ -1,8 +1,10 @@
 // Settings -> Workflows -> Triggers (triggers.md section 8): what starts a workflow when something happened, the events that started
 // nothing with the reason, and what was claimed but never started. An event's text is shown as text.
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { setPlace, setView, useStore } from "../../store";
 import { Badge, Confirm, GroupCard, Toggle } from "../ui";
+import CardState from "../form/CardState";
+import { useLoad } from "../useLoad";
 import { moment, type Decision } from "../../views/tasks/api";
 import Decisions from "../../views/tasks/Decisions";
 import EventText from "./EventText";
@@ -29,14 +31,14 @@ function OpenRun({ run }: { run: string }) {
 interface RowProps {
   trigger: Trigger;
   busy: boolean;
-  /** Bumps when the list was read again. */
-  round: number;
+  /** The list this row is of: another one when it was read again. */
+  list: TriggerList;
   act: (what: () => Promise<unknown>, done: string) => Promise<boolean>;
   onEdit: () => void;
   onDelete: () => void;
 }
 
-function TriggerRow({ trigger: t, busy, round, act, onEdit, onDelete }: RowProps) {
+function TriggerRow({ trigger: t, busy, list, act, onEdit, onDelete }: RowProps) {
   const [decisions, setDecisions] = useState<Decision[]>([]);
   useEffect(() => {
     let open = true;
@@ -49,13 +51,13 @@ function TriggerRow({ trigger: t, busy, round, act, onEdit, onDelete }: RowProps
     return () => {
       open = false;
     };
-  }, [t.id, round]);
+  }, [t.id, list]);
   return (
     <li className="wf-trigger" data-trigger={t.name}>
       <div className="row wf-trigger-head">
         <strong>{t.name}</strong>
         <Badge tone={t.enabled ? "ok" : "neutral"}>{t.enabled ? "on" : "off"}</Badge>
-        <Toggle checked={t.enabled} disabled={busy} label={`Switch ${t.name}`} onChange={(enabled) => void act(() => triggersApi.update(t.id, { enabled }), enabled ? "Trigger on" : "Trigger off")} />
+        <Toggle checked={t.enabled} disabled={busy} title={`Switch ${t.name}`} onChange={(enabled) => void act(() => triggersApi.update(t.id, { enabled }), enabled ? "Trigger on" : "Trigger off")} />
       </div>
       <p className="hint">
         When {t.sourceText}, start {t.workflow} in {t.project}.
@@ -116,24 +118,12 @@ function TriggerRow({ trigger: t, busy, round, act, onEdit, onDelete }: RowProps
 
 export default function Triggers({ onChanged }: { onChanged: (message: string) => void }) {
   const { runsTick } = useStore();
-  const [list, setList] = useState<TriggerList | null>(null);
-  const [round, setRound] = useState(0);
+  const load = useLoad(triggersApi.list, [runsTick]);
+  const list = load.data;
   const [form, setForm] = useState<Trigger | "new" | null>(null);
   const [gone, setGone] = useState<Trigger | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  const read = useCallback(async () => {
-    try {
-      setList(await triggersApi.list());
-      setRound((n) => n + 1);
-    } catch (e) {
-      setError(why(e));
-    }
-  }, []);
-  useEffect(() => {
-    void read();
-  }, [read, runsTick]);
 
   const act = async (what: () => Promise<unknown>, done: string): Promise<boolean> => {
     setBusy(true);
@@ -147,7 +137,7 @@ export default function Triggers({ onChanged }: { onChanged: (message: string) =
       return false;
     } finally {
       setBusy(false);
-      await read();
+      load.reload();
     }
   };
   const save = async (body: TriggerBody) => {
@@ -156,31 +146,33 @@ export default function Triggers({ onChanged }: { onChanged: (message: string) =
   };
 
   return (
-    <section className="wf-triggers" aria-label="Triggers">
+    <div className="wf-triggers">
       <GroupCard title="Triggers" description="Start a workflow when another run ended or a pull request changed on GitHub. A new trigger is off. The same event never starts two runs.">
-        {list?.problem && (
-          <p className="sb-error" role="alert" data-error="file">
-            {list.problem}
-          </p>
-        )}
-        {list && list.triggers.length === 0 && !form && <p className="hint">No trigger yet.</p>}
-        <ul className="wf-trigger-list">
-          {list?.triggers.map((t) => (
-            <TriggerRow key={t.id} trigger={t} busy={busy} round={round} act={act} onEdit={() => setForm(t)} onDelete={() => setGone(t)} />
-          ))}
-        </ul>
-        {error && (
-          <p className="sb-error" role="alert" data-error="triggers">
-            {error}
-          </p>
-        )}
-        {form && list ? (
-          <TriggerForm key={form === "new" ? "new" : form.id} trigger={form === "new" ? undefined : form} workflows={list.workflows} busy={busy} onSave={(b) => void save(b)} onCancel={() => setForm(null)} />
-        ) : (
-          <button type="button" disabled={!list || !!list.problem} onClick={() => setForm("new")}>
-            New trigger
-          </button>
-        )}
+        <CardState load={load}>
+          {list?.problem && (
+            <p className="sb-error" role="alert" data-error="file">
+              {list.problem}
+            </p>
+          )}
+          {list && list.triggers.length === 0 && !form && <p className="hint">No trigger yet.</p>}
+          <ul className="wf-trigger-list">
+            {list?.triggers.map((t) => (
+              <TriggerRow key={t.id} trigger={t} busy={busy} list={list} act={act} onEdit={() => setForm(t)} onDelete={() => setGone(t)} />
+            ))}
+          </ul>
+          {error && (
+            <p className="sb-error" role="alert" data-error="triggers">
+              {error}
+            </p>
+          )}
+          {form && list ? (
+            <TriggerForm key={form === "new" ? "new" : form.id} trigger={form === "new" ? undefined : form} workflows={list.workflows} busy={busy} onSave={(b) => void save(b)} onCancel={() => setForm(null)} />
+          ) : (
+            <button type="button" disabled={!list || !!list.problem} onClick={() => setForm("new")}>
+              New trigger
+            </button>
+          )}
+        </CardState>
       </GroupCard>
       {gone && (
         <Confirm
@@ -195,6 +187,6 @@ export default function Triggers({ onChanged }: { onChanged: (message: string) =
           }}
         />
       )}
-    </section>
+    </div>
   );
 }
