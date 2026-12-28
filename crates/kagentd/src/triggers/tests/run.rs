@@ -11,7 +11,7 @@ use kagent_core::workflow::event::RunTrigger;
 use kagent_core::workflow::{Run, RunState};
 
 fn over(runs: &Arc<Runs>, dir: &std::path::Path) -> Arc<Triggers> {
-    Arc::new(Triggers::new(&dir.join("config/triggers.json"), &dir.join("triggers"), Arc::new(EngineStarter(runs.clone())), Arc::new(Local::now), None))
+    Arc::new(Triggers::new(&dir.join("config/triggers.json"), &dir.join("triggers"), Arc::new(EngineStarter(runs.clone())), Arc::new(Local::now), None, key()))
 }
 
 /// A trigger that is on, for `workflow` as it is now, in a project of its own.

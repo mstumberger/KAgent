@@ -38,7 +38,7 @@ fn who_pushed_a_branch_is_read_from_the_runs() {
 #[tokio::test]
 async fn the_chain_limit_holds_through_github() {
     let (runs, d) = rig_seeded(Arc::new(Hang), &[pushed("run_0000000a", Some(3), 'a'), pushed("run_0000000b", Some(1), 'b')]).await;
-    let t = Arc::new(Triggers::new(&d.path().join("config/triggers.json"), &d.path().join("triggers"), Arc::new(EngineStarter(runs.clone())), Arc::new(Local::now), None));
+    let t = Arc::new(Triggers::new(&d.path().join("config/triggers.json"), &d.path().join("triggers"), Arc::new(EngineStarter(runs.clone())), Arc::new(Local::now), None, key()));
     let project = d.path().join("proj");
     std::fs::create_dir_all(&project).unwrap();
     let project = project.to_string_lossy().to_string();

@@ -7,6 +7,7 @@ mod filter;
 pub mod fire;
 pub mod http;
 mod log;
+pub mod seal;
 mod source_github;
 mod source_run;
 pub mod start;
@@ -55,6 +56,12 @@ pub struct Trigger {
     pub source: Source,
     #[serde(default)]
     pub policy: TriggerPolicy,
+    /// The signature of all the other fields (rule 8), made when the owner saves it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mac: String,
+    /// The signature does not hold: the trigger is off until the owner saves it again.
+    #[serde(skip)]
+    pub problem: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

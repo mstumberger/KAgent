@@ -80,8 +80,8 @@ or `"source": {"type": "run", "workflows": ["plan-implement-review"], "outcomes"
    under `overlap: "skip"`; the form says so.
 8. **Signed.** `mac` is the HMAC-SHA256 of the trigger's id and all its other fields with the key `<config>/runs.secret` (`workflows.md` 28.5),
    written when the owner's route saves it. A trigger with no signature or a wrong one loads as OFF with a line that says so, never fires, and
-   stays that way until the owner opens it and saves the whole form: the switch alone is refused (409), because what is in the file is not what
-   he wrote. Saving another trigger does not sign it. Without the key no trigger can be saved and none fires. A trigger from before there were
+   stays that way until the owner opens it and saves the whole form: the switch alone is refused (409), because what is in the file may not be
+   what they wrote. Saving another trigger does not sign it. Without the key no trigger can be saved and none fires. A trigger from before there were
    signatures is one without.
 9. Policy: `overlap`, `cooldownSec`, `cooldownFrom`, `failedCounts` as `automations.md` section 10 has them, decided by the same `decide`, plus
    `maxPerDay` (1 to 200, default 20; local day). There is no `missed`.

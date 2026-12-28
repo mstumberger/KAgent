@@ -29,7 +29,11 @@ impl Triggers {
         let unstarted: Vec<ReceiptView> = self.unstarted(&t.id).into_iter().map(|r| ReceiptView { hash: r.hash(), receipt: r }).collect();
         let last = self.receipts.list(&t.id).into_iter().find(|r| r.state == ReceiptState::Started);
         let mut out = serde_json::to_value(t).unwrap_or_default();
+        if let Value::Object(out) = &mut out {
+            out.remove("mac");
+        }
         let more = json!({
+            "problem": t.problem,
             "definitionChanged": changed.is_some(),
             "changed": changed,
             "workflowProblem": unusable,

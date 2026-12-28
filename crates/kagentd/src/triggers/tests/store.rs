@@ -4,10 +4,10 @@ use crate::triggers::store::{TriggerError, TriggerStore};
 #[test]
 fn a_new_trigger_is_off() {
     let rig = Rig::new();
-    let store = TriggerStore::load(rig.file());
+    let store = TriggerStore::load(rig.file(), key());
     let made = store.create(Trigger { enabled: true, id: "trg_mine".into(), ..trigger(github()) }).unwrap();
     assert!(!made.enabled && made.id != "trg_mine" && made.id.starts_with("trg_"), "whatever was asked: {made:?}");
-    let again = TriggerStore::load(rig.file());
+    let again = TriggerStore::load(rig.file(), key());
     assert_eq!(again.list(), [made]);
     use std::os::unix::fs::PermissionsExt;
     assert_eq!(std::fs::metadata(rig.file()).unwrap().permissions().mode() & 0o777, 0o600);
@@ -16,7 +16,7 @@ fn a_new_trigger_is_off() {
 #[test]
 fn what_a_trigger_may_hold_is_checked_and_the_error_names_the_field() {
     let rig = Rig::new();
-    let store = TriggerStore::load(rig.file());
+    let store = TriggerStore::load(rig.file(), key());
     let with = |f: &dyn Fn(&mut serde_json::Value)| {
         let mut v = serde_json::to_value(trigger(github())).unwrap();
         f(&mut v);
@@ -58,7 +58,7 @@ fn a_file_that_cannot_be_used_fires_nothing_and_is_not_overwritten() {
         let rig = Rig::new();
         std::fs::create_dir_all(rig.file().parent().unwrap()).unwrap();
         std::fs::write(rig.file(), &text).unwrap();
-        let store = TriggerStore::load(rig.file());
+        let store = TriggerStore::load(rig.file(), key());
         assert!(store.list().is_empty() && store.problem().is_some(), "{text}");
         assert!(matches!(store.create(trigger(github())), Err(TriggerError::Conflict(_))));
         assert_eq!(std::fs::read_to_string(rig.file()).unwrap(), text);

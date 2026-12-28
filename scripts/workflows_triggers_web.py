@@ -17,7 +17,7 @@ def fresh_triggers():
     T.update({"trg_1": {"id": "trg_1", "name": "look-at-pulls", "enabled": True, "workflow": "implement-review", "definitionHash": "old", "project": "/home/me/code/app", "goal": "Look at the pull request.",
                         "source": {"type": "github", "repositories": ["me/app"], "events": ["pr_updated"], "labels": [], "branches": [], "ignoreBots": True, "ignoreDrafts": True, "pollMinutes": 10},
                         "policy": {"overlap": "skip", "cooldownSec": 600, "cooldownFrom": "finish", "failedCounts": True, "maxPerDay": 5},
-                        "definitionChanged": True, "changed": CHANGED, "workflowProblem": None, "sourceText": "pr_updated on me/app, read every 10 min", "lastStart": {"at": "2026-11-30T09:00:00Z", "run": "run_ab12cd34"},
+                        "problem": None, "definitionChanged": True, "changed": CHANGED, "workflowProblem": None, "sourceText": "pr_updated on me/app, read every 10 min", "lastStart": {"at": "2026-11-30T09:00:00Z", "run": "run_ab12cd34"},
                         "unstarted": [{"hash": "f" * 64, "key": KEY, "at": "2026-11-30T09:30:00Z", "state": "claimed", "event": event}],
                         "mismatch": {"key": KEY, "at": "2026-11-30T09:40:00Z"}, "queued": None, "poll": {"at": "2026-11-30T09:50:00Z", "problem": "gh is not logged in to github.com"}}})
 
@@ -47,6 +47,7 @@ def trigger_route(method, path, body):
     elif method == "PUT":
         t.update(body)
         t["definitionChanged"] = t["definitionHash"] == "old"
+        t["problem"] = None
         t["changed"] = CHANGED if t["definitionChanged"] else None
     elif method == "DELETE":
         T.pop(rest[0])
@@ -88,6 +89,10 @@ async def trigger_checks(env, results, theme, S, fresh, put, click, pick, HASH):
     await page.until(f"!document.querySelector(\"{row} [data-error=definition]\")", "saving approved the workflow")
     saved = next((json.loads(c.split(" ", 2)[2]) for c in reversed(lib.CALLS) if c.startswith("PUT /api/triggers/trg_1 ")), {})
     results[f"{t}: saving sends the hash the list showed"] = saved.get("definitionHash") == "h-now" and saved.get("policy", {}).get("maxPerDay") == 5 and "missed" not in saved.get("policy", {})
+    T["trg_1"].update(enabled=False, problem="it does not carry KAgent's signature: save it again")
+    await env.open(theme, hash=HASH)
+    await page.until(f"!!document.querySelector(\"{row} [data-error=signature]\")", "the trigger that another program changed")
+    results[f"{t}: a trigger without the signature says so and cannot be switched on"] = "KAgent's signature" in await page.js(f"document.querySelector(\"{row}\").textContent") and await page.js(f"document.querySelector(\"{row} input[type=checkbox]\").disabled")
     await click(page, "New trigger")
     await put(page, "input[aria-label=\"Trigger name\"]", "after-a-run")
     await put(page, "textarea[aria-label=\"Trigger goal\"]", "Check what it did.")

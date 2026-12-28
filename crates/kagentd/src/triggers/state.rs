@@ -10,6 +10,8 @@ use kagent_core::atomic::{write_with, Options};
 use kagent_core::workflow::event::Event;
 use serde::{Deserialize, Serialize};
 
+use super::seal::Seal;
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub struct State {
@@ -27,6 +29,21 @@ pub struct Queued {
     pub at: DateTime<Local>,
     pub event: Event,
     pub depth: u32,
+    /// Signed like a receipt: it starts a run later.
+    #[serde(default)]
+    pub mac: String,
+}
+
+impl Queued {
+    pub fn signed(trigger: &str, at: DateTime<Local>, event: Event, depth: u32, seal: &Seal) -> Option<Self> {
+        let q = Self { at, event, depth, mac: String::new() };
+        let mac = seal.of("trigger kept event", trigger, &(q.at.to_utc(), &q.event, q.depth))?;
+        Some(Self { mac, ..q })
+    }
+
+    pub fn holds(&self, trigger: &str, seal: &Seal) -> bool {
+        seal.holds("trigger kept event", trigger, &(self.at.to_utc(), &self.event, self.depth), &self.mac)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

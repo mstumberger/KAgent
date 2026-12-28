@@ -1,5 +1,5 @@
 //! `<config>/triggers.json` (triggers.md section 2): read when the daemon starts, written only by the owner's routes. A file that cannot be
-//! read fires nothing and is never overwritten.
+//! read fires nothing and is never overwritten; a trigger whose signature does not hold is off until the owner saves it again.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use kagent_core::atomic::{write_with, Options};
 use serde::{Deserialize, Serialize};
 
+use super::seal::{Seal, NO_KEY};
 use super::Trigger;
 
 pub const MAX_TRIGGERS: usize = 50;
@@ -34,17 +35,24 @@ struct File {
 
 pub struct TriggerStore {
     path: PathBuf,
+    seal: Seal,
     /// The triggers, or why the file cannot be used.
     inner: Mutex<Result<Vec<Trigger>, String>>,
 }
 
-fn read(path: &std::path::Path) -> Result<Vec<Trigger>, String> {
+const UNSIGNED: &str = "it does not carry KAgent's signature: its file was changed by another program, or it was saved before triggers were signed. It is off: open it, read it, and save it again";
+
+fn bare(t: &Trigger) -> Trigger {
+    Trigger { mac: String::new(), ..t.clone() }
+}
+
+fn read(path: &std::path::Path, seal: &Seal) -> Result<Vec<Trigger>, String> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.to_string()),
     };
-    let file: File = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let mut file: File = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     // A file changed by hand passes the rules of the routes, or nothing of it is used.
     for t in &file.triggers {
         if !id_ok(&t.id) {
@@ -55,6 +63,10 @@ fn read(path: &std::path::Path) -> Result<Vec<Trigger>, String> {
     if file.triggers.iter().enumerate().any(|(i, t)| file.triggers[..i].iter().any(|o| o.id == t.id || o.name == t.name)) {
         return Err("two triggers have the same id or name".into());
     }
+    for t in file.triggers.iter_mut().filter(|t| !seal.holds("trigger", &t.id, &bare(t), &t.mac)) {
+        tracing::warn!(trigger = %t.id, "the trigger is off: its signature does not hold");
+        (t.enabled, t.problem) = (false, Some(UNSIGNED.into()));
+    }
     Ok(file.triggers)
 }
 
@@ -64,12 +76,12 @@ fn id_ok(id: &str) -> bool {
 }
 
 impl TriggerStore {
-    pub fn load(path: PathBuf) -> Self {
-        let inner = read(&path).map_err(|why| {
+    pub fn load(path: PathBuf, seal: Seal) -> Self {
+        let inner = read(&path, &seal).map_err(|why| {
             tracing::warn!("{} is not used, no trigger fires: {why}", path.display());
             format!("{} cannot be used, so no trigger fires: {why}", path.display())
         });
-        Self { path, inner: Mutex::new(inner) }
+        Self { path, seal, inner: Mutex::new(inner) }
     }
 
     /// Why no trigger fires, when the file cannot be used.
@@ -99,10 +111,17 @@ impl TriggerStore {
         Ok(out)
     }
 
+    /// The trigger as the owner's route saves it: only here is one signed.
+    fn signed(&self, trigger: Trigger) -> Result<Trigger, TriggerError> {
+        trigger.check().map_err(TriggerError::Invalid)?;
+        let t = Trigger { problem: None, ..bare(&trigger) };
+        let mac = self.seal.of("trigger", &t.id, &t).ok_or_else(|| TriggerError::Failed(format!("the trigger could not be saved: {NO_KEY}")))?;
+        Ok(Trigger { mac, ..t })
+    }
+
     /// A new trigger: with its own id, and off whatever was asked (triggers.md section 2, rule 2).
     pub fn create(&self, trigger: Trigger) -> Result<Trigger, TriggerError> {
-        let new = Trigger { id: format!("trg_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]), enabled: false, ..trigger };
-        new.check().map_err(TriggerError::Invalid)?;
+        let new = self.signed(Trigger { id: format!("trg_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]), enabled: false, ..trigger })?;
         self.change(|all| {
             if all.len() >= MAX_TRIGGERS {
                 return Err(TriggerError::Conflict(format!("there are {MAX_TRIGGERS} triggers already: delete one first")));
@@ -114,7 +133,7 @@ impl TriggerStore {
     }
 
     pub fn replace(&self, trigger: Trigger) -> Result<(), TriggerError> {
-        trigger.check().map_err(TriggerError::Invalid)?;
+        let trigger = self.signed(trigger)?;
         self.change(|all| {
             free(all, &trigger)?;
             let at = all.iter().position(|t| t.id == trigger.id).ok_or_else(|| TriggerError::NotFound(format!("no trigger '{}'", trigger.id)))?;

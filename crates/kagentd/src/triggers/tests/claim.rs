@@ -4,7 +4,7 @@ use crate::triggers::claim::{Claim, ReceiptState, Receipts, KEEP_DAYS};
 #[test]
 fn one_claim_of_an_event_is_ever_made() {
     let rig = Rig::new();
-    let receipts = Receipts::new(rig.dir.path().join("r"));
+    let receipts = Receipts::new(rig.dir.path().join("r"), key());
     let now = *rig.now.lock().unwrap();
     let Claim::Mine(mut receipt) = receipts.claim("trg_1", &pr('a'), 1, now).unwrap() else { panic!("the first claim") };
     assert_eq!(receipts.claim("trg_1", &pr('a'), 1, now).unwrap(), Claim::Duplicate(None));
@@ -25,7 +25,7 @@ fn one_claim_of_an_event_is_ever_made() {
 #[test]
 fn receipts_are_kept_ninety_days() {
     let rig = Rig::new();
-    let receipts = Receipts::new(rig.dir.path().join("r"));
+    let receipts = Receipts::new(rig.dir.path().join("r"), key());
     let now = *rig.now.lock().unwrap();
     receipts.claim("trg_1", &pr('a'), 1, now - Duration::days(KEEP_DAYS + 1)).unwrap();
     receipts.claim("trg_1", &pr('b'), 1, now - Duration::days(KEEP_DAYS - 1)).unwrap();

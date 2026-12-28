@@ -11,6 +11,7 @@ use kagent_core::workflow::approval::Approval;
 use kagent_core::workflow::event::{Event, Outcome, PrEvent};
 
 use super::fire::{Fired, RunStarter, Started, Triggers};
+use super::seal::Seal;
 use super::{Source, Trigger, TriggerPolicy};
 use crate::tasks::store::policy::Word;
 
@@ -21,9 +22,14 @@ mod fire;
 mod github;
 mod http;
 mod run;
+mod seal;
 mod store;
 
 const HASH: &str = "h1";
+
+fn key() -> Seal {
+    Seal::new(Some(b"the key of the tests".to_vec()))
+}
 
 /// A workflow whose definition has this hash.
 fn seen(hash: &str) -> Approval {
@@ -135,7 +141,7 @@ impl Rig {
     /// The daemon starts, over the same folders.
     fn boot(&self) -> Arc<Triggers> {
         let now = self.now.clone();
-        Arc::new(Triggers::new(&self.file(), &self.dir.path().join("data"), self.fake.clone(), Arc::new(move || *now.lock().unwrap()), None))
+        Arc::new(Triggers::new(&self.file(), &self.dir.path().join("data"), self.fake.clone(), Arc::new(move || *now.lock().unwrap()), None, key()))
     }
 
     fn pass(&self, by: Duration) {
@@ -165,7 +171,7 @@ fn after_run() -> Source {
 /// No pause and runs that end at once: what a test does not ask about does not stop an event.
 fn trigger(source: Source) -> Trigger {
     let policy = TriggerPolicy { cooldown_sec: 0, ..Default::default() };
-    Trigger { id: String::new(), name: "look".into(), enabled: false, workflow: "plan-only".into(), definition_hash: HASH.into(), approved: seen(HASH).parts, permission_mode: PermissionMode::Ask, project: "/tmp".into(), goal: "Look at it.".into(), source, policy }
+    Trigger { id: String::new(), name: "look".into(), enabled: false, workflow: "plan-only".into(), definition_hash: HASH.into(), approved: seen(HASH).parts, permission_mode: PermissionMode::Ask, project: "/tmp".into(), goal: "Look at it.".into(), source, policy, mac: String::new(), problem: None }
 }
 
 /// Pull request 7 with a commit made of `c`.

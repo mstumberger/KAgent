@@ -57,7 +57,7 @@ function TriggerRow({ trigger: t, busy, list, act, onEdit, onDelete }: RowProps)
       <div className="row wf-trigger-head">
         <strong>{t.name}</strong>
         <Badge tone={t.enabled ? "ok" : "neutral"}>{t.enabled ? "on" : "off"}</Badge>
-        <Toggle checked={t.enabled} disabled={busy} title={`Switch ${t.name}`} onChange={(enabled) => void act(() => triggersApi.update(t.id, { enabled }), enabled ? "Trigger on" : "Trigger off")} />
+        <Toggle checked={t.enabled} disabled={busy || !!t.problem} title={`Switch ${t.name}`} onChange={(enabled) => void act(() => triggersApi.update(t.id, { enabled }), enabled ? "Trigger on" : "Trigger off")} />
       </div>
       <p className="hint">
         When {t.sourceText}, start {t.workflow} in {t.project}.
@@ -70,6 +70,11 @@ function TriggerRow({ trigger: t, busy, list, act, onEdit, onDelete }: RowProps)
       {t.poll?.problem && (
         <p className="sb-error" role="status" data-error="poll">
           {t.poll.problem}
+        </p>
+      )}
+      {t.problem && (
+        <p className="sb-error" role="alert" data-error="signature">
+          This trigger is not used: {t.problem}
         </p>
       )}
       {(t.definitionChanged || t.workflowProblem) && (

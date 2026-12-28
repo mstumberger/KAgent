@@ -16,6 +16,7 @@ use tokio::sync::Notify;
 
 use super::claim::{Claim, Receipt, ReceiptState, Receipts};
 use super::log::Log;
+use super::seal::Seal;
 use super::state::{Mismatch, Queued, States};
 use super::store::{TriggerError, TriggerStore};
 use super::{filter, Trigger, MAX_DEPTH};
@@ -83,6 +84,7 @@ pub struct Triggers {
     pub(super) receipts: Receipts,
     pub(super) log: Log,
     pub(super) states: States,
+    pub(super) seal: Seal,
     pub(super) starter: Arc<dyn RunStarter>,
     pub(super) clock: Clock,
     audit: Option<Arc<AuditLog>>,
@@ -99,13 +101,14 @@ pub struct Triggers {
 
 impl Triggers {
     /// `file` is `<config>/triggers.json`, `data` is `<data>/triggers`. Nothing is started here (the owner's decision D8): a claimed receipt
-    /// whose run is there becomes `started`, one without a run waits for the owner.
-    pub fn new(file: &Path, data: &Path, starter: Arc<dyn RunStarter>, clock: Clock, audit: Option<Arc<AuditLog>>) -> Self {
+    /// whose run is there becomes `started`, one without a run waits for the owner. `seal` signs what is kept on the disk.
+    pub fn new(file: &Path, data: &Path, starter: Arc<dyn RunStarter>, clock: Clock, audit: Option<Arc<AuditLog>>, seal: Seal) -> Self {
         let me = Self {
-            store: TriggerStore::load(file.to_path_buf()),
-            receipts: Receipts::new(data.join("receipts")),
+            store: TriggerStore::load(file.to_path_buf(), seal.clone()),
+            receipts: Receipts::new(data.join("receipts"), seal.clone()),
             log: Log::new(data.join("decisions")),
             states: States::new(data.join("state")),
+            seal,
             starter,
             clock,
             audit,
@@ -207,7 +210,7 @@ impl Triggers {
             Tick::Skip(word, why) => Some(self.not(&t, word, why, key(), run)),
             Tick::Queue(_) if self.states.get(id).queued.is_some() => Some(self.not(&t, Word::Overlap, "one event is already waiting for the last run to end", key(), run)),
             Tick::Queue(why) => {
-                self.states.change(id, |s| s.queued = Some(Queued { at: now, event: event.clone(), depth: cause + 1 }));
+                self.states.change(id, |s| s.queued = Queued::signed(id, now, event.clone(), cause + 1, &self.seal));
                 self.wake.notify_one();
                 Some(self.not(&t, Word::Queued, format!("kept until the last run ends: {why}"), key(), run))
             }
@@ -230,7 +233,10 @@ impl Triggers {
             return None;
         }
         self.states.change(id, |s| s.queued = None);
-        // The file is the owner's data folder, but the record is checked again: nothing starts from one that does not pass.
+        // The file is in the owner's data folder, but nothing starts from a record that another program wrote or that does not pass today.
+        if !kept.holds(id, &self.seal) {
+            return Some(self.not(&t, Word::InvalidEvent, "the kept event does not carry KAgent's signature", None, None));
+        }
         if let Err(why) = kept.event.check() {
             return Some(self.not(&t, Word::InvalidEvent, why, None, None));
         }

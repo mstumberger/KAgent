@@ -38,6 +38,8 @@ export interface Trigger {
   goal: string;
   source: Source;
   policy: TriggerPolicy;
+  /** Its signature does not hold: it is off until the whole form is saved. */
+  problem: string | null;
   definitionChanged: boolean;
   /** What changed since the approval, in words. */
   changed: string | null;

@@ -76,7 +76,7 @@ impl Triggers {
         let b: NewTrigger = body(value)?;
         let project = crate::project_api::check(b.project.trim()).await?.to_string_lossy().to_string();
         let (Approval { hash: definition_hash, parts: approved, .. }, permission_mode) = self.approve(&b.workflow, &project, &b.definition_hash)?;
-        let new = Trigger { id: String::new(), name: b.name, enabled: false, workflow: b.workflow, definition_hash, approved, permission_mode, project, goal: b.goal.trim().to_string(), source: b.source, policy: b.policy };
+        let new = Trigger { id: String::new(), name: b.name, enabled: false, workflow: b.workflow, definition_hash, approved, permission_mode, project, goal: b.goal.trim().to_string(), source: b.source, policy: b.policy, mac: String::new(), problem: None };
         let made = self.store.create(new)?;
         self.audit(&made.id, "created", None);
         Ok(made)
@@ -86,6 +86,11 @@ impl Triggers {
     pub async fn update(&self, id: &str, value: &Value) -> Result<Trigger, HttpError> {
         let b: Patch = body(value)?;
         let old = self.store.get(id)?;
+        // What is in the file is not what the owner wrote: they read the whole form and save it, the switch alone signs nothing.
+        let whole = b.name.is_some() && b.workflow.is_some() && b.definition_hash.is_some() && b.project.is_some() && b.goal.is_some() && b.source.is_some() && b.policy.is_some();
+        if let Some(why) = old.problem.as_ref().filter(|_| !whole) {
+            return Err(TriggerError::Conflict(format!("this trigger cannot be changed in part: {why}")).into());
+        }
         let workflow = b.workflow.unwrap_or_else(|| old.workflow.clone());
         let project = match b.project {
             Some(p) => crate::project_api::check(p.trim()).await?.to_string_lossy().to_string(),
@@ -108,6 +113,8 @@ impl Triggers {
             goal: b.goal.map_or_else(|| old.goal.clone(), |g| g.trim().to_string()),
             source: b.source.unwrap_or_else(|| old.source.clone()),
             policy: b.policy.unwrap_or(old.policy),
+            mac: String::new(),
+            problem: None,
         };
         self.store.replace(new.clone())?;
         // What happened while it was off, or before it asked for this, is not replayed (triggers.md sections 5 and 7).

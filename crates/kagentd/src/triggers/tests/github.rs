@@ -240,7 +240,7 @@ async fn a_kept_event_of_a_fork_does_not_start() {
     let t = rig.boot();
     let id = rig.on(&t, trigger(github()));
     let at = *rig.now.lock().unwrap();
-    t.states.change(&id, |s| s.queued = Some(crate::triggers::state::Queued { at, event, depth: 1 }));
+    t.states.change(&id, |s| s.queued = crate::triggers::state::Queued::signed(&id, at, event, 1, &key()));
     assert_eq!(t.retry_kept(&id).await, Some(Fired::Not(Word::Filtered)));
     assert_eq!(rig.fake.starts(), 0);
 }
