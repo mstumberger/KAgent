@@ -38,13 +38,15 @@ pub struct MoveInput {
 }
 
 /// Who wrote the text when it was not the owner by his own hand: `Some` with the word of the history the new ticket is made by.
-fn not_his(t: &Ticket) -> Option<By> {
+/// `copied`: the done-when lines of the ticket go along (the owner typed none in their place).
+fn not_his(t: &Ticket, copied: bool) -> Option<By> {
     let model_made = !t.history.first().is_some_and(|e| e.what == "created" && e.by == By::Owner);
     let rewritten = t.history.iter().any(|e| e.by == By::Agent && (e.what == "title" || e.what == "description"));
     if model_made || rewritten {
         return Some(By::Agent);
     }
-    (t.outside_text || t.from_phone).then_some(By::Owner)
+    let his_lines = !copied || t.done_when.is_empty() || t.done_when_is_owners();
+    (t.outside_text || t.from_phone || !his_lines).then_some(By::Owner)
 }
 
 impl Tickets {
@@ -75,7 +77,7 @@ impl Tickets {
             _ => {}
         }
         let given = input.done_when.iter().any(|l| !l.trim().is_empty());
-        let foreign = not_his(&old);
+        let foreign = not_his(&old, !given);
         let create = Create {
             project: Some(input.project.clone()),
             title: old.title.clone(),

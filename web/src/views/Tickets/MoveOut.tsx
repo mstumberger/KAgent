@@ -25,12 +25,13 @@ export default function MoveOut({ ticket, projects, onMove }: Props) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const lines = done.split("\n").map((l) => l.trim()).filter(Boolean);
+  // Lines the ticket has are copied as they are; lines typed here are the owner's and replace them.
   const wantsDone = ticket.doneWhen.length === 0;
   const chosen: Kind = kind === "self" && !isKAgent(project) ? "project" : kind;
   const move = async () => {
     setBusy(true);
     try {
-      await onMove(ticket.key, { project, kind: chosen, ...(wantsDone ? { doneWhen: lines } : {}) });
+      await onMove(ticket.key, { project, kind: chosen, ...(lines.length > 0 ? { doneWhen: lines } : {}) });
     } catch (e) {
       setError(errorMessage(e));
       setBusy(false);
@@ -59,12 +60,20 @@ export default function MoveOut({ ticket, projects, onMove }: Props) {
           </Select>
         </label>
       </div>
-      {wantsDone && (
-        <label className="tk-field" htmlFor="tk-move-done">
-          <span>Done when (one line each)</span>
-          <textarea id="tk-move-done" rows={2} value={done} onChange={(e) => setDone(e.target.value)} />
-        </label>
+      {!wantsDone && (
+        <div className="tk-desk-reason" data-testid="tk-move-copied">
+          Done when, copied as it is:
+          <ul>
+            {ticket.doneWhen.map((l, i) => (
+              <li key={i}>{l}</li>
+            ))}
+          </ul>
+        </div>
       )}
+      <label className="tk-field" htmlFor="tk-move-done">
+        <span>{wantsDone ? "Done when (one line each)" : "Or your own lines, which replace these"}</span>
+        <textarea id="tk-move-done" rows={2} value={done} onChange={(e) => setDone(e.target.value)} />
+      </label>
       {error && <div className="tk-error" role="alert">{error}</div>}
       <div className="tk-desk-actions">
         <button type="button" disabled={busy || !project || (wantsDone && lines.length === 0)} onClick={() => void move()}>Move</button>

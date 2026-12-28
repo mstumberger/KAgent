@@ -203,7 +203,7 @@ pub struct Ticket {
     /// 12.3). Set by the daemon only; gone when the owner says in the window that the text is his (`textIsMine`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside_text: bool,
-    /// A Paired device made this ticket or rewrote its title or description (factory.md section 12.11). Set by the daemon only.
+    /// A Paired device made this ticket or rewrote its title, description or done-when (factory.md section 12.11). Set by the daemon only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub from_phone: bool,
     #[serde(default)]

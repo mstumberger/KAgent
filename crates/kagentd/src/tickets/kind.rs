@@ -83,6 +83,16 @@ impl Ticket {
         last.or_else(|| self.history.first().filter(|e| e.what == "created")).is_some_and(|e| e.by == super::By::Owner)
     }
 
+    /// Who wrote the title or description, when it was not the owner in his own window or voice: for a brief (factory.md section 12.11).
+    pub fn text_from(&self) -> Option<&'static str> {
+        if self.from_phone {
+            return Some("made or rewritten on a paired phone");
+        }
+        let made = self.history.first().is_some_and(|e| e.what == "created" && e.by == super::By::Agent);
+        let rewritten = self.history.iter().any(|e| e.by == super::By::Agent && (e.what == "title" || e.what == "description"));
+        (made || rewritten).then_some("written by a model")
+    }
+
     pub fn missing(&self) -> Vec<Missing> {
         missing(self.kind, self.project.is_some(), &self.done_when)
     }

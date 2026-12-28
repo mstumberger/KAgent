@@ -175,13 +175,17 @@ async def move_out(env, results, theme, w, h):
     page = env.page
     t = f"{theme} {w}x{h} out of the Inbox"
     await env.size(w, h)
-    await open_board(env, theme, tickets=board_tickets(), ticket_desk={k: desk_view(k) for k in ("KA-1", "KA-20", "IN-1")})
+    lined = ticket("IN-2", "Has its lines already", "backlog", None, doneWhen=["a model wrote <this>"])
+    await open_board(env, theme, tickets=board_tickets() + [lined], ticket_desk={k: desk_view(k) for k in ("KA-1", "KA-20", "IN-1", "IN-2")})
     open_ = lambda key: page.js(f"document.querySelector('.tk-item[data-key={key}]').click()")
     await open_("KA-1")
     await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-1'", "a ticket in a project")
     results[f"{t}: a ticket in a project has no Move"] = not await page.js("!!document.querySelector('.tk-moveout')")
+    await open_("IN-2")
+    await page.until("!!document.querySelector('.tk-moveout [data-testid=tk-move-copied]')", "the copied lines")
+    results[f"{t}: the block shows the done-when lines it will copy"] = await page.js("[...document.querySelectorAll('[data-testid=tk-move-copied] li')].map(l => l.textContent)") == ["a model wrote <this>"]
     await open_("IN-1")
-    await page.until("!!document.querySelector('.tk-moveout')", "the move block")
+    await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'IN-1' && !!document.querySelector('.tk-moveout')", "the move block")
     button = "[...document.querySelectorAll('.tk-moveout button')].find(b => b.textContent === 'Move')"
     results[f"{t}: Move is off until a project is picked and there is a done-when line"] = await page.js(f"{button}.disabled")
     await dd_set(page, "#tk-move-project", P1)

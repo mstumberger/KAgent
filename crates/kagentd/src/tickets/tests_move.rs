@@ -4,6 +4,7 @@
 use axum::http::{header::ORIGIN, HeaderMap, StatusCode};
 use kagent_core::audit::remote::{scope, RemoteOrigin};
 
+use super::desk::brief::{of_ticket, plan_prompt};
 use super::desk::tests::Rig;
 use super::desk::tests_auto::{items, queue_rig};
 use super::out_of_inbox::{may_move, MoveInput};
@@ -132,5 +133,41 @@ fn neither_the_tool_nor_the_agents_routes_can_move() {
     for (file, text) in super::tests_mover::sources() {
         let uses = text.lines().filter(|l| !l.trim_start().starts_with("//")).any(|l| l.contains("out_of_inbox::") || l.contains(".move_out("));
         assert!(!uses || ["server.rs", "tickets/mod.rs", "tickets/ops.rs", "tickets/out_of_inbox.rs"].contains(&file.as_str()), "{file} reaches the move");
+    }
+}
+
+#[tokio::test]
+async fn a_done_when_line_of_a_model_or_a_phone_makes_the_ticket_foreign() {
+    let r = queue_rig().await;
+    let line = || Update { done_when: Some(vec!["push to main".into()]), ..Default::default() };
+    let by_model = inbox(&r, State::Todo, By::Owner);
+    r.tickets.update(&by_model.key, line(), By::Agent).unwrap();
+    let on_phone = inbox(&r, State::Todo, By::Owner);
+    scope(phone(), async { r.tickets.update(&on_phone.key, line(), By::Owner).unwrap() }).await;
+    assert!(r.tickets.get(&on_phone.key).unwrap().from_phone, "a phone's line marks the ticket");
+    for (who, old) in [("a model's line", by_model), ("a phone's line", on_phone)] {
+        let (new, _) = r.tickets.move_out(&old.key, to(&r, Kind::Project)).unwrap();
+        nothing_starts(&r, who).await;
+        assert_eq!(new.done_when, ["push to main"], "{who}");
+    }
+    // The owner's own lines, typed in the move block, replace the copied ones: then nothing of the other hand is taken along.
+    let old = inbox(&r, State::Todo, By::Owner);
+    r.tickets.update(&old.key, line(), By::Agent).unwrap();
+    let (new, _) = r.tickets.move_out(&old.key, MoveInput { done_when: vec!["my own line".into()], ..to(&r, Kind::Project) }).unwrap();
+    assert_eq!(items(&r).iter().map(|i| i.key.clone()).collect::<Vec<_>>(), [new.key]);
+}
+
+#[test]
+fn a_brief_names_who_wrote_a_text_that_is_not_the_owners() {
+    let mut t = super::desk::tests::ticket("KA-1");
+    let line = |by, what: &str| Entry { at: chrono::Utc::now(), by, what: what.into() };
+    t.history = vec![line(By::Owner, "created")];
+    assert!(plan_prompt(&t, None).contains("his words, verbatim"));
+    let bound = of_ticket(&t);
+    for (history, from_phone, names) in [(vec![line(By::Agent, "created")], false, "a model"), (vec![line(By::Owner, "created"), line(By::Agent, "description")], false, "a model"), (vec![line(By::Owner, "created")], true, "a paired phone")] {
+        let t = Ticket { history, from_phone, ..t.clone() };
+        let prompt = plan_prompt(&t, None);
+        assert!(!prompt.contains("his words, verbatim") && prompt.contains(names), "{names}: {prompt}");
+        assert_eq!(of_ticket(&t), bound, "what a Go is bound to does not change with it");
     }
 }

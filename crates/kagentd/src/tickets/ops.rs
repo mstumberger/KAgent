@@ -231,10 +231,6 @@ impl Tickets {
                 t.description = d;
             }
         }
-        // A Paired device rewrote the text: kept on the ticket (factory.md section 12.11).
-        if said.iter().any(|w| w == "title" || w == "description") && kagent_core::audit::remote::current().is_some() {
-            t.from_phone = true;
-        }
         match input.text_is_mine {
             None => {}
             Some(true) if mover == Mover::OwnerWindow => {
@@ -270,6 +266,10 @@ impl Tickets {
                 said.push("doneWhen".into());
                 t.done_when = d;
             }
+        }
+        // A Paired device rewrote the text or the done-when lines: kept on the ticket (factory.md section 12.11).
+        if said.iter().any(|w| w == "title" || w == "description" || w == "doneWhen") && kagent_core::audit::remote::current().is_some() {
+            t.from_phone = true;
         }
         if let Some(l) = &input.links {
             let l = clean_links(l)?;
