@@ -52,16 +52,23 @@ const SEGMENT: usize = 40;
 const PEM_BEGIN: &str = "-----BEGIN";
 const PEM_END: &str = "-----END";
 
-/// PEM blocks from the first line to the last; a block with no end goes to the end of the text.
+/// PEM blocks from the first line to the last; a block with no end goes to the end of the text, one with no first line from its start.
 fn without_pem(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
-    while let Some(at) = rest.find(PEM_BEGIN) {
-        out.push_str(&rest[..at]);
+    loop {
+        let begin = rest.find(PEM_BEGIN);
+        let end = rest.find(PEM_END).filter(|end| begin.is_none_or(|b| *end < b));
+        let Some(at) = end.or(begin) else { break };
+        // The `-----` that closes the END line.
+        let closed = |from: usize| rest[from..].find(PEM_END).map(|e| from + e + PEM_END.len()).and_then(|e| rest[e..].find("-----").map(|d| e + d + 5));
+        let after = closed(at);
+        match end {
+            Some(_) => out.clear(),
+            None => out.push_str(&rest[..at]),
+        }
         out.push_str(REMOVED);
-        let block = &rest[at..];
-        let after = block.find(PEM_END).map(|e| e + PEM_END.len()).and_then(|e| block[e..].find("-----").map(|d| e + d + 5));
-        rest = after.map_or("", |a| &block[a..]);
+        rest = after.map_or("", |a| &rest[a..]);
     }
     out.push_str(rest);
     out
@@ -157,10 +164,16 @@ impl Scrubber {
                         .collect(),
                 )
             }
-            Value::Object(o) => Value::Object(
-                o.into_iter()
+            Value::Object(o) => {
+                // `{"name": "DB_PASSWORD", "value": "..."}`: the name says what the value is.
+                let paired = ["name", "key"].iter().filter_map(|k| o.get(*k).and_then(Value::as_str)).map(forms::named).max();
+                let members = o
+                    .into_iter()
                     .map(|(k, v)| {
-                        let under = under.max(forms::named(&k));
+                        let mut under = under.max(forms::named(&k));
+                        if k == "value" {
+                            under = under.max(paired.unwrap_or(Named::Plain));
+                        }
                         // An id is cut short only when nothing known stands in it.
                         let short = v.as_str().filter(|s| under == Named::Plain && self.known(s) == *s).and_then(|s| short_id(&k, s));
                         let v = match short {
@@ -169,8 +182,9 @@ impl Scrubber {
                         };
                         (self.string(&k), v)
                     })
-                    .collect(),
-            ),
+                    .collect();
+                Value::Object(members)
+            }
             other => other,
         }
     }

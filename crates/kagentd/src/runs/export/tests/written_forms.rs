@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use super::super::scrub::Scrubber;
 
 /// (what is written, the part that must not stay)
-const IN_A_TEXT: [(&str, &str); 34] = [
+const IN_A_TEXT: [(&str, &str); 52] = [
     ("DB_PASSWORD=hunter22", "hunter22"),
     ("export GITHUB_TOKEN=abcd1234", "abcd1234"),
     (r#"the body was {"password": "hunter22"} and"#, "hunter22"),
@@ -40,9 +40,27 @@ const IN_A_TEXT: [(&str, &str); 34] = [
     ("body=password%3Dhunter22", "hunter22"),
     ("**password**: hunter22", "hunter22"),
     ("Authorization: token hunter22", "hunter22"),
+    ("passphrase: hunter22", "hunter22"),
+    ("SMTP_PWD=hunter22", "hunter22"),
+    ("private_key: abcd1234", "abcd1234"),
+    ("\"privateKey\": \"abcd1234\"", "abcd1234"),
+    ("aws credential = abcd1234", "abcd1234"),
+    ("authorization=abcd1234", "abcd1234"),
+    ("Cookie: theme=dark; sid=abcd1234", "abcd1234"),
+    (r#"{"name":"DB_PASSWORD","value":"hunter22"}"#, "hunter22"),
+    (r#"{\"name\": \"API_TOKEN\", \"value\": \"hunter22\"}"#, "hunter22"),
+    ("mysql --passwd hunter22", "hunter22"),
+    ("https://discord.com/api/webhooks/123456789012/aBcD-efGh_1234", "aBcD-efGh_1234"),
+    ("https://example.test/blob?sv=1&sig=abcd%2Fefgh", "abcd%2Fefgh"),
+    ("https://example.test/cb?code=abcd1234", "abcd1234"),
+    ("https://api.telegram.org/bot123456789:AAHabcdefghij-klmnop_qrstuv/getMe", "AAHabcdefghij"),
+    ("postgres://app:pa/ss9word@db.example.test/x", "ss9word"),
+    ("https://example.test/hook/Ab3dEf6hIj9lMn2pQr5tUv8x-Yz1_Cd4fGh7j", "Ab3dEf6hIj9lMn2p"),
+    ("https://example.test/d/0123456789abcdef0123456789abcdef", "0123456789abcdef0123"),
+    ("MIIEowIBAAKC\nAQEA0\n-----END RSA PRIVATE KEY-----\n", "MIIEowIBAAKC"),
 ];
 
-const UNDER_A_KEY: [&str; 9] = ["password", "dbPassword", "DB_PASSWORD", "accessToken", "access-token", "client_secret", "clientSecret", "apiKey", "passwd"];
+const UNDER_A_KEY: [&str; 15] = ["password", "dbPassword", "DB_PASSWORD", "accessToken", "access-token", "client_secret", "clientSecret", "apiKey", "passwd", "passphrase", "pwd", "private_key", "privateKey", "credential", "Set-Cookie"];
 
 fn exported(value: Value) -> String {
     let mut scrubber = Scrubber::new(None, Vec::new());
@@ -66,6 +84,19 @@ fn each_form_is_removed_from_a_text() {
 fn a_value_under_a_key_that_names_a_secret_is_removed() {
     let left: Vec<&str> = UNDER_A_KEY.into_iter().filter(|key| exported(json!({"a": {*key: "pw42"}})).contains("pw42")).collect();
     assert_eq!(left, Vec::<&str>::new());
+}
+
+#[test]
+fn a_number_under_a_token_and_a_value_named_beside_it_are_removed() {
+    let out = exported(json!({"token": 482913, "apiToken": 482914, "tokens": 1200, "env": {"name": "DB_PASSWORD", "value": "pw42"}, "flags": ["--passwd", "pw43"]}));
+    assert!(!out.contains("48291") && !out.contains("pw4") && out.contains("1200"), "{out}");
+}
+
+#[test]
+fn an_ordinary_address_stays() {
+    let text = "see http://localhost:8080/a@b and https://example.test/o/r/commit/0123456789abcdef0123456789abcdef01234567?page=2";
+    let mut scrubber = Scrubber::new(None, Vec::new());
+    assert_eq!(String::from_utf8(scrubber.text(text).bytes().to_vec()).unwrap(), text);
 }
 
 #[test]

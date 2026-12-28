@@ -10,6 +10,7 @@ mod tar;
 
 #[cfg(test)]
 mod tests;
+mod urls;
 
 use std::collections::BTreeSet;
 use std::path::Path;

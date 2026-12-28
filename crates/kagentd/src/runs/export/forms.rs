@@ -6,10 +6,14 @@ use std::sync::OnceLock;
 use kagent_core::secrets::REMOVED;
 use regex::Regex;
 
+use super::urls;
+
 static RULES: OnceLock<Vec<(Regex, String)>> = OnceLock::new();
 
 /// A name that says its value is a secret, as it stands inside a longer name (`DB_PASSWORD`, `clientSecret`).
-const NAMES: &str = "password|passwd|token|secret|api[_-]?key";
+const NAMES: &str = "password|passwd|passphrase|pwd|token|secret|api[_-]?key|private[_-]?key|credential|authorization|cookie";
+/// The names of a flag whose value is a secret.
+const FLAGS: &str = "password|passwd|passphrase|pwd|token|secret|key|credential|cookie|authorization";
 
 /// A value in quotes, up to its closing quote: escaped JSON (`\"...\"`), double, single and back quotes.
 const QUOTED: &str = r#"(?:\\"[^"\n]*?\\"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`[^`\n]*`)"#;
@@ -22,17 +26,19 @@ fn rules() -> &'static [(Regex, String)] {
     RULES.get_or_init(|| {
         let rule = |pattern: String, with: String| (Regex::new(&pattern).expect("a valid pattern"), with);
         vec![
-            // The user and password part of an address.
+            // The user part of an address that has no password (`urls` has the rest).
             rule(r#"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s"'<>]*@"#.into(), format!("${{1}}{REMOVED}@")),
-            rule(r#"(?:https?://)?hooks\.slack\.com/services/[^\s"'<>]+"#.into(), REMOVED.into()),
             rule(r"\b(?:glpat-[A-Za-z0-9_-]{8,}|github_pat_[A-Za-z0-9_]{8,}|gh[opsur]_[A-Za-z0-9]{8,}|AIza[A-Za-z0-9_-]{20,})".into(), REMOVED.into()),
             // The header of an address with whatever scheme it names.
             rule(r#"(?i)\bauthorization[\\"'`*]*\s*[:=]\s*[\\"'`*]*[A-Za-z][A-Za-z0-9_-]*[ \t]+[^\s"'`\\]+"#.into(), REMOVED.into()),
             rule(r"(?i)\bbearer\s+\S+".into(), REMOVED.into()),
+            rule(r#"(?i)\b(?:set-)?cookie[\\"'`*]*\s*:[ \t]*[\\"']*[^=\s"'\\]+=[^\n"'\\]+"#.into(), REMOVED.into()),
+            // `{"name": "DB_PASSWORD", "value": "..."}`.
+            rule(format!(r#"(?i)(?:name|key)[\\"']*\s*:\s*[\\"']*[A-Za-z0-9_.-]*(?:{NAMES})[A-Za-z0-9_.-]*[\\"']*\s*,\s*[\\"']*value[\\"']*\s*:\s*(?:{QUOTED}|[^\s,}}\]\\"']+)"#), REMOVED.into()),
             // `<password>...</password>`.
             rule(format!(r"(?i)<[a-z0-9_:.-]*(?:{NAMES})[a-z0-9_:.-]*(?:\s[^<>\n]*)?>[^<]*[^<\s][^<]*</[a-z0-9_:.-]*>"), REMOVED.into()),
             // A flag of a command and the word, or the quoted text, after it.
-            rule(format!(r"(?i)--[a-z0-9_-]*(?:password|passwd|token|secret|key)(?:\s+(?:{QUOTED}|[^\s-]\S*)|={QUOTED})"), REMOVED.into()),
+            rule(format!(r"(?i)--[a-z0-9_-]*(?:{FLAGS})(?:\s+(?:{QUOTED}|[^\s-]\S*)|={QUOTED})"), REMOVED.into()),
             // A name and its value: `DB_PASSWORD=...`, `SECRET_KEY_BASE: ...`, `{\"password\":\"...\"}`, `?access_token=...`.
             rule(format!(r#"(?i)(?:{NAMES})[a-z0-9_-]*{CLOSING}\s*{SEPARATOR}\s*(?:{QUOTED}[^\s,;)}}\]&<>"'`\\]*|\S{{4,}})"#), REMOVED.into()),
         ]
@@ -70,7 +76,7 @@ fn without_blocks(text: &str) -> String {
 
 /// `text` without the written forms.
 pub fn without(text: &str) -> String {
-    let mut out = without_blocks(&without_home(text));
+    let mut out = without_blocks(&urls::without(&without_home(text)));
     for (pattern, with) in rules() {
         if pattern.is_match(&out) {
             out = pattern.replace_all(&out, with.as_str()).into_owned();
@@ -91,7 +97,7 @@ fn without_home(text: &str) -> String {
 
 fn flag() -> &'static Regex {
     static FLAG: OnceLock<Regex> = OnceLock::new();
-    FLAG.get_or_init(|| Regex::new(r"(?i)^(--?[^=\s]*(?:password|token|secret|key))(=.+)?$").expect("a valid pattern"))
+    FLAG.get_or_init(|| Regex::new(&format!(r"(?i)^(--?[^=\s]*(?:{FLAGS}))(=.+)?$")).expect("a valid pattern"))
 }
 
 /// Whether the argument `word` is a flag whose value is the next argument.
@@ -108,7 +114,7 @@ pub fn flag_with_value(word: &str) -> Option<String> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Named {
     Plain,
-    /// The name says only `token`: a number or a boolean under it is a count or a flag.
+    /// The name holds `token` and does not end in it (`inputTokens`): a number or a boolean under it is a count or a flag.
     Token,
     Secret,
 }
@@ -116,7 +122,8 @@ pub enum Named {
 /// A key is judged by its normalised name: lower case, without `_` and `-`.
 pub fn named(key: &str) -> Named {
     let name: String = key.chars().filter(|c| !matches!(c, '_' | '-')).collect::<String>().to_lowercase();
-    if ["password", "passwd", "secret", "apikey"].iter().any(|n| name.contains(n)) {
+    let secret = ["password", "passwd", "passphrase", "pwd", "secret", "apikey", "privatekey", "credential", "authorization", "cookie"];
+    if secret.iter().any(|n| name.contains(n)) || name.ends_with("token") {
         Named::Secret
     } else if name.contains("token") {
         Named::Token
