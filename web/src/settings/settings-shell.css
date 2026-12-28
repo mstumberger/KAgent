@@ -49,6 +49,17 @@ aside.sidebar nav.settings-nav {
   }
 }
 
+.settings-search {
+  flex: 0 0 auto;
+  margin-bottom: 8px;
+}
+
+.settings-nav-none {
+  margin: 8px 10px;
+  color: var(--dim);
+  font-size: 13px;
+}
+
 .settings-nav-heading {
   padding: 14px 10px 5px;
   font-size: 11px;

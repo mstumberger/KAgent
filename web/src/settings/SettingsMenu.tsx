@@ -1,11 +1,14 @@
 // The menu of the settings pages (ui-settings.md section 22): drawn in the sidebar while Settings is open,
 // in place of the list. A tree: the pages of a parent are under it, and only the open page's parent is
-// unfolded unless the owner unfolds another.
-import { useLayoutEffect, useRef, useState } from "react";
+// unfolded unless the owner unfolds another. While the search field holds text the tree gives way to a flat
+// list of the pages found.
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import Icon from "../components/Icon";
 import { setSection, useStore } from "../store";
-import { GROUPS, currentSection, type Section } from "./registry";
-import { entriesOf, type Parent } from "./tree";
+import { GROUPS, SECTIONS, currentSection, type Section } from "./registry";
+import { entriesOf, fullName, parentOf, type Parent } from "./tree";
+import { searchPages } from "./search";
+import { leaveSettings } from "../components/sidebar/settingsMode";
 import { menuKeys } from "./menuKeys";
 import "./settings-shell.css";
 
@@ -13,6 +16,10 @@ export default function SettingsMenu() {
   const s = useStore();
   const section = currentSection(s.settingsSection);
   const nav = useRef<HTMLElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const searching = query.trim() !== "";
+  const found = searchPages(query, SECTIONS.map((page) => ({ page, title: page.title, parentTitle: parentOf(page)?.title, description: page.description, keywords: page.keywords })));
   // What the owner folded or unfolded by hand; without an entry a parent is open while it holds the open page.
   const [byHand, setByHand] = useState<Record<string, boolean>>({});
   const isOpen = (id: string) => byHand[id] ?? section.parent === id;
@@ -37,7 +44,40 @@ export default function SettingsMenu() {
     const at = item.getBoundingClientRect();
     if (at.top < outer.top) box.scrollTop -= outer.top - at.top;
     else if (at.bottom > outer.bottom) box.scrollTop += at.bottom - outer.bottom;
-  }, [section.id, currentOpen]);
+  }, [section.id, currentOpen, searching]);
+
+  const searchKeys = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && found.length > 0) {
+      e.preventDefault();
+      setSection(found[0].page.id);
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      nav.current?.querySelector("button")?.focus();
+    } else if (e.key === "Escape" && query) {
+      // The first Escape empties the field and goes no further.
+      e.preventDefault();
+      e.stopPropagation();
+      setQuery("");
+    } else if (e.key === "Escape" && !s.sidebarDrawer) {
+      // With nothing typed it leaves Settings; in the drawer it is the drawer's, which closes.
+      e.preventDefault();
+      leaveSettings();
+    }
+  };
+
+  const result = (x: Section) => (
+    <button
+      key={x.id}
+      type="button"
+      className={`settings-nav-item${x.id === section.id ? " active" : ""}`}
+      aria-current={x.id === section.id ? "page" : undefined}
+      title={fullName(x)}
+      onClick={() => setSection(x.id)}
+    >
+      <Icon name={x.icon} size={15} />
+      <span>{fullName(x)}</span>
+    </button>
+  );
 
   const item = (x: Section, under?: Parent) => (
     <button
@@ -89,13 +129,26 @@ export default function SettingsMenu() {
   };
 
   return (
-    <nav ref={nav} className="settings-nav" aria-label="Settings sections" onKeyDown={(e) => menuKeys(e, fold)}>
-      {GROUPS.map((g) => (
-        <div className="settings-nav-group" key={g}>
-          <div className="settings-nav-heading">{g}</div>
-          {entriesOf(g).map((e) => (e.parent ? branch(e.parent, e.pages) : item(e.page)))}
-        </div>
-      ))}
-    </nav>
+    <>
+      <div className="sb-search settings-search">
+        <Icon name="search" size={14} />
+        <input ref={field} type="search" placeholder="Search settings" aria-label="Search settings" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={searchKeys} />
+      </div>
+      <nav ref={nav} className="settings-nav" aria-label="Settings sections" onKeyDown={(e) => menuKeys(e, fold, field.current)}>
+        {searching && found.map((x) => result(x.page))}
+        {searching && found.length === 0 && (
+          <p className="settings-nav-none" role="status">
+            No setting matches.
+          </p>
+        )}
+        {!searching &&
+          GROUPS.map((g) => (
+            <div className="settings-nav-group" key={g}>
+              <div className="settings-nav-heading">{g}</div>
+              {entriesOf(g).map((e) => (e.parent ? branch(e.parent, e.pages) : item(e.page)))}
+            </div>
+          ))}
+      </nav>
+    </>
   );
 }

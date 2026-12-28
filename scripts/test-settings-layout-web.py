@@ -152,8 +152,9 @@ async def swap(env, results, theme):
     await page.js("document.querySelector('#sidebar-drawer .sb-back').click()")
     await page.until("!document.querySelector('.settings')", "Back from the drawer")
     results[f"{theme}: 360 px: Back in the drawer leaves Settings"] = await page.js("!!document.querySelector('.sb-list, aside#sidebar.rail') && !document.querySelector('.settings')")
-    from settings_menu_web import tree_menu
+    from settings_menu_web import search_menu, tree_menu
     await tree_menu(env, results, theme, open_, SECTIONS)
+    await search_menu(env, results, theme, open_)
 
 
 async def swap_layout(env, results, theme):

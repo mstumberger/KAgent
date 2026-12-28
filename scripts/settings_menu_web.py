@@ -121,3 +121,44 @@ async def tree_menu(env, results, theme, open_, sections):
     results[f"{theme}: 360 px: the drawer shows the tree with the open parent unfolded"] = await page.js(
         f"(b => b.getAttribute('aria-expanded') === 'true')({parent('Models', '#sidebar-drawer')}) && document.querySelector('#sidebar-drawer .settings-nav-sub [aria-current=page]').textContent.trim() === 'Providers'")
     await env.size(1200, 820)
+
+
+SEARCH = "aside#sidebar .settings-search input"
+FOUND = "[...document.querySelectorAll('aside#sidebar .settings-nav .settings-nav-item')].map(b => b.textContent.trim())"
+
+
+async def typed(page, text):
+    await page.js(f"(i => {{ Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, {text!r}); i.dispatchEvent(new Event('input', {{bubbles: true}})); i.focus(); }})(document.querySelector('{SEARCH}'))")
+    await asyncio.sleep(0.2)
+
+
+async def search_menu(env, results, theme, open_):
+    page = env.page
+    await env.size(1200, 820)
+    await open_(env, theme, hash="&view=settings&section=general")
+    await page.until(f"!!document.querySelector('{SEARCH}')", "the search field")
+    await typed(page, "llama")
+    found = await page.js(FOUND)
+    results[f"{theme}: the search finds 'llama' as a flat list, a sub-page with its parent"] = "Models / Local models" in found and await page.js("!document.querySelector('aside#sidebar .settings-nav-group')")
+    await typed(page, "Quiet Hours")
+    results[f"{theme}: 'quiet hours' finds Watchers, whatever the case"] = await page.js(FOUND) == ["Watchers"]
+    await page.key("Enter", "Enter", 13, text="\r")
+    await asyncio.sleep(0.3)
+    results[f"{theme}: Enter opens the first result, which is marked"] = await page.js("document.querySelector('.settings').dataset.section") == "watchers" and await page.js(CURRENT) == ["Watchers"]
+    await typed(page, "lúči")
+    results[f"{theme}: accents do not count"] = await page.js(FOUND) == ["Home Assistant"]
+    await typed(page, "zzzz")
+    results[f"{theme}: nothing found says so"] = await page.js(FOUND) == [] and await page.js("document.querySelector('.settings-nav-none')?.textContent.trim()") == "No setting matches."
+    await page.key("Escape", "Escape", 27)
+    await asyncio.sleep(0.2)
+    results[f"{theme}: Escape empties the field and stays in Settings, the tree is back"] = (
+        await page.js(f"document.querySelector('{SEARCH}').value === '' && !!document.querySelector('aside#sidebar .settings-nav-group') && !!document.querySelector('.settings')"))
+    await typed(page, "projects")
+    await arrow(page, "Down")
+    first = await page.js(FOCUS)
+    await arrow(page, "Up")
+    results[f"{theme}: Down goes from the field to the results, Up comes back"] = first.startswith("Projects / ") and await page.js(f"document.activeElement === document.querySelector('{SEARCH}')")
+    await typed(page, "")
+    await page.key("Escape", "Escape", 27)
+    await asyncio.sleep(0.3)
+    results[f"{theme}: Escape in the empty field leaves Settings"] = await page.js("!document.querySelector('.settings') && !document.querySelector('nav.settings-nav')")
