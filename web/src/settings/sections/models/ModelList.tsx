@@ -1,5 +1,5 @@
 // The models of a provider (models.md section 7.4): a row each, with what it is used
-// for, its badges, Test, the pencil for the dialog, and the trash. A drag on the
+// for, its badges, Test, and a menu with Edit, Usage and Delete. A drag on the
 // handle reorders the rows; "Add model" opens the dialog for a model that is new.
 import { useState } from "react";
 import { ApiError, api, type ModelRow, type ProviderView, type Settings, type Template } from "../../../api";
@@ -7,7 +7,9 @@ import Icon from "../../../components/Icon";
 import { Badge, Confirm, Toggle } from "../../ui";
 import { useDragList } from "../../dragList";
 import ModelDialog from "./ModelDialog";
+import ModelUsageDialog from "./ModelUsageDialog";
 import NotUsed from "./NotUsed";
+import RowMenu from "./RowMenu";
 import { testModel, useMarks, useRunning } from "./modelTest";
 import TestAll from "./TestAll";
 import { bareId, contextLabel, decides, isNotUsed, priceLabel, rolesInUse, warnsTag, type Run } from "./present";
@@ -35,6 +37,10 @@ export default function ModelList({
   const [notRemoved, setNotRemoved] = useState("");
   // The open dialog: a model's, or `null` for "Add model".
   const [dialog, setDialog] = useState<{ model?: ModelRow } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; anchor: DOMRect } | null>(null);
+  // The model whose usage is shown, by id: the row is read from the list, so it is as fresh as the list.
+  const [usageFor, setUsageFor] = useState<string | null>(null);
+  const usageOf = p.models.find((m) => m.id === usageFor);
   const ids = p.models.map((m) => m.id);
   const matching = p.models.filter((m) => (!onlyEnabled || m.enabled) && m.id.toLowerCase().includes(filter.toLowerCase()));
   // The rows the provider's list says no job uses are a group of their own, apart from the rows with a switch.
@@ -153,27 +159,36 @@ export default function ModelList({
                   Test
                 </button>
               )}
-              <button className="pv-mini pv-iconbtn" disabled={busy} title="Edit model" aria-label={`Edit ${bareId(m.id)}`} onClick={() => setDialog({ model: m })}>
-                <Icon name="pencil" size={14} />
-              </button>
-              <button
-                className="pv-mini pv-iconbtn danger"
-                disabled={busy}
-                title="Remove model"
-                aria-label={`Remove ${bareId(m.id)}`}
-                onClick={() => {
+              <RowMenu
+                name={bareId(m.id)}
+                busy={busy}
+                anchor={menu?.id === m.id ? menu.anchor : null}
+                onOpen={(anchor) => setMenu({ id: m.id, anchor })}
+                onClose={() => setMenu(null)}
+                onEdit={() => setDialog({ model: m })}
+                onUsage={() => setUsageFor(m.id)}
+                onDelete={() => {
                   setNotRemoved("");
                   setAskDelete(m);
                 }}
-              >
-                <Icon name="trash" size={14} />
-              </button>
+              />
             </li>
           );
         })}
         {shown.length === 0 && notUsed.length === 0 && p.models.length > 0 && <li className="hint">No model matches.</li>}
       </ul>
       <NotUsed models={notUsed} />
+      {usageOf && (
+        <ModelUsageDialog
+          p={p}
+          model={usageOf}
+          onClose={() => setUsageFor(null)}
+          onSetPrice={() => {
+            setUsageFor(null);
+            setDialog({ model: usageOf });
+          }}
+        />
+      )}
 
       {dialog && (
         <ModelDialog
