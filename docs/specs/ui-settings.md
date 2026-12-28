@@ -793,4 +793,3 @@ No route and no request body changes.
   "Too big" never offers a download. A model Ollama does not have says "Not from here" and the card says why
   (`models-folder.md` section 12).
 - **Text from images** (`ocr`): the card of `ocr.md` section 10.4.
-
