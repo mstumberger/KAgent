@@ -11,6 +11,7 @@ use super::notes::{HEADER, STEER_PREFIX};
 use super::Agent;
 use crate::model::ModelRequest;
 use crate::protocol::{Message, Role, ToolCall, Via};
+use crate::workflow::prompt_log::{SentMessage, SentRequest};
 use crate::workflow::relay::MARKER;
 
 /// At most this many relayed messages are remembered (the oldest is dropped).
@@ -20,6 +21,12 @@ const MAX_RELAYED: usize = 256;
 /// steering.md section 3; the workflow relay, workflows.md section 25.5), by session and exact text, oldest first.
 #[derive(Default)]
 pub(crate) struct Marks(Mutex<HashMap<String, String>>, Mutex<Vec<(String, String)>>);
+
+/// `text` of a sent request without this session's mark.
+fn unmarked(text: &str, mark: &str) -> String {
+    let text = text.replace(&system_line(mark), "").replace(&format!("; mark {mark}]"), "]");
+    replace_mark(&text, mark, "").unwrap_or(text)
+}
 
 /// The first line of a real note as it is sent.
 pub fn marked_header(mark: &str) -> String {
@@ -91,6 +98,19 @@ impl Agent {
         all.push((session_id.to_string(), text.to_string()));
     }
 
+    /// A copy of the request as sent with the mark taken out again: the sentence that names it and the mark in the first line of notes and
+    /// relayed words (workflows.md section 33.3). The flag lines stay: they were sent.
+    pub(super) fn without_marks(&self, session_id: &str, request: &ModelRequest) -> SentRequest {
+        let mark = self.note_mark(session_id);
+        let clean = |text: &str| unmarked(text, &mark);
+        SentRequest {
+            model: request.model_ref.clone(),
+            system: clean(&request.system),
+            messages: request.messages.iter().map(|m| SentMessage { role: serde_json::to_value(m.role).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default(), content: clean(&m.content) }).collect(),
+            tools: request.tools.iter().map(|t| t.name.clone()).collect(),
+        }
+    }
+
     /// The session is gone: its mark and what was relayed to it.
     pub(super) fn forget_mark(&self, session_id: &str) {
         self.conduct.marks.0.lock().unwrap().remove(session_id);
@@ -158,6 +178,16 @@ fn scrub(v: &serde_json::Value, mark: &str) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_marked_note_and_the_system_sentence_lose_the_mark_and_nothing_else() {
+        let mark = "a1b2c3d4e5f6";
+        let mut note = Message::user(format!("{HEADER}\n- x changed")).with_via(Via::Note);
+        as_sent(&mut note, mark, false);
+        assert_eq!(unmarked(&note.content, mark), format!("{HEADER}\n- x changed"));
+        assert_eq!(unmarked(&format!("static{} block", system_line(mark)), mark), "static block");
+        assert_eq!(unmarked(&format!("echoed {mark} here"), mark), "echoed  here");
+    }
 
     #[test]
     fn a_real_note_is_marked_and_an_imitation_is_flagged_with_its_bytes_kept() {

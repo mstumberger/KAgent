@@ -6,6 +6,8 @@
 use std::sync::{Arc, Mutex};
 
 use super::Agent;
+use crate::model::ModelRequest;
+use crate::workflow::prompt_log::SentRequest;
 use crate::workflow::usage::Reported;
 
 /// Called with the session and what one answer (or one report of a coder) said.
@@ -49,8 +51,13 @@ pub struct Streamed {
 
 pub type StreamTap = Arc<dyn Fn(&str, Streamed) + Send + Sync>;
 
+/// Told each model request of a session as it goes out; the second argument makes the copy (without the session's mark) only when it is wanted
+/// (workflows.md section 33.3).
+pub type RequestLog = Arc<dyn Fn(&str, &dyn Fn() -> SentRequest) + Send + Sync>;
+
 #[derive(Default)]
 pub(crate) struct TapSlot {
+    log: Mutex<Option<RequestLog>>,
     usage: Mutex<Option<UsageTap>>,
     gate: Mutex<Option<RequestGate>>,
     call: Mutex<Option<CallTap>>,
@@ -75,6 +82,19 @@ impl Agent {
     /// The one gate before the model requests of every session (the workflow engine's).
     pub fn set_request_gate(&self, gate: RequestGate) {
         *self.tap.gate.lock().unwrap() = Some(gate);
+    }
+
+    /// The one listener of the requests as sent (the workflow engine's).
+    pub fn set_request_log(&self, log: RequestLog) {
+        *self.tap.log.lock().unwrap() = Some(log);
+    }
+
+    /// Tell the listener about a request that is about to go out, after everything was added to it.
+    pub(super) fn log_request(&self, session_id: &str, request: &ModelRequest) {
+        let log = self.tap.log.lock().unwrap().clone();
+        if let Some(log) = log {
+            log(session_id, &|| self.without_marks(session_id, request));
+        }
     }
 
     pub fn set_call_tap(&self, tap: CallTap) {

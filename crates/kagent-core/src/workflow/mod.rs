@@ -78,6 +78,7 @@ mod worktree_tests;
 mod gitdir_tests;
 pub mod pins;
 pub mod plan;
+pub mod prompt_log;
 pub mod roles;
 pub mod sandbox_worker;
 pub mod rule;
