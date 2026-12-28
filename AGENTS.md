@@ -17,7 +17,7 @@ local runtime are built or in review there; S39 is not built. What is planned be
    exact references given.
 4. Run the stage's `Check:` and the scenarios for it in `docs/specs/scenarios.md`.
    **The way to check a change is `scripts/gate.sh`** (`docs/specs/factory.md` section 11): one command, a fixed order (hygiene and
-   silenced-check scan of the added lines, clippy, workspace tests, `tsc -b`, the web build, every UI and voice suite, the release build, the
+   silenced-check scan of the added lines, the links in the docs, clippy, workspace tests, `tsc -b`, the web build, every UI and voice suite, the release build, the
    leak sweep), one line per step and the whole output of the first failure only. `--fast` is for a round of work (no release build, only
    the suites your change touches); the whole gate runs before a pull request. A brief says "the gate passes", not a list of commands.
    A failing step is fixed at its cause: never add an `allow`, `ignore`, `ts-ignore`, `noqa` or a skip, and never `|| true`; after 3 tries
