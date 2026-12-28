@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 
 use kagent_core::workflow::backtest::{Backtest, BacktestRequest, BacktestState, DiskFree, ItemState, GIB};
 use kagent_core::workflow::budget::Limits;
-use kagent_core::workflow::{EngineConfig, EngineError, RunState};
+use kagent_core::workflow::compare::estimate::Billing;
+use kagent_core::workflow::compare::WorkerSpec;
+use kagent_core::workflow::{EngineConfig, EngineError, Kind, RunState};
 use tokio::sync::Notify;
 
 use super::backtest::*;
@@ -280,4 +282,19 @@ async fn after_a_restart_a_backtest_waits_for_continue() {
     until(10, "the old worker is cancelled", || w.running_workers(&replay) == 0).await;
     second.continue_backtest(&b.id).await.unwrap();
     until_said(10, || format!("{:?}", second.backtest(&b.id)), || second.backtest(&b.id).is_some_and(|b| b.state == BacktestState::Done)).await;
+}
+
+#[tokio::test]
+async fn the_estimate_of_a_comparison_does_not_count_replays() {
+    let (w, _) = set_of(&["one"]).await;
+    let sc = Arc::new(kagent_core::workflow::scorecard::Scorecard::new(w.dir.path().join("scorecard.jsonl")));
+    w.engine.set_scorecard(sc.clone());
+    script_replay(&w, with_usage(say(REPORT), 1000, 100, None));
+    let b = w.engine.start_backtest(request(true)).await.unwrap();
+    until_state(&w, &b.id, BacktestState::Done).await;
+    assert!(sc.snapshot().0.iter().any(|r| r.model == OTHER && r.input_tokens.is_some()), "the replay's row is one an estimate could use");
+    let worker = |model: &str| WorkerSpec { kind: Kind::Subagent, profile: "implementer".into(), model: Some(model.into()) };
+    let estimate = w.engine.estimate_comparison("implement-review", &[worker(OTHER), worker("ollama::third")], &|_| Billing::Free).unwrap();
+    let used: Vec<u32> = estimate.candidates.iter().flat_map(|c| c.parts.iter().map(|p| p.runs)).collect();
+    assert!(used.iter().all(|n| *n == 0), "{estimate:?}");
 }

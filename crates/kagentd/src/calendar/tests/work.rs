@@ -158,7 +158,7 @@ fn many_runs_are_counted_and_nothing_to_say_gives_no_block() {
     assert!(en.contains("\"r7\" finished") && !en.contains("\"r2\" finished"), "the newest are shown: {en}");
     assert_eq!(text(Lang::En, &WorkData::default()), None);
     assert_eq!(text(Lang::Sl, &gather(&[], &[], since)), None);
-    let one = WorkData { runs: vec![RunLine { title: "t".into(), kind: Kind::Finished, done: 1, total: 1 }], cards: Cards::default() };
+    let one = WorkData { runs: vec![RunLine { title: "t".into(), kind: Kind::Finished, done: 1, total: 1 }], cards: Cards::default(), replays: 0 };
     assert_eq!(text(Lang::En, &one).unwrap(), "Work, since the last report:\n- Run \"t\" finished: 1 of 1 tasks done.");
 }
 
@@ -171,7 +171,7 @@ async fn the_report_has_the_block_after_the_tasks_before_the_markets_and_counts_
     let seen = bounds.clone();
     r.cal.set_work_data(std::sync::Arc::new(move |since| {
         seen.lock().unwrap().push(since);
-        WorkData { runs: vec![RunLine { title: "Build it".into(), kind: Kind::Finished, done: 2, total: 2 }], cards: Cards::default() }
+        WorkData { runs: vec![RunLine { title: "Build it".into(), kind: Kind::Finished, done: 2, total: 2 }], cards: Cards::default(), replays: 0 }
     }));
     r.cal.set_market_block(std::sync::Arc::new(|| Some("Markets, since yesterday:\n- “Fed holds”".to_string())));
     let text = r.cal.compose(Day::Today).await.unwrap();
@@ -215,4 +215,27 @@ async fn the_spoken_report_names_the_runs_that_ended_since_the_last_one_and_no_w
     // The next report counts from this one: the same runs are not named again.
     let next = r.cal.compose(Day::Today).await.unwrap();
     assert!(!next.contains("Build it") && !next.contains("Parser"), "{next}");
+}
+
+#[test]
+fn the_replays_of_a_backtest_are_one_line_and_not_runs() {
+    let since = now() - Duration::hours(10);
+    let fresh = since + Duration::hours(1);
+    let replay = |title: &str, state: RunState, at: DateTime<Utc>| {
+        let mut r = run(title, state, vec![task("1", TaskState::Done)], at);
+        r.backtest = Some(serde_json::from_value(json!({"id": "bt_00000001", "source": "run_x"})).unwrap());
+        r
+    };
+    let runs = vec![
+        run("real", RunState::Done, vec![task("1", TaskState::Done)], fresh),
+        replay("again", RunState::Done, fresh),
+        replay("and again", RunState::Failed, fresh),
+        replay("long ago", RunState::Done, since - Duration::hours(1)),
+        replay("waiting", RunState::AwaitingChecks, fresh),
+    ];
+    let data = gather(&runs, &[], since);
+    assert_eq!(data.runs.iter().map(|l| l.title.as_str()).collect::<Vec<_>>(), ["real"]);
+    let said = text(Lang::En, &data).unwrap();
+    assert!(said.ends_with("A backtest ran 2 replays."), "{said}");
+    assert!(text(Lang::Sl, &data).unwrap().ends_with("Ponovitve tekov v backtestu: 2."));
 }

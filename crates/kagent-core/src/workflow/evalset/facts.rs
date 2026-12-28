@@ -23,13 +23,14 @@ pub struct Numbers {
 }
 
 impl Numbers {
-    fn of(row: &Row) -> Self {
+    /// `judged`: a reviewer gave a verdict on the task, on the same side; without one there is no first pass to report.
+    fn of(row: &Row, judged: bool) -> Self {
         let implementer = row.role == Role::Implementer.word();
         let own = |n: u32| implementer.then_some(u64::from(n));
         Self {
             outcome: Some(row.outcome.clone()),
             rounds: Some(u64::from(row.rounds)),
-            first_pass: implementer.then_some(u64::from(row.first_pass)),
+            first_pass: (implementer && judged).then_some(u64::from(row.first_pass)),
             checks_failed: own(row.checks_failed).filter(|_| row.checks_run > 0),
             attempts: own(row.attempts),
             requests: row.requests,
@@ -105,7 +106,10 @@ pub fn side_by_side(pairs: &[Pair]) -> Facts {
             }
         }
         for (task, role) in keys {
-            let numbers = |rows: &[Row]| rows.iter().find(|r| r.task == task && r.role == role).map(Numbers::of).unwrap_or_default();
+            let numbers = |rows: &[Row]| {
+                let judged = rows.iter().any(|r| r.task == task && r.role == Role::Reviewer.word() && r.passes_given + r.changes_received > 0);
+                rows.iter().find(|r| r.task == task && r.role == role).map(|r| Numbers::of(r, judged)).unwrap_or_default()
+            };
             lines.push(Line { source: pair.source.clone(), replay: pair.replay.clone(), task: task.into(), role: role.into(), before: numbers(&pair.before), after: numbers(&pair.after) });
         }
     }
@@ -176,5 +180,16 @@ mod tests {
         let rows = |n: usize| (0..n).map(|i| row(&format!("T{i}"), Some(1))).collect::<Vec<_>>();
         assert!(total(&side_by_side(&[pair(rows(4), rows(4))]), "requests").too_few);
         assert!(!total(&side_by_side(&[pair(rows(5), rows(5))]), "requests").too_few);
+    }
+
+    #[test]
+    fn first_pass_is_not_reported_where_no_reviewer_took_part() {
+        let alone = side_by_side(&[pair(vec![row("T1", None)], vec![row("T1", None)])]);
+        assert_eq!((alone.lines[0].before.first_pass, alone.lines[0].after.first_pass), (None, None), "never an invented 0");
+        assert!(alone.totals.iter().all(|t| t.metric != "firstPass"));
+        let judge = |verdicts: u32| Row { role: "reviewer".into(), passes_given: verdicts, ..row("T1", None) };
+        let passed = Row { first_pass: true, ..row("T1", None) };
+        let f = side_by_side(&[pair(vec![passed, judge(1)], vec![row("T1", None), judge(0)])]);
+        assert_eq!((f.lines[0].before.first_pass, f.lines[0].after.first_pass), (Some(1), None), "a reviewer that gave no verdict judged nothing");
     }
 }

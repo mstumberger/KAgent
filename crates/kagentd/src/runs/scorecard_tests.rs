@@ -59,3 +59,16 @@ async fn reset_needs_the_owners_confirm_and_nothing_else() {
     assert!(!file.exists());
     assert_eq!(get(e, &q(&[])).unwrap()["rows"], json!(0));
 }
+
+#[tokio::test]
+async fn replays_of_backtests_are_left_out_of_the_rows_the_date_and_the_workflows() {
+    let (runs, dir) = rig().await;
+    let e = &runs.engine;
+    let real = row(1, "real", TaskClass::Routine, 1);
+    let replay = Row { backtest: true, ..row(2, "only-replayed", TaskClass::Routine, 9) };
+    std::fs::write(dir.path().join("scorecard.jsonl"), [&real, &replay].map(|r| serde_json::to_string(r).unwrap() + "\n").concat()).unwrap();
+    let plain = get(e, &q(&[])).unwrap();
+    assert_eq!((plain["rows"].clone(), plain["since"].clone(), plain["workflows"].clone()), (json!(1), json!(real.at), json!(["real"])), "{plain}");
+    let asked = get(e, &q(&[("backtests", "1")])).unwrap();
+    assert_eq!((asked["rows"].clone(), asked["since"].clone(), asked["workflows"].clone()), (json!(2), json!(replay.at), json!(["only-replayed", "real"])), "{asked}");
+}
