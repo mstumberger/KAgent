@@ -250,3 +250,36 @@ async fn a_run_of_a_comparison_or_a_backtest_never_fires() {
     assert_eq!(made.len(), 1, "a real one does");
     runs.engine.stop_run(&made[0].id).await.unwrap();
 }
+
+/// The loop itself: a run that goes when it starts and ends while it listens fires, once.
+#[tokio::test]
+async fn the_loop_fires_when_a_run_ends() {
+    let (runs, d) = rig_with(Arc::new(Hang)).await;
+    let t = over(&runs, d.path());
+    let id = on(&t, &runs, d.path(), "plan-only");
+    let Source::Run { workflows, project, .. } = after_run() else { panic!() };
+    t.store.replace(Trigger { source: Source::Run { workflows, outcomes: vec![Outcome::Stopped], project }, ..t.store.get(&id).unwrap() }).unwrap();
+    let project = t.store.get(&id).unwrap().project;
+    let first = crate::runs::http::start(&runs.engine, &serde_json::json!({"workflow": "plan-only", "project": project, "goal": "g"}), true).await.unwrap();
+    let (tx, rx) = tokio::sync::broadcast::channel(16);
+    t.follow_runs(runs.engine.clone(), rx);
+    let updated = || AgentEvent::RunUpdated { run_id: first.id.clone(), project: "/p".into(), state: "x".into(), done: 0, total: 0 };
+    tx.send(updated()).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert_eq!(runs.engine.list(None).len(), 1, "it still goes");
+    runs.engine.stop_run(&first.id).await.unwrap();
+    tx.send(updated()).unwrap();
+    tx.send(updated()).unwrap();
+    let mine = || runs.engine.list(None).into_iter().filter(|r| r.trigger.as_ref().is_some_and(|t| t.id == id)).collect::<Vec<Run>>();
+    for _ in 0..500 {
+        if !mine().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let made = mine();
+    assert_eq!(made.iter().map(|r| r.trigger.clone().unwrap().key).collect::<Vec<_>>(), [format!("run:{}:stopped", first.id)]);
+    assert!(t.log.list(&id).is_empty(), "the second word of the same end is no event");
+    runs.engine.stop_run(&made[0].id).await.unwrap();
+}

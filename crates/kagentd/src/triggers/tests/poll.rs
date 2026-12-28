@@ -1,6 +1,6 @@
 //! The poll over time (triggers.md section 7): restarts, floods, the loop itself. On the fake `gh` of `github.rs`.
 
-use super::github::Hub;
+use super::github::{pull, reply, Hub};
 use super::*;
 use crate::triggers::source_github::Github;
 use serde_json::json;
@@ -61,4 +61,56 @@ async fn strangers_do_not_flush_the_list() {
     }
     let counts: Vec<Option<u32>> = t.log.list(&id)[4..].iter().map(|d| d.count).collect();
     assert_eq!(counts, [None, Some(3)]);
+}
+
+/// The loop itself: it reads by its own timer, looks again when it is woken, and starts the kept event.
+#[tokio::test]
+async fn the_loop_reads_and_starts_what_it_kept() {
+    use crate::tasks::store::policy::Overlap;
+    let h = Hub::new();
+    h.t.store.replace(Trigger { policy: TriggerPolicy { overlap: Overlap::QueueOne, ..Default::default() }, ..h.t.store.get(&h.id).unwrap() }).unwrap();
+    h.rig.fake.long.store(true, Ordering::SeqCst);
+    let until = async |what: &str, done: &dyn Fn() -> bool| {
+        for _ in 0..1000 {
+            if done() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("not within ten seconds: {what}");
+    };
+    let read = |head: char| {
+        h.gh.scene(&reply(&[pull(7, head, json!({}))]), "", 0);
+        h.rig.pass(Duration::minutes(10));
+        h.t.wake.notify_one();
+    };
+    h.gh.scene(&reply(&[pull(7, 'a', json!({}))]), "", 0);
+    h.t.follow_github(Arc::new(h.gh.runner()));
+    until("the first reading", &|| !h.t.states.get(&h.id).seen.is_empty()).await;
+    read('b');
+    until("a run", &|| h.rig.fake.starts() == 1).await;
+    read('c');
+    until("the kept event", &|| h.t.states.get(&h.id).queued.is_some()).await;
+    h.rig.fake.end_all();
+    h.t.wake.notify_one();
+    until("its run", &|| h.rig.fake.starts() == 2).await;
+    assert!(h.t.states.get(&h.id).queued.is_none());
+}
+
+/// The owner changes the source while a reading is handled: what was seen belongs to the old one.
+#[tokio::test]
+async fn a_trigger_that_changed_during_a_reading_keeps_nothing_of_it() {
+    let h = Hub::new();
+    h.read(&[pull(7, 'a', json!({}))]).await;
+    let (t, id) = (h.t.clone(), h.id.clone());
+    *h.rig.fake.at_start.lock().unwrap() = Some(Box::new(move || {
+        let mut source = serde_json::to_value(github()).unwrap();
+        source["labels"] = json!(["agent"]);
+        t.store.replace(Trigger { source: serde_json::from_value(source).unwrap(), ..t.store.get(&id).unwrap() }).unwrap();
+        t.states.change(&id, |s| *s = Default::default());
+    }));
+    h.read(&[pull(9, 'c', json!({"createdAt": "2026-06-15T12:05:00Z"})), pull(7, 'b', json!({}))]).await;
+    assert_eq!(h.keys().len(), 1, "the next event of the reading meets the new filter");
+    let state = h.t.states.get(&h.id);
+    assert!(state.seen.is_empty() && state.polled_at.is_none() && state.poll.is_none(), "{state:?}");
 }

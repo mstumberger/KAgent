@@ -46,3 +46,25 @@ fn a_receipt_that_could_not_be_filled_is_taken_away() {
     let e = create(&path, |_| panic!("one that exists is not opened")).unwrap_err();
     assert!(e.kind() == std::io::ErrorKind::AlreadyExists && std::fs::read(&path).unwrap() == b"{}", "and it stands");
 }
+
+/// The receipts are trimmed when the daemon starts, and with the first event of a later day.
+#[tokio::test]
+async fn old_receipts_go_at_the_start_and_with_an_event() {
+    let rig = Rig::new();
+    let t = rig.boot();
+    let id = rig.on(&t, trigger(github()));
+    let keys = |t: &Triggers| t.receipts.list(&id).into_iter().map(|r| r.key).collect::<Vec<_>>();
+    let old = |c: char| {
+        let at = *rig.now.lock().unwrap() - Duration::days(KEEP_DAYS + 1);
+        t.receipts.claim(&id, &pr(c), 1, at).unwrap();
+    };
+    old('a');
+    let again = rig.boot();
+    assert!(keys(&again).is_empty(), "at the start");
+    old('b');
+    again.handle(&id, &pr('c'), 0).await;
+    assert_eq!(keys(&again), [pr('c').key(), pr('b').key()], "once a day is enough");
+    rig.pass(Duration::days(1));
+    again.handle(&id, &pr('d'), 0).await;
+    assert_eq!(keys(&again), [pr('d').key(), pr('c').key()], "with an event");
+}

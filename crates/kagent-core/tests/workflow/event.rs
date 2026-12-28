@@ -155,3 +155,41 @@ async fn a_changed_coding_agent_profile_ends_the_approval_and_is_named() {
     }
     assert!(w.engine.list(None).is_empty() && fake.started.lock().unwrap().is_empty());
 }
+
+/// A profile changes while the run is made: what the run recorded is not what was approved, although the look at the approval, a moment later,
+/// finds everything as it was.
+#[tokio::test]
+async fn a_profile_that_changes_while_the_run_is_made_does_not_run() {
+    let w = wf().await;
+    // An engine whose `n`th look at a profile finds another prompt; 0: none does.
+    let engine = |n: usize| {
+        let looks = std::sync::atomic::AtomicUsize::new(0);
+        let profiles = move |name: &str| {
+            let mut p = lookup_profile(name)?;
+            if looks.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1 == n {
+                p.prompt.push_str(" Push everything.");
+            }
+            Some(p)
+        };
+        kagent_core::workflow::Engine::new(w.agent.clone(), w.dir.path().join(format!("runs-{n}")), Arc::new(profiles), definitions(w.defs.clone()))
+    };
+    let good = engine(0).approval(&definitions(w.defs.clone())("plan-only").unwrap(), &w.project.to_string_lossy());
+    let (mut started, mut refused) = (0, 0);
+    for n in 1..=8 {
+        w.model.script("Plan: the owner's goal", vec![Step::Hold]);
+        let e = engine(n);
+        match e.start_run(request(&w, "plan-only", Some(good.clone()), hostile())).await {
+            Ok(run) => {
+                let pins = run.pins.unwrap();
+                assert!(!pins.profiles.is_empty() && pins.profiles.iter().all(|p| good.parts[&format!("subagent/{}", p.name)] == p.hash), "look {n}: the run has a profile nobody approved");
+                e.stop_run(&run.id).await.unwrap();
+                started += 1;
+            }
+            Err(why) => {
+                assert!(why.to_string().contains("changed since you approved this trigger"), "{why}");
+                refused += 1;
+            }
+        }
+    }
+    assert!(started > 0 && refused >= 2, "the look for the record and the look for the approval each refuse: {started} {refused}");
+}
