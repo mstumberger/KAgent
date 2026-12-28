@@ -99,7 +99,7 @@ effect network: it costs money and sends the prompt to the image model's provide
 - Asks the first time in each conversation (`ask_first`; "for this conversation" covers the later calls); every call from voice or
   Telegram asks. The card names the provider and the model, the prompt in full, `n`, and the estimate when the model's
   `imagePrice` is known ("2 images, about $0.08"); local models ask for nothing.
-- No `imageModel` set: `not done: no image model is set. Next: ask the owner to pick one in Settings -> Models -> Defaults.`
+- No `imageModel` set: `not done: no image model is set. Next: ask the owner to pick one in Settings -> Models -> Model settings.`
 - Adapters (`kagent_providers::images`): one trait, `ImageMaker` (`generate`, `edit`). `OpenAiImages` speaks the OpenAI-compatible
   endpoints, `POST <base>/images/generations` (JSON: model, prompt, n, size, `response_format: b64_json`) and `POST <base>/images/edits`
   (multipart). A result is `b64_json` (decoded) or a `url`; a URL is fetched through the web guard (`web/guard.rs`: no loopback,
@@ -246,10 +246,10 @@ it fits in" is not taken: a call that spends money asks the first time in each c
 All are `not done: <what>. Next: <next>.` and nothing is sent.
 
 - Over a limit: `the daily media budget of 2.00 USD would be passed: 1.90 USD is spent today (0.30 USD of it estimated), 0.10 USD
-  is left and this call is estimated at 0.20 USD`. Next: `tell the owner; the budget is his to change in Settings -> Models -> Media.
+  is left and this call is estimated at 0.20 USD`. Next: `tell the owner; the budget is his to change in Settings -> Models -> Media and recipes.
   Do not try another model or a smaller call to get around it`. `monthly` for the month. The day is checked first.
 - No budget for unattended work: `an unattended call may only spend inside a media budget, and none is set for USD`. Next: `tell the owner
-  (Settings -> Models -> Media); do not retry`.
+  (Settings -> Models -> Media and recipes); do not retry`.
 - Unknown price: `the price of flux (Pictures) is not known, so the media budget cannot be kept` (attended, a budget is set) or `... so an
   unattended call cannot be allowed` (unattended). Next: `ask the owner to type its price in the model's dialog`.
 
@@ -267,10 +267,10 @@ both optional, both in `settings.media` (a protected section: the screen only, n
   (one transaction with the check, pruned with `media_spend`: a conversation older than that starts counting again, said here and accepted). The count is checked first.
 - **Refusals** (8.4 form, nothing sent): `this conversation has made 5 pictures and sounds, which is the limit of 5 the owner set`; `the media budget of 1.50 USD for this conversation would
   be passed: 1.40 USD is spent in it (0.20 USD of it estimated), 0.10 USD is left and this call is estimated at 0.20 USD`. Next: `tell the owner; the limit is his to change in Settings ->
-  Models -> Media. Do not try another model, a smaller call or a new conversation to get around it`.
+  Models -> Media and recipes. Do not try another model, a smaller call or a new conversation to get around it`.
 - **The notice**: when a call is refused by one of these limits, the daemon sends one toast per conversation and limit (`Notice{level: "warn", key: "media:conversation:<session>:<count|cost>",
-  session_id}`): "Media limit of this conversation reached: <the refusal>. Raise it in Settings -> Models -> Media." A second refusal in the same conversation merges into the open toast.
-- **The owner's way to raise it**: the card Media (Settings -> Models): a field **Per conversation** in each currency row and a field **Calls per conversation** ("no limit" when empty);
+  session_id}`): "Media limit of this conversation reached: <the refusal>. Raise it in Settings -> Models -> Media and recipes." A second refusal in the same conversation merges into the open toast.
+- **The owner's way to raise it**: the card Media (Settings -> Models -> Media and recipes): a field **Per conversation** in each currency row and a field **Calls per conversation** ("no limit" when empty);
   saved with the budgets. A raised limit applies to the next call, also in a conversation that was stopped by it.
 - Tests (`media/tests_budget.rs`, the fake provider): the count limit refuses call N+1 with nothing sent and counts free calls; a released call does not count; `transcribe` is not counted;
   the cost limit is per conversation (a second conversation is untouched), is checked after the day and the month, and a raise opens room; both limits through the settings validation
@@ -319,7 +319,7 @@ holds a fenced block `recipe` of JSON, after the human text:
 
 ### 8.6 The page
 
-Settings -> Models gets a card **Media** under Defaults: the budgets (a row per currency with a day and a month limit, a bar of spent
+Settings -> Models -> Media and recipes gets a card **Media**: the budgets (a row per currency with a day and a month limit, a bar of spent
 over the limit with "spent, left", `estimated` marked, a second currency as a second row, "Add a currency"), the speech prices, and the
 unpriced count; and a card **Recipes**: the list (name, tool, template, variables), Run (opens the chat with `/<name> ` in the
 composer), New, Edit, Delete. The price of a model is typed in its dialog (unit, amount, currency). The approval card shows the estimate
@@ -525,7 +525,7 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
 - **The provider's words are data**: every tool result that carries them (a refusal, an answer that could not be used, an error, the end of
   a job that ended at once) has them inside `<untrusted-provider-text>`; a marker's name inside them is broken in any case (review 2, SH6),
   and every `<` and `>` inside them is `‹` and `›` (review 3), so they open or close no tag.
-- No model set: `not done: no video model is set. Next: ask the owner to pick one in Settings -> Models -> Defaults (Video model).` (music:
+- No model set: `not done: no video model is set. Next: ask the owner to pick one in Settings -> Models -> Model settings (Video model).` (music:
   `Music model`).
 - Result: `started video job mj_1a2b3c4d (10 s, 16:9); it runs in the background and the owner sees it on its card. You are told when it
   ends.` then the cost line (`estimated 0.70 USD`) and the job marker `::job{id="mj_1a2b3c4d" kind="video"}`.
@@ -543,7 +543,7 @@ ledger's file, lock and clock): `id` (`mj_` and 8 hex), `session`, `kind` (`vide
 - No stored role `video` or `music` (a deviation from the plan, which named them; the lists below read the capabilities, so no row of
   `providers.json` changes and no migration is needed). `GET /api/models` gains the lists `video` (enabled models whose outputs hold
   `video`) and `music` (outputs hold `audio`, not speech or live).
-- Settings -> Models -> Defaults: **Video model** and **Music model**, each with the chooser filtered by the list and a chip "Makes video"
+- Settings -> Models -> Model settings: **Video model** and **Music model**, each with the chooser filtered by the list and a chip "Makes video"
   or "Makes music".
 
 ### 9.5 Artifacts: video, and the checked put

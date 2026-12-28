@@ -10,7 +10,7 @@ The limits ring of each provider comes from `usage.md`.
 |---|---|---|---|
 | The composer's picker (S41) | `components/ModelMenu.tsx` | the conversation's model, then its effort | a "Default" row on top; a chosen model that is gone shows as a disabled current row with the reason; the effort slider and "Manage models" stay under the chooser |
 | The widget's model sheet | `views/Overlay.tsx` (`ModelBody`) | the same | the same body; the ring only, no card |
-| Settings -> Models -> Defaults | `settings/sections/models/Defaults.tsx` | `chatModel`, `fallbackModel`, `fastModel`, `visionModel` | models with role `chat` only; for `visionModel` only models whose resolved config has `supportsImage`; a "none" row (the setting's own wording); a value the list does not hold stays as the current row with its reason |
+| Settings -> Models -> Model settings | `settings/sections/models/Defaults.tsx` | `chatModel`, `fallbackModel`, `fastModel`, `visionModel` | models with role `chat` only; for `visionModel` only models whose resolved config has `supportsImage`; a "none" row (the setting's own wording); a value the list does not hold stays as the current row with its reason |
 | The subagent profile form | `settings/subagents/ProfileEditor.tsx` | `model` | a "The chat model" row for the empty value; a model the providers no longer list stays selectable so it is seen |
 | The task form | `views/tasks/TaskForm.tsx` | - | has no model field (a task uses the chat model); nothing to change |
 
@@ -101,7 +101,7 @@ routes, `visionModel` offers `vision` routes), the subagent profile (`chat` rout
 
 `GET /api/models` has the list `image`, and every row `makes` and `accepts` (kinds). The chips gain **Makes images** (`makes-images`): on a
 model whose `makes` holds `image`. It is shown only where some model of the list makes images (the image job of Defaults), so the lists of
-chat models keep their five chips. Settings -> Models -> Defaults has the field **Image model** (`imageModel`): the models of the `image`
+chat models keep their five chips. Settings -> Models -> Model settings has the field **Image model** (`imageModel`): the models of the `image`
 list, no route, a none row, and a current value that cannot be used stays as the row with "does not make images". The search also finds
 `makes`, `images` and `picture` on such a model.
 
@@ -114,7 +114,7 @@ rule as Makes images: shown only where some model of the list fits. Defaults has
 ## 9. Decision models (v0.0.3, `decision.md`)
 
 `GET /api/models` has the list `decision`; its rows carry `decision: true` and show the badge **Decision**. No other list holds such a model, so
-a decision model is offered only where one is picked: Settings -> Models -> Defaults, field **Decision model** (`decisionModel`), over that
+a decision model is offered only where one is picked: Settings -> Models -> Model settings, field **Decision model** (`decisionModel`), over that
 list, no route, a none row "(none)"; a current value that is not in the list stays as its row with "is not a decision model". There is no chip
 for it (the list holds nothing else); the search finds `decision` on such a model. The provider card shows the same badge on its row, with the
 usual switch: the row is not in "Not used by KAgent".
