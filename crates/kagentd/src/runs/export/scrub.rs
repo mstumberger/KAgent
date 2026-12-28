@@ -2,8 +2,10 @@
 //! only this module makes them, so no text, name or manifest reaches it without the scrub.
 
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
 
-use kagent_core::secrets::{scrub, REMOVED};
+use kagent_core::secrets::{find_secret, scrub, REMOVED};
+use regex::{Captures, Regex};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
@@ -75,6 +77,41 @@ fn without_pem(text: &str) -> String {
     out
 }
 
+/// `secrets::scrub`, but a relative path with a file extension is judged part by part: its `/` would make one long run of it. The
+/// shared rule does that only for a path that starts as one (`/`, `./`); a path with a part that looks like a secret goes to it whole.
+fn scrub_keeping_paths(text: &str) -> String {
+    static WORD: OnceLock<Regex> = OnceLock::new();
+    static FILE: OnceLock<Regex> = OnceLock::new();
+    let word = WORD.get_or_init(|| Regex::new(r"[A-Za-z0-9._~/+=-]+").expect("a valid pattern"));
+    let file = FILE.get_or_init(|| Regex::new(r"^[^+=]*/[^/+=]+\.[A-Za-z][A-Za-z0-9]{0,7}$").expect("a valid pattern"));
+    let mut kept: Vec<String> = Vec::new();
+    let marked = word.replace_all(text, |c: &Captures| {
+        let whole = &c[0];
+        let path = whole.trim_end_matches('.');
+        // `//...` is the rest of an address.
+        if path.starts_with("//") || !file.is_match(path) || path.split('/').any(|part| find_secret(part).is_some()) {
+            return whole.to_string();
+        }
+        kept.push(path.to_string());
+        format!("\u{1}kept-path-{}\u{1}{}", kept.len() - 1, &whole[path.len()..])
+    });
+    let mut out = scrub(&marked);
+    for (n, path) in kept.iter().enumerate() {
+        out = out.replace(&format!("\u{1}kept-path-{n}\u{1}"), path);
+    }
+    out
+}
+
+/// The scrub over every string of a JSON value (object keys are done in `prepare`).
+fn scrub_strings(v: &mut Value) {
+    match v {
+        Value::String(s) => *s = scrub_keeping_paths(s),
+        Value::Array(a) => a.iter_mut().for_each(scrub_strings),
+        Value::Object(o) => o.values_mut().for_each(scrub_strings),
+        _ => {}
+    }
+}
+
 /// A commit id or a content hash, cut to its short form: the scrub would remove the whole of it.
 fn short_id(key: &str, v: &str) -> Option<String> {
     let id_key = matches!(key, "commit" | "sha" | "baseSha" | "hash") || key.ends_with("Hash");
@@ -113,7 +150,7 @@ impl Scrubber {
     }
 
     fn string(&mut self, text: &str) -> String {
-        let out = scrub(&self.known(text));
+        let out = scrub_keeping_paths(&self.known(text));
         self.removed |= out != text;
         out
     }
@@ -134,7 +171,7 @@ impl Scrubber {
     pub fn json(&mut self, value: Value) -> serde_json::Result<Scrubbed> {
         let before = self.prepare(value, Named::Plain);
         let mut after = before.clone();
-        kagent_core::recording::scrub_value(&mut after);
+        scrub_strings(&mut after);
         self.removed |= after != before;
         Ok(Scrubbed(serde_json::to_vec_pretty(&after)?))
     }

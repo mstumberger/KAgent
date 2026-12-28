@@ -105,3 +105,14 @@ fn an_ordinary_text_and_an_ordinary_key_stay() {
     let out = exported(json!({"title": text, "inputTokens": 1200, "key": "KA-1"}));
     assert!(out.contains(text) && out.contains("1200") && out.contains("KA-1"), "{out}");
 }
+
+#[test]
+fn a_relative_path_stays_and_one_with_a_secret_part_does_not() {
+    let path = "crates/kagentd/src/runs/export/collect.rs";
+    let text = format!("edit {path}:12, then \"{path}\".");
+    let secret = "config/aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0dF/settings.json";
+    let mut scrubber = Scrubber::new(None, Vec::new());
+    assert_eq!(String::from_utf8(scrubber.text(&text).bytes().to_vec()).unwrap(), text);
+    let out = exported(json!({"a": text, "b": format!("see {secret}")}));
+    assert!(out.contains(path) && !out.contains("aB3dE6gH9jK2"), "{out}");
+}
