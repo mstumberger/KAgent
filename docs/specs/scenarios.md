@@ -2722,12 +2722,13 @@ against a fake gateway. No test uses the network, a phone, root, Firebase, a mic
 
 ### S-remote-07 The app pairs and connects (`remote-app.md` sections 1 to 3)
 
-1. **[auto]** `scripts/gate.sh --only android` builds, lints and tests without a device or network; without an SDK it says "skipped".
+1. **[auto]** In the app's own repository (`KAgent-android`), `scripts/check.sh` builds, lints and tests without a device or network.
 2. **[auto]** The statement, proof and signatures equal the daemon's test vectors (one shared file of vectors, read by the Rust and the Kotlin tests).
 3. **[auto]** Each row of the table of section 3.1 gives its own sentence; another fingerprint sends no byte of HTTP.
 4. **[auto]** The keys are asked for with the parameters of `remote.md` 9.5 and refused when they are not in hardware (a fake keystore); the manifest has no backup, no exported component but the launcher, no link filter.
 5. **[auto]** After pairing and a session the app's storage holds the pairing and the settings only (a test lists the files); "Remove this phone" empties it.
 6. **[owner]** Pair a real phone; lock it: the Remote session closes within 5 s.
+7. **[auto]** The state over real TLS 1.3 to a server of the test: connected, a client certificate that is not taken ("This phone was removed"), another key. With a test clock: the waits of 1 s to 15 s, 60 s after a refusal, closed at once when the phone locks and connected again after the unlock.
 
 ### S-remote-08 Conversations and chat
 
@@ -2756,7 +2757,7 @@ The five common checks of every view ticket ("the view checks"), used by 10, 12 
 2. **[auto]** Only routes of `api.md` are called, and none that answers `machine_only`; the fake gateway fails on an unknown one.
 3. **[auto]** Loading, empty, error and "connection lost"; after the app was ended it opens in the same place.
 4. **[auto]** The storage test of S-remote-07 item 5 passes after the view was used.
-5. **[auto]** No network in the tests, and the `android` gate step passes.
+5. **[auto]** No network in the tests, and the app repository's `scripts/check.sh` passes.
 
 For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a containment; a notice of severity `error` stays until it is closed.
 
