@@ -15,7 +15,7 @@ Three rules stand above everything else here:
 | Rule | Where | Test |
 |---|---|---|
 | Off until the owner adds a cluster and turns the switch on; off means no model sees the tool and a call is refused | `kube::gate` (the group gate), `table::check` | `kube::agent_tests::off_hides_and_refuses` |
-| Only a cluster of the list is reached: its file, its context | `table::check`, `settings::KubeSection::cluster` | `a_cluster_not_listed_reaches_nothing` |
+| Only a cluster of the list is reached: its file, its context | `table::check`, `settings::KubeSection::cluster` | `refusals_reach_nothing` |
 | Only the owner changes the list and the switch | `PROTECTED_KEYS` (the `settings` tool), the owner's token | `settings_tool` tests |
 | An outside agent never reaches the tool | `agent_api/allow.rs` `NEVER` | `agent_api` tests |
 | Nothing from `/etc/rancher`, by its name or through a link; never sudo; a kubeconfig is never changed | `settings::check_file`, no writing word in `argv.rs` | `settings_tests`, `argv_tests` |
@@ -24,7 +24,7 @@ Three rules stand above everything else here:
 | Every argument list comes from one pure file; no word of the model stands as an argument of its own unless it passed section 5 | `kube/argv.rs` | `every_argv_is_in_the_table`, `the_source_names_kubectl_words_only_in_argv` |
 | No shell, a cleared environment, no stdin, a time limit, an output cap that stops the program | `kube/run.rs`, `tools::exec` | `run_tests` |
 | Every object is redacted before it can be printed | the type `redact::Redacted`: the views take nothing else | `redact_tests`, `tool_tests` |
-| Cluster text is fenced, marked, cleaned and cut | `kube/text.rs` | `hostile_text_is_inert` |
+| Cluster text is fenced, marked, cleaned and cut | `kube/text.rs` | `env_values_are_hidden_and_hostile_text_is_inert` |
 | The live voice model gets no `kube` in this version | `live/brain.rs`, `kube::gate`'s live check | `live` tests |
 | A raw cluster command in the shell asks every time and never runs unattended, also while Kubernetes is off | `safety::cluster`, `tools::shell_ask`, `tools::typed` | `safety::cluster` tests, `shell_ask_tests` |
 | A cluster program is never on the allow list | `allowlist/refuse.rs` class L | `allowlist` tests |
@@ -200,8 +200,10 @@ Every action is a read: read-only, no card, in every mode, and allowed in tasks,
   clusters without asking."
 - The rule does not depend on `kube.enabled`.
 - Class L of the allow list (allow-list.md section 4): none of these programs can be put on it.
-- The folder `~/.kube`, the files of the daemon's `KUBECONFIG`, every listed kubeconfig (also while Kubernetes is off) and
-  `/etc/rancher/k3s/k3s.yaml` are credential files (token-guard.md section 1).
+- The folder `~/.kube`, the files of the daemon's `KUBECONFIG`, every listed kubeconfig (also while Kubernetes is off) and, where k3s is
+  installed, `/etc/rancher/k3s/k3s.yaml` are credential files (token-guard.md section 1): `read_file` refuses them, and a command that names
+  one is refused, `kubectl --kubeconfig <file>` too. Keep a listed file under `~/.kube`: directly in the home folder or in a project it would make
+  every search of that whole folder a read of a credential.
 
 ## 9. Changes (not built)
 
@@ -214,7 +216,7 @@ A later part: `diagnose`, read-only.
 
 ## 11. Routes and page (not built)
 
-A later part: Settings -> Kubernetes and the Clusters view. Until then the owner sets `kube` through the settings file or `PATCH /api/settings` with
+A later part: Settings -> Kubernetes and the Clusters view. Until then the owner sets `kube` through the settings file or `PUT /api/settings` with
 their own token.
 
 ## 12. Refusals
@@ -248,6 +250,8 @@ recorded (`README.md` there).
 - `config view` output holds credentials in some forms (F8). It stays in the daemon's memory for the time of the parse.
 - The shell guard reads the command line. Not seen: a script file that calls kubectl, a renamed copy, a call of the cluster's API with `curl`, a
   program that uses a client library, a coding agent or an MCP server that runs kubectl itself.
+- kubectl writes its own cache under `~/.kube/cache`, as it does for the owner. KAgent changes no file there.
+- An unknown launcher in front of a cluster program (one that is on no list of `safety`) is not unwrapped.
 - Names of namespaces, images, labels and hosts are shown to the model as they are.
 
 ## 15. The owner's checklist (a throwaway cluster)

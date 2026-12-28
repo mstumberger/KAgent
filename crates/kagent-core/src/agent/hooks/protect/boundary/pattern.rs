@@ -57,9 +57,13 @@ pub(in crate::agent::hooks::protect) fn covers(pattern: &Path, path: &Path) -> b
 }
 
 /// Whether a pattern covers a credential: the file, or the folder of them or something in it (`<config>/gatew*/tls.key`). A `**` right
-/// before the last name says nothing of the folder: the files known in it are on the list by themselves.
+/// before the last name says nothing of the folder: the files known in it are on the list by themselves. Nor does a name that is built whole
+/// at run time (`~/"$DIR"`): it could be any folder there.
 pub(super) fn covers_credential(pattern: &Path, c: &Credential) -> bool {
-    covers(pattern, &c.path) || c.folder && pattern.ancestors().skip(1).filter(|a| !a.ends_with("**")).any(|a| covers(a, &c.path))
+    if !c.folder {
+        return covers(pattern, &c.path);
+    }
+    pattern.ancestors().enumerate().filter(|(i, a)| !a.ends_with(ANY) && (*i == 0 || !a.ends_with("**"))).any(|(_, a)| covers(a, &c.path))
 }
 
 fn part(pattern: &Component, name: &Component) -> bool {

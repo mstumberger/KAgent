@@ -240,6 +240,8 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
     engine.set_overrides(settings::parse_overrides(&settings.tool_overrides));
     let settings_arc = Arc::new(std::sync::RwLock::new(settings));
     let _ = settings_cell.set(settings_arc.clone());
+    // The listed kubeconfig files are credentials from the first call on (kubernetes.md section 8).
+    kube::after_settings(&settings_arc.read().unwrap());
     // The vectors of the memories are made again when the embedding model in the settings is not the one that made them.
     memory.sync_in_background();
     {

@@ -100,6 +100,8 @@ pub async fn apply_quiet(st: &Arc<AppState>, patch: Value) -> Result<Value, Http
     // The self queue's built-in task follows `selfQueue` (factory.md section 10.1).
     crate::self_queue::after_settings(st);
     crate::footprint_growth::after_settings(st);
+    // The listed kubeconfig files are credentials (kubernetes.md section 8).
+    crate::kube::after_settings(&st.settings.read().unwrap());
     st.windows.set_policy(st.settings.read().unwrap().footprint_config().window_policy());
     crate::power_loop::after_settings(st);
     // At most `subagents.maxConcurrent` subagents run at once (agents.md section 2).

@@ -12,6 +12,7 @@ pub mod boundary;
 mod change;
 pub mod gateway;
 pub mod instructions;
+pub mod kube;
 pub mod own_api;
 
 pub use change::{change_reason, journal_command, protected_change, protected_command};
@@ -163,6 +164,7 @@ pub fn credentials() -> Vec<Credential> {
         }
     }
     out.extend(gateway::credentials(&config));
+    out.extend(kube::credentials(&home()));
     if holds_provider_key(&config.join("providers.json")) {
         out.push(Credential::file(config.join("providers.json"), "the model providers' keys"));
     }

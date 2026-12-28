@@ -44,6 +44,14 @@ pub fn gate(agent: &kagent_core::agent::Agent, kube: Arc<Kube>) {
     agent.set_group_gate(tool::GROUP, Arc::new(move || kube.config().active()));
 }
 
+/// The token guard's list follows the kubeconfig files of the settings, also while the switch is off (kubernetes.md section 8).
+pub fn after_settings(s: &crate::settings::Settings) {
+    // A section that cannot be read names none: the guard keeps what it knew.
+    if let Ok(section) = s.section::<KubeSection>(settings::KEY) {
+        kagent_core::agent::hooks::protect::kube::follow(section.files());
+    }
+}
+
 #[cfg(test)]
 pub mod fake;
 #[cfg(test)]

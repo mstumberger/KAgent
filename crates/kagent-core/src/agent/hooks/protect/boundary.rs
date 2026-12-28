@@ -217,6 +217,7 @@ fn in_code(text: &str, bases: &[PathBuf], list: &[Credential]) -> Option<Credent
     // A file of its own right after the folder (`os.path.join(config, 'settings.json')`) says what is read.
     let named_next = |i: usize| lits.get(i + 1).is_some_and(|n| n.contains('.') && !n.contains(GLOB) && !n.contains('/'));
     list.iter()
+        .filter(|c| !c.folder)
         .find(|c| {
             let (Some(dir), Some(name)) = (c.path.parent(), c.path.file_name().and_then(|n| n.to_str())) else { return false };
             lits.iter().enumerate().any(|(i, l)| is_folder(l, dir) && (word(name) || !named_next(i)))
