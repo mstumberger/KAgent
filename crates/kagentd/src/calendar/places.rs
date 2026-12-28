@@ -232,7 +232,7 @@ impl Calendar {
     /// The drive from `from` to `to` that arrives at `arrive`: the no-traffic duration first,
     /// then the duration with traffic for a departure that far before it.
     pub async fn drive(&self, from: [f64; 2], to: [f64; 2], arrive: DateTime<Utc>) -> Result<Drive, CalError> {
-        let key = self.maps_key().await.ok_or_else(|| CalError::Setup("travel times need a Google Maps key (Settings -> Calendar)".into()))?;
+        let key = self.maps_key().await.ok_or_else(|| CalError::Setup("travel times need a Google Maps key (Settings -> Calendar -> Places and travel)".into()))?;
         let url = format!("{}/directions/v2:computeRoutes", self.hosts.routes);
         let point = |p: [f64; 2]| json!({"location": {"latLng": {"latitude": p[0], "longitude": p[1]}}});
         let mut body = json!({"origin": point(from), "destination": point(to), "travelMode": "DRIVE", "routingPreference": "TRAFFIC_AWARE"});

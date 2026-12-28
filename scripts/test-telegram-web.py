@@ -67,9 +67,13 @@ async def checks(env, results, theme):
     await page.until("!!document.querySelector('.tg-status')", "the page")
     text = await page.js("document.querySelector('.tg-status').innerText")
     results[f"{t}: unpaired: waiting for pairing, no owner line, no stranger so far"] = "Waiting for pairing" in text and await page.js("!document.querySelector('[data-fact=owner]')") and "No messages from strangers so far." in text
-    results[f"{t}: unpaired: no Unpair button, the morning report cannot be switched"] = await page.js("![...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Unpair')") and await page.js(f"{toggle('Morning report')}.disabled")
+    no_unpair = await page.js("![...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Unpair')")
+    await goto(page, "telegram-notices")
+    results[f"{t}: unpaired: no Unpair button, the morning report cannot be switched"] = no_unpair and await page.js(f"{toggle('Morning report')}.disabled")
     warning = await page.js("document.body.innerText")
     results[f"{t}: the page says only the owner's own account is served, and to turn off groups and inline mode in BotFather"] = "Only your own Telegram account" in warning and "Allow Groups" in warning and "Inline Mode" in warning
+    await page.shot(f"unpaired-notices-{theme}")
+    await goto(page, "telegram")
     await page.shot(f"unpaired-{theme}")
 
     STATE.update(paired=True, strangers=3, last="2026-11-28T09:30:00+01:00")
@@ -84,6 +88,7 @@ async def checks(env, results, theme):
     await page.shot(f"paired-{theme}")
 
     # the switches of what is sent
+    await goto(page, "telegram-notices")
     lib.CALLS.clear()
     results[f"{t}: run progress is on by default"] = await page.js(f"{toggle('Run progress')}.getAttribute('aria-checked') === 'true' || {toggle('Run progress')}.checked === true")
     await page.js(f"{toggle('Run progress')}.click()")
@@ -100,15 +105,17 @@ async def checks(env, results, theme):
     await asyncio.sleep(0.4)
     results[f"{t}: switching it on saves notifyUnanswered true"] = 'PUT /api/telegram {"notifyUnanswered": true}' in calls()
     # T2 (bots.md section 3.1): when an answer is also a voice note.
+    await goto(page, "telegram-voice")
     voice = "[aria-label=\"Voice replies\"]"
     results[f"{t}: voice replies are 'When I speak' by default"] = await page.js(f"document.querySelector('{voice}').textContent.includes('When I speak')")
     # The Voice card (bots.md section 7): the providers, a link to the Speech card, the limits and the privacy line.
     results[f"{t}: the Voice card says no speech-to-text provider is set, and no text-to-speech one"] = await page.js("document.querySelector('[data-fact=stt]').textContent === 'No speech-to-text provider set: voice notes are not read.' && document.querySelector('[data-fact=tts]').textContent === 'No text-to-speech provider set: answers stay text.'")
-    results[f"{t}: the Voice card links to the Speech card"] = await page.js("document.querySelector('[data-fact=voice-providers] a').getAttribute('href') === '#view=settings&section=voice'")
+    results[f"{t}: the Voice card links to the Speech card"] = await page.js("document.querySelector('[data-fact=voice-providers] a').getAttribute('href') === '#view=settings&section=speech'")
     results[f"{t}: the Voice card names the limits and where the audio goes"] = await page.js("document.querySelector('[data-fact=voice-limits]').textContent === '20 MB, 5 minutes' && document.querySelector('[data-fact=voice-privacy]').textContent.includes('The audio of a voice note goes to the speech-to-text provider you set')")
     await lib.dd_set(page, f"{voice}.dd-trigger", "always")
     await asyncio.sleep(0.4)
     results[f"{t}: choosing Always saves voiceReplies"] = 'PUT /api/telegram {"voiceReplies": "always"}' in calls()
+    await goto(page, "telegram-notices")
     await page.js(f"{toggle('Push alerts')}.click()")
     await asyncio.sleep(0.4)
     results[f"{t}: switching alerts off saves notifyAlerts false"] = 'PUT /api/telegram {"notifyAlerts": false}' in calls()
@@ -117,6 +124,7 @@ async def checks(env, results, theme):
     results[f"{t}: the morning report switch saves the calendar's own setting"] = 'PUT /api/settings {"calendar": {"report": {"telegram": false}}}' in calls()
 
     # Unpair, and the token field never shows a token
+    await goto(page, "telegram")
     await page.js("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Unpair').click()")
     await asyncio.sleep(0.4)
     results[f"{t}: Unpair calls the pairing route and the owner line goes"] = "DELETE /api/telegram/pairing" in calls() and await page.js("!document.querySelector('[data-fact=owner]')")
@@ -125,6 +133,14 @@ async def checks(env, results, theme):
     await asyncio.sleep(0.5)
     body = await page.js("document.body.innerText + document.body.innerHTML")
     results[f"{t}: a saved token is not shown anywhere and the field is cleared"] = TOKEN not in body and await page.js("document.querySelector('input[type=password]').value === ''") and "POST /api/telegram/token" in calls()
+
+
+async def goto(page, section):
+    """Another page of Telegram, without a reload: the fake event stream and the recorded calls stay."""
+    await page.js(f"history.pushState(null, '', '/settings/{section}'); window.dispatchEvent(new PopStateEvent('popstate'))")
+    ready = {"telegram": ".tg-status", "telegram-notices": "[aria-label='Run progress'], [title='Run progress']", "telegram-voice": "[data-fact=voice-providers]"}[section]
+    await page.until(f"document.querySelector('.settings')?.dataset.section === '{section}' && !!document.querySelector({json.dumps(ready)})", f"section {section}")
+    await asyncio.sleep(0.4)
 
 
 async def narrow(env, results, theme):

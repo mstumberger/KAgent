@@ -35,8 +35,12 @@ import Workflows from "./sections/Workflows";
 import Hooks from "./sections/Hooks";
 import TasksSection from "./sections/Tasks";
 import Telegram from "./sections/Telegram";
+import TelegramNotices from "./sections/TelegramNotices";
+import TelegramVoice from "./sections/TelegramVoice";
 import HomeAssistant from "./sections/HomeAssistant";
 import CalendarSection from "./sections/Calendar";
+import CalendarPlaces from "./sections/CalendarPlaces";
+import MorningReport from "./sections/MorningReport";
 import LocalModels from "./sections/LocalModels";
 import LlamaCpp from "./sections/LlamaCpp";
 import Ollama from "./sections/Ollama";
@@ -435,10 +439,31 @@ export const SECTIONS: Section[] = [
     id: "calendar",
     title: "Calendar",
     group: "Work",
-    description: "Google Calendar: what KAgent may see and add, places for events, and the morning report.",
-    keywords: ["calendar", "google", "events", "meeting", "schedule", "oauth", "maps", "places", "morning report", "koledar"],
+    parent: "calendar",
+    description: "Google Calendar: the connection, and what KAgent may see and add.",
+    keywords: ["calendar", "google", "events", "meeting", "schedule", "oauth", "koledar"],
     icon: "calendar",
     component: CalendarSection,
+  },
+  {
+    id: "calendar-places",
+    title: "Places and travel",
+    group: "Work",
+    parent: "calendar",
+    description: "Places for events, and when to leave for them.",
+    keywords: ["maps", "places", "travel", "home address", "leave by", "API key"],
+    icon: "calendar",
+    component: CalendarPlaces,
+  },
+  {
+    id: "morning-report",
+    title: "Morning report",
+    group: "Work",
+    parent: "calendar",
+    description: "The report of the day, sent and spoken at its time.",
+    keywords: ["morning report", "daily", "spoken", "telegram", "reminders", "weekends"],
+    icon: "calendar",
+    component: MorningReport,
   },
   {
     id: "watchers",
@@ -489,10 +514,31 @@ export const SECTIONS: Section[] = [
     id: "telegram",
     title: "Telegram",
     group: "Connections",
-    description: "Talk to KAgent from your phone, and get alerts, approvals and automation results in Telegram.",
-    keywords: ["bot", "BotFather", "token", "pairing", "chat", "notifications", "approvals", "phone"],
+    parent: "telegram",
+    description: "Talk to KAgent from your phone: the bot and the chat paired with it.",
+    keywords: ["bot", "BotFather", "token", "pairing", "chat", "phone"],
     icon: "talk",
     component: Telegram,
+  },
+  {
+    id: "telegram-notices",
+    title: "What is sent",
+    group: "Connections",
+    parent: "telegram",
+    description: "Alerts, approvals, run progress and results that go to the chat.",
+    keywords: ["notifications", "alerts", "approvals", "run progress", "morning report", "root actions"],
+    icon: "talk",
+    component: TelegramNotices,
+  },
+  {
+    id: "telegram-voice",
+    title: "Voice notes",
+    group: "Connections",
+    parent: "telegram",
+    description: "Voice notes and audio files sent to the bot, and spoken replies.",
+    keywords: ["voice notes", "audio", "voice replies", "speech"],
+    icon: "talk",
+    component: TelegramVoice,
   },
   {
     id: "remote-access",

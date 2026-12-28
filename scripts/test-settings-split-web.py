@@ -16,7 +16,20 @@ SET_VALUE = """((sel, value) => { const i = document.querySelector(sel); const p
 HOST = {"setting": "browser", "installed": True, "using": "browser", "fellBack": False, "notKnown": "Not known yet.", "build": "cargo build"}
 
 
+BOT = {"enabled": True, "configured": True, "status": "polling", "botUsername": "kagent_bot", "paired": True, "chatId": 42, "owner": {"firstName": "Me", "userId": 42},
+       "pairedAt": "2026-11-28T09:00:00+01:00", "strangers": {"count": 0, "lastAttempt": None}, "lastError": None, "pendingCode": None, "pairingLockedUntil": None}
+CALENDAR = {"state": "connected", "account": "me@example.com", "hasClientSecret": True, "hasMapsKey": True, "error": None, "lastReport": None,
+            "calendars": [{"id": "me@example.com", "name": "Personal", "color": "#88aaff", "writable": True, "on": True}, {"id": "work", "name": "Work", "color": "#ffaa88", "writable": True, "on": False}]}
+
+
 def routes(method, path, body):
+    if path == "/api/telegram" and method == "GET":
+        return 200, BOT
+    if path == "/api/telegram" and method == "PUT":
+        lib.CALLS.append(f"PUT /api/telegram {json.dumps(body)}")
+        return 200, BOT
+    if path == "/api/calendar" and method == "GET":
+        return 200, CALENDAR
     # The mock records only some settings saves by itself (screen watch among them): record the others here.
     if path == "/api/settings" and method == "PUT" and "screenWatch" not in (body or {}):
         lib.CALLS.append(f"PUT /api/settings {json.dumps(body)}")
@@ -112,8 +125,54 @@ async def voice(env, results, theme):
     await sent(results, f"{t}: Thinking: the choice saves voice.brain", 'PUT /api/settings {"voice": {"brain": "%s"}}' % ("auto" if theme == "dark" else "live"))
 
 
-PARTS = [general, desktop, voice]
-PAGES = ["general", "root", "desktop", "window", "screen-watch", "footprint", "voice", "voice-audio", "speech", "voice-thinking"]
+async def telegram(env, results, theme):
+    page, t = env.page, theme
+    BOT.update(configured=True, paired=True)
+    await cards(env, results, theme, "telegram", ["Telegram bot"], t)
+    lib.CALLS.clear()
+    await page.js("document.querySelector('.settings-detail .ui-toggle input').click()")
+    await sent(results, f"{t}: Telegram: the bot switch saves enabled", 'PUT /api/telegram {"enabled": true}')
+    await cards(env, results, theme, "telegram-notices", ["What goes to the chat"], t)
+    results[f"{t}: What is sent: no link while the bot is paired"] = await page.js("!document.querySelector('.settings-detail .ui-link-row')")
+    lib.CALLS.clear()
+    await page.js("document.querySelector('.settings-detail input[aria-label=\"Run progress\"]').click()")
+    await sent(results, f"{t}: What is sent: run progress saves notifyRuns", 'PUT /api/telegram {"notifyRuns": false}')
+    await cards(env, results, theme, "telegram-voice", ["Voice"], t)
+    lib.CALLS.clear()
+    await dd_set(page, '[aria-label="Voice replies"].dd-trigger', "always" if theme == "dark" else "never")
+    await sent(results, f"{t}: Voice notes: the choice saves voiceReplies", 'PUT /api/telegram {"voiceReplies": "%s"}' % ("always" if theme == "dark" else "never"))
+    for state, text in (({"configured": False, "paired": False}, "The bot has no token yet."), ({"configured": True, "paired": False}, "No chat is paired with the bot yet.")):
+        BOT.update(state)
+        for section in ("telegram-notices", "telegram-voice"):
+            await show(env, theme, section)
+            link = await page.js("document.querySelector('.settings-detail .ui-link-row')?.textContent ?? ''")
+            results[f"{t}: {section}: '{text}' with a link to Telegram"] = link == text + "Open Telegram"
+        await show(env, theme, "telegram-notices")
+        results[f"{t}: without a paired chat ({text}) the morning report stays disabled"] = await page.js("document.querySelector('.settings-detail input[aria-label=\"Morning report\"]').disabled")
+    BOT.update(configured=True, paired=True)
+
+
+async def calendar(env, results, theme):
+    page, t = env.page, theme
+    await cards(env, results, theme, "calendar", ["Connection", "Calendars"], t)
+    lib.CALLS.clear()
+    await page.js("[...document.querySelectorAll('.cal-item')].find(r => r.textContent.includes('Work')).querySelector('input[type=checkbox]').click()")
+    await sent(results, f"{t}: Calendar: switching a calendar on saves calendars and the default", 'PUT /api/settings {"calendar": {"calendars": ["me@example.com", "work"], "defaultCalendar": "me@example.com"}}')
+    await cards(env, results, theme, "calendar-places", ["Places and travel"], t)
+    home = "Street 1" if theme == "dark" else "Street 2"
+    await page.js(f"{SET_VALUE}('.settings-detail input[placeholder^=Street]', '{home}')")
+    await asyncio.sleep(0.2)
+    lib.CALLS.clear()
+    await page.js("[...document.querySelectorAll('.settings-detail button')].find(b => b.textContent === 'Save home').click()")
+    await sent(results, f"{t}: Places and travel: the home address saves calendar.home", 'PUT /api/settings {"calendar": {"home": "%s"}}' % home)
+    await cards(env, results, theme, "morning-report", ["Morning report"], t)
+    lib.CALLS.clear()
+    await page.js("document.querySelector('.settings-detail input[aria-label=\"Spoken\"]').click()")
+    await sent(results, f"{t}: Morning report: the Spoken switch saves calendar.report.spoken", 'PUT /api/settings {"calendar": {"report": {"spoken": %s}}}' % ("false" if theme == "dark" else "true"))
+
+
+PARTS = [general, desktop, voice, telegram, calendar]
+PAGES = ["general", "root", "desktop", "window", "screen-watch", "footprint", "voice", "voice-audio", "speech", "voice-thinking", "telegram", "telegram-notices", "telegram-voice", "calendar", "calendar-places", "morning-report"]
 
 
 async def main():

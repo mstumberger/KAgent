@@ -220,7 +220,7 @@ crates/kagentd/src/calendar/http.rs      the routes
 crates/kagentd/src/calendar/settings.rs  the section, its checks
 crates/kagentd/src/calendar/fake.rs, fake_api.rs, fake_maps.rs   a fake Google for the tests (as bots/fakes.rs)
 skills/calendar-event/SKILL.md           the interview
-web/src/settings/sections/Calendar.tsx, web/src/settings/calendar/*
+web/src/settings/sections/{Calendar,CalendarPlaces,MorningReport}.tsx, web/src/settings/calendar/*
 ```
 
 ## 9. Tests (no network: every Google host is the fake)
