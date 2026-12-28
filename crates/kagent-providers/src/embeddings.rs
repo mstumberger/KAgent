@@ -33,12 +33,8 @@ pub fn parse(answer: &Value, expected: usize) -> anyhow::Result<Vec<Vec<f32>>> {
     out.into_iter().map(|v| v.context("an input has no vector")).collect()
 }
 
-/// Embed `inputs` (at most `BATCH`) with `model` of `provider`.
-pub async fn embed(http: &reqwest::Client, provider: &ProviderEntry, model: &str, inputs: &[String]) -> anyhow::Result<Vec<Vec<f32>>> {
-    anyhow::ensure!(!inputs.is_empty() && inputs.len() <= BATCH, "between 1 and {BATCH} inputs");
-    anyhow::ensure!(provider.enabled, "provider '{}' is disabled", provider.id);
-    crate::router::ensure_reached(provider)?;
-    let mut r = http.post(url(provider)).json(&body(model, inputs));
+/// The provider's key and headers on a request that is not a chat, as a chat completions request to it carries them.
+pub(crate) fn with_key(mut r: reqwest::RequestBuilder, provider: &ProviderEntry) -> reqwest::RequestBuilder {
     if !provider.api_key.is_empty() {
         r = match Auth::of(&provider.api, ApiType::OpenaiChatCompletions) {
             Auth::XApiKey => r.header("x-api-key", &provider.api_key),
@@ -49,6 +45,15 @@ pub async fn embed(http: &reqwest::Client, provider: &ProviderEntry, model: &str
     for (k, v) in &provider.api.headers {
         r = r.header(k, v);
     }
+    r
+}
+
+/// Embed `inputs` (at most `BATCH`) with `model` of `provider`.
+pub async fn embed(http: &reqwest::Client, provider: &ProviderEntry, model: &str, inputs: &[String]) -> anyhow::Result<Vec<Vec<f32>>> {
+    anyhow::ensure!(!inputs.is_empty() && inputs.len() <= BATCH, "between 1 and {BATCH} inputs");
+    anyhow::ensure!(provider.enabled, "provider '{}' is disabled", provider.id);
+    crate::router::ensure_reached(provider)?;
+    let r = with_key(http.post(url(provider)).json(&body(model, inputs)), provider);
     let response = r.send().await.map_err(|e| anyhow::anyhow!("request failed: {e:#}"))?;
     let status = response.status();
     let text = response.text().await.map_err(|e| anyhow::anyhow!("reading the answer: {e:#}"))?;

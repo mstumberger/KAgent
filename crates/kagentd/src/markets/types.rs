@@ -95,7 +95,7 @@ pub struct Opinion {
     pub scope: String,
     pub novelty: String,
     pub confidence: f64,
-    /// `local` or `cloud`.
+    /// `local`, `cloud` or `decision`.
     pub by: String,
 }
 

@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::ModelEntry;
+use crate::config::{ModelEntry, DECISION};
 
 /// A kind of content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -145,6 +145,8 @@ impl ModelEntry {
             _ => (text(), Source::Rules),
         };
         let (output, from_out) = match (&owner.output, list.filter(|d| !d.outputs.is_empty()), &rules) {
+            // A decision model makes none of the four kinds, whatever its id looks like or the dialog says (decision.md section 2).
+            _ if self.is_decision() => (Vec::new(), Source::List),
             (Some(o), _, _) => (o.clone(), Source::Owner),
             (None, Some(d), _) => (d.outputs.clone(), Source::List),
             (None, None, Some((_, o))) => (o.clone(), Source::Rules),
@@ -164,6 +166,9 @@ impl ModelEntry {
     /// The roles `chat` and `live` that the capabilities give, before the owner's pin: `chat` is text in and text out (and, for a row
     /// of a provider's list, a chat model of that list unless the owner set the outputs); `live` is a live voice model by its id.
     fn derived_core(&self) -> Vec<String> {
+        if self.is_decision() {
+            return if self.decides() { vec![DECISION.into()] } else { Vec::new() };
+        }
         let (caps, _, _) = self.effective_capabilities();
         let owner_output = self.capabilities.output.is_some();
         let listed_chat = owner_output || self.details.as_ref().is_none_or(|d| d.kind == "chat");
@@ -173,6 +178,33 @@ impl ModelEntry {
             vec!["chat".into()]
         } else {
             Vec::new()
+        }
+    }
+
+    /// The provider's list says it is a decision model: it writes no text (decision.md section 2). Read from the kind and not from the
+    /// roles, so a row whose roles are pinned is one too.
+    pub fn is_decision(&self) -> bool {
+        self.details.as_ref().is_some_and(|d| d.kind == DECISION)
+    }
+
+    /// A decision model KAgent can ask: the job `decisionModel`.
+    pub fn decides(&self) -> bool {
+        self.details.as_ref().is_some_and(|d| d.decides())
+    }
+
+    /// Whether the model may take a text turn: it has the role `chat` and is no decision model (whose pinned roles may still say `chat`).
+    pub fn answers_chat(&self) -> bool {
+        !self.is_decision() && self.roles.iter().any(|r| r == "chat")
+    }
+
+    /// The roles as an error names them: what the model can do, not a pinned role a decision model cannot fill.
+    pub fn roles_in_words(&self) -> String {
+        if self.is_decision() {
+            DECISION.into()
+        } else if self.roles.is_empty() {
+            "no role".into()
+        } else {
+            self.roles.join(", ")
         }
     }
 

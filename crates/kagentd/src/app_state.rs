@@ -9,6 +9,7 @@ use kagent_core::protocol::AgentEvent;
 
 use crate::remote;
 use crate::{agent_api, allow_list, appwin, audio, bots, browser, calendar, capture, code_graph, coders, footprint_growth, home, hooks, import};
+use crate::decider;
 use crate::{listen_start, live, local_models, markets, mcp_client, media, memory, net, notify, ocr, projects, readiness, review, routes};
 use crate::{runs, screen_watch, self_queue, sentinel, settings, skills, skills_sources, socket_ticket, speech, subagents, tasks, tickets};
 use crate::{tracker, training, triggers, ui, usage, voice_levels, watch, web, widgets};
@@ -55,6 +56,8 @@ pub struct AppState {
     pub hub_datasets: Arc<training::hub::HubDatasets>,
     /// The counters and limits of the providers (usage.md): behind `/api/usage` and the `usage` tool.
     pub usage: Arc<usage::UsageHub>,
+    /// The decision model behind its checks (decision.md section 3).
+    pub decider: Arc<decider::Decider>,
     /// The routes (routes.md): which models a turn may use now.
     pub routes: Arc<routes::RouteBook>,
     /// The voice providers (voice-providers.md): speech to text and text to speech, their keys and counters.

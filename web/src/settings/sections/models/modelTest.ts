@@ -132,4 +132,4 @@ export function summarize(provider: { id: string; name: string }, connected: num
 }
 
 /** The models a Test all calls: enabled, with the chat role (not the live-only and embedding rows). */
-export const testable = (p: ProviderView): ModelRow[] => p.models.filter((m) => m.enabled && m.roles.includes("chat") && m.details?.kind !== "embedding");
+export const testable = (p: ProviderView): ModelRow[] => p.models.filter((m) => m.enabled && m.roles.includes("chat") && m.details?.kind !== "embedding" && m.details?.kind !== "decision");

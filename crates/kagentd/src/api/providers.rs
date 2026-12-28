@@ -3,6 +3,7 @@
 //! cannot run next to the owner's. The axum handlers wrap them.
 
 mod lists;
+mod model_test;
 mod reason;
 #[cfg(test)]
 mod tests;
@@ -10,6 +11,8 @@ mod tests;
 mod tests_opencode;
 #[cfg(test)]
 mod tests_media;
+#[cfg(test)]
+mod tests_decision;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -19,13 +22,12 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
-use tokio_util::sync::CancellationToken;
 
-use kagent_core::model::ModelClient as _;
 use kagent_providers::store::{ProviderPatch, Refused};
 use kagent_providers::{ApiType, ProviderStore};
 
 pub use lists::{embedding_models, list_models};
+pub use model_test::test_provider;
 #[cfg(test)]
 pub use lists::{model_lists, route_list};
 
@@ -49,7 +51,8 @@ pub fn named_models(s: &Settings) -> Vec<(&'static str, String)> {
     let image = s.extra.get("imageModel").and_then(Value::as_str).unwrap_or("");
     let video = s.extra.get("videoModel").and_then(Value::as_str).unwrap_or("");
     let music = s.extra.get("musicModel").and_then(Value::as_str).unwrap_or("");
-    [("chatModel", s.chat_model.as_str()), ("fastModel", s.fast_model.as_str()), ("fallbackModel", s.fallback_model.as_str()), ("visionModel", vision), ("imageModel", image), ("videoModel", video), ("musicModel", music), ("liveModel", s.live_model.as_str())]
+    let decision = s.extra.get("decisionModel").and_then(Value::as_str).unwrap_or("");
+    [("chatModel", s.chat_model.as_str()), ("fastModel", s.fast_model.as_str()), ("fallbackModel", s.fallback_model.as_str()), ("visionModel", vision), ("imageModel", image), ("videoModel", video), ("musicModel", music), ("decisionModel", decision), ("liveModel", s.live_model.as_str())]
         .into_iter()
         .filter(|(_, r)| !r.is_empty())
         .map(|(key, r)| (key, r.to_string()))
@@ -135,6 +138,13 @@ pub fn chat_model_valid(store: &ProviderStore, chat_model: &str) -> bool {
 /// `supportsImage` in its resolved config (vision.md section 2). A reference
 /// the providers do not know is not refused here.
 pub fn check_model_roles(store: &ProviderStore, patch: &Value) -> Result<(), HttpError> {
+    // `decisionModel` names an enabled decision model or nothing (decision.md section 5); null takes the setting out.
+    match patch.get("decisionModel") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(r)) if r.is_empty() || store.decision_model(r).is_ok() => {}
+        Some(Value::String(r)) => return Err(bad_request(format!("{r} is not a decision model"))),
+        Some(_) => return Err(bad_request("decisionModel: a model reference, or an empty text for none")),
+    }
     for key in ["chatModel", "fastModel", "fallbackModel", "visionModel", "imageModel", "videoModel", "musicModel", "liveModel"] {
         let Some(r) = patch.get(key).and_then(Value::as_str).filter(|r| !r.is_empty()) else { continue };
         if key == "videoModel" || key == "musicModel" {
@@ -169,8 +179,8 @@ pub fn check_model_roles(store: &ProviderStore, patch: &Value) -> Result<(), Htt
         if live {
             return Err(bad_request(format!("{r} is a live voice model and cannot answer text chat; pick a text model (e.g. a Gemini flash model) and set it as the Voice tab's live model instead")));
         }
-        if !m.model.roles.iter().any(|x| x == "chat") {
-            let roles = if m.model.roles.is_empty() { "no role".to_string() } else { m.model.roles.join(", ") };
+        if !m.model.answers_chat() {
+            let roles = m.model.roles_in_words();
             return Err(bad_request(format!("{r} is not a chat model (its roles: {roles}); give it the chat role in its model settings, or pick another")));
         }
         // A vision model must read images itself (vision.md section 2): "supportsImage" of its resolved config.
@@ -237,7 +247,7 @@ pub fn clear_provider_refs(s: &mut Settings, id: &str) -> bool {
             changed = true;
         }
     }
-    for key in ["visionModel", "imageModel", "videoModel", "musicModel"] {
+    for key in ["visionModel", "imageModel", "videoModel", "musicModel", "decisionModel"] {
         if s.extra.get(key).and_then(Value::as_str).is_some_and(|r| r.starts_with(&prefix)) {
             s.extra.insert(key.into(), Value::String(String::new()));
             changed = true;
@@ -314,53 +324,4 @@ pub fn remember_free_answer(store: &ProviderStore, provider_id: &str, model_id: 
             d.free_answered = Some(answered);
         }
     });
-}
-
-pub async fn test_provider(State(st): State<Arc<AppState>>, Path(id): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
-    let model_id = body.get("modelId").and_then(Value::as_str).map(str::to_string);
-    let provider = st.providers.provider(&id).ok_or_else(|| not_found(format!("unknown provider {id}")))?;
-    let mid = model_id
-        .or_else(|| provider.models.first().map(|m| m.id.clone()))
-        .ok_or_else(|| bad_request("provider has no models; pass modelId"))?;
-    if provider.api.base_url.trim().is_empty() {
-        return Ok(super::ok_json(reason::no_endpoint()));
-    }
-    let start = std::time::Instant::now();
-    let client = kagent_providers::ProvidersClient::new(st.providers.clone()).with_usage(st.usage.clone()).with_keep_alive(st.keeper.handle());
-    let cancel = CancellationToken::new();
-    let request = kagent_core::model::ModelRequest {
-        model_ref: format!("{id}::{mid}"),
-        system: String::new(),
-        messages: vec![kagent_core::protocol::Message::user("Reply with exactly: OK")],
-        tools: vec![],
-        options: Default::default(),
-        layout: Default::default(),
-    };
-    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-    let result = tokio::time::timeout(std::time::Duration::from_secs(30), client.complete(request, tx, cancel)).await;
-    let latency = start.elapsed().as_millis() as u64;
-    let _ = st.usage.ask_quota(&id, crate::usage::schedule::Reason::Added);
-    // A free model that answers only inside OpenCode's own client: the result of a test with the owner's key is remembered for it, so a
-    // 200 makes it selectable and a refusal keeps it locked (models.md section 15). Any other failure says nothing about it.
-    let gated = provider.models.iter().find(|m| m.id == mid).and_then(|m| m.details.as_ref()).is_some_and(|d| d.gated);
-    let remember = |answered: bool| remember_free_answer(&st.providers, &id, &mid, answered);
-    let body = match result {
-        Ok(Ok(r)) => {
-            if gated {
-                remember(true);
-            }
-            json!({"ok": true, "latencyMs": latency, "reply": r.text, "unlocked": gated})
-        }
-        Ok(Err(e)) => {
-            let text = format!("{e:#}");
-            if gated && text.starts_with(kagent_providers::store::FREE_LOCKED) {
-                remember(false);
-            } else {
-                st.providers.set_error(&id, &text);
-            }
-            reason::failure(latency, &text)
-        }
-        Err(_) => reason::failure(latency, "timed out after 30 s"),
-    };
-    Ok(super::ok_json(body))
 }

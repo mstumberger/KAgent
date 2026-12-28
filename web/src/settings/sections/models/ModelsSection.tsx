@@ -27,6 +27,7 @@ export default function ModelsSection({ title, description }: SectionProps) {
   const [image, setImage] = useState<PickerModel[]>([]);
   const [video, setVideo] = useState<PickerModel[]>([]);
   const [music, setMusic] = useState<PickerModel[]>([]);
+  const [decision, setDecision] = useState<PickerModel[]>([]);
   const [listed, setListed] = useState<RouteListed[]>([]);
   const [routes, setRoutes] = useState<RouteView[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -37,11 +38,12 @@ export default function ModelsSection({ title, description }: SectionProps) {
   // Everything is read again when `round` moves: after a provider changed.
   useEffect(() => {
     void api.get<{ templates: Template[] }>("/api/providers/templates").then((t) => setTemplates(t.templates));
-    void api.get<{ chat?: PickerModel[]; image?: PickerModel[]; video?: PickerModel[]; music?: PickerModel[]; routes?: RouteListed[] }>("/api/models").then((m) => {
+    void api.get<{ chat?: PickerModel[]; image?: PickerModel[]; video?: PickerModel[]; music?: PickerModel[]; decision?: PickerModel[]; routes?: RouteListed[] }>("/api/models").then((m) => {
       setChat(m.chat ?? []);
       setImage(m.image ?? []);
       setVideo(m.video ?? []);
       setMusic(m.music ?? []);
+      setDecision(m.decision ?? []);
       setListed(m.routes ?? []);
     });
     void api.get<{ routes: RouteView[] }>("/api/routes").then((r) => setRoutes(r.routes ?? []), () => setRoutes([]));
@@ -117,7 +119,7 @@ export default function ModelsSection({ title, description }: SectionProps) {
           )}
         </section>
       </div>
-      <Defaults chat={chat} image={image} video={video} music={music} providers={providers} routes={listed} />
+      <Defaults chat={chat} image={image} video={video} music={music} decision={decision} providers={providers} routes={listed} />
       <MediaCard />
       <RecipesCard />
       <RoutesCard routes={routes} chat={chat} providers={providers} reload={reload} />

@@ -68,8 +68,8 @@ pub fn check_worker_model(store: &ProviderStore, patch: &Value) -> Result<(), St
     if m.locked() {
         return Err(format!("agents.workerModel: {r}: {}; pick another model, or Test it in Settings -> Models first", kagent_providers::store::FREE_LOCKED));
     }
-    if !m.model.roles.iter().any(|x| x == "chat") {
-        let roles = if m.model.roles.is_empty() { "no role".to_string() } else { m.model.roles.join(", ") };
+    if !m.model.answers_chat() {
+        let roles = m.model.roles_in_words();
         return Err(format!("agents.workerModel: {r} is not a chat model (its roles: {roles}); give it the chat role in its model settings, or pick another"));
     }
     Ok(())

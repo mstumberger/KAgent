@@ -34,6 +34,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     // media.md section 9.4: where the prompts of video and music jobs go and what they spend.
     "videoModel",
     "musicModel",
+    // decision.md section 5: where the text of a decision (a headline) is sent; the owner picks it on the screen.
+    "decisionModel",
     // Decided in S44 (the spec's list is the minimum): what reaches the network or the
     // owner's browser, the router, the unit that starts the daemon, the watchers.
     "browser",
@@ -167,6 +169,7 @@ fn known_defaults() -> Value {
         "imageModel": "",
         "videoModel": "",
         "musicModel": "",
+        "decisionModel": "",
         "startWidget": true,
         "desktop": {"editor": "", "projectRoots": []},
         "mcp": {"enabled": true},

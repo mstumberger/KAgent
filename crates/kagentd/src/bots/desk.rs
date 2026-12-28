@@ -121,7 +121,7 @@ impl BotDesk for DaemonAgent {
         self.providers
             .enabled_models()
             .into_iter()
-            .filter(|(_, m, _)| m.roles.iter().any(|r| r == "chat"))
+            .filter(|(_, m, _)| m.answers_chat())
             .map(|(pid, m, _)| ModelRow { provider: names.get(&pid).cloned().unwrap_or_else(|| pid.clone()), model_ref: format!("{pid}::{}", m.id), name: if m.name.is_empty() { m.id.clone() } else { m.name.clone() }, provider_id: pid })
             .collect()
     }

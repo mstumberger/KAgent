@@ -443,13 +443,14 @@ supported and the model's effective API is Anthropic messages or Gemini, where t
 chat completions and responses the levels stay what the rules say, because `enabled` would be sent as an effort), so the owner's patch
 still wins and the dialog's "inherited" shows them. Manual models ignore them.
 
-A row whose `kind` is not `chat` has no roles (`[]`); an `embedding` row is listed by `GET /api/models` under `embedding`; every other kind is
-listed under "not used by KAgent" in the card (14.1) and offered for no job.
+A row whose `kind` is not `chat` has no roles (`[]`); an `embedding` row is listed by `GET /api/models` under `embedding`. A `decision` row
+without a `recommendedApi` (one a llama.cpp server listed) has the role `decision` and is listed under `decision` (`decision.md` section 2); one
+with it (OpenCode's own API for its decision models) has no role. Every other kind, and such a decision model, is listed under "not used by KAgent" in the card (14.1) and offered for no job.
 
 ### 14.1 The card
 
 The provider card lists a row's badges as before plus its price (`$1.07 / $8.50 per 1M`, nothing when unknown), a `free` badge when
-`details.free`, and, for kinds other than `chat` and `embedding`, a group "Not used by KAgent" (collapsed) that holds those rows
+`details.free`, and, for kinds other than `chat`, `embedding` and a usable `decision`, a group "Not used by KAgent" (collapsed) that holds those rows
 without a toggle. The model chooser shows `free` from the details (price 0) as well as from the id, and a model that `gated` and not
 `freeAnswered` is shown dim with "free only inside OpenCode" and cannot be picked.
 

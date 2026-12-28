@@ -149,6 +149,10 @@ impl ProvidersClient {
         if !resolved.provider.enabled {
             anyhow::bail!("provider '{}' is disabled", resolved.provider.id);
         }
+        // Before anything is sent or started: a decision model writes no text (decision.md section 2), whatever its roles say.
+        if resolved.model.is_decision() {
+            anyhow::bail!("{}::{} is a decision model: it cannot chat", resolved.provider.id, resolved.model.id);
+        }
         // A provider rule per project (routes.md section 12.5): a request of a project whose provider the rule refuses is not built,
         // not counted and not sent. The refusal is the sentence the turn ends with.
         if let Some(project) = kagent_core::model::current_project() {
@@ -357,3 +361,5 @@ mod tests_router;
 mod tests_llama;
 #[cfg(test)]
 mod tests_start_facts;
+#[cfg(test)]
+mod tests_decision;

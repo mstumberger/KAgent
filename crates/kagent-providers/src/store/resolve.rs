@@ -51,6 +51,19 @@ impl ProviderStore {
         Ok(ResolvedModel { provider, model: model.clone(), config, credential: credential.map(str::to_string) })
     }
 
+    /// The decision model a reference names (decision.md sections 3 and 5): it resolves, its provider and the model are enabled, and it is a
+    /// decision model KAgent can ask. A route is for text turns and is none.
+    pub fn decision_model(&self, model_ref: &str) -> anyhow::Result<ResolvedModel> {
+        let none = || anyhow::anyhow!("{model_ref} is not a decision model");
+        if self.route_entries(model_ref)?.is_some() {
+            return Err(none());
+        }
+        let r = self.resolve_one(model_ref)?;
+        anyhow::ensure!(r.provider.enabled, "provider '{}' is disabled", r.provider.id);
+        anyhow::ensure!(r.model.enabled, "model '{model_ref}' is switched off");
+        if r.model.decides() { Ok(r) } else { Err(none()) }
+    }
+
     /// The model a text turn may use: it exists, is enabled, has role `chat`, and its
     /// provider is enabled (models.md section 2). `None` for anything else. A route: its first entry that can.
     pub fn usable(&self, model_ref: &str) -> Option<ResolvedModel> {
@@ -62,7 +75,7 @@ impl ProviderStore {
 
     fn usable_one(&self, model_ref: &str) -> Option<ResolvedModel> {
         let r = self.resolve_one(model_ref).ok()?;
-        (r.provider.enabled && r.model.enabled && r.model.roles.iter().any(|role| role == "chat") && !r.locked()).then_some(r)
+        (r.provider.enabled && r.model.enabled && r.model.answers_chat() && !r.locked()).then_some(r)
     }
 
     /// Why `model_ref` cannot answer a text turn, or `None` when it can (it agrees with
@@ -79,7 +92,7 @@ impl ProviderStore {
             Some("provider switched off")
         } else if !r.model.enabled {
             Some("model switched off")
-        } else if !r.model.roles.iter().any(|role| role == "chat") {
+        } else if !r.model.answers_chat() {
             Some("not a chat model")
         } else if r.locked() {
             Some(FREE_LOCKED)

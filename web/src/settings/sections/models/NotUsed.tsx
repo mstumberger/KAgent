@@ -1,5 +1,5 @@
-// The rows of a provider's list that no job of KAgent uses (models.md section 14.1): decision, image, video, realtime and transcription
-// models, and chat models with no API KAgent speaks. Listed under their own heading, collapsed, with their kind and no switch.
+// The rows of a provider's list that no job of KAgent uses (models.md section 14.1): image, video, realtime and transcription
+// models, and chat and decision models with no API KAgent speaks. Listed under their own heading, collapsed, with their kind and no switch.
 import { Badge } from "../../ui";
 import type { ModelRow } from "../../../api";
 import { bareId } from "./present";

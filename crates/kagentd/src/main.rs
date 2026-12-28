@@ -24,6 +24,7 @@ mod usage;
 mod whats_new;
 mod media;
 mod speech;
+mod decider;
 mod diff;
 mod gitref;
 mod tickets;

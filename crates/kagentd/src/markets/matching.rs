@@ -63,7 +63,8 @@ pub fn contains_word(hay: &str, needle: &str) -> bool {
     false
 }
 
-fn ticker_named(text: &str, ticker: &str) -> bool {
+/// `ticker` named in `text`: as it is written (3 characters or more) or after a `$` in any case, so `AI`, `ON` or `IT` in a sentence is no asset.
+pub fn ticker_named(text: &str, ticker: &str) -> bool {
     text.split(|c: char| !(c.is_alphanumeric() || c == '$' || c == '.' || c == '-')).any(|w| {
         let w = w.trim_matches(|c| c == '.' || c == '-');
         match w.strip_prefix('$') {

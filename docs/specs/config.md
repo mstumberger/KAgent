@@ -730,6 +730,9 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
   is a default group (`toolGroups`); `voice.toolGroups` does not hold it by default.
 - `settings.videoModel` and `settings.musicModel` (v0.0.3, `media.md` section 9.4): model refs, empty for none, top level like `imageModel`,
   protected from the `settings` tool. A `videoModel` makes `video`; a `musicModel` makes `audio` and is no speech or live model.
+- `settings.decisionModel` (v0.0.3, `decision.md` section 5): a model ref, `""` (the default) for none, top level, protected from the `settings`
+  tool because it decides where text is sent. It names an enabled model whose `details.kind` is `decision`, never a route; it is emptied when its
+  provider is removed, and a model it names cannot be removed (409).
 - `<data>/usage.sqlite` gets the table `media_jobs(id, session, kind, provider, model, remote_id, state, spend_id, made_id, micro, currency,
   unpriced, sync, prompt, params, artifact, error, attempts, next_poll_at, created_at, deadline_at, updated_at)` (`media.md` section 9.2): no key.
   At the open, a `submitting` job and a synchronous `running` one become `lost`, and the sweep of held `media_spend` rows skips the hold of a job

@@ -9,6 +9,7 @@ pub mod announce;
 pub mod classify;
 pub mod cluster;
 pub mod context;
+pub mod decision;
 pub mod enrich;
 pub mod evaluate;
 pub mod env;
@@ -98,6 +99,9 @@ pub struct Markets {
     pub(crate) source_state: Mutex<HashMap<String, poll::SourceState>>,
     /// The model that labels headlines (markets.md section 6); set once by the daemon.
     pub(crate) model: OnceLock<Arc<dyn classify::ModelPort>>,
+    /// The decision model that labels headlines first (decision.md section 6); set once by the daemon.
+    pub(crate) decision: OnceLock<Arc<dyn decision::DecisionPort>>,
+    pub(crate) decision_log: decision::LogGate,
     /// How the owner is told (markets.md section 8); set once by the daemon.
     pub(crate) env: OnceLock<Arc<dyn env::Env>>,
     /// A file for the stock key instead of the keyring (tests).
@@ -108,7 +112,7 @@ pub struct Markets {
 
 impl Markets {
     pub fn new(settings: Arc<RwLock<Settings>>, store: Arc<Store>, config_dir: PathBuf, reader: fetch::Reader, clock: Arc<dyn Clock>, sources: Vec<Arc<dyn prices::PriceSource>>) -> Arc<Self> {
-        Arc::new(Self { settings, store, config_dir, reader, clock, sources, ledgers: Mutex::new(HashMap::new()), source_state: Mutex::new(HashMap::new()), model: OnceLock::new(), env: OnceLock::new(), key_file: OnceLock::new(), fx_url: OnceLock::new() })
+        Arc::new(Self { settings, store, config_dir, reader, clock, sources, ledgers: Mutex::new(HashMap::new()), source_state: Mutex::new(HashMap::new()), model: OnceLock::new(), decision: OnceLock::new(), decision_log: Default::default(), env: OnceLock::new(), key_file: OnceLock::new(), fx_url: OnceLock::new() })
     }
 
     /// The daemon's market watch: the web transport and its egress guard for feeds and prices, the keys, the model port and the ways to tell the owner.
@@ -130,6 +134,10 @@ impl Markets {
 
     pub fn set_model(&self, model: Arc<dyn classify::ModelPort>) {
         let _ = self.model.set(model);
+    }
+
+    pub fn set_decision(&self, decision: Arc<dyn decision::DecisionPort>) {
+        let _ = self.decision.set(decision);
     }
 
     pub fn set_env(&self, env: Arc<dyn env::Env>) {

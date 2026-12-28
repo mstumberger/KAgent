@@ -110,3 +110,11 @@ Video and music (X5, `media.md` section 9.4): `GET /api/models` has the lists `v
 rule as Makes images: shown only where some model of the list fits. Defaults has **Video model** (`videoModel`) and **Music model**
 (`musicModel`) over those lists, no route, a none row; a current value that is not in the list stays as its row with "does not make video" or
 "does not make music". The search finds `video` and `film`, `music` and `song` on such a model.
+
+## 9. Decision models (v0.0.3, `decision.md`)
+
+`GET /api/models` has the list `decision`; its rows carry `decision: true` and show the badge **Decision**. No other list holds such a model, so
+a decision model is offered only where one is picked: Settings -> Models -> Defaults, field **Decision model** (`decisionModel`), over that
+list, no route, a none row "(none)"; a current value that is not in the list stays as its row with "is not a decision model". There is no chip
+for it (the list holds nothing else); the search finds `decision` on such a model. The provider card shows the same badge on its row, with the
+usual switch: the row is not in "Not used by KAgent".

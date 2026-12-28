@@ -239,25 +239,29 @@ export default function ModelDialog({
                 <span className="hint">The API this model is called through. Leave it at the provider's default unless the provider serves this model on another one.</span>
               </div>
 
-              <div className="md-block" role="group" aria-label="Roles">
-                <span className="md-label">Roles</span>
-                <div className="chips">
-                  {["chat", "live"].map((role) => (
-                    <label key={role} className={`chip${draft.roles.includes(role) ? " on" : ""}`}>
-                      <input
-                        type="checkbox"
-                        checked={draft.roles.includes(role)}
-                        onChange={() => {
-                          rolesChosen.current = true;
-                          update({ ...draft, roles: draft.roles.includes(role) ? draft.roles.filter((r) => r !== role) : [...draft.roles, role] });
-                        }}
-                      />{" "}
-                      {role}
-                    </label>
-                  ))}
+              {model?.details?.kind === "decision" ? (
+                <span className="hint">A decision model answers typed questions and never chats: it has no chat or live role.</span>
+              ) : (
+                <div className="md-block" role="group" aria-label="Roles">
+                  <span className="md-label">Roles</span>
+                  <div className="chips">
+                    {["chat", "live"].map((role) => (
+                      <label key={role} className={`chip${draft.roles.includes(role) ? " on" : ""}`}>
+                        <input
+                          type="checkbox"
+                          checked={draft.roles.includes(role)}
+                          onChange={() => {
+                            rolesChosen.current = true;
+                            update({ ...draft, roles: draft.roles.includes(role) ? draft.roles.filter((r) => r !== role) : [...draft.roles, role] });
+                          }}
+                        />{" "}
+                        {role}
+                      </label>
+                    ))}
+                  </div>
+                  <span className="hint">chat: text turns, and the fast, fallback and vision jobs. live: Gemini Live voice.</span>
                 </div>
-                <span className="hint">chat: text turns, and the fast, fallback and vision jobs. live: Gemini Live voice.</span>
-              </div>
+              )}
 
               <div className="md-block" data-field="reasoningLevels" tabIndex={-1} role="group" aria-label="Reasoning levels" {...described("reasoningLevels")}>
                 <span className="md-label">Reasoning levels</span>

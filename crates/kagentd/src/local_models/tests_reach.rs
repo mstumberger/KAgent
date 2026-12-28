@@ -13,7 +13,7 @@ pub(crate) mod src;
 use src::{functions, mask, production_files, strip_test, uses};
 
 /// What reads a provider's address or key, or returns or dials one.
-const MARKERS: [&str; 16] = [
+const MARKERS: [&str; 19] = [
     ".api.base_url",
     ".api_key",
     "api_base(",
@@ -21,6 +21,9 @@ const MARKERS: [&str; 16] = [
     "embeddings_url(",
     "embeddings::url(",
     "embeddings::embed(",
+    "decide_url(",
+    "with_key(",
+    "decide::decide(",
     "fetch_models(",
     "Auth::of(",
     "router::root_of(",
@@ -66,7 +69,7 @@ const NEVER_DIALS: [(&str, &str); 25] = [
 
 /// Functions in other files that read an address or a key without reaching, each with the reason: they are given a model that their
 /// caller reached, or they compare and dial nothing.
-const GIVEN_REACHED: [(&str, &str, &str); 16] = [
+const GIVEN_REACHED: [(&str, &str, &str); 18] = [
     ("kagentd/src/training/teacher.rs", "lookup", "compares the address to decide whether the teacher is on this machine, dials nothing"),
     ("kagent-providers/src/client.rs", "start_limit", "reads the host of the model `stream` reached, to pick a time limit"),
     ("kagent-providers/src/client.rs", "is_local_ollama", "reads the host of the model `stream` reached, for keep_alive"),
@@ -76,7 +79,9 @@ const GIVEN_REACHED: [(&str, &str, &str); 16] = [
     ("kagent-providers/src/server_facts.rs", "read_url", "reads /props of the address `complete_inner` reached (via `read`) or of a provider that is not KAgent's router (via `read_bare`, after `ensure_reached`), only when it is this machine (`is_this_machine`), with that provider's own key"),
     ("kagent-providers/src/client/facts.rs", "start_targets", "picks the providers read at start: never KAgent's router (its address is a placeholder until reached; a router is read after a request), only a loopback address; dials nothing"),
     ("kagent-providers/src/embeddings.rs", "url", "the address of the provider `embed` reached"),
-    ("kagentd/src/api/providers.rs", "test_provider", "checks that an address is set; the request goes through ProvidersClient, which reaches"),
+    ("kagent-providers/src/embeddings.rs", "with_key", "the key and headers of the provider `embed` or `decide` reached"),
+    ("kagent-providers/src/decide.rs", "server_message", "takes the key out of an error's text, dials nothing"),
+    ("kagentd/src/api/providers/model_test.rs", "test_provider", "checks that an address is set; the request goes through ProvidersClient or the Decider, which reach"),
     ("kagentd/src/screen.rs", "cloud_vision_model", "picks a model with a key, and KAgent's router stores none"),
     ("kagentd/src/screen_watch/env.rs", "turn_busy", "compares addresses, dials nothing"),
     ("kagentd/src/screen_watch/vision.rs", "local_model", "a model of KAgent's router gets the unreached placeholder and is asked through look_router"),
@@ -132,7 +137,7 @@ fn every_caller_that_dials_a_provider_reaches_kagents_router_first() {
         }
     }
     assert!(bad.is_empty(), "these read a provider's address or key without ProviderStore::reach: {bad:#?}");
-    for must in ["kagent-providers/src/client.rs", "kagent-providers/src/discovery.rs", "kagent-providers/src/embeddings.rs", "kagentd/src/api/providers.rs", "kagentd/src/markets/model.rs", "kagentd/src/media/image.rs", "kagentd/src/memory/embedder.rs", "kagentd/src/screen.rs", "kagentd/src/screen_watch/env.rs", "kagentd/src/local_models/router_view.rs"] {
+    for must in ["kagent-providers/src/client.rs", "kagent-providers/src/discovery.rs", "kagent-providers/src/embeddings.rs", "kagent-providers/src/decide.rs", "kagentd/src/decider.rs", "kagentd/src/api/providers.rs", "kagentd/src/markets/model.rs", "kagentd/src/media/image.rs", "kagentd/src/memory/embedder.rs", "kagentd/src/screen.rs", "kagentd/src/screen_watch/env.rs", "kagentd/src/local_models/router_view.rs"] {
         // screen_watch/vision.rs left this list in stage C: its look at a router model goes through `ProvidersClient` (client.rs, above),
         // which reaches; it no longer turns a router model into an address itself (local-models.md section 13C.2).
         assert!(dialers.iter().any(|d| d == must), "{must} reaches: {dialers:#?}");

@@ -46,6 +46,7 @@ export default function ModelColumn({ models, value, cursor, focused, withProvid
                 {m.route.entries.map(entryLabel).join(" > ")}
               </span>
             )}
+            {m.decision && <span className="mc-tag" title="Answers pick-one and yes-or-no questions; it never chats">Decision</span>}
             {m.free && <span className="mc-tag free">free</span>}
             {m.locked && <span className="mc-lock">{m.lockedReason ?? "not available"}</span>}
             {!m.free && m.price && (

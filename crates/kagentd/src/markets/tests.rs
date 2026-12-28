@@ -11,6 +11,7 @@ use crate::web::Transport;
 
 mod alerts;
 mod classify;
+mod decision;
 mod feed_run;
 mod fx;
 mod holdings;
