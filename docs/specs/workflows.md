@@ -210,7 +210,7 @@ rounds, the `should` findings and the changed files.
 ### 3.5 Storage and restart
 
 `<data>/runs/<runId>/run.json` (mode 0600, written atomically: a temporary file in the folder, then rename), `plan.json`,
-`plan.md`, `messages/<id>.txt` for long messages. The run holds a copy of its definition. At daemon start every run in a
+`plan.md`, `messages/<id>.txt` for long messages, `prompts/<session>.json` (the first model request of each worker, section 33.3). The run holds a copy of its definition. At daemon start every run in a
 non-final state is read: `planning` and `working` become `paused` with the reason "the daemon restarted" (never continued by
 itself; Continue does it, as above); `awaiting_approval` stays (nothing was running), and so does a task that `needs_owner` inside a paused run (the owner decides after
 Continue); final states stay. A file
@@ -324,7 +324,7 @@ History entries say `by: agent`; the run's ticket gets a note with the run id.
 `crates/kagent-core/src/workflow/{mod, yaml, definition, emit, shipped, model, plan, verdict, prompts, roles, store, git, report,
 engine, control, drive, task, worker, mailbox}.rs` (W5 adds `limit, park, gitrun, worktree, stack`) (W4 adds the coder branch to `worker.rs`), `crates/kagent-core/src/tools/workflow.rs`, `workflows/*.yaml` (shipped),
 `crates/kagentd/src/runs/{mod, settings, http, tickets, tests}.rs`, `web/src/views/runs/`, `scripts/test-runs-web.py`. H3 adds `workflow/checks/{mod, approvals, run, step, facts, tests}.rs`, `runs/checks.rs`, `web/src/views/runs/Checks.tsx`, `web/src/settings/workflows/{Checks, ChecksEditor}.tsx`. W6 adds `runs/{defs, schedule}.rs`
-(and their tests), `tasks/runner/workflow.rs`, `tasks/store/workflow.rs`, `web/src/settings/workflows/`, `web/src/settings/sections/Workflows.tsx` and `scripts/test-workflows-web.py`.
+(and their tests), `tasks/runner/workflow.rs`, `tasks/store/workflow.rs`, `web/src/settings/workflows/`, `web/src/settings/sections/Workflows.tsx` and `scripts/test-workflows-web.py`. The export (section 33) adds `workflow/prompt_log.rs`, `runs/export/{mod, collect, scrub, tar, http, tests}.rs`, `web/src/views/runs/Export.tsx` and `scripts/runs_export_web.py`.
 
 ## 10. Tests
 
@@ -3278,3 +3278,91 @@ Known limits:
 restart, re-run), on the scripted model; units in `workflow/protect.rs`,
 `crates/kagentd/src/runs/protect_tests.rs` (the route, no DELETE or PUT, no agent or MCP way), `tests/sandbox/worker.rs` (the read-only
 binds, with the real `bwrap`), `scripts/runs_protect_web.py` (the card and the form).
+
+## 33. Export of a run (v0.0.3, security work)
+
+One archive per run, written when the owner clicks: a manifest, the run record, the plan, the messages, one record per attempt, and each
+worker's prompt as stored and as sent. It leaves the machine as a file, so every text in it passes the secret scrub. Code: `runs/export/`
+(collect, scrub, manifest, the archive writer, the route), `workflow/prompt_log.rs` (what was sent).
+
+### 33.1 The route
+
+`POST /api/runs/:id/export` (no body). **The owner's route**: under the API token like every route, not under `/api/agent/*`, no tool, no
+MCP tool, no schedule, no bot command. A paired phone needs a Step-up for it (`remote.md` 9.2). It writes
+`~/Documents/KAgent/runs/<run id>-<date>.tar.gz` (mode 0600) and answers `{path, files, bytes}`: the path, the number of files in the
+archive and its size. The daemon builds the path; nothing of it comes from the request. A folder that a link leads out of the home is
+refused. The archive is written to a temporary file in the same folder and renamed, so a failure leaves no partial file; a second export
+of the same run on the same day replaces the first. An export changes nothing of the run.
+
+A run in **any state** can be exported. One that has not ended (not `done`, `stopped` or `failed`) is **marked as partial** in the
+manifest (`partial: true`, with its `state`): it is what the run held at that moment.
+
+### 33.2 What the archive holds
+
+Every entry is under the folder `<run id>/`.
+
+| File | Role in the manifest | What |
+|---|---|---|
+| `manifest.json` | (it is the list) | below |
+| `run.json` | `run_record` | the run as the page gets it (`GET /api/runs/:id`), without the pins: what that JSON builder strips (`protectBase`, the recorded prompts) stays out here too |
+| `pins.json` | `pins` | the pins as the page gets them: names, hashes, models, sizes; no prompt, no signature. Absent for a run without pins |
+| `plan.json`, `plan.md` | `plan` | the plan as stored, `protectBase` removed |
+| `messages/<id>.txt` | `message` | the long messages |
+| `attempts/<task>/<n>.json` | `attempt` | one per attempt: `{task, n, attempt, workers, rounds}`: the attempt (worker, model, usage, how it ended), its workers (role, model, session), and the rounds its workers worked in (the report, the verdict, the findings and answers, the checks' facts with head and tail, KAgent's commit) |
+| `prompts/<session>/stored.md` | `prompt_stored` | the brief the engine built (the worker's first message as its session keeps it, which includes the digest and memory blocks it was given) and the profile's prompt as the run recorded it |
+| `prompts/<session>/sent.json` | `prompt_sent` | the worker's first model request as it went out (33.3) |
+
+**Not in it:** source code, diffs of the worktrees, the workers' whole transcripts, the protected paths' hashes, the signature.
+
+`manifest.json`: `{format: "kagent-run-export", version: 1, run, workflow, state, partial, exportedAt, engine, files: [{path, role, step,
+task, attempt, round, writer, bytes, sha256}], notRecorded: [{session, role, what}], redaction: {scrubbed, withheld}}`. `engine` is the
+version of the program that wrote the export. `path` is relative to the run's folder in the archive; `step`, `task`, `attempt` and `round`
+are null where a file belongs to none. `writer` is `engine`, or `<role>:<session>` for the plan (the planner's session; `engine` when the
+run records none). (The run record does not say who wrote a message's words, so a message file is the engine's.) Every file of the archive
+except the manifest is listed, with its size and SHA-256, and nothing else is listed. `notRecorded` names what is missing and why it is not
+a mistake: `sent` of a run from before this section or of a coding agent (KAgent does not see its requests), `stored` of a session that was
+deleted. `redaction.scrubbed` counts the files something was removed from; `redaction.withheld` the prompts left out as a whole.
+
+### 33.3 The request as sent
+
+When a worker (a KAgent subagent; not a coding agent) makes its **first** model request, the engine writes it to
+`<data>/runs/<run>/prompts/<session>.json` (0600), once: `{session, role, task, model, system, messages: [{role, content}], tools: [names],
+cut: bool}`. It is taken after everything that is added at the last step (`context.md` 4.10), and **the session's mark is removed before it
+is stored**: the sentence that names it and the mark in note headers. The flag lines stay: they were sent. Over 1 MiB the longest texts are
+cut with a note and `cut` is true. When the run's pins withheld the profile's prompt (28.1), `system` is not stored (a note says why): the run
+folder has none of it, as before. A failure to write is logged and the worker goes on.
+
+### 33.4 Secrets
+
+Every file's text, the manifest's strings and the names of the files pass one function in one module, and the archive writer takes only the
+types that module makes, so a file that did not pass cannot be added:
+
+1. a PEM block is removed from its first line to its last;
+2. the daemon's redactor (the API token, the providers' keys, the Gateway key; `token-guard.md` 3) and the key that signs the pins;
+3. `secrets::scrub`, on every JSON string and every object key too (`recording::scrub_value`), and a string under a key that names a
+   password, token, secret or API key is removed whole.
+
+So that commit ids and content hashes survive step 3 (it removes every run of 32 key-like characters), a value of exactly 40 or 64 hex
+digits under `commit`, `sha`, `baseSha`, `hash` or `...Hash` is cut to its first 12 **before** the scrub: the short id, which still says which.
+A prompt the pins withheld stays withheld: its profile's prompt is in no file, and the worker's `sent.json` has no `system`.
+
+**What is not promised.** The scrub knows patterns. A secret it does not recognise stays (the same limit as recordings), and it also removes
+harmless long words, a long relative path among them. The page says "what looks like a secret was removed", never more.
+
+### 33.5 The archive
+
+`.tar.gz`: a small ustar writer of our own (regular files only, mode 0600, names of at most 100 bytes) through `flate2`. A name is a relative
+path of the characters `A-Z a-z 0-9 . _ -` and `/`; a part that is `.` or `..`, an empty part and a leading `/` are errors, so nothing in the
+archive can leave its folder. A file of the run folder that is not a regular file (a link, say) is not read.
+
+### 33.6 The page
+
+On a run's Overview, a card **Export**: **Export this run**, and after it "Written to <path> (n files, m KB). What looks like a secret was
+removed." A failure is shown with the daemon's words.
+
+### 33.7 Not built, and not verified
+
+Not built: import of an export; diffs and full transcripts; a choice of what to leave out; a download through the page (the file is on the
+machine). Tests: `crates/kagentd/src/runs/export/tests.rs` (the manifest, roles, hashes, planted secrets searched in the unpacked bytes,
+withheld prompts, old runs, unchanged run folder, partial), `tar.rs` units (an own reader, names), the system `tar` when present,
+`crates/kagent-core/tests/workflow/prompt_log.rs`, the agent-surface walk, `scripts/runs_export_web.py`.
