@@ -208,7 +208,7 @@ async fn a_phone_s_message_puts_the_workers_of_the_run_under_its_signature() {
     w.model.script("Review T1: Title T1", vec![call("probe_wide"), pass()]);
     let a = RemoteOrigin { device: "d_a".into(), name: "Pixel".into(), ..Default::default() };
     scope(Some(a.clone()), async { w.engine.send_message(&id, "T1", None, "do this instead") }).await.unwrap();
-    assert_eq!(w.run(&id).words, [a.clone()]);
+    assert_eq!(w.run(&id).words, std::slice::from_ref(&a));
     release.notify_one();
     until(10, "the implementer's card", || !w.agent.broker().pending().is_empty()).await;
     let card = w.agent.broker().pending().remove(0);
