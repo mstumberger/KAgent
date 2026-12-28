@@ -11,6 +11,7 @@ import tempfile
 import asyncio, json, os, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, model_menu, report, setting_puts
+from models_web_lib import open_provider
 from media_web_lib import APPROVAL, CFG, CHIP, HASH, ROW, SHOTS, STATE, button, fresh, route, type_in
 from media_price_web import composer_checks, price_checks
 from media_recipes_web import recipes_checks, save_as_recipe_checks
@@ -25,7 +26,8 @@ async def dialog_checks(env, results, theme):
     page = env.page
     t = f"{theme} dialog"
     fresh()
-    await env.open(theme, hash=HASH, ready=".pv-search", **CFG)
+    await env.open(theme, hash=HASH, ready=".pv-providers", **CFG)
+    await open_provider(page)
     await model_menu(page, "flux")
     await page.until("!!document.querySelector('.md-form')", "the dialog")
     group = lambda name: f"document.querySelector('.md-caps [role=group][aria-label={json.dumps(name)}]')"

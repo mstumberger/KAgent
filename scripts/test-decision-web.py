@@ -9,6 +9,7 @@ screenshots go to /tmp/kagent-decision-shots/. Run from the repo root after a bu
 import asyncio, json, sys, tempfile
 import picker_web_lib as lib
 from picker_web_lib import Env, model_menu, report, setting_puts
+from models_web_lib import open_provider
 
 SHOTS = tempfile.gettempdir() + "/kagent-decision-shots"
 HASH = "&view=settings&section=models"
@@ -106,7 +107,8 @@ async def field_checks(env, results, t):
 async def card_checks(env, results, t):
     page = env.page
     STATE["value"] = ""
-    await env.open(t.split()[0], hash=HASH, ready=".pv-search")
+    await env.open(t.split()[0], hash=HASH, ready=".pv-providers")
+    await open_provider(env.page)
     for mid in ("nemotron-decision-8b", "old-decision"):
         r = CARD_ROW % mid
         await page.until(f"!!{r}", f"the row of {mid}")

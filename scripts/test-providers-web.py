@@ -10,6 +10,7 @@ import asyncio, json, re, sys
 import picker_web_lib as lib
 import models_test_checks as mtc
 from picker_web_lib import Env, calls, dd_set, dd_values, model_menu, report
+from models_web_lib import open_provider
 
 SHOTS = tempfile.gettempdir() + "/kagent-providers-shots"
 HASH = "&view=settings&section=models"
@@ -89,7 +90,8 @@ lib.ROUTES.append(test_route)
 
 async def open_models(env, theme, providers, **cfg):
     STATE["providers"], STATE["puts"] = providers, []
-    await env.open(theme, hash=HASH, ready=".pv-search", **cfg)
+    await env.open(theme, hash=HASH, ready=".pv-providers", **cfg)
+    await open_provider(env.page)
 
 
 async def dialog_checks(env, results, theme):
@@ -246,7 +248,7 @@ async def cost_checks(env, results, theme):
     models = await page.js("[...document.querySelectorAll('.ub-models tbody tr')].map(r => [...r.querySelectorAll('td')].map(c => c.textContent).slice(1).join('|'))")
     results[f"{t}: per model the cost follows the counts: $0.42 / <$0.01 today, none shown where none"] = "$0.42" in models[0] and "<$0.01" in models[1] and "$0.00" in models[1]
     await page.shot(f"cost-block-{theme}")
-    await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('Anthropic')).click()")
+    await open_provider(page, "Anthropic")
     await page.until("!!document.querySelector('.ub') && document.querySelector('.ub').textContent.includes('No limit known')", "the block of the provider that reports no cost")
     results[f"{t}: a provider that reported no cost shows no spent line and no dollar sign"] = await page.js("!document.querySelector('.ub .uc-spent') && !document.querySelector('.ub').textContent.includes('$')")
 

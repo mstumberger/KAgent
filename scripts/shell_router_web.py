@@ -1,4 +1,5 @@
 """The router of the shell: each address opens its place, reload, old links, the token never in the address, Back and Forward (moved from test-shell-web.py)."""
+from models_web_lib import open_provider
 import asyncio
 import picker_web_lib as lib
 from picker_web_lib import opened
@@ -133,12 +134,14 @@ async def router(env, results, theme):
     results[f"{t}: the next Back changes the place"] = await page.js(NAV) == "Tasks"
     # A dialog (the Dropdown list of a settings page) closes first too.
     await go_to(page, "/settings/models")
-    await page.until("!!document.querySelector('.pv-detail .dd-trigger')", "a dropdown")
-    await real_click(page, ".pv-detail .dd-trigger")
+    await open_provider(page)
+    inside = await where(page)
+    await page.until("!!document.querySelector('.pv-provider .dd-trigger')", "a dropdown")
+    await real_click(page, ".pv-provider .dd-trigger")
     await page.until("!!document.querySelector('.dd-list')", "the dropdown list")
     await page.key("ArrowLeft", "ArrowLeft", 37, ALT)
     await page.until("!document.querySelector('.dd-list')", "the list closed by Back")
-    results[f"{t}: Back closes an open dropdown first"] = await where(page) == "/settings/models"
+    results[f"{t}: Back closes an open dropdown first"] = inside.startswith("/settings/models/") and await where(page) == inside
 
     # The scroll of a page is put back on Back.
     await env.size(700, 500)

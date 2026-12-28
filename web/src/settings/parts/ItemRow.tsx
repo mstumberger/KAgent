@@ -14,6 +14,8 @@ export interface ItemRowProps {
   onOpen?: () => void;
   /** The row is reordered with `useDragList`: its list and the row's key. */
   grip?: { drag: ReturnType<typeof useDragList>; id: string };
+  /** What stands before the name: a logo. */
+  lead?: ReactNode;
   switch?: { checked: boolean; onChange: (checked: boolean) => void; label: string; disabled?: boolean };
   badges?: ReactNode;
   /** Secondary text; not shown in a list under 520 px. */
@@ -22,7 +24,7 @@ export interface ItemRowProps {
   state?: ReactNode;
 }
 
-export default function ItemRow({ name, title, onOpen, grip, switch: sw, badges, info, actions, state }: ItemRowProps) {
+export default function ItemRow({ name, title, onOpen, grip, lead, switch: sw, badges, info, actions, state }: ItemRowProps) {
   return (
     <li {...(grip ? grip.drag.row(grip.id, "ui-item") : { className: "ui-item" })}>
       {grip && (
@@ -31,6 +33,7 @@ export default function ItemRow({ name, title, onOpen, grip, switch: sw, badges,
         </button>
       )}
       {sw && <Toggle checked={sw.checked} onChange={sw.onChange} disabled={sw.disabled} title={sw.label} />}
+      {lead}
       {onOpen ? (
         <button type="button" className="ui-item-name" title={title ?? name} onClick={onOpen}>
           {name}

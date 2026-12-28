@@ -10,6 +10,7 @@ and a known limit that is changed and left is saved in place. Dark and light, 12
 import tempfile
 import asyncio, json, sys, urllib.request
 from picker_web_lib import Env, PORT, calls, dd_set, model, report, setting_puts
+from models_web_lib import open_provider
 
 SHOTS = tempfile.gettempdir() + "/kagent-v003-routes-shots"
 HASH_MODELS = "&view=settings&section=models"
@@ -126,8 +127,8 @@ async def credential_checks(env, results, theme, w, h):
     page = env.page
     t = f"{theme} {w}x{h}"
     await env.open(theme, ready=".ui-section-head", hash=HASH_MODELS, **cfg())
-    await page.until("document.querySelectorAll('.pv-nav-item').length >= 2", "providers")
-    await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('Gemini')).click()")
+    await page.until("document.querySelectorAll('.pv-providers .ui-item').length >= 2", "providers")
+    await open_provider(page, "Gemini")
     await page.until("!!document.querySelector('.cr')", "the Credentials block")
     results[f"{t}: the provider card lists its credentials by name, with no key"] = await page.js("(() => { const r = document.querySelector('.cr-row[data-credential=work]'); return !!r && r.textContent.includes('key stored') && !r.textContent.includes('sk-'); })()")
     await page.click_text_when(".cr", "button", "Add credential", "the Add credential button")
@@ -161,8 +162,8 @@ async def credential_checks(env, results, theme, w, h):
     await page.shot(f"credentials-{theme}-{w}x{h}")
     # A refusal of the daemon is shown in the dialog, which stays open.
     await env.open(theme, ready=".ui-section-head", hash=HASH_MODELS, **cfg(credential_refusal="the key is empty"))
-    await page.until("document.querySelectorAll('.pv-nav-item').length >= 2", "providers")
-    await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('Gemini')).click()")
+    await page.until("document.querySelectorAll('.pv-providers .ui-item').length >= 2", "providers")
+    await open_provider(page, "Gemini")
     await page.until("!!document.querySelector('.cr')", "the Credentials block")
     await page.click_text_when(".cr", "button", "Add credential", "the Add credential button")
     await page.until("!!document.querySelector('.ui-dialog')", "the dialog")
@@ -179,8 +180,8 @@ async def known_checks(env, results, theme, w, h):
     gem = {"id": "gemini", "name": "Google Gemini", "local": False, "limits": [], "tightest": None, "today": {"requests": 1, "inputTokens": 1, "outputTokens": 1}, "month": {"requests": 1, "inputTokens": 1, "outputTokens": 1},
            "models": [], "knownLimits": [{"window": "day", "unit": "requests", "total": 1500}], "checkedAt": None}
     await env.open(theme, ready=".ui-section-head", hash=HASH_MODELS, usage={"providers": [gem]}, **cfg())
-    await page.until("document.querySelectorAll('.pv-nav-item').length >= 2", "providers")
-    await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('Gemini')).click()")
+    await page.until("document.querySelectorAll('.pv-providers .ui-item').length >= 2", "providers")
+    await open_provider(page, "Gemini")
     await page.until("!!document.querySelector('.ub-known-row')", "the known limit")
     before = len([p for p in setting_puts() if '"usage"' in p])
     await page.js("""(() => { const el = document.querySelector('.ub-known-row [aria-label=Total]'); el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '1000'); el.dispatchEvent(new Event('input', {bubbles: true})); el.blur(); })()""")

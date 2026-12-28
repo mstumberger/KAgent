@@ -74,7 +74,7 @@ export default function CredentialsBlock({ p, reload }: { p: ProviderView; reloa
   const [error, setError] = useState<string | null>(null);
   const list = p.credentials ?? [];
   return (
-    <section className="cr" aria-label="Credentials">
+    <section className="ui-card cr" aria-label="Credentials">
       <h4 className="cr-title">Credentials</h4>
       <span className="hint">The key above is this provider's default. A route can name another key you hold, by its name.</span>
       {list.map((c) => (

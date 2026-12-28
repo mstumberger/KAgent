@@ -1,6 +1,7 @@
 // What the four Models files share. A .ts file, so the component files export
 // components only (fast refresh).
 import type { ProviderView } from "../../../api";
+import type { BadgeTone } from "../../ui";
 
 export const API_FORMATS: Record<string, string> = {
   "anthropic-messages": "Anthropic messages (/v1/messages)",
@@ -11,6 +12,8 @@ export const API_FORMATS: Record<string, string> = {
 };
 
 export type Status = "ok" | "error" | "nokey" | "off";
+
+export const STATUS_TONE: Record<Status, BadgeTone> = { ok: "ok", error: "bad", nokey: "warn", off: "neutral" };
 
 export const STATUS_LABEL: Record<Status, string> = { ok: "Connected", error: "Error", nokey: "No API key", off: "Disabled" };
 

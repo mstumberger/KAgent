@@ -1,5 +1,6 @@
 """The price in the model dialog, the Media card and the audio file of the composer, checks of the media suite (moved from test-media-web.py)."""
 import tempfile
+from models_web_lib import open_provider
 from media_web_lib import CFG, HASH, STATE, fresh, type_in, wav
 from picker_web_lib import model_menu
 
@@ -22,7 +23,8 @@ async def price_checks(env, results, theme):
     page = env.page
     t = f"{theme} price"
     fresh()
-    await env.open(theme, hash=HASH, ready=".pv-search", **CFG)
+    await env.open(theme, hash=HASH, ready=".pv-providers", **CFG)
+    await open_provider(page)
     await model_menu(page, "flux")
     await page.until("!!document.querySelector('.md-form')", "the dialog of flux")
     results[f"{t}: a model that makes images has a price block, and says what the provider's list gives"] = await page.js("!!document.querySelector('.md-price') && document.querySelector('.md-price .md-tag')?.textContent") == "list: 0.04 USD per image"
