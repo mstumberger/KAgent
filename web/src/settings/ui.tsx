@@ -1,17 +1,20 @@
 // The shared parts of a settings page (ui-settings.md section 4). This file exports
 // components only, so fast refresh keeps working; hooks live in the .ts files next to it.
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useSettingPatch } from "./useSettingPatch";
 import { useFocusTrap } from "./useFocusTrap";
 import { RowNamesContext, useRowNames } from "./rowNames";
+import { ParentTitle } from "./parts/parentTitle";
 
 /** The frame of a page: a fixed header (title, description, actions, save result) over the scrolling body. */
 export function SectionPage({ title, description, actions, wide = false, children }: { title: string; description: string; actions?: ReactNode; wide?: boolean; children: ReactNode }) {
+  const parent = useContext(ParentTitle);
   return (
     <div className={`ui-section-page${wide ? " wide" : ""}`}>
       <header className="ui-section-head">
         <div className="ui-section-head-inner">
           <div className="ui-section-text">
+            {parent && <p className="ui-section-parent">{parent}</p>}
             <h2>{title}</h2>
             <p className="hint">{description}</p>
           </div>

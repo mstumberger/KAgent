@@ -1,0 +1,123 @@
+"""The settings menu as a tree (ui-settings.md section 22), called by test-settings-layout-web.py: every address opens its page with the right
+item current and only its parent unfolded, a parent folds and unfolds, the keyboard, the sub-page's parent line, the narrow window, a reload."""
+import asyncio
+
+# The menu as it is meant: the groups in their order, their entries, the sub-pages of the parents.
+MENU = [
+    ("General", ["General", "Appearance", "Desktop and apps", "About>"]),
+    ("Models and voice", ["Models>", "Voice", "Usage", "Training"]),
+    ("Agent", ["Skills", "Memory", "Tools and permissions", "Subagents", "Coding agents", "Workflows", "Automations", "Hooks", "MCP servers", "Import"]),
+    ("Work", ["Projects>", "Time tracker", "Calendar"]),
+    ("Watching", ["Watchers", "Network", "Markets"]),
+    ("Connections", ["Browser", "Web", "Telegram", "Remote access", "Agents", "Home Assistant"]),
+]
+SUB = {"models": ("Models", "Providers"), "local-models": ("Models", "Local models"), "projects": ("Projects", "Projects"),
+       "project-rules": ("Projects", "Project rules"), "about": ("About", "About"), "whats-new": ("About", "What's new")}
+
+SHAPE = """[...document.querySelectorAll('aside#sidebar .settings-nav-group')].map(g => [g.querySelector('.settings-nav-heading').textContent,
+  [...g.children].slice(1).map(c => c.classList.contains('settings-nav-branch') ? c.querySelector('.settings-nav-parent').textContent.trim() + '>' : c.textContent.trim())])"""
+OPEN = "[...document.querySelectorAll('aside#sidebar .settings-nav-parent[aria-expanded=true]')].map(b => b.textContent.trim())"
+CURRENT = "[...document.querySelectorAll('aside#sidebar .settings-nav [aria-current=page]')].map(b => b.textContent.trim())"
+FOCUS = "document.activeElement.textContent.trim()"
+KEYS = {"Up": 38, "Down": 40, "Left": 37, "Right": 39}
+
+
+def parent(name, scope="aside#sidebar"):
+    return f"[...document.querySelectorAll('{scope} .settings-nav-parent')].find(b => b.textContent.trim() === '{name}')"
+
+
+async def goto(page, section):
+    await page.js(f"history.pushState(null, '', '/settings/{section}'); window.dispatchEvent(new PopStateEvent('popstate'))")
+    await page.until(f"document.querySelector('.settings')?.dataset.section === '{section}'", f"section {section}")
+    await asyncio.sleep(0.15)
+
+
+async def arrow(page, name):
+    key = f"Arrow{name}" if name in KEYS else name
+    await page.key(key, key, KEYS.get(name, {"Home": 36, "End": 35}.get(name)))
+    await asyncio.sleep(0.1)
+
+
+async def tree_menu(env, results, theme, open_, sections):
+    page = env.page
+    await env.size(1200, 820)
+    await open_(env, theme, hash="&view=settings&section=general")
+    await page.until("!!document.querySelector('.settings-nav-item')", "the menu")
+    shape = await page.js(SHAPE)
+    results[f"{theme}: the menu has six groups and their entries in order"] = shape == [[g, items] for g, items in MENU]
+
+    wrong = []
+    for section in sections:
+        await goto(page, section)
+        current, opened = await page.js(CURRENT), await page.js(OPEN)
+        head = await page.js("document.querySelector('.settings-detail h2')?.textContent ?? ''")
+        line = await page.js("document.querySelector('.settings-detail .ui-section-parent')?.textContent ?? ''")
+        of, title = SUB.get(section, ("", ""))
+        if len(current) != 1 or (title and current[0] != title) or (head and current[0] != head) or opened != ([of] if of else []) or line != of:
+            wrong.append((section, current, opened, head, line))
+    if wrong:
+        print("  ", wrong[:5])
+    results[f"{theme}: every address opens its page, its item current, only its parent unfolded and named above the title"] = not wrong
+
+    await goto(page, "general")
+    await page.js(f"{parent('Models')}.click()")
+    await page.until("document.querySelector('.settings')?.dataset.section === 'models'", "the first page of the parent")
+    results[f"{theme}: a click on a parent opens its first page and unfolds it"] = await page.js(CURRENT) == ["Providers"] and await page.js(OPEN) == ["Models"]
+    await page.js(f"{parent('Models')}.click()")
+    await asyncio.sleep(0.2)
+    results[f"{theme}: a click on the open parent folds it: the page stays, the parent is marked"] = (
+        await page.js(OPEN) == [] and await page.js(f"(b => b.classList.contains('active') && b.getAttribute('aria-current') === 'true')({parent('Models')})")
+        and await page.js("document.querySelector('.settings').dataset.section") == "models")
+    await page.js(f"{parent('Models')}.click()")
+    await asyncio.sleep(0.2)
+    results[f"{theme}: and again unfolds it"] = await page.js(OPEN) == ["Models"] and await page.js(CURRENT) == ["Providers"]
+    await page.js(f"{parent('Models')}.click()")
+    await goto(page, "local-models")
+    results[f"{theme}: a page opened by its address unfolds a parent folded before"] = await page.js(OPEN) == ["Models"] and await page.js(CURRENT) == ["Local models"]
+    await page.js(f"{parent('Projects')}.click()")
+    await page.until("document.querySelector('.settings')?.dataset.section === 'projects'", "projects")
+    await asyncio.sleep(0.2)
+    results[f"{theme}: opening another parent leaves only that one unfolded"] = await page.js(OPEN) == ["Projects"]
+
+    await goto(page, "general")
+    await page.js(f"{parent('Models')}.focus()")
+    await arrow(page, "Right")
+    results[f"{theme}: Right unfolds a parent without leaving the page"] = await page.js(OPEN) == ["Models"] and await page.js("document.querySelector('.settings').dataset.section") == "general"
+    await arrow(page, "Down")
+    down = await page.js(FOCUS)
+    await arrow(page, "Left")
+    up = await page.js(FOCUS)
+    await arrow(page, "Left")
+    results[f"{theme}: Down goes into the sub-pages, Left back to the parent, Left again folds it"] = (down, up) == ("Providers", "Models") and await page.js(OPEN) == []
+    await arrow(page, "End")
+    end = await page.js(FOCUS)
+    await arrow(page, "Home")
+    home = await page.js(FOCUS)
+    await arrow(page, "Down")
+    second = await page.js(FOCUS)
+    await arrow(page, "Up")
+    results[f"{theme}: Home, End, Up and Down move in the menu"] = (end, home, second, await page.js(FOCUS)) == ("Home Assistant", "General", "Appearance", "General")
+    await page.key("Tab", "Tab", 9)
+    results[f"{theme}: Tab goes on from an item"] = await page.js(FOCUS) == "Appearance"
+
+    await goto(page, "local-models")
+    await page.send("Page.reload")
+    await page.until("!!document.querySelector('.settings-nav-item.active')", "the page after a reload")
+    results[f"{theme}: a reload keeps the place in the tree"] = await page.js(CURRENT) == ["Local models"] and await page.js(OPEN) == ["Models"]
+
+    await env.size(1200, 600)
+    await goto(page, "general")
+    await goto(page, "home-assistant")
+    results[f"{theme}: the item of the open page is scrolled into the menu, and nothing else moves"] = await page.js("""(() => {
+      const n = document.querySelector('nav.settings-nav'), b = n.querySelector('[aria-current=page]').getBoundingClientRect(), r = n.getBoundingClientRect();
+      return b.top >= r.top - 1 && b.bottom <= r.bottom + 1 && scrollY === 0 && document.querySelector('main').scrollTop === 0 && document.querySelector('aside#sidebar').scrollTop === 0; })()""")
+
+    await env.size(360, 640)
+    await open_(env, theme, hash="&view=settings&section=models")
+    await page.until("!!document.querySelector('.settings-jump')", "the select")
+    results[f"{theme}: 360 px: the select names the sub-page with its parent"] = await page.js("document.querySelector('.settings-jump').textContent.trim()") == "Models / Providers"
+    await page.js("document.querySelector('#sidebar-toggle').click()")
+    await page.until("!!document.querySelector('#sidebar-drawer .settings-nav-item')", "the drawer")
+    results[f"{theme}: 360 px: the drawer shows the tree with the open parent unfolded"] = await page.js(
+        f"(b => b.getAttribute('aria-expanded') === 'true')({parent('Models', '#sidebar-drawer')}) && document.querySelector('#sidebar-drawer .settings-nav-sub [aria-current=page]').textContent.trim() === 'Providers'")
+    await env.size(1200, 820)

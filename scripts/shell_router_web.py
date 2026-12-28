@@ -16,7 +16,7 @@ async def router(env, results, theme):
     # Each address opens its place.
     cases = [
         ("/chat/s2", "!!document.querySelector('.sb-item.active .sb-title') && document.querySelector('.sb-item.active .sb-title').textContent === 'Unit tests for the loop'", "a conversation"),
-        ("/settings/models", "document.querySelector('.settings-nav-item.active').textContent.trim() === 'Models'", "a settings page"),
+        ("/settings/models", "document.querySelector('.settings-nav-item.active').textContent.trim() === 'Providers'", "a settings page"),
         ("/settings/skills", "document.querySelector('.settings-nav-item.active').textContent.trim() === 'Skills'", "another settings page"),
         ("/tickets/KA-3", "!!document.querySelector('aside.tk-detail[data-key=KA-3]')", "a ticket"),
         ("/runs/run_aaaa1/T2", "!!document.querySelector('.rn-run-head') && document.querySelector('.rn-run-head h2').textContent.includes('overlay')", "a run with its task"),
@@ -24,7 +24,7 @@ async def router(env, results, theme):
         ("/alerts", f"{NAV} === 'Alerts'", "a view"),
         ("/changes", f"{NAV} === 'Changes'", "another view"),
         ("/voice", f"{NAV} === 'Voice'", "the voice view"),
-        ("/providers", "document.querySelector('.settings-nav-item.active').textContent.trim() === 'Models'", "a former tab"),
+        ("/providers", "document.querySelector('.settings-nav-item.active').textContent.trim() === 'Providers'", "a former tab"),
     ]
     for path, cond, what in cases:
         await go_to(page, path)
@@ -68,7 +68,7 @@ async def router(env, results, theme):
     results[f"{t}: an old #session link (KRunner) opens that conversation"] = await where(page) == "/chat/ab12" and "ab12" in opened()
     await env.open(theme, hash="&view=providers", **DATA)
     await page.until("!!document.querySelector('.settings-nav-item.active')", "the former tab")
-    results[f"{t}: an old #view=providers link opens Models"] = await where(page) == "/settings/models"
+    results[f"{t}: an old #view=providers link opens Models / Providers"] = await where(page) == "/settings/models"
     await env.open(theme, query="?app", hash="", path="settings/web", **DATA)
     await page.until("!!document.querySelector('.settings-nav-item.active')", "settings with ?app")
     await click_nav(page, "Alerts")
