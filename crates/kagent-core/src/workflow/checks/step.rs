@@ -14,6 +14,8 @@ use super::{command_problem, ApprovalStore, CheckCommand};
 use crate::workflow::definition::{Definition, Role};
 use crate::workflow::engine::{Engine, EngineError};
 use crate::workflow::gitrun::Git;
+use crate::workflow::protect_gate::Touched;
+use crate::workflow::protect_run::not_read;
 use crate::workflow::worker::Stop;
 use crate::workflow::model::{EngineCheckLine, EngineChecks, PendingCheck, Run, RunState, Task};
 
@@ -165,8 +167,10 @@ impl Engine {
     }
 
     /// Run the definition's checks for `task` after its round `round` (section 16.4). The run was stopped or paused meanwhile:
-    /// interrupted; a check cut by Stop all fails the task (a cut check is no result).
-    pub(in crate::workflow) async fn run_checks(self: &Arc<Self>, run: &Run, task: &Task, round: u32, cancel: &CancellationToken) -> Result<Vec<CheckResult>, Stop> {
+    /// interrupted; a check cut by Stop all fails the task (a cut check is no result). A check runs code the worker wrote, so the protected
+    /// paths are looked at again: after each check that ran unsandboxed, and after the last of any kind (section 31.3). When one changed,
+    /// no more checks run and it is returned beside the results so far.
+    pub(in crate::workflow) async fn run_checks(self: &Arc<Self>, run: &Run, task: &Task, round: u32, cancel: &CancellationToken) -> Result<(Vec<CheckResult>, Touched), Stop> {
         let folder = task_folder(run, task);
         let worktree = task.worktree.is_some();
         let (commit, dirty) = {
@@ -228,7 +232,8 @@ impl Engine {
             };
             let terms = approval.sandbox.clone().unwrap_or_else(super::Terms::unsandboxed);
             let sandbox = match sandbox_spec(store.as_deref(), &run.project, &folder, &terms) {
-                Ok(s) => s,
+                Ok(Some(s)) => Some(SandboxSpec { read_only: self.protect_binds(&run.id, s.root.clone()).await?, ..s }),
+                Ok(None) => None,
                 Err(why) => {
                     r.outcome = CheckOutcome::Refused;
                     r.reason = why;
@@ -243,6 +248,7 @@ impl Engine {
                 argv[0] = dir.join(&argv[0]).to_string_lossy().to_string();
             }
             let spec = RunSpec { argv, dir, env, timeout: Duration::from_secs(c.timeout as u64), sandbox };
+            let open = spec.sandbox.is_none();
             let token = cancel.child_token();
             let live = self.agent.checks.add(token.clone());
             let got = runner.run(spec, token).await;
@@ -260,9 +266,16 @@ impl Engine {
             if cut {
                 return Err(Stop::Failed(format!("the check \"{}\" was stopped (Stop all)", c.name)));
             }
+            if open {
+                let touched = self.protect_look(&run.id, &task.id).await.map_err(not_read)?;
+                if !touched.is_empty() {
+                    return Ok((out, touched));
+                }
+            }
         }
+        let touched = self.protect_look(&run.id, &task.id).await.map_err(not_read)?;
         tracing::info!(run = %run.id, task = %task.id, round, "checks: {}", super::facts::summary_line(&out));
-        Ok(out)
+        Ok((out, touched))
     }
 
     /// The reviewer's block of facts for the task's latest round, with the check-related files it changed (section 16.5).
@@ -302,7 +315,7 @@ fn sandbox_spec(store: Option<&ApprovalStore>, project: &str, folder: &str, term
     let store = store.ok_or("check approvals are not available")?;
     let grants = store.grants_now(project, terms)?;
     let root = std::fs::canonicalize(folder).map_err(|e| format!("the task's folder cannot be read: {e}"))?;
-    Ok(Some(SandboxSpec { root, grants, network: terms.network, forbidden: store.forbidden().clone() }))
+    Ok(Some(SandboxSpec { root, grants, read_only: Vec::new(), network: terms.network, forbidden: store.forbidden().clone() }))
 }
 
 /// `folder` joined with `cwd`, canonicalised, and still inside `folder` (a symlink that leads out is refused).

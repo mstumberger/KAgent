@@ -77,7 +77,7 @@ impl Rig {
         let path = self.wt.join("check.sh");
         std::fs::write(&path, script).unwrap();
         let env = scrubbed_env(&["SSH_AUTH_SOCK".into(), "DBUS_SESSION_BUS_ADDRESS".into()], source);
-        let spec = RunSpec { argv: vec!["bash".into(), "check.sh".into()], dir: self.wt.clone(), env, timeout: Duration::from_secs(20), sandbox: Some(SandboxSpec { root: self.wt.clone(), grants: vec![self.home.join(".cargo")], network, forbidden: self.forbidden.clone() }) };
+        let spec = RunSpec { argv: vec!["bash".into(), "check.sh".into()], dir: self.wt.clone(), env, timeout: Duration::from_secs(20), sandbox: Some(SandboxSpec { root: self.wt.clone(), grants: vec![self.home.join(".cargo")], read_only: vec![], network, forbidden: self.forbidden.clone() }) };
         let out = self.runner.run(spec, CancellationToken::new()).await;
         let _ = std::fs::remove_file(&path);
         out

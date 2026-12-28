@@ -180,7 +180,11 @@ impl Engine {
         // Which branches its work would not merge cleanly with: facts for the reviewer and the owner (workflows.md section 20).
         self.check_conflicts(&run.id, Some(task.id.clone()), Some(cancel)).await;
         // The project's checks, run by the engine itself, before any reviewer (workflows.md section 16).
-        let checks = if run.definition.checks.is_empty() { Vec::new() } else { self.run_checks(run, task, round, cancel).await? };
+        let (checks, touched) = if run.definition.checks.is_empty() { Default::default() } else { self.run_checks(run, task, round, cancel).await? };
+        let record = Round { checks, commit, ran, ..Round::new(round, out.text.clone()) };
+        if !touched.is_empty() {
+            return self.refuse_protected(run, task, record, &touched, " (it changed while the project's checks ran)", cancel);
+        }
         let limit = run.definition.max_rounds() + task.extra_rounds;
         let applied = self.set_task(&run.id, &task.id, cancel, |t| {
             for f in &out.changed {
@@ -191,7 +195,7 @@ impl Engine {
             t.after_limit = false;
             t.resume_line = None;
             super::findings::record_answers(t, &answers, round);
-            after_checks(t, Round { checks: checks.clone(), commit: commit.clone(), ran: ran.clone(), ..Round::new(round, out.text.clone()) }, limit);
+            after_checks(t, record, limit);
         });
         if !applied {
             return Err(Stop::Interrupted);

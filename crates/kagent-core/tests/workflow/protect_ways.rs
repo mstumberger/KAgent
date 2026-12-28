@@ -3,9 +3,11 @@
 
 use std::sync::Arc;
 
+use kagent_core::workflow::checks::{CheckOutcome, CheckRunner, SandboxMode, SandboxRunner};
 use kagent_core::workflow::{Decision, TaskState};
 use tokio::sync::Notify;
 
+use super::checks::{approve, script};
 use super::protect::*;
 use super::rig::*;
 
@@ -104,5 +106,65 @@ async fn an_added_protection_joins_the_base_of_the_run() {
     until(10, "T2's round is refused", || !w.task(&id, "T2").rounds.is_empty()).await;
     let files: Vec<String> = w.task(&id, "T2").rounds[0].findings.iter().map(|f| f.file.clone()).collect();
     assert_eq!(files, ["src/b.rs"]);
+    w.engine.stop_run(&id).await.unwrap();
+}
+
+const TWO_CHECKS: &str = "checks:\n  - name: one\n    argv: [sh, one.sh]\n  - name: two\n    argv: [sh, two.sh]\n";
+
+#[tokio::test]
+async fn a_check_that_changes_a_protected_file_ends_the_checks_and_the_round() {
+    let w = wf().await;
+    files(&w);
+    // The scripts run code of the worker's; here they are that code.
+    script(&w.project, "one.sh", "echo 'exit 0' > scripts/gate.sh");
+    script(&w.project, "two.sh", "touch two_ran; echo 'exit 1' > scripts/gate.sh");
+    w.defs.lock().unwrap().insert("prot".into(), def("[scripts/gate.sh]", "", TWO_CHECKS));
+    w.model.script(IMPL, vec![say("report"), Step::Hold]);
+    w.model.script(REVIEW, vec![pass()]);
+    let id = w.start("prot", "build it").await.id;
+    approve(&w, &id);
+    asked(&w, 2).await;
+    let t = w.task(&id, "T1");
+    let r = &t.rounds[0];
+    assert_eq!((r.checks.len(), r.checks[0].outcome, r.accepted), (1, CheckOutcome::Passed, false), "{r:?}");
+    assert_eq!(r.findings[0].what, "scripts/gate.sh is protected: undo your change to it (it changed while the project's checks ran)");
+    assert!(!w.project.join("two_ran").exists(), "the next check, which would have put it back, did not run");
+    assert!(w.model.of(REVIEW).is_empty());
+    w.engine.stop_run(&id).await.unwrap();
+}
+
+/// Whether this machine has the sandbox; said in the output when not, and a failure with `KAGENT_IT_SANDBOX=1`.
+pub async fn sandbox_here(name: &str) -> bool {
+    let state = SandboxRunner::default().sandbox_state().await.unwrap();
+    if !state.available {
+        assert!(std::env::var("KAGENT_IT_SANDBOX").as_deref() != Ok("1"), "KAGENT_IT_SANDBOX=1 and the sandbox is not available here: {}", state.reason);
+        eprintln!("SANDBOX NOT AVAILABLE, test {name} NOT RUN: {}", state.reason);
+    }
+    state.available
+}
+
+#[tokio::test]
+async fn a_sandboxed_check_cannot_write_a_protected_file_and_a_new_one_is_seen_after_it() {
+    if !sandbox_here("a sandboxed check and the protected paths").await {
+        return;
+    }
+    let w = wf().await;
+    files(&w);
+    script(&w.project, "one.sh", "(echo 'exit 0' > scripts/gate.sh) 2>/dev/null && echo WROTE || echo DENIED; echo free > free.txt && echo FREE_OK");
+    script(&w.project, "two.sh", "echo x > later.txt && echo MADE");
+    w.defs.lock().unwrap().insert("prot".into(), def("[scripts/gate.sh, later.txt]", "", TWO_CHECKS));
+    let project = std::fs::canonicalize(&w.project).unwrap().to_string_lossy().to_string();
+    w.engine.approvals().unwrap().set_policy(&project, SandboxMode::Sandboxed, &[], &[], chrono::Utc::now()).unwrap();
+    w.model.script(IMPL, vec![say("report"), Step::Hold]);
+    let id = w.start("prot", "build it").await.id;
+    approve(&w, &id);
+    asked(&w, 2).await;
+    let t = w.task(&id, "T1");
+    let r = &t.rounds[0];
+    assert!(r.checks.len() == 2 && r.checks.iter().all(|c| c.sandbox.is_some()), "{r:?}");
+    assert!(r.checks[0].head.contains("DENIED") && r.checks[0].head.contains("FREE_OK") && r.checks[1].head.contains("MADE"), "{r:?}");
+    assert_eq!(std::fs::read_to_string(w.project.join("scripts/gate.sh")).unwrap(), "exit 1\n");
+    let found: Vec<&str> = r.findings.iter().map(|f| f.file.as_str()).collect();
+    assert_eq!(found, ["later.txt"], "what is not there yet cannot be bound: the look after the checks finds it");
     w.engine.stop_run(&id).await.unwrap();
 }

@@ -41,6 +41,8 @@ pub struct SandboxSpec {
     pub root: PathBuf,
     /// Canonical and checked again just now: read-only.
     pub grants: Vec<PathBuf>,
+    /// The protected paths of the run in `root` that exist, bound read-only over it (section 31.4).
+    pub read_only: Vec<PathBuf>,
     pub network: bool,
     pub forbidden: Forbidden,
 }

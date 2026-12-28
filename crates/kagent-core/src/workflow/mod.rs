@@ -38,6 +38,7 @@ pub mod mailbox;
 pub mod model;
 pub mod prompts;
 pub mod protect;
+mod protect_gate;
 mod protect_run;
 pub mod protect_walk;
 pub mod push;
