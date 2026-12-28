@@ -67,7 +67,7 @@ fn one(m: &Value) -> Option<Fetched> {
         gated: free,
         free_answered: None,
     };
-    Some(Fetched { id, api_type: if kind == "chat" { api_type } else { None }, details: Some(details) })
+    Some(Fetched { id, api_type: if kind == "chat" { api_type } else { None }, details: Some(details), tags: Vec::new() })
 }
 
 #[cfg(test)]

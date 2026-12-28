@@ -67,7 +67,7 @@ async fn only_loopback_servers_are_read_at_start() {
     let store = owner_store(dir.path(), "http://127.0.0.1:9/v1", "", Default::default());
     let add = |name: &str, base: &str| {
         let p = store.add_from_template("custom", Some(name.into()), Some(base.to_string()), Some(String::new()), Default::default(), Some(ApiType::OpenaiChatCompletions)).unwrap();
-        store.update(&p.id, |p| p.models.push(crate::config::ModelEntry { id: "m".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None })).unwrap();
+        store.update(&p.id, |p| p.models.push(crate::config::ModelEntry { id: "m".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None, tags: Default::default() })).unwrap();
         p.id
     };
     let loopback_id = "custom".to_string();
@@ -98,7 +98,7 @@ async fn a_model_is_local_chat_when_its_server_is_on_this_machine_or_kagents_own
     assert!(store.is_local_chat("custom::m"), "a chat completions server at a loopback address");
     assert!(!store.is_local_chat("custom::nope") && !store.is_local_chat("nobody::m"), "a ref that does not resolve");
     let far = store.add_from_template("custom", Some("far".into()), Some("https://api.example.com/v1".into()), Some(String::new()), Default::default(), Some(ApiType::OpenaiChatCompletions)).unwrap();
-    store.update(&far.id, |p| p.models.push(crate::config::ModelEntry { id: "m".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None })).unwrap();
+    store.update(&far.id, |p| p.models.push(crate::config::ModelEntry { id: "m".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None, tags: Default::default() })).unwrap();
     assert!(!store.is_local_chat(&format!("{}::m", far.id)), "a hosted provider keeps the time note as before");
     store.update("custom", |p| p.api.api_type = ApiType::OllamaNative).unwrap();
     assert!(!store.is_local_chat("custom::m"), "the native Ollama API is not chat completions");

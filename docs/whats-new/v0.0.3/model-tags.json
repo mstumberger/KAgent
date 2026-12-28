@@ -1,0 +1,12 @@
+{
+ "area": "Models and providers",
+ "title": "Tags of a llama.cpp model as badges",
+ "text": "KAgent reads the tags a llama.cpp router lists for a model and shows them as badges, so you see at a glance which models are for red teaming. red-team and uncensored stand out in the warning colour. A tag is only shown and searched: it changes nothing about what the model may do.",
+ "steps": [
+  "Add the line tags = red-team,uncensored to a model in your router's presets and restart the router.",
+  "Fetch the models of that provider in Settings, then Models: the row shows a badge for each tag.",
+  "In the model chooser, type red-team to see those models."
+ ],
+ "pictures": [],
+ "notTried": true
+}

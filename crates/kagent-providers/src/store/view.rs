@@ -24,6 +24,7 @@ impl ProviderStore {
                     "inheritedCapabilities": ModelEntry { capabilities: Default::default(), ..m.clone() }.effective_capabilities().0,
                     "capabilitiesFrom": {"input": from_in, "output": from_out},
                     "smart": m.smart,
+                    "tags": m.tags,
                     "details": m.details,
                     "locked": m.details.as_ref().is_some_and(|d| d.locked()),
                     "apiType": m.api_type,

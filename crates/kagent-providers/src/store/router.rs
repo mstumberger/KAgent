@@ -87,6 +87,7 @@ impl ProviderStore {
                         capabilities: Default::default(),
                         roles_pinned: true,
                         router_wrote: Some(RouterWrote { roles: m.roles.clone(), supports_image: reads_images(&m.roles), supports_json_schema: true }),
+                        tags: Vec::new(),
                     }),
                 }
             }

@@ -238,6 +238,11 @@
   border-color: color-mix(in srgb, var(--signal) 50%, transparent);
 }
 
+.ui-badge.ui-caution {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+}
+
 .ui-badge.ui-bad {
   color: var(--bad);
   border-color: color-mix(in srgb, var(--bad) 50%, transparent);

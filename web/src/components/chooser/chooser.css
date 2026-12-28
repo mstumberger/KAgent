@@ -90,6 +90,31 @@
   border: 1px solid var(--rim);
   color: var(--dim);
 }
+.mc-tags {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+.mc-tag.warn {
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+}
+/* A narrow window: the tags get a line of their own, so the model's name keeps its width. */
+@media (max-width: 500px) {
+  .mc-model:has(.mc-tags) {
+    flex-wrap: wrap;
+  }
+  .mc-model:has(.mc-tags) .mc-mname {
+    flex: 1 1 0;
+  }
+  .mc-tags {
+    order: 1;
+    flex: 0 0 100%;
+    flex-wrap: wrap;
+  }
+}
 .mc-tag.free {
   color: var(--ok);
   border-color: color-mix(in srgb, var(--ok) 45%, transparent);

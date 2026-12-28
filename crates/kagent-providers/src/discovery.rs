@@ -105,7 +105,7 @@ pub fn roles_from_id(id: &str) -> Vec<String> {
 }
 
 fn new_row(f: Fetched) -> ModelEntry {
-    let mut row = ModelEntry { id: f.id, name: String::new(), enabled: false, roles: Vec::new(), smart: true, config: ModelConfigPatch::default(), api_type: f.api_type, details: f.details, capabilities: Default::default(), roles_pinned: false, router_wrote: None };
+    let mut row = ModelEntry { id: f.id, name: String::new(), enabled: false, roles: Vec::new(), smart: true, config: ModelConfigPatch::default(), api_type: f.api_type, details: f.details, capabilities: Default::default(), roles_pinned: false, router_wrote: None, tags: f.tags };
     row.refresh_roles();
     row
 }
@@ -113,7 +113,7 @@ fn new_row(f: Fetched) -> ModelEntry {
 /// Merge discovered models into a provider's model list: a `models/` twin of a row is that row; a new row arrives disabled,
 /// with the roles its list gives (or its id), its own API when the list names one and what the list says about it; an existing
 /// row keeps its flags and config, takes the new details (the test result of a free model is kept) and takes the list's API when the
-/// row has none or the list's recommendation changed since.
+/// row has none or the list's recommendation changed since. The tags are what the list says now (models.md section 14.0).
 pub fn merge_models(provider: &ProviderEntry, discovered: Vec<Fetched>) -> ProviderEntry {
     let mut out = provider.clone();
     for f in discovered.into_iter().filter(|f| !f.id.is_empty()) {
@@ -121,6 +121,8 @@ pub fn merge_models(provider: &ProviderEntry, discovered: Vec<Fetched>) -> Provi
             out.models.push(new_row(f));
             continue;
         };
+        // The list's tags replace the row's, also when it says nothing else about the model.
+        row.tags = f.tags;
         let Some(mut details) = f.details else { continue };
         let before = row.details.take();
         details.free_answered = before.as_ref().and_then(|d| d.free_answered).filter(|_| details.gated);
@@ -160,7 +162,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn entry(id: &str) -> ModelEntry {
-        ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None }
+        ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: ModelConfigPatch::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None, tags: Default::default() }
     }
 
     fn provider(models: Vec<ModelEntry>) -> ProviderEntry {

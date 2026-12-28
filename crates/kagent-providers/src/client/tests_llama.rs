@@ -151,7 +151,7 @@ pub(super) fn owner_store(dir: &std::path::Path, base: &str, key: &str, patch: M
     let s = ProviderStore::load(dir.join("providers.json"), ProviderStore::builtin_catalog().unwrap(), &[]).unwrap();
     s.add_from_template("custom", Some("lamma".into()), Some(base.to_string()), Some(key.to_string()), Default::default(), Some(ApiType::OpenaiChatCompletions)).unwrap();
     s.update("custom", |p| {
-        p.models.push(crate::config::ModelEntry { id: "m".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: patch, api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None })
+        p.models.push(crate::config::ModelEntry { id: "m".into(), name: String::new(), enabled: true, roles: vec!["chat".into()], smart: true, config: patch, api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None, tags: Default::default() })
     })
     .unwrap();
     Arc::new(s)

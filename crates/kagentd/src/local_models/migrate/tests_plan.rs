@@ -30,7 +30,7 @@ pub(crate) fn ollama_row(id: &str, context: Option<u64>) -> kagent_providers::co
         details: None,
         capabilities: Default::default(),
         roles_pinned: context.is_some(),
-        router_wrote: None,
+        router_wrote: None, tags: Default::default(),
     }
 }
 

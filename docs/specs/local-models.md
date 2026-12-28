@@ -538,6 +538,10 @@ For every provider of template `llama-router` (KAgent's own and one at another a
 A **decision model** of a router (llama.cpp's listing says it puts out `decisions`) is recognised when the provider's models are fetched: it
 never chats, shows the badge "Decision", and is picked in Settings -> Models, row "Decision model" (`decision.md`).
 
+A preset of a llama.cpp router may carry a line `tags = red-team,uncensored` (the option `--tags`, informational to the router). Its list gives
+them as `tags` of the model's entry, and a fetch of the provider's models shows them as badges (`models.md` section 14.0). They are display and
+search only. KAgent's own presets file (13.2) writes no tags.
+
 ### 13.7 The page and the routes
 
 - `GET /api/local-models/router`: `{state: "notInstalled" | "stopped" | "starting" | "running" | "failed", port, error, restarts,

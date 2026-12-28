@@ -724,6 +724,7 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
 - `providers.json` schema version 4: a model row may hold `capabilities` (`{input?, output?, tools?, reasoning?}`; kinds `text`, `image`, `audio`,
   `video`) and `rolesPinned: true`; `details` may hold `inputs`, `outputs` and `imagePrice`. Both are left out when empty. A file of version 3
   loads unchanged (every row keeps its roles; `models.md` section 19) and is written as version 4.
+- A model row may hold `tags` (`models.md` section 14.0), left out when empty; the version does not change.
 - `<data>/sessions/<id>.artifacts/<artifactId>.<ext>` and `<artifactId>.json` (the description: `id`, `kind`, `mime`, `bytes`, `width`, `height`,
   `seconds`, `madeBy`, `prompt`, `at`, `name`), deleted with the session; at most 200 per session.
 - `settings.imageModel` (a model ref, empty for none; top level like `visionModel`; protected from the `settings` tool). The tool group `media`

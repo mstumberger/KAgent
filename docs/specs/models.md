@@ -447,6 +447,19 @@ A row whose `kind` is not `chat` has no roles (`[]`); an `embedding` row is list
 without a `recommendedApi` (one a llama.cpp server listed) has the role `decision` and is listed under `decision` (`decision.md` section 2); one
 with it (OpenCode's own API for its decision models) has no role. Every other kind, and such a decision model, is listed under "not used by KAgent" in the card (14.1) and offered for no job.
 
+### 14.0 Tags of a model
+
+A plain list (not OpenCode's, not OpenRouter's) may give an entry `tags`, an array of strings (llama.cpp's preset line `tags = a,b`). The list
+is untrusted text. Kept are at most 8 tags, each lower-cased, 1 to 24 characters of `a-z`, `0-9`, `-` and `_`; anything else (a `tags` that is
+no array, a value that is no string, a longer or odd tag) is dropped, and a tag that comes twice is kept once. The row holds them as
+`tags` (left out of `providers.json` when empty), and a fetch replaces them with what the list says now: a tag that is gone from the list is
+gone from the row. The rows of `GET /api/providers` and `GET /api/models` carry `tags`.
+
+**A tag changes nothing else**: not the row's kind, `details`, roles, capabilities, price or what the model may be used for. No rule may
+depend on a tag; a rule that should (for example "never the Brain of unattended work") is security work with a spec of its own. A tag is
+shown (a badge on the card and in the chooser, `chooser.md` section 10) and found by the chooser's search, nothing more. It cannot be edited
+in KAgent.
+
 ### 14.1 The card
 
 The provider card lists a row's badges as before plus its price (`$1.07 / $8.50 per 1M`, nothing when unknown), a `free` badge when

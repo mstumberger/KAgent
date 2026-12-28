@@ -30,7 +30,7 @@ pub fn model_lists(store: &ProviderStore) -> Value {
         let view = || {
             json!({"id": model.id, "name": model.name, "ref": format!("{pid}::{}", model.id), "providerId": pid, "providerName": provider_name, "local": local, "free": free,
                    "locked": locked, "lockedReason": locked.then_some(kagent_providers::store::FREE_LOCKED), "price": price, "config": config,
-                   "makes": caps.output, "accepts": caps.input, "imagePrice": details.and_then(|d| d.image_price)})
+                   "makes": caps.output, "accepts": caps.input, "tags": model.tags, "imagePrice": details.and_then(|d| d.image_price)})
         };
         if model.answers_chat() {
             for role in ["chat", "fast", "vision"] {
@@ -61,7 +61,7 @@ pub fn model_lists(store: &ProviderStore) -> Value {
 }
 
 /// The models that can make vectors (models.md section 13): enabled models of enabled providers whose list says `embedding`, or, with
-/// no list, whose id reads as one (Ollama's `nomic-embed-text`). Each `{ref, id, name, providerId, providerName, local}`.
+/// no list, whose id reads as one (Ollama's `nomic-embed-text`). Each `{ref, id, name, providerId, providerName, local, tags}`.
 pub fn embedding_models(store: &ProviderStore) -> Vec<Value> {
     let mut out = Vec::new();
     for pid in store.providers().order {
@@ -72,7 +72,7 @@ pub fn embedding_models(store: &ProviderStore) -> Vec<Value> {
                 None => m.roles.is_empty() && m.id.to_lowercase().contains("embed"),
             };
             if is {
-                out.push(json!({"ref": format!("{pid}::{}", m.id), "id": m.id, "name": m.name, "providerId": pid, "providerName": p.name, "local": kagent_providers::is_local(&p)}));
+                out.push(json!({"ref": format!("{pid}::{}", m.id), "id": m.id, "name": m.name, "providerId": pid, "providerName": p.name, "local": kagent_providers::is_local(&p), "tags": m.tags}));
             }
         }
     }

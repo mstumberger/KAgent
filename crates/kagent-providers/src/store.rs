@@ -290,7 +290,7 @@ impl ProviderStore {
                 api_type: None,
                 details: None,
                 capabilities: Default::default(),
-                roles_pinned: false, router_wrote: None,
+                roles_pinned: false, router_wrote: None, tags: Default::default(),
                 };
                 // A template says its live models; where the id says otherwise the row is pinned as the template says.
                 row.pin_if_differs();

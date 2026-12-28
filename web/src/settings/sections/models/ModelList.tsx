@@ -10,7 +10,7 @@ import ModelDialog from "./ModelDialog";
 import NotUsed from "./NotUsed";
 import { testModel, useMarks, useRunning } from "./modelTest";
 import TestAll from "./TestAll";
-import { bareId, contextLabel, decides, isNotUsed, priceLabel, rolesInUse, type Run } from "./present";
+import { bareId, contextLabel, decides, isNotUsed, priceLabel, rolesInUse, warnsTag, type Run } from "./present";
 
 export default function ModelList({
   p,
@@ -104,6 +104,11 @@ export default function ModelList({
                   <Badge tone="neutral">Decision</Badge>
                 </span>
               )}
+              {m.tags?.map((t) => (
+                <Badge key={t} tone={warnsTag(t) ? "caution" : "neutral"}>
+                  {t}
+                </Badge>
+              ))}
               {m.details?.free && (
                 <Badge tone="ok">free</Badge>
               )}

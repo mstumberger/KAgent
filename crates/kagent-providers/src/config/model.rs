@@ -43,6 +43,9 @@ pub struct ModelEntry {
     /// (local-models.md section 13C.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub router_wrote: Option<RouterWrote>,
+    /// The tags the server's list gives the model (models.md section 14.0), written by a fetch. Shown only: nothing may depend on one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// What KAgent wrote on a router row: the roles, whether the row reads images, whether it takes a JSON schema.

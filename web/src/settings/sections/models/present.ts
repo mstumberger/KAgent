@@ -18,6 +18,9 @@ export function apiFormatOptions(): DropdownOption[] {
 /** A decision model KAgent can ask (decision.md section 2): one a llama.cpp server listed. A list with an API of its own for it (OpenCode's) is not used. */
 export const decides = (m: ModelRow): boolean => m.details?.kind === "decision" && !m.details.recommendedApi;
 
+/** The tags shown in the skin's warning colour (chooser.md section 10). Every other tag is neutral. */
+export const warnsTag = (tag: string): boolean => tag === "red-team" || tag === "uncensored";
+
 /** A row that belongs in the group "Not used by KAgent": its provider's list says it is not a chat, an embedding or a decision model KAgent can use (models.md section 14.1). */
 export const isNotUsed = (m: ModelRow): boolean => !!m.details && m.details.kind !== "chat" && m.details.kind !== "embedding" && !decides(m);
 
