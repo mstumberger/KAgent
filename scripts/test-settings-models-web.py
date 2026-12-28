@@ -113,6 +113,9 @@ async def navigation_checks(env, results, theme):
     results[f"{t}: \"Back to providers\" returns to the list"] = True
     await env.open(theme, path="settings/models/custom-2", ready=".pv-provider")
     results[f"{t}: a direct link opens its provider"] = await page.js("document.querySelector('h2 input').value") == "Second"
+    await page.js("[...document.querySelectorAll('.settings-menu button, nav button')].find(b => b.textContent.trim() === 'Providers').click()")
+    await on_list(page)
+    results[f"{t}: Providers in the menu returns to the list"] = True
     await env.open(theme, path="settings/models/nothing", ready=".ui-empty")
     results[f"{t}: an unknown id says the provider does not exist, with the way back"] = await page.js("document.querySelector('.ui-empty-title').textContent") == GONE and await page.js("!!document.querySelector('.ui-back')")
     await page.shot(f"unknown-{theme}")

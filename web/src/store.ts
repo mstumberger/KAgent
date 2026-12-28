@@ -397,7 +397,7 @@ export function showView(name: string, section: string | null = null) {
   patch({ view: target.view, ...(target.section ? { settingsSection: target.section } : {}), ...(same ? {} : { placeId: null, placeSub: null }) });
 }
 
-/** Open a settings page. The page remembers it (localStorage `kagent.settings.section`). */
+/** Open a settings page, with no item of it open: the menu's "Providers" on a provider's screen returns to the list. The page remembers it (localStorage `kagent.settings.section`). */
 export function setSection(id: string) {
-  patch(id === store.settingsSection ? { settingsSection: id } : { settingsSection: id, placeId: null });
+  patch({ settingsSection: id, placeId: null });
 }
