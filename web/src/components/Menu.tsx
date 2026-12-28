@@ -23,6 +23,9 @@ export interface MenuItem {
   danger?: boolean;
   /** A line above the item. */
   separated?: boolean;
+  /** Shown, not picked; `title` says why. */
+  disabled?: boolean;
+  title?: string;
 }
 
 interface Props {
@@ -87,6 +90,7 @@ export default function Menu({ items, anchor, placement = "below", label, onPick
 
   const step = (from: number, dir: 1 | -1) => (from + dir + items.length) % items.length;
   const pick = (i: number) => {
+    if (items[i].disabled) return;
     onClose(true);
     onPick(items[i].id);
   };
@@ -128,6 +132,8 @@ export default function Menu({ items, anchor, placement = "below", label, onPick
           <div
             id={`${id}-${i}`}
             role="menuitem"
+            aria-disabled={item.disabled || undefined}
+            title={item.title}
             className={`pop-item menu-item${i === cursor ? " cursor" : ""}${item.danger ? " danger" : ""}`}
             onMouseEnter={() => setCursor(i)}
             onClick={() => pick(i)}

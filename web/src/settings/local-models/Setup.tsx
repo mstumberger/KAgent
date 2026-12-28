@@ -99,7 +99,7 @@ function Report({ r }: { r: SetupReport }) {
 
 type Ask = null | "setup" | "update" | "rollback" | "remove";
 
-export default function Setup({ downloads }: { downloads: Download[] }) {
+export default function Setup({ downloads, onRuntime }: { downloads: Download[]; onRuntime?: (rt: RuntimeView) => void }) {
   const [rt, setRt] = useState<RuntimeView | null>(null);
   const [plan, setPlan] = useState<SetupPlan | null>(null);
   const [newer, setNewer] = useState<SetupPlan | null>(null);
@@ -111,13 +111,16 @@ export default function Setup({ downloads }: { downloads: Download[] }) {
   const read = useCallback(() => {
     setupApi
       .runtime()
-      .then(setRt)
+      .then((v) => {
+        setRt(v);
+        onRuntime?.(v);
+      })
       .catch((e) => setError(`Read: ${why(e)}`));
     setupApi
       .plan()
       .then(setPlan)
       .catch(() => {});
-  }, []);
+  }, [onRuntime]);
 
   useEffect(() => {
     read();

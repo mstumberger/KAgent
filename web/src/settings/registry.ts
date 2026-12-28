@@ -31,6 +31,9 @@ import Telegram from "./sections/Telegram";
 import HomeAssistant from "./sections/HomeAssistant";
 import CalendarSection from "./sections/Calendar";
 import LocalModels from "./sections/LocalModels";
+import LlamaCpp from "./sections/LlamaCpp";
+import Ollama from "./sections/Ollama";
+import Ocr from "./sections/Ocr";
 import Mcp from "./sections/Mcp";
 import ImportGuide from "./sections/Import";
 import UsageSection from "./sections/Usage";
@@ -160,6 +163,36 @@ export const SECTIONS: Section[] = [
     keywords: ["ollama", "gpu", "vram", "download", "gemma", "qwen", "llama", "vision", "embedding", "offline", "local"],
     icon: "bot",
     component: LocalModels,
+  },
+  {
+    id: "llama-cpp",
+    title: "llama.cpp",
+    group: "Models and voice",
+    parent: "models",
+    description: "The runtime KAgent drives itself: its state, setting it up, and your own server.",
+    keywords: ["llama.cpp", "llama-server", "router", "build", "update", "CUDA", "Vulkan", "runtime", "gguf"],
+    icon: "terminal",
+    component: LlamaCpp,
+  },
+  {
+    id: "ollama",
+    title: "Ollama",
+    group: "Models and voice",
+    parent: "models",
+    description: "Whether Ollama runs, its models, and moving them to llama.cpp.",
+    keywords: ["ollama", "serve", "systemctl", "installed", "migrate", "move", "remove", "vision", "fallback"],
+    icon: "box",
+    component: Ollama,
+  },
+  {
+    id: "ocr",
+    title: "Text from images",
+    group: "Models and voice",
+    parent: "models",
+    description: "Read the text of pictures and documents on this machine.",
+    keywords: ["OCR", "OCRia", "Tesseract", "scan", "PDF", "screenshot", "read text", "Slovenian", "licence"],
+    icon: "image",
+    component: Ocr,
   },
   {
     id: "voice",

@@ -7,7 +7,7 @@ import tempfile
 import asyncio, json, sys
 import picker_web_lib
 from picker_web_lib import Env, calls, report
-from library_web_lib import HASH, build, got, press
+from library_web_lib import LLAMA, build, got, press
 from local_setup_web_lib import FOREIGN, NEWER, PLAN, RT, rt_view
 from own_server_web_lib import own_server
 
@@ -21,7 +21,7 @@ async def main():
 
         async def show(theme, name, view, w=1200, h=820, **cfg):
             await env.size(w, h)
-            await env.open(theme, ready=".lm-row, .lm-help, .ui-empty", hash=HASH, local=view, **cfg)
+            await env.open(theme, ready=".ui-status-card, .lm-setup", hash=LLAMA, local=view, **cfg)
             await page.shot(f"{name}-{theme}-{w}x{h}")
 
         # ---- Set up llama.cpp

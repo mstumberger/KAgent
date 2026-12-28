@@ -9,7 +9,7 @@ import tempfile
 import asyncio, json, sys
 import picker_web_lib
 from picker_web_lib import Env, calls, configure, local, report
-from library_web_lib import CARDS, HASH, build, got, place, press
+from library_web_lib import CARDS, HASH, LLAMA, build, got, place, press
 
 
 async def got_prefix(start):
@@ -49,9 +49,9 @@ async def main():
     async with Env("kagent-library", SHOTS) as env:
         page = env.page
 
-        async def show(theme, name, view, w=1200, h=820, **cfg):
+        async def show(theme, name, view, w=1200, h=820, hash=HASH, ready=".lm-row, .lm-help, .ui-empty, .lm-none", **cfg):
             await env.size(w, h)
-            await env.open(theme, ready=".lm-row, .lm-help, .ui-empty, .lm-none", hash=HASH, local=view, **cfg)
+            await env.open(theme, ready=ready, hash=hash, local=view, **cfg)
             await page.shot(f"{name}-{theme}-{w}x{h}")
 
         # ---- the library: the folder, files with their headers, Add from disk, Forget
@@ -223,17 +223,19 @@ async def main():
         for theme in ("dark", "light"):
             view = dict(build(), library=rt_lib)
             view["runtimes"] = {"llamaServer": llama_missing}
-            await show(theme, "rt-missing", view)
+            await show(theme, "rt-llama", view, hash=LLAMA, ready=".ui-status-card")
             t = f"{theme}/runtimes"
-            results[f"{t}: without llama-server the machine card says what to install and that KAgent installs nothing"] = await page.js("(() => { const p = document.querySelector('[data-runtime=\"llama-server\"]'); return !!p && p.textContent.includes('not installed') && p.textContent.includes('github.com/ggml-org/llama.cpp') && p.textContent.includes('KAgent installs nothing'); })()")
+            results[f"{t}: without llama-server the llama.cpp page says what to install and that KAgent installs nothing"] = await page.js("(() => { const p = document.querySelector('[data-runtime=\"llama-server\"]'); return !!p && p.textContent.includes('not installed') && p.textContent.includes('github.com/ggml-org/llama.cpp') && p.textContent.includes('KAgent installs nothing'); })()")
+            await show(theme, "rt-missing", view)
             results[f"{t}: a file that needs llama-server says so and Load is disabled with the reason"] = await page.js("(() => { const r = document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]'); const b = [...r.querySelectorAll('button')].find(x => x.textContent === 'Load'); return !!r.querySelector('[data-needs=\"llama-server\"]') && b.disabled && b.title.includes('not installed'); })()")
             results[f"{t}: a model that failed to load says so with its exit code"] = await page.js("(() => { const r = document.querySelector('.lm-file[data-file=\"small.gguf\"]'); return !!r.querySelector('[data-router-status=failed]') && r.textContent.includes('llama.cpp: Failed to load') && r.textContent.includes('could not load small') && r.textContent.includes('code 1'); })()")
             results[f"{t}: a registered file shows its Ollama name and its measured speed, an unmeasured one says so"] = await page.js("(() => { const a = document.querySelector('.lm-file[data-file=\"small.gguf\"]').textContent; const b = document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').textContent; return a.includes('Registered with Ollama as kagent/small') && a.includes('12.4 tokens/s') && a.includes('8.1 GB in memory') && b.includes('speed: not measured yet'); })()")
             await page.shot(f"runtimes-{theme}-1200x820")
         view = dict(build(), library=rt_lib)
         view["runtimes"] = {"llamaServer": llama_ok}
+        await show("dark", "rt-llama-ok", view, hash=LLAMA, ready=".ui-status-card")
+        results["runtimes: with llama-server installed the llama.cpp page says so and that the router starts at the first request"] = await page.js("document.body.textContent.includes('Installed, 1 options missing') && !document.querySelector('[data-runtime=\"llama-server\"]') && !!document.querySelector('[data-router=stopped]') && document.body.textContent.includes('it starts at the first local request')")
         await show("dark", "rt-ok", view)
-        results["runtimes: with llama-server installed the machine card says so and that the router starts at the first request"] = await page.js("document.body.textContent.includes('Installed, 1 options missing') && !document.querySelector('[data-runtime=\"llama-server\"]') && !!document.querySelector('[data-router=stopped]') && document.body.textContent.includes('it starts at the first local request')")
         # Register would copy the file into Ollama's own store, outside the models folder (models-folder.md section 12): off, with why.
         results["runtimes: Register with Ollama is off and says Ollama's store is outside the models folder"] = await page.js("(() => { const b = [...document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').querySelectorAll('button')].find(x => x.textContent === 'Register with Ollama'); return !!b && b.disabled && b.hasAttribute('data-ollama-store') && b.title.includes('Ollama keeps its own store outside the models folder'); })()")
         await page.js("[...document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').querySelectorAll('button')].find(x => x.textContent === 'Register with Ollama').click()")

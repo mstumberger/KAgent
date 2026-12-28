@@ -1,4 +1,4 @@
-// "Text from images (OCR)" on the Local models page (ocr.md section 10.4): two engines, each installed only when the owner clicks,
+// "Text from images (OCR)" of Settings -> Models -> Text from images (ocr.md section 10.4): two engines, each installed only when the owner clicks,
 // the licence of OCRia-nano-1 shown first, a Try it button, and how the images of a conversation are sent (`vision.images`).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { events } from "../../events";
@@ -75,13 +75,24 @@ export default function OcrCard() {
   };
 
   if (!view) {
-    return error ? (
+    return (
       <GroupCard title="Text from images (OCR)">
-        <p className="hint" role="alert">
-          The state of the OCR engines could not be read: {error}
-        </p>
+        {error ? (
+          <div className="row ui-load-error">
+            <p className="hint" role="alert">
+              The state of the OCR engines could not be read: {error}
+            </p>
+            <button type="button" onClick={() => void load()}>
+              Try again
+            </button>
+          </div>
+        ) : (
+          <p className="hint" role="status">
+            Loading...
+          </p>
+        )}
       </GroupCard>
-    ) : null;
+    );
   }
   const { ocria, tesseract } = view;
   const st = STATE[ocria.state];

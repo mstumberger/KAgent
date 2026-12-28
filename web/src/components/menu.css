@@ -30,3 +30,9 @@ html.overlay-mode .attach {
   --bad: #ff6b7d;
   color: var(--ink);
 }
+.menu .menu-item[aria-disabled="true"],
+.menu .menu-item[aria-disabled="true"] svg {
+  color: var(--dim);
+  opacity: 0.6;
+  cursor: default;
+}

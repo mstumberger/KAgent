@@ -12,7 +12,7 @@ import tempfile
 import asyncio, json, sys
 import picker_web_lib
 from picker_web_lib import Env, calls, configure, held, hold, local, release, report
-from library_web_lib import CARDS, FITS, HASH, RECOMMENDED, SHIPPED, build, btn, got, place, press, row
+from library_web_lib import CARDS, FITS, HASH, OLLAMA, RECOMMENDED, SHIPPED, build, btn, got, place, press, row
 
 
 SHOTS = tempfile.gettempdir() + "/kagent-s47-shots"
@@ -86,9 +86,9 @@ async def main():
     async with Env("kagent-s47", SHOTS) as env:
         page = env.page
 
-        async def show(theme, name, view, w=1200, h=820, **cfg):
+        async def show(theme, name, view, w=1200, h=820, hash=HASH, ready=".lm-row, .lm-help, .ui-empty", **cfg):
             await env.size(w, h)
-            await env.open(theme, ready=".lm-row, .lm-help, .ui-empty", hash=HASH, local=view, **cfg)
+            await env.open(theme, ready=ready, hash=hash, local=view, **cfg)
             await page.shot(f"{name}-{theme}-{w}x{h}")
 
         for theme in ("dark", "light"):
@@ -96,7 +96,7 @@ async def main():
             await show(theme, "rtx", build(installed=["qwen2.5:7b-instruct", "gemma3:4b"], others=["mistral:7b"]))
             t = f"{theme}/rtx"
             results[f"{t}: the page is the Local models section"] = await page.js("document.querySelector('.settings').dataset.section === 'local-models' && document.querySelector('.ui-section-head h2').textContent === 'Local models'")
-            results[f"{t}: the machine card names the card, its free memory, RAM and Ollama"] = await page.js("(() => { const t = document.body.textContent; return t.includes('NVIDIA GeForce RTX 3060') && t.includes('9.3 GB free of 12.0 GB') && t.includes('62.5 GB') && t.includes('Running 0.9.1'); })()")
+            results[f"{t}: the machine card names the card, its free memory and RAM"] = await page.js("(() => { const t = document.body.textContent; return t.includes('NVIDIA GeForce RTX 3060') && t.includes('9.3 GB free of 12.0 GB') && t.includes('62.5 GB') && !t.includes('Running 0.9.1'); })()")
             results[f"{t}: the four jobs are groups"] = await page.js("['Chat','Vision','Embedding','Speech to text'].every(g => document.querySelector(`[aria-label=\"${g}\"]`))")
             chips = await page.js("[...document.querySelectorAll('.lm-row[data-fit]')].map(r => r.dataset.fit + ':' + r.querySelector('.ui-badge span').textContent)")
             results[f"{t}: a chip per row says Fits or Tight"] = all(c in ("fits:Fits", "tight:Tight") for c in chips) and "tight:Tight" in chips and "fits:Fits" in chips
@@ -108,10 +108,13 @@ async def main():
             results[f"{t}: a chat model without tools is not offered as the Brain"] = await page.js(f"!!{btn('Chat', 'gemma3:4b', 'Use as fallback')} && !{btn('Chat', 'gemma3:4b', 'Use as Brain')}")
             results[f"{t}: an installed vision model offers Use for vision"] = await page.js(f"!!{btn('Vision', 'gemma3:4b', 'Use for vision')}")
             results[f"{t}: a speech model is listed with its note and no Download"] = await page.js(f"{row('Speech to text', 'whisper-small')}.textContent.includes('cannot use a local speech model yet') && {row('Speech to text', 'whisper-small')}.querySelectorAll('button').length === 0")
-            results[f"{t}: other installed models are a plain list without buttons"] = await page.js("(() => { const ul = document.querySelector('.lm-others'); return ul.textContent.includes('mistral:7b') && ul.querySelectorAll('button').length === 0; })()")
             await page.js("document.querySelector('.ui-section-scroll').scrollTop = 99999")
             await asyncio.sleep(0.2)
             await page.shot(f"rtx-{theme}-bottom")
+            await show(theme, "ollama", build(installed=["qwen2.5:7b-instruct", "gemma3:4b"], others=["mistral:7b"]), hash=OLLAMA, ready=".ui-items")
+            results[f"{theme}/ollama: the page says it runs, its version and address"] = await page.js("(() => { const c = document.querySelector('.ui-status-card').textContent; return c.includes('Running 0.9.1') && c.includes('http://127.0.0.1:11434'); })()")
+            results[f"{theme}/ollama: a model that is not on the list is one line with no actions"] = await page.js("(() => { const r = [...document.querySelectorAll('.ui-item')].find(x => x.textContent.includes('mistral:7b')); return !!r && r.querySelectorAll('button').length === 0; })()")
+            results[f"{theme}/ollama: every installed model is listed once"] = await page.js("document.querySelectorAll('.ui-item').length") == 3
 
             # ---- too big, with the reason on the disabled Download
             tooBig = dict(FITS, **{k: "tooBig" for k in ("qwen2.5:7b-instruct", "qwen2.5:14b-instruct", "llama3.1:8b", "gemma3:12b", "llama3.2-vision:11b", "whisper-large-v3-turbo")}, **{"gemma3:4b": "tight"})
@@ -142,8 +145,9 @@ async def main():
             # ---- no Ollama: how to start it; the machine and the library stay (the llama.cpp router runs without Ollama)
             await show(theme, "noollama", build(reachable=False))
             t = f"{theme}/no Ollama"
-            results[f"{t}: the page says how to start Ollama"] = await page.js("document.body.textContent.includes('Ollama is not running') && document.body.textContent.includes('ollama serve') && document.body.textContent.includes('does not install either')")
-            results[f"{t}: no Ollama models, but the machine card (Ollama: Not running), the library and the models for llama.cpp"] = await page.js("(() => { const s = document.querySelector('.ui-section').textContent; return document.querySelectorAll('.lm-row:not(.lm-file):not(.lm-llama)').length === 0 && document.querySelectorAll('.lm-llama').length === 2 && s.includes('This machine') && s.includes('Not running') && s.includes('Library'); })()")
+            results[f"{t}: no Ollama models, but the machine card, the library and the models for llama.cpp"] = await page.js("(() => { const s = document.querySelector('.ui-section').textContent; return document.querySelectorAll('.lm-row:not(.lm-file):not(.lm-llama)').length === 0 && document.querySelectorAll('.lm-llama').length === 2 && s.includes('This machine') && s.includes('Library'); })()")
+            await show(theme, "noollama-page", build(reachable=False), hash=OLLAMA, ready=".lm-help")
+            results[f"{t}: the Ollama page says how to start Ollama"] = await page.js("document.body.textContent.includes('Ollama is not running') && document.body.textContent.includes('ollama serve') && document.body.textContent.includes('does not install either') && document.querySelector('.ui-status-card').textContent.includes('Not running') && !document.querySelector('.ui-items')")
 
         # ---- behaviour (dark): no new download into Ollama's store (models-folder.md section 12); a pull an older daemon started still
         # shows its progress and can be cancelled, a failed one can be dismissed, never retried
@@ -223,7 +227,7 @@ async def main():
             await page.js("document.querySelector('[aria-label=\"Models for llama.cpp\"]').scrollIntoView()")
             await page.shot(f"llama-one-{theme}")
             await show(theme, "llama-noollama", build(reachable=False))
-            results[f"{theme}/llama without Ollama: the card is still there"] = await page.js(f"!!{lrow(Q4)} && document.body.textContent.includes('Ollama is not running')")
+            results[f"{theme}/llama without Ollama: the card is still there"] = await page.js(f"!!{lrow(Q4)}")
 
         # A model whose file is in the old folder: the Move brings it, no Install (models-folder.md section 13).
         v = build()
@@ -293,7 +297,7 @@ async def main():
         card = "document.querySelector('[aria-label=\"Move from Ollama\"]')"
         for theme in ("dark", "light"):
             MIG["runs"] = []
-            await show(theme, "migrate", build(installed=["qwen2.5:7b-instruct"]))
+            await show(theme, "migrate", build(installed=["qwen2.5:7b-instruct"]), hash=OLLAMA, ready=".ui-items")
             t = f"{theme}/move from Ollama"
             await page.until(f"!!{card}", "the move card")
             results[f"{t}: the card is there and nothing asked for a preview (Ollama's folder is read only after Preview)"] = await page.js("document.body.textContent.includes(\"Move Ollama's models to llama.cpp\")") and not any(c.startswith("GET /api/local-models/migrate ") or c == "GET /api/local-models/migrate" for c in calls())

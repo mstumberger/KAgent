@@ -2,6 +2,7 @@
 // the fit chip, the note, and what can be done with it right now.
 import { Badge, type BadgeTone } from "../ui";
 import { size, type Fit, type Job, type LocalModelsView, type Pull, type Recommended } from "./api";
+import { USED } from "./jobs";
 import { OLLAMA_STORE } from "./ollama-store";
 
 const FIT: Record<Fit, { label: string; tone: BadgeTone; title: string }> = {
@@ -18,8 +19,6 @@ export interface Actions {
   remove: (m: Recommended) => void;
   use: (setting: "visionModel" | "fallbackModel" | "chatModel", ref: string) => void;
 }
-
-const USED: Record<string, string> = { chatModel: "Brain", fastModel: "fast model", fallbackModel: "fallback", visionModel: "vision", liveModel: "voice" };
 
 /** Why Download is not offered, or null. */
 function cannotDownload(m: Recommended, view: LocalModelsView): string | null {

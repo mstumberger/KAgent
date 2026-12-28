@@ -4,7 +4,7 @@
 import { useState } from "react";
 import CardState from "../form/CardState";
 import type { SectionProps } from "../registry";
-import { Confirm, GroupCard, SectionPage } from "../ui";
+import { Confirm, SectionPage } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
 import { localModelsApi, size, type Recommended } from "../local-models/api";
 import FolderCard from "../local-models/FolderCard";
@@ -19,8 +19,6 @@ import ModelDialog from "../local-models/ModelDialog";
 import Picks, { type PicksActions } from "../local-models/Picks";
 import { downloadsApi, libraryApi, routerApi, type LibraryFile } from "../local-models/library-api";
 import Machine from "../local-models/Machine";
-import MigrateOllama from "../local-models/MigrateOllama";
-import Setup from "../local-models/Setup";
 import { setOffload, useOffload } from "../local-models/live";
 import { useAct } from "../local-models/useAct";
 import { useDownloads } from "../local-models/useDownloads";
@@ -28,7 +26,6 @@ import { useHub } from "../local-models/useHub";
 import { useLibrary } from "../local-models/useLibrary";
 import { useMachine } from "../local-models/useMachine";
 import type { Actions } from "../local-models/Row";
-import OcrCard from "../ocr/OcrCard";
 import "../local-models/local-models.css";
 
 export default function LocalModels({ title, description }: SectionProps) {
@@ -132,28 +129,15 @@ export default function LocalModels({ title, description }: SectionProps) {
   return (
     <SectionPage title={title} description={description} actions={refresh}>
       <CardState load={machine.load}>{null}</CardState>
-      {view && !view.ollama.reachable && (
-        <GroupCard title="Ollama is not running" description="Models registered with Ollama run in it; the files below run in llama.cpp without it. KAgent does not install either.">
-          <div className="lm-help">
-            <p>
-              Nothing answered at <code>{view.ollama.baseUrl}</code>. Start Ollama, then press Refresh:
-            </p>
-            <pre>systemctl start ollama{"\n"}# or, in a terminal:{"\n"}ollama serve</pre>
-            <p className="hint">Not installed yet? Get it from ollama.com and follow its steps for your system. KAgent only downloads models, and only when you press Download.</p>
-          </div>
-        </GroupCard>
-      )}
       {view && (
         <>
-          <Machine view={view} offload={offload} onOffload={setOffload} busy={busy} onUseOwn={(p) => void act("Use this server", () => localModelsApi.useOwnServer(p), "Added: its models are in Settings, Models")} />
+          <Machine view={view} offload={offload} onOffload={setOffload} />
           <Picks picks={picks} actions={picksActions} />
           <Find st={find} actions={findActions} />
           <Downloads downloads={downloads} actions={downloadActions} />
           <FolderCard isDefault={lib?.dir.isDefault ?? null} tick={lib} onChanged={reload} />
           {lib && <Library lib={lib} actions={libraryActions} llama={view.runtimes?.llamaServer ?? null} />}
-          <Setup downloads={downloads} />
           <Llama view={view} downloads={downloads} llama={view.runtimes?.llamaServer ?? null} actions={llamaActions} />
-          <MigrateOllama />
         </>
       )}
       {view?.ollama.reachable && (
@@ -161,25 +145,8 @@ export default function LocalModels({ title, description }: SectionProps) {
           {JOBS.map((j) => (
             <Group key={j.job} {...j} view={view} actions={actions} />
           ))}
-          <GroupCard title="Other installed models" description="Managed in Settings -> Models.">
-            {view.installed.filter((i) => !i.listed).length === 0 ? (
-              <p className="hint lm-none">No other models are installed in Ollama.</p>
-            ) : (
-              <ul className="lm-others">
-                {view.installed
-                  .filter((i) => !i.listed)
-                  .map((i) => (
-                    <li key={i.id}>
-                      <code>{i.id}</code>
-                      <span className="hint">{i.sizeMb >= 1024 ? `${(i.sizeMb / 1024).toFixed(1)} GB` : `${i.sizeMb} MB`}</span>
-                    </li>
-                  ))}
-              </ul>
-            )}
-          </GroupCard>
         </>
       )}
-      <OcrCard />
       {openRepo && (
         <ModelDialog
           repo={openRepo.view}

@@ -5,6 +5,8 @@ from picker_web_lib import calls
 
 SHIPPED = json.load(open("config/local-models.json"))["models"]
 HASH = "&view=settings&section=local-models"
+LLAMA = "&view=settings&section=llama-cpp"
+OLLAMA = "&view=settings&section=ollama"
 FITS = {"qwen2.5:7b-instruct": "fits", "llama3.1:8b": "fits", "qwen2.5:14b-instruct": "tight", "gemma3:4b": "fits", "gemma3:12b": "tight", "llama3.2-vision:11b": "tight",
         "nomic-embed-text": "fits", "bge-m3": "fits", "whisper-large-v3-turbo": "fits", "whisper-small": "fits",
         "unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf": "tooBig", "unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ2_XS.gguf": "fits"}
