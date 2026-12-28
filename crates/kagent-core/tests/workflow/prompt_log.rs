@@ -17,6 +17,8 @@ fn mark_of(system: &str) -> &str {
 
 /// A run of one task that goes two rounds: the implementer's session is used twice.
 async fn two_rounds(w: &Wf) -> String {
+    // The daemon's cut; here one that leaves everything.
+    w.engine.set_prompt_filter(std::sync::Arc::new(|_| {}));
     w.model.script("Plan: build the thing", vec![plan(&[("T1", &[], &["a.rs"])])]);
     w.model.script("Implement T1: Title T1", vec![say("first try"), fixed("second try", "f1")]);
     w.model.script("Review T1: Title T1", vec![changes("more"), pass()]);
@@ -64,12 +66,21 @@ async fn the_sessions_mark_is_not_in_sent() {
     assert_eq!(kept.system, seen.system.replace(&sentence, ""), "and nothing else of the system text changes");
 }
 
+#[tokio::test]
+async fn an_engine_without_the_daemons_cut_keeps_no_request() {
+    let w = wf().await;
+    w.model.script("Plan: build the thing", vec![plan(&[("T1", &[], &["a.rs"])])]);
+    let run = w.start("plan-implement-review", "build the thing").await;
+    w.until_state(&run.id, RunState::AwaitingApproval).await;
+    assert!(!w.engine.run_folder(&run.id).join("prompts").exists());
+}
+
 #[test]
 fn a_request_over_the_cap_is_cut_and_says_so() {
     let dir = tempfile::tempdir().unwrap();
     let path = path_of(dir.path(), "s-1").unwrap();
     let big = "é\n".repeat(MAX_BYTES);
-    let prompt = SentPrompt { session: "s-1".into(), role: "planner".into(), task: String::new(), model: "p::m".into(), system: "short".into(), messages: vec![SentMessage { role: "user".into(), content: big }], tools: vec![], cut: false };
+    let prompt = SentPrompt { session: "s-1".into(), role: "planner".into(), task: String::new(), model: "p::m".into(), system: "short".into(), messages: vec![SentMessage { role: "user".into(), content: big }], tools: vec![], left_out: vec![], cut: false };
     write_once(&path, prompt).unwrap();
     let bytes = std::fs::read(&path).unwrap();
     assert!(bytes.len() <= MAX_BYTES, "{}", bytes.len());

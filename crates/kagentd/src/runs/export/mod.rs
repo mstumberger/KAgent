@@ -4,7 +4,7 @@
 mod collect;
 mod forms;
 pub mod http;
-mod left_out;
+pub(super) mod left_out;
 mod scrub;
 mod tar;
 

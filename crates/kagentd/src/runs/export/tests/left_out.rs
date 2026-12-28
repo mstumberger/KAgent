@@ -48,6 +48,7 @@ async fn the_memory_and_the_digest_are_in_no_byte_of_the_archive() {
     let block = prompt_block(MEMORY, "a small box", &[]);
     let brief = job_text(DIGEST, "Implement the shed door.", &block);
     let system = format!("You are KAgent.\nToday: Monday.\n\n{block}\n{SUBAGENT_HEAD}Implement. KEPT-SUBAGENT-BLOCK\n");
+    let before = ["You are KAgent.", "Today: Monday."];
     let recalled = note(&[entry(&RecalledMemory { name: "printer".into(), body: RECALLED.into() })]).content;
     let (rig, session) = planted(&brief, &system, &[recalled]).await;
     absent(&archive_text(&rig).await);
@@ -56,8 +57,8 @@ async fn the_memory_and_the_digest_are_in_no_byte_of_the_archive() {
     assert!(stored.contains("[left out of the export: the digest") && stored.contains("[left out of the export: the owner's memory]"), "{stored}");
     assert!(stored.contains("Your job:\nImplement the shed door."), "the job stays: {stored}");
     let sent = &files[&format!("prompts/{session}/sent.json")];
-    assert!(sent.contains("KEPT-SUBAGENT-BLOCK") && sent.contains("Today: Monday.") && sent.contains("Implement the shed door."), "{sent}");
-    assert_eq!(left_out(&manifest, &session), ["digest", "memory"]);
+    assert!(sent.contains("KEPT-SUBAGENT-BLOCK") && !before.iter().any(|w| sent.contains(w)) && sent.contains("Implement the shed door."), "{sent}");
+    assert_eq!(left_out(&manifest, &session), ["digest", "identity", "memory"]);
 }
 
 #[tokio::test]
@@ -73,24 +74,24 @@ async fn a_coders_memory_behind_the_job_is_left_out_and_the_rules_stay() {
 
 #[tokio::test]
 async fn a_block_without_its_end_goes_with_everything_after_it() {
-    // A request cut at its cap, or another form: no `Your job:`, no subagent block, no closing rules.
+    // Another form: no `Your job:`, no closing rules, and a system text without the subagent's own block.
     let block = prompt_block(MEMORY, "", &[]);
     let brief = format!("{}\nAFTER-THE-DIGEST {MEMORY}", job_text(DIGEST, "x", "").split("\n\nYour job:").next().unwrap());
     let coder = format!("Your job:\nKEPT-JOB\n\n{CODER_HEADING}\n- a: {MEMORY}\nAFTER-THE-CODER-BLOCK {RECALLED}");
-    let (rig, session) = planted(&brief, &format!("KEPT-START\n{block}AFTER-THE-BLOCK {RECALLED}"), &[coder]).await;
+    let (rig, session) = planted(&brief, &format!("BEFORE-THE-BLOCK\n{block}AFTER-THE-BLOCK {RECALLED}"), &[coder]).await;
     let raw = archive_text(&rig).await;
     absent(&raw);
-    for gone in ["AFTER-THE-DIGEST", "AFTER-THE-BLOCK", "AFTER-THE-CODER-BLOCK"] {
+    for gone in ["AFTER-THE-DIGEST", "BEFORE-THE-BLOCK", "AFTER-THE-BLOCK", "AFTER-THE-CODER-BLOCK"] {
         assert!(!raw.contains(gone), "{gone}");
     }
-    assert!(raw.contains("KEPT-START") && raw.contains("KEPT-JOB"), "what stands before a block stays");
-    assert_eq!(left_out(&rig.files().await.1, &session), ["digest", "memory"]);
+    assert!(raw.contains("KEPT-JOB"), "what stands before a block stays");
+    assert_eq!(left_out(&rig.files().await.1, &session), ["digest", "identity", "memory"]);
 }
 
 #[tokio::test]
 async fn a_brief_without_the_blocks_is_whole_and_nothing_is_listed() {
     let brief = "Your job:\nRead `About the owner and this machine` in the text of one line.";
-    let (rig, session) = planted(brief, "You plan.", &[]).await;
+    let (rig, session) = planted(brief, &format!("{SUBAGENT_HEAD}Plan."), &[]).await;
     let (files, manifest) = rig.files().await;
     assert!(files[&format!("prompts/{session}/stored.md")].contains(brief));
     assert_eq!(manifest["leftOut"], json!([]));

@@ -28,7 +28,7 @@ export function ExportCard({ run, onError }: { run: Run; onError: (m: string) =>
       </div>
       {done && (
         <p role="status" data-testid="run-export-done">
-          Written to <code>{done.path}</code> ({done.files} files, {Math.max(1, Math.round(done.bytes / 1024))} KB). What looks like a secret was removed.
+          Written to <code>{done.path}</code> ({done.files} files, {Math.max(1, Math.round(done.bytes / 1024))} KB). What looks like a secret was removed. Your memory, the conversation's digest, and the system text around each worker's own instructions are left out. KAgent's file tools treat the folder as its own data; a command in the shell can still read it.
         </p>
       )}
     </div>

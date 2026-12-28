@@ -149,6 +149,8 @@ pub struct Engine {
     pub(super) waiting_guard: Arc<crate::platform::own_window::Standing>,
     /// The key the pins of the runs are signed with (rerun.rs).
     pub(super) pin_key: Mutex<Option<Vec<u8>>>,
+    /// What is cut from a worker's first request before it is kept (33.3); none: nothing is kept.
+    pub(super) prompt_filter: Mutex<Option<super::prompt_log::PromptFilter>>,
 }
 
 impl Engine {
@@ -168,6 +170,7 @@ impl Engine {
                 Arc::new(move || me.upgrade().map(|e: Arc<Engine>| e.waiting_cards()).unwrap_or_default())
             },
             pin_key: Mutex::new(None),
+            prompt_filter: Mutex::new(None),
             agent: agent.clone(),
             store: RunStore::new(dir),
             cells: Mutex::new(HashMap::new()),

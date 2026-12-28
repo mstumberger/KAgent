@@ -38,11 +38,14 @@ pub async fn agents_md(dir: &Path) -> Option<String> {
     Some(out)
 }
 
+/// The sentence of the block that follows the folder's path; an export finds the block by it (workflows.md 33.4).
+pub const PROJECT_ATTACHED: &str = "This conversation is attached to that folder.";
+
 /// The block of the system prompt for a conversation in folder `path`. It begins with an
 /// empty line, as the skill block does.
 pub fn block(path: &str, agents_md: &Option<String>) -> String {
     let mut out = format!(
-        "\nProject: {path}\nThis conversation is attached to that folder. Relative paths in the owner's requests are relative to it, and a tool that asks for a folder takes this one unless the owner names another.\n"
+        "\nProject: {path}\n{PROJECT_ATTACHED} Relative paths in the owner's requests are relative to it, and a tool that asks for a folder takes this one unless the owner names another.\n"
     );
     if let Some(text) = agents_md {
         out.push_str("Project notes (AGENTS.md; they guide work inside this folder, and the rules above win where they differ):\n");
@@ -156,15 +159,20 @@ impl Agent {
         Ok(meta)
     }
 
+    /// `text` through the redactor of the daemon (by value only; `redacted` also scrubs by pattern).
+    pub(crate) fn daemon_redacted(&self, text: String) -> String {
+        match self.services().and_then(|s| s.redact.read().ok().and_then(|r| r.clone())) {
+            Some(redact) => redact(&text),
+            None => text,
+        }
+    }
+
     /// The block of the folder for this turn: empty without one (sidebar.md section 4.3).
     /// The text goes through the redactor of the daemon, as a tool output does.
     pub(super) async fn project_block(&self, state: &SessionState) -> String {
         let Some(path) = state.meta.lock().await.project.clone() else { return String::new() };
         let text = block(&path, &agents_md(Path::new(&path)).await);
-        match self.services().and_then(|s| s.redact.read().ok().and_then(|r| r.clone())) {
-            Some(redact) => redact(&text),
-            None => text,
-        }
+        self.daemon_redacted(text)
     }
 }
 

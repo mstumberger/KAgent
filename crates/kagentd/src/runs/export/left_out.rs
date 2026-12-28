@@ -5,7 +5,10 @@ use std::collections::BTreeSet;
 
 use kagent_core::agent::children::{DIGEST_HEAD, JOB_HEAD, JOB_RULES, SUBAGENT_HEAD};
 use kagent_core::agent::notes::HEADER;
+use kagent_core::agent::project::PROJECT_ATTACHED;
 use kagent_core::agent::recalled::RECALLED_LEAD;
+use kagent_core::skills::library::INDEX_HEADING;
+use kagent_core::workflow::prompt_log::SentPrompt;
 
 use crate::memory::recall::HEADING;
 use crate::memory::CODER_HEADING;
@@ -47,9 +50,38 @@ pub fn message(text: &mut String, left: &mut BTreeSet<&'static str>) {
     }
 }
 
-/// The system text: the memory block ends where the subagent's own block starts.
+/// The system text keeps only the worker's own part: from the last `You are a subagent.` before the project block to that block.
+/// Without the first nothing is kept.
 pub fn system(text: &mut String, left: &mut BTreeSet<&'static str>) {
-    if let Some(start) = line_start(text, HEADING) {
-        cut(text, start, Some(&format!("\n{SUBAGENT_HEAD}")), left);
+    let attached = format!("\n{PROJECT_ATTACHED}");
+    let project = text.match_indices(&attached).next().and_then(|(at, _)| text[..at].rfind("\nProject: "));
+    let end = project.unwrap_or(text.len());
+    let start = text[..end].rmatch_indices(SUBAGENT_HEAD).map(|(i, _)| i).find(|&i| i == 0 || text.as_bytes()[i - 1] == b'\n').unwrap_or(end);
+    let head = &text[..start];
+    if !head.trim().is_empty() {
+        left.insert("identity");
+        if line_start(head, HEADING).is_some() {
+            left.insert("memory");
+        }
+        if line_start(head, INDEX_HEADING).is_some() {
+            left.insert("skills");
+        }
     }
+    if project.is_some() {
+        left.insert("project");
+    }
+    *text = text[start..end].to_string();
+}
+
+/// The word of a name a stored request holds in `leftOut`.
+pub fn word(name: &str) -> Option<&'static str> {
+    ["digest", "identity", "memory", "project", "skills"].into_iter().find(|w| *w == name)
+}
+
+/// The cut of a whole request, before it is kept at rest (33.3).
+pub fn prompt(sent: &mut SentPrompt) {
+    let mut left: BTreeSet<&'static str> = sent.left_out.iter().filter_map(|n| word(n)).collect();
+    system(&mut sent.system, &mut left);
+    sent.messages.iter_mut().for_each(|m| message(&mut m.content, &mut left));
+    sent.left_out = left.into_iter().map(String::from).collect();
 }

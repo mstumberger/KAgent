@@ -31,13 +31,23 @@ fn rules() -> &'static [(Regex, String)] {
 
 /// `text` without the written forms.
 pub fn without(text: &str) -> String {
-    let mut out = text.to_string();
+    let mut out = without_home(text);
     for (pattern, with) in rules() {
         if pattern.is_match(&out) {
             out = pattern.replace_all(&out, with.as_str()).into_owned();
         }
     }
     out
+}
+
+/// A home folder becomes `~`: the login name is the owner's.
+fn without_home(text: &str) -> String {
+    static HOMES: OnceLock<Regex> = OnceLock::new();
+    let mut out = text.to_string();
+    if let Some(home) = dirs::home_dir().filter(|h| h.components().count() > 1) {
+        out = out.replace(home.to_string_lossy().as_ref(), "~");
+    }
+    HOMES.get_or_init(|| Regex::new(r"(?:/var)?/home/[A-Za-z0-9._-]+").expect("a valid pattern")).replace_all(&out, "~").into_owned()
 }
 
 /// What the name of a key says about its value.

@@ -96,6 +96,18 @@ fn names(dir: &Path) -> Vec<String> {
     out
 }
 
+/// What is the engine's or a device's and not the run's record: each task's `baseline` and the name of the paired device.
+fn without_private(record: &mut Value) {
+    if let Some(tasks) = record.get_mut("tasks").and_then(Value::as_array_mut) {
+        tasks.iter_mut().filter_map(Value::as_object_mut).for_each(|t| {
+            t.remove("baseline");
+        });
+    }
+    if let Some(by) = record.get_mut("startedBy").and_then(Value::as_object_mut) {
+        by.remove("name");
+    }
+}
+
 /// `protectBase` out of a JSON value, wherever it stands (the run's JSON builder strips it from a run; a plan has tasks too).
 fn without_protect_base(v: &mut Value) {
     match v {
@@ -112,6 +124,7 @@ pub async fn collect(run: &Run, dir: &Path, sessions: &SessionStore) -> Collecte
     let mut items = Vec::new();
     let mut record = crate::runs::http::run_json(run);
     without_protect_base(&mut record);
+    without_private(&mut record);
     let pins = record.as_object_mut().and_then(|o| o.remove("pins")).filter(|p| !p.is_null());
     items.push(item(&[], "run", ".json", "run_record", Body::Json(record)));
     if let Some(pins) = pins {
@@ -139,6 +152,7 @@ fn plan(run: &Run, dir: &Path, items: &mut Vec<Item>) {
         match serde_json::from_str::<Value>(&text) {
             Ok(mut v) => {
                 without_protect_base(&mut v);
+                without_private(&mut v);
                 add(".json", Body::Json(v));
             }
             // A damaged file could hold what is stripped above: it is left out.
@@ -243,12 +257,12 @@ async fn prompts(run: &Run, dir: &Path, sessions: &SessionStore, worker: &Worker
         .and_then(|t| serde_json::from_str::<SentPrompt>(&t).ok());
     match sent {
         Some(mut sent) => {
-            // Left out at the write already; checked again, so a file from elsewhere cannot bring it in.
+            // Cut and withheld at the write already; done again, so a file from elsewhere cannot bring it in.
+            left_out::prompt(&mut sent);
+            left.extend(sent.left_out.iter().filter_map(|n| left_out::word(n)));
             if let Some(why) = prompt_log::withheld(run, &worker.task, worker.role) {
                 sent.system = format!("[not stored: {why}]");
             }
-            left_out::system(&mut sent.system, &mut left);
-            sent.messages.iter_mut().for_each(|m| left_out::message(&mut m.content, &mut left));
             items.push(file("sent", ".json", "prompt_sent", Body::Json(json!(sent))));
         }
         None => not_recorded.push(Note { session: worker.session.clone(), role, what: "sent" }),

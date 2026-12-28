@@ -2,6 +2,7 @@
 //! manifest says, and that no secret is in any byte of it.
 
 mod left_out;
+mod real_prompt;
 mod written_forms;
 
 use std::collections::BTreeMap;
@@ -67,7 +68,7 @@ impl Rig {
 }
 
 fn stored(session: &str, role: &str, task: &str, system: &str) -> String {
-    json!({"session": session, "role": role, "task": task, "model": "p::m", "system": system, "messages": [{"role": "user", "content": "do it"}], "tools": ["read_file"], "cut": false}).to_string()
+    json!({"session": session, "role": role, "task": task, "model": "p::m", "system": format!("{}{system}", kagent_core::agent::children::SUBAGENT_HEAD), "messages": [{"role": "user", "content": "do it"}], "tools": ["read_file"], "cut": false}).to_string()
 }
 
 /// A finished run: a planner, a task with one attempt, an implementer and a reviewer, a round with a check, a long message.
