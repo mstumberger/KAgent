@@ -185,10 +185,10 @@ input.pv-title-input:focus {
 .pv-mark { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; }
 .pv-mark.ok { background: var(--ok); }
 .pv-mark.bad { background: var(--signal); }
-/* A model's row is one line: the name alone shrinks and is cut with "..." (its title has the whole id). Its basis of 60px, not its own
-   length, decides where the line ends, so a long name never wraps a row; badges that cannot fit beside 60px of name wrap, not overflow. */
+/* A model's row is one line, always: the name shrinks and is cut with "..." (its title has the whole id), but keeps 60px. The badges
+   give way after it: `.pv-marks` is one line high and wraps inside itself, so a badge that has no room is hidden whole, not cut. */
 .pv-model {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .pv-model > * {
@@ -198,8 +198,29 @@ input.pv-title-input:focus {
 
 .pv-model > .pv-model-id {
   flex: 100 1 60px;
-  min-width: 0;
+  min-width: 60px;
   max-width: max-content;
+}
+
+.pv-model > .pv-marks {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  overflow: hidden;
+}
+
+.pv-marks > * {
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.pv-marks:empty {
+  display: none;
 }
 
 .pv-model > .spacer {

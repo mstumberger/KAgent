@@ -251,10 +251,8 @@ async def long_name_checks(env, results, theme, h):
             checks = {"the name is cut": m["scroll"] > m["client"], "its title holds the full id": m["title"] == mid,
                       "Test, edit and delete are inside the row": m["buttons"] == 3 and m["inside"],
                       "the name keeps at least 60 px": m["client"] >= 60}
-            # A phone has no room for every badge of a gated model beside 60px of name: that row wraps instead of overflowing.
-            if not (mid == gated and w == 360):
-                checks["the row is as high as a short one"] = abs(m["height"] - short["height"]) < 1
-                checks["Test, edit and delete are on its line"] = m["line"]
+            checks["the row is as high as a short one"] = abs(m["height"] - short["height"]) < 1
+            checks["Test, edit and delete are on its line"] = m["line"]
             for k, v in checks.items():
                 results[f"{t}: {w} px, {what}: {k}"] = v
             if not all(checks.values()):

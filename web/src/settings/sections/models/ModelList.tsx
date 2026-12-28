@@ -106,40 +106,43 @@ export default function ModelList({
               <span className="pv-ctx">
                 <Badge tone="neutral">{contextLabel(m.effective.contextWindow)}</Badge>
               </span>
-              {m.details?.kind === "embedding" && <Badge tone="neutral">embedding</Badge>}
-              {decides(m) && (
-                <span title="Answers pick-one and yes-or-no questions. It never chats.">
-                  <Badge tone="neutral">Decision</Badge>
-                </span>
-              )}
-              {m.tags?.map((t) => (
-                <Badge key={t} tone={warnsTag(t) ? "caution" : "neutral"}>
-                  {t}
-                </Badge>
-              ))}
-              {m.details?.free && (
-                <Badge tone="ok">free</Badge>
-              )}
-              {m.locked && (
-                <span className="pv-locked" title="OpenCode's free models answer only inside OpenCode's own client. Test calls the model once with your key: if it answers, it can be used.">
-                  <Badge tone="neutral">OpenCode only</Badge>
-                </span>
-              )}
-              {!m.details?.free && m.details?.inputPrice !== undefined && m.details?.outputPrice !== undefined && (
-                <span className="pv-price" title="USD per million tokens, input / output">
-                  {priceLabel({ input: m.details.inputPrice, output: m.details.outputPrice })}
-                </span>
-              )}
-              {m.effective.supportsImage && (
-                <span className="pv-icon" title="Reads images">
-                  <Icon name="image" size={14} />
-                </span>
-              )}
-              {rolesInUse(ref, settings).map((role) => (
-                <Badge key={role} tone="accent">
-                  {role}
-                </Badge>
-              ))}
+              <span className="pv-marks" title={m.tags?.length ? `Tags: ${m.tags.join(", ")}` : undefined}>
+                {/* A tag that warns is first: badges without room are hidden from the end. */}
+                {[...(m.tags ?? [])].sort((a, b) => Number(warnsTag(b)) - Number(warnsTag(a))).map((t) => (
+                  <Badge key={`tag-${t}`} tone={warnsTag(t) ? "caution" : "neutral"}>
+                    {t}
+                  </Badge>
+                ))}
+                {m.details?.kind === "embedding" && <Badge tone="neutral">embedding</Badge>}
+                {decides(m) && (
+                  <span title="Answers pick-one and yes-or-no questions. It never chats.">
+                    <Badge tone="neutral">Decision</Badge>
+                  </span>
+                )}
+                {m.details?.free && (
+                  <Badge tone="ok">free</Badge>
+                )}
+                {m.locked && (
+                  <span className="pv-locked" title="OpenCode's free models answer only inside OpenCode's own client. Test calls the model once with your key: if it answers, it can be used.">
+                    <Badge tone="neutral">OpenCode only</Badge>
+                  </span>
+                )}
+                {!m.details?.free && m.details?.inputPrice !== undefined && m.details?.outputPrice !== undefined && (
+                  <span className="pv-price" title="USD per million tokens, input / output">
+                    {priceLabel({ input: m.details.inputPrice, output: m.details.outputPrice })}
+                  </span>
+                )}
+                {m.effective.supportsImage && (
+                  <span className="pv-icon" title="Reads images">
+                    <Icon name="image" size={14} />
+                  </span>
+                )}
+                {rolesInUse(ref, settings).map((role) => (
+                  <Badge key={role} tone="accent">
+                    {role}
+                  </Badge>
+                ))}
+              </span>
               <span className="spacer" />
               {marks.get(ref) && (
                 <span className={`pv-mark ${marks.get(ref)?.ok ? "ok" : "bad"}`} role="img" title={marks.get(ref)?.title} aria-label={marks.get(ref)?.ok ? `Test passed: ${marks.get(ref)?.title}` : `Test failed: ${marks.get(ref)?.title}`} />
