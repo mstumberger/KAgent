@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The sub-pages of General, Desktop, Voice, Telegram and Calendar (ui-settings.md section 3) in headless Chrome against the mocked API of
 picker_web_lib.py: every new page holds its cards, the first page of its parent no longer has them, and one control of each moved card saves the
-same request as before. Screenshots go to /tmp/kagent-settings-split-shots/ (removed at the end of a clean run). Run from the repo root with
+same request as before; and the Voice view scrolls only its transcript. Screenshots go to /tmp/kagent-settings-split-shots/ (removed at the end of a clean run). Run from the repo root with
 KAGENT_DIST set to a build of web/; KAGENT_SPLIT_PARTS=voice,telegram runs some parts only, KAGENT_SPLIT_SHOTS=1 keeps screenshots of every page."""
 import asyncio, json, os, shutil, sys, tempfile
 import picker_web_lib as lib
@@ -171,7 +171,33 @@ async def calendar(env, results, theme):
     await sent(results, f"{t}: Morning report: the Spoken switch saves calendar.report.spoken", 'PUT /api/settings {"calendar": {"report": {"spoken": %s}}}' % ("false" if theme == "dark" else "true"))
 
 
-PARTS = [general, desktop, voice, telegram, calendar]
+# The Voice view itself (not Settings): where the outer boxes and the transcript stand once the page scrolled to the last line.
+VOICE_AT = """JSON.stringify((() => { const m = document.querySelector('main'), t = document.querySelector('.transcript'), a = document.querySelector('.voice-side textarea');
+  const mr = m.getBoundingClientRect(), r = a.getBoundingClientRect(), tr = t.getBoundingClientRect();
+  return {main: m.scrollTop, placeholder: a.placeholder, whole: r.top >= mr.top - 1 && r.bottom <= Math.min(mr.bottom, innerHeight) + 1,
+          own: t.scrollHeight > t.clientHeight + 1, end: t.scrollHeight - t.scrollTop - t.clientHeight < 2, high: Math.round(tr.height), lines: t.querySelectorAll('.tline').length}; })())"""
+
+
+async def voice_view(env, results, theme):
+    page = env.page
+    history = [{"role": "user" if i % 2 == 0 else "assistant", "content": f"Line {i} of a long conversation that takes some room.", "via": "voice"} for i in range(40)]
+    for w, h in ((1200, 820), (800, 600), (360, 640)):
+        t = f"{theme} {w}x{h}"
+        await env.size(w, h)
+        await env.open(theme, ready=".transcript", hash="&view=voice", sessions={"s1": {"title": "Long", "updatedAt": "2026-11-29T09:00:00Z"}}, messages={"s1": history})
+        await page.until("document.querySelectorAll('.tline').length === 40", "the history")
+        await asyncio.sleep(1.2)  # the scroll to the last line is smooth
+        at = json.loads(await page.js(VOICE_AT))
+        ok = (at["main"] == 0, at["whole"] and at["placeholder"] == "Type into the live session...", at["own"] and at["end"] and at["high"] >= 96)
+        if not all(ok):
+            print("  ", t, at)
+        results[f"{t}: Voice view: main is not scrolled"] = ok[0]
+        results[f"{t}: Voice view: 'Type into the live session' is fully visible"] = ok[1]
+        results[f"{t}: Voice view: the transcript scrolls in its own box, at its last line"] = ok[2]
+        await page.shot(f"voice-view-{w}x{h}-{theme}")
+
+
+PARTS = [general, desktop, voice, telegram, calendar, voice_view]
 PAGES = ["general", "root", "desktop", "window", "screen-watch", "footprint", "voice", "voice-audio", "speech", "voice-thinking", "telegram", "telegram-notices", "telegram-voice", "calendar", "calendar-places", "morning-report"]
 
 
