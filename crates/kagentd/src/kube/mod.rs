@@ -58,3 +58,5 @@ mod settings_tests;
 mod table_tests;
 #[cfg(test)]
 pub mod tool_tests;
+#[cfg(test)]
+mod agent_tests;

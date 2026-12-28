@@ -80,7 +80,10 @@ impl Reader<'_> {
                 e if e.is_empty() => vec![if *warnings_only { "no warnings (warnings_only: false shows the others)" } else { "no events" }.to_string()],
                 e => e,
             },
-            Plan::Logs { .. } => return Err("logs are not read yet".into()),
+            Plan::Logs { pod, tail, .. } => {
+                let (block, count) = text::block(&self.output(plan).await?);
+                if count == 0 { vec![format!("pod {pod} wrote nothing in this range")] } else { vec![format!("logs of pod {pod}, at most the last {tail} lines; known forms of secrets are removed:"), block] }
+            }
             Plan::Top { .. } => match table(&self.output(plan).await?) {
                 rows if rows.is_empty() => vec!["no numbers yet".into()],
                 rows => std::iter::once("name | cpu | memory, as kubectl prints them:".to_string()).chain(rows).collect(),
