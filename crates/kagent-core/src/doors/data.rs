@@ -7,11 +7,13 @@ use std::path::{Component, Path, PathBuf};
 use crate::content_rule::{ContentRules, TurnScope};
 
 /// The paths a file tool's call reads: `path` (with `~`), `image.file` for `read_text`; for `search_files` none is the home folder.
-/// `own`: the folder of a boxed worker, which a relative path starts from and which its search without a path reads.
+/// `own`: the folder of a boxed worker, which a relative path starts from and which its search without a path reads. `read_text` knows no
+/// box: it trims the path and opens it as the daemon does, and is judged the same way.
 pub fn paths_of(tool: &str, input: &serde_json::Value, own: Option<&Path>) -> Vec<String> {
     // `read_text` names its file as `image.file`; an empty one reads nothing.
     let path = if tool == "read_text" { input.pointer("/image/file") } else { input.get("path") };
     let path = path.and_then(serde_json::Value::as_str).filter(|p| !p.trim().is_empty());
+    let (path, own) = if tool == "read_text" { (path.map(str::trim), None) } else { (path, own) };
     match (tool, path) {
         (_, Some(p)) => {
             let p = crate::tools::files::expand(p);

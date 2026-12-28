@@ -160,3 +160,13 @@ fn the_exports_of_runs_are_kagents_data_too() {
     let real = crate::tools::files::expand("~/Documents/KAgent/runs/run_x.tar.gz");
     assert!(super::data::refusal(&r.rules, Some(&remote), &r.dirs, &real, false, true).is_some());
 }
+
+/// `read_text` opens the trimmed path from the daemon's folder, whatever box a worker has: it is judged where it reads.
+#[test]
+fn read_text_is_judged_where_it_reads() {
+    let own = std::path::Path::new("/w/tree");
+    for (written, read) in [("../../x.pdf", "../../x.pdf"), ("  /data/a.png ", "/data/a.png")] {
+        let input = serde_json::json!({"image": {"file": written}});
+        assert_eq!(super::data::paths_of("read_text", &input, Some(own)), vec![read.to_string()]);
+    }
+}
