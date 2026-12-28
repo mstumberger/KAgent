@@ -70,6 +70,9 @@ pub enum Event {
         /// The head branch is in another repository, or nobody said that it is not: no trigger fires on it (triggers.md section 7).
         #[serde(default = "unsaid")]
         fork: bool,
+        /// A review by someone who is not known to have write access: no trigger fires on it either.
+        #[serde(default = "unsaid")]
+        stranger: bool,
         labels: Vec<String>,
         title: String,
     },
@@ -82,7 +85,7 @@ pub enum Event {
     },
 }
 
-/// A record that does not say it is one of a fork.
+/// A record that does not say it is one of a fork, or of a stranger.
 fn unsaid() -> bool {
     true
 }
@@ -148,7 +151,7 @@ impl Event {
     /// The record as `(field, value)` lines, for the fence.
     pub fn lines(&self) -> Vec<(&'static str, String)> {
         match self {
-            Self::Github { repository, number, event, branch, commit, author, bot, draft, labels, title, review: _, fork: _ } => vec![
+            Self::Github { repository, number, event, branch, commit, author, bot, draft, labels, title, review: _, fork: _, stranger: _ } => vec![
                 ("source", "github".into()),
                 ("repository", repository.clone()),
                 ("number", number.to_string()),
@@ -199,6 +202,7 @@ mod tests {
             bot: false,
             draft: false,
             fork: false,
+            stranger: false,
             labels: vec!["good first issue".into()],
             title: "Fix the parser".into(),
         }
@@ -243,10 +247,12 @@ mod tests {
     }
 
     #[test]
-    fn a_record_that_does_not_say_where_its_branch_is_counts_as_one_of_a_fork() {
+    fn a_record_that_does_not_say_where_its_branch_is_or_who_made_it_counts_as_a_strangers() {
         let said = |e: Event| matches!(e, Event::Github { fork: true, .. });
         assert!(!said(with(|_| {}).unwrap()));
         assert!(said(with(|v| { v.as_object_mut().unwrap().remove("fork"); }).unwrap()));
+        let unsaid = with(|v| { v.as_object_mut().unwrap().remove("stranger"); }).unwrap();
+        assert!(matches!(unsaid, Event::Github { stranger: true, .. }) && matches!(pr(), Event::Github { stranger: false, .. }));
     }
 
     #[test]

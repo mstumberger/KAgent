@@ -68,7 +68,7 @@ async fn the_first_reading_only_records_and_then_each_change_is_one_event() {
     h.read(&[pull(7, 'b', json!({"statusCheckRollup": {"state": "FAILURE"}}))]).await;
     h.read(&[pull(7, 'b', json!({"statusCheckRollup": {"state": "PENDING"}}))]).await;
     h.read(&[pull(7, 'b', json!({"statusCheckRollup": {"state": "ERROR"}}))]).await;
-    let review = json!({"reviews": {"nodes": [{"id": "PRR_old", "submittedAt": "2026-06-02T08:00:00Z", "author": null}, {"id": "PRR_new", "submittedAt": "2026-06-15T10:30:00Z", "author": {"__typename": "User", "login": "reviewer"}}, {"id": "PRR_pending", "submittedAt": null, "author": null}]}});
+    let review = json!({"reviews": {"nodes": [{"id": "PRR_old", "submittedAt": "2026-06-02T08:00:00Z", "author": null}, {"id": "PRR_new", "submittedAt": "2026-06-15T10:30:00Z", "authorAssociation": "MEMBER", "authorCanPushToRepository": true, "author": {"__typename": "User", "login": "reviewer"}}, {"id": "PRR_pending", "submittedAt": null, "author": null}]}});
     h.read(&[pull(9, 'c', json!({"createdAt": "2026-06-15T11:00:00Z", "updatedAt": "2026-06-15T11:00:00Z"})), pull(7, 'b', review)]).await;
     let commit = |c: char| c.to_string().repeat(40);
     assert_eq!(h.keys(), [
@@ -133,6 +133,32 @@ async fn a_pull_request_from_a_fork_never_fires() {
     // One in the repository itself fires in the same reading's place.
     h.read(&[pull(11, 'e', json!({"createdAt": "2026-06-15T12:15:00Z"}))]).await;
     assert_eq!(h.keys(), [format!("github:me/app#11:pr_opened:{}", "e".repeat(40))]);
+}
+
+/// Anyone may review a pull request of a public repository: only who GitHub says can write to it makes an event of it.
+#[tokio::test]
+async fn a_review_fires_only_from_someone_with_write_access() {
+    let h = Hub::new();
+    h.read(&[pull(7, 'a', json!({}))]).await;
+    let mut n = 0;
+    let mut review = |more: Value| {
+        n += 1;
+        let mut r = json!({"id": format!("PRR_{n}"), "submittedAt": "2026-06-15T12:05:00Z", "author": {"__typename": "User", "login": "someone"}});
+        r.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        r
+    };
+    let said = |who: &str, push: bool| json!({"authorAssociation": who, "authorCanPushToRepository": push});
+    let good: Vec<Value> = ["OWNER", "MEMBER", "COLLABORATOR"].map(|who| review(said(who, true))).into();
+    let mut bad: Vec<Value> = ["CONTRIBUTOR", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", "NONE", "owner", "NEW_VALUE"].map(|who| review(said(who, true))).into();
+    // A member or a collaborator with read access only, and an answer that does not say.
+    bad.extend([said("MEMBER", false), said("COLLABORATOR", false), json!({}), json!({"authorAssociation": null, "authorCanPushToRepository": true}), json!({"authorCanPushToRepository": true}), json!({"authorAssociation": "OWNER"}), json!({"authorAssociation": "OWNER", "authorCanPushToRepository": null})].map(&mut review));
+    let all: Vec<Value> = good.iter().chain(&bad).cloned().collect();
+    h.read(&[pull(7, 'a', json!({"reviews": {"nodes": all}}))]).await;
+    assert_eq!(h.keys(), ["PRR_1", "PRR_2", "PRR_3"].map(|id| format!("github:me/app#7:review_submitted:{id}")));
+    let said = h.t.log.list(&h.id);
+    assert_eq!(said.len(), bad.len(), "{said:?}");
+    assert!(said.iter().all(|d| d.decision == Word::Filtered && d.reason == "not from someone with write access"), "{said:?}");
+    assert_eq!(h.t.receipts.list(&h.id).len(), 3, "the others are dropped before the claim");
 }
 
 /// A kept event is read back from a file: one of a fork (or that does not say so) does not pass there either.

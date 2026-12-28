@@ -166,6 +166,7 @@ fn pr(c: char) -> Event {
         bot: false,
         draft: false,
         fork: false,
+        stranger: false,
         labels: vec![],
         title: "Fix the parser".into(),
     }

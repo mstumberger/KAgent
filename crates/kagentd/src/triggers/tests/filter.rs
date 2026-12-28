@@ -15,8 +15,9 @@ fn every_filter_lets_through_only_what_it_names() {
     let labelled = changed(&pr('a'), "labels", json!(["ready", "bug"]));
     let (bot, draft) = (changed(&pr('a'), "bot", true.into()), changed(&pr('a'), "draft", true.into()));
     let fork = changed(&pr('a'), "fork", true.into());
+    let stranger = changed(&pr('a'), "stranger", true.into());
     let deep = changed(&pr('a'), "branch", "kagent/run_1/t1".into());
-    let table: [(serde_json::Value, &Event, Option<&str>); 20] = [
+    let table: [(serde_json::Value, &Event, Option<&str>); 21] = [
         (json!({}), &pr('a'), None),
         (json!({"repositories": ["ME/App"]}), &pr('a'), None),
         (json!({"repositories": ["me/app2", "me2/app"]}), &pr('a'), Some("repository")),
@@ -37,6 +38,7 @@ fn every_filter_lets_through_only_what_it_names() {
         (json!({"ignoreDrafts": false, "labels": ["x"]}), &draft, Some("labels")),
         (json!({}), &fork, Some("from a fork")),
         (json!({"ignoreBots": false, "ignoreDrafts": false}), &fork, Some("from a fork")),
+        (json!({"ignoreBots": false, "ignoreDrafts": false}), &stranger, Some("write access")),
     ];
     for (change, event, no) in table {
         match (matches(&source(change.clone()), event), no) {

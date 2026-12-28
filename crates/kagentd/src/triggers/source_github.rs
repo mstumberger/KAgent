@@ -83,6 +83,8 @@ struct Rollup {
 struct Review {
     id: String,
     submitted_at: Option<DateTime<Utc>>,
+    author_association: Option<String>,
+    author_can_push_to_repository: Option<bool>,
     author: Option<Actor>,
 }
 
@@ -94,6 +96,13 @@ pub(super) fn parse(text: &str) -> Result<Vec<Pull>, &'static str> {
 
 fn is_bot(who: &Option<Actor>) -> bool {
     who.as_ref().is_some_and(|a| a.kind == "Bot")
+}
+
+/// Whether GitHub said that the reviewer has write access. The association alone does not say it: a member or an invited collaborator can have
+/// read access only. A field that is missing is a no (triggers.md section 7).
+fn may_write(r: &Review) -> bool {
+    let known = matches!(r.author_association.as_deref(), Some("OWNER" | "MEMBER" | "COLLABORATOR"));
+    known && r.author_can_push_to_repository == Some(true)
 }
 
 fn event(repo: &Repo, p: &Pull, what: PrEvent, review: Option<&Review>) -> Event {
@@ -110,6 +119,7 @@ fn event(repo: &Repo, p: &Pull, what: PrEvent, review: Option<&Review>) -> Event
         bot: is_bot(who) || is_bot(&p.author),
         draft: p.is_draft,
         fork: p.is_cross_repository != Some(false),
+        stranger: review.is_some_and(|r| !may_write(r)),
         labels: p.labels.iter().flat_map(|l| &l.nodes).map(|l| l.name.clone()).collect(),
         title: p.title.clone(),
     }
