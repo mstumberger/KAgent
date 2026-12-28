@@ -118,6 +118,8 @@ pub fn group_of(name: &str) -> &'static str {
         "calendar_events" | "calendar_change" | "place_search" | "calendar_report" => "calendar",
         // Home Assistant (home-assistant.md section 5), registered by the daemon; behind the switch `home.enabled`.
         "home" => "home",
+        // Kubernetes clusters (kubernetes.md section 6), registered by the daemon; behind `kube.enabled` and a listed cluster.
+        "kube" => "kube",
         "package" | "measure" | "undo_change" | "list_changes" => "change",
         "audio_control" | "bluetooth_control" | "wifi" | "display" | "windows" | "notify" | "open" => "desktop",
         // `widget_show` (tools.md section 22) is registered by the daemon like `ui` and `sessions`.

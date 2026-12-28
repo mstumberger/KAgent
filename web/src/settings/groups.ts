@@ -14,6 +14,8 @@ const ABOUT: Record<string, string> = {
   files: "Files: read, search, write",
   web: "Web: fetch and search",
   calendar: "Google Calendar: events, places and the morning report",
+  home: "Home Assistant: the devices of your home, when it is switched on",
+  kube: "Kubernetes: reads the clusters you listed, when it is switched on",
   security: "Security: intrusion checks",
   change: "Changes: packages, undo",
   desktop: "Desktop: apps, windows, media, browser, typing",
