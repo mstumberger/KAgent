@@ -21,6 +21,13 @@ pub struct Fake {
     refuse_start: AtomicBool,
 }
 
+impl Fake {
+    /// How many processes were started.
+    pub fn launched(&self) -> usize {
+        self.started.lock().unwrap().len()
+    }
+}
+
 impl CoderLauncher for Fake {
     fn profiles(&self) -> Vec<CoderProfile> {
         vec![profile()]

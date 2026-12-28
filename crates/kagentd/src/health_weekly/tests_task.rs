@@ -87,6 +87,15 @@ impl TaskRunner for Never {
     async fn deny(&self, _: &str, _: &str) -> bool {
         unreachable!()
     }
+    async fn parent_of(&self, _: &str) -> Option<String> {
+        unreachable!()
+    }
+    async fn open_children(&self, _: &str) -> Vec<String> {
+        unreachable!()
+    }
+    fn waiting_cards(&self) -> Vec<kagent_core::permission::ApprovalRequest> {
+        unreachable!()
+    }
     fn events(&self) -> broadcast::Receiver<AgentEvent> {
         self.0.subscribe()
     }

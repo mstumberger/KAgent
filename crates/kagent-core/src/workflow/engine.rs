@@ -329,5 +329,6 @@ pub fn state_word(state: RunState) -> String {
     serde_json::to_value(state).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
 }
 
+mod origin;
 mod scorecard;
 mod start;

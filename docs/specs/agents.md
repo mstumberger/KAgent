@@ -205,6 +205,37 @@ edit, so only this one kind of call counts):
   file moved onto the child's file is asked; a target made a link while its card waited is not written; a link out of the project
   is not confined, a link into it is; a worker's line reaches its record.
 
+## 2c. A child never holds more than its parent (v0.0.3, security work)
+
+Why: delegation must not be a way around a limit. A conversation or a task that may not do something may not have it done by a
+subagent, a coding agent or a workflow either.
+
+1. **What a session holds** (`agent/children/authority.rs`, `Authority`): its tool groups (every enabled group, or the list its
+   restriction names), whether it is read-only, whether it is planning, and whether it is an unattended task with
+   `onApproval: deny`. No list means every enabled group: a parent with no list allows any list, a child with no list fits only
+   under a parent with no list.
+2. **`agent_run`.** The child's profile is refused before the child exists when its groups are not all among the parent's, or when
+   the parent is read-only and the profile is not: "not started: profile '<name>' holds <groups> and this conversation holds only
+   <groups>: use a profile within them". A profile with no `toolGroups` counts as every enabled group.
+3. **`coder_run`.** A coding agent has its own shell and file tools, which KAgent does not see: it counts as holding `files` and
+   `shell`, and as read-only only when its mode just reads and it does not skip the tool's own checks. A research run reads through
+   KAgent's read-only tools of any group, so it counts as every enabled group, read-only. The same test.
+4. **`workflow_run`.** Every worker the definition can start (the steps' workers, the hard worker, the team) is tested the same way
+   before the owner is asked, and again when the run starts, on the definition it starts with; the first that fails is named. The
+   owner's own start (the board), a schedule and a trigger are not a conversation's delegation: no such test.
+5. **A `deny` task.** A child of an unattended task whose policy is `deny` is under the same policy (automations.md section 3), and
+   so is anything below it: the runner answers its cards as denied, with the same sentence, and lists them in the task's result. A
+   child that still runs when the task's turn has ended stays under it until it ends: its cards are denied, but the result is
+   recorded already and does not list them. The workers of a workflow run the task started (in `full`, `workflow_run` raises no card)
+   are under it too, followed from the run to the session that started it, until the run ends; a daemon restart ends that (the run
+   comes back paused, and the owner continues it). A runner that missed events reads the cards that wait and answers them the same way.
+   A task whose subagents need approvals is set to `wait`.
+6. The test is made when the child starts, and the child's own restriction is enforced on every call as before (section 2).
+   Narrowing the parent later neither widens nor narrows a running child: its restriction is its own.
+7. Stated here, not new: delegation is one level deep, a planning session starts read-only children only, voice starts no worker,
+   plan or run, outside agents never get `agent_run`, `coder_run` or `workflow_run`, and an allowance given in one session does not
+   count in its children.
+
 ## 3. Results
 
 - `agent_wait` (tools.md section 21) blocks the calling turn for up to `timeout_sec`. With no ids it waits only for the children
@@ -309,6 +340,13 @@ read-only whatever their profile says, and the read-only refusal does not apply 
   concurrency limit; `stop_all` cancels; the depth limit; the child of a planning
   session is restricted (through `start_child`, because `agent_run` itself is
   mutating); the limit of 5 turns on notifications alone.
+- A child within its parent (section 2c): the table of `within`; a session limited to two groups cannot start `general`, starts a
+  profile within its groups and cannot start a coder; a read-only session starts only a read-only child; an allowance of the parent
+  does not count in the child; a child is refused each of the orchestration tools and a group that is off
+  (`tests/subagents/authority.rs`); `workflow_run` names the first worker outside, with no card, and the owner's board start is not
+  limited (`tests/workflow/authority.rs`); a `deny` task's child has its card denied and listed, also when the
+  card's event was missed or the task's turn is over, and so has a worker of a run it started; a `wait` task's child keeps it
+  (`tasks/runner/tests/children.rs`).
 - Background tasks: the output cap keeps the tail; the limit of 20; stop-all kills
   `sleep 60`.
 

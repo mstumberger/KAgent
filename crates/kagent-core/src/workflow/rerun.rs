@@ -110,7 +110,7 @@ impl Engine {
         let mut pins = old.pins.clone().ok_or_else(|| EngineError::Invalid("no pins".into()))?;
         pins.rerun_of = Some(old.id.clone());
         let req = StartRequest { workflow: old.workflow.clone(), project: old.project.clone(), goal: old.goal.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended, desk: false };
-        self.start_inner_on(req, None, None, Some(Pinned { definition: old.definition.clone(), pins })).await
+        self.start_inner_on(req, None, None, Some(Pinned { definition: old.definition.clone(), pins }), None).await
     }
 
     /// The profile of a run's subagent worker: today's, with the prompt and the model the run recorded (workflows.md section 28). `None`: the
