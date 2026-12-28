@@ -133,6 +133,11 @@ fn without_private(record: &mut Value) {
     if let Some(by) = record.get_mut("startedBy").and_then(Value::as_object_mut) {
         by.remove("name");
     }
+    if let Some(words) = record.get_mut("words").and_then(Value::as_array_mut) {
+        words.iter_mut().filter_map(Value::as_object_mut).for_each(|by| {
+            by.remove("name");
+        });
+    }
 }
 
 /// `protectBase` out of a JSON value, wherever it stands (the run's JSON builder strips it from a run; a plan has tasks too).

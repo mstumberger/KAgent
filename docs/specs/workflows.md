@@ -3314,7 +3314,7 @@ Every entry is under the folder `<run id>/`.
 | File | Role in the manifest | What |
 |---|---|---|
 | `manifest.json` | (it is the list) | below |
-| `run.json` | `run_record` | the run as the page gets it (`GET /api/runs/:id`), without the pins: what that JSON builder strips (`protectBase`, the recorded prompts) stays out here too, and so do `tasks[].baseline` (the engine's file hashes) and `startedBy.name` (a paired device's name) |
+| `run.json` | `run_record` | the run as the page gets it (`GET /api/runs/:id`), without the pins: what that JSON builder strips (`protectBase`, the recorded prompts) stays out here too, and so do `tasks[].baseline` (the engine's file hashes) and `startedBy.name` and `words[].name` (a paired device's name) |
 | `pins.json` | `pins` | the pins as the page gets them: names, hashes, models, sizes; no prompt, no signature. Absent for a run without pins |
 | `plan.json`, `plan.md` | `plan` | the plan as stored, `protectBase` removed |
 | `messages/<id>.txt` | `message` | the long messages |

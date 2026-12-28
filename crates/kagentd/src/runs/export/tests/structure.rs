@@ -51,10 +51,11 @@ async fn the_home_folder_the_baseline_and_the_devices_name_are_in_no_file() {
     let mut rig = super::rig("in /home/login-planted/Projects/x").await;
     rig.run.tasks[0].baseline = Some(serde_json::from_value(json!({"head": "h", "entries": {"BASELINE-FILE": "0"}})).unwrap());
     rig.run.started_by = Some(serde_json::from_value(json!({"device": "dev-1", "name": "PHONE-NAME", "remoteSession": null})).unwrap());
+    rig.run.words = vec![serde_json::from_value(json!({"device": "dev-2", "name": "WRITER-NAME", "remoteSession": null})).unwrap()];
     let (files, _) = rig.files().await;
     let all: String = files.values().cloned().collect();
-    for gone in ["login-planted", "BASELINE-FILE", "PHONE-NAME"] {
+    for gone in ["login-planted", "BASELINE-FILE", "PHONE-NAME", "WRITER-NAME"] {
         assert!(!all.contains(gone), "{gone}");
     }
-    assert!(all.contains("in ~/Projects/x") && files["run.json"].contains("dev-1"), "the rest of the path and of the device stays");
+    assert!(all.contains("in ~/Projects/x") && files["run.json"].contains("dev-1") && files["run.json"].contains("dev-2"), "the rest of the path and of the device stays");
 }
