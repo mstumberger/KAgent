@@ -3366,20 +3366,25 @@ types that module makes, so a file that did not pass cannot be added:
 3. **the written forms** of a secret, for the export only (memory and recordings keep their rule). The names are `password`,
    `passwd`, `passphrase`, `pwd`, `token`, `secret`, `api_key`, `private_key`, `credential`, `authorization` and `cookie`, with any letters,
    digits, `_` or `-` before and after (`SECRET_KEY_BASE`, `DB_PASSWORD_PROD`). Removed with its name:
+   - `pass` too, as a whole part of a name (`DB_PASS`); after a password name an unquoted value takes the rest of the line; a count
+     under a token name (`inputTokens: 1200`, `max_tokens=4096`) stays;
+   - `curl -u user:password` and `--user user:password`; outside a whole address too a `sig`, `signature`, `x-amz-signature`, `token`,
+     `access_token` or `code` parameter, and a webhook written with `\/`;
    - a name and its value, with backslashes, quotes, `*`, backticks or `]` around the separator; the separator is `:`, `=`, `:=`, `==`,
      `%3D`, `%3A` or `: type =`. A quoted value goes up to its closing quote (escaped quotes too), else it is at least 4 characters without
      a space;
    - the XML form `<password>...</password>`, the YAML block form (`password: |` and the deeper lines under it), the pair
-     `{"name": "DB_PASSWORD", "value": "..."}`;
+     `{"name": "DB_PASSWORD", "value": "..."}` in either order, on one line or two;
    - a `--...password|passwd|token|secret|key` flag and the word or quoted text after it;
    - `Bearer ...`, `Authorization: <scheme> <value>`, a `Cookie:` or `Set-Cookie:` line;
    - in an address: the user and password part (a password with a `/` too), the value of a query parameter such as `sig`, `code`, `key` or
-     `auth`, a path part or query value that looks like a key, Slack and Discord webhooks, `bot<token>` of Telegram;
+     `auth`, a path part or query value that looks like a key, Slack and Discord webhooks, `bot<token>` of Telegram (any length);
    - `glpat-`, `github_pat_`, `gh?_`, `AIza...`;
 4. every `/home/<user>` (and the daemon's own home folder) becomes `~`;
    **identity** is replaced by value, read at the export: the host name, git's `user.name` and `user.email` (`git config`, run without a
    shell; none set, nothing to replace), and the login in `user@host`, `-home-<user>-`, `%2Fhome%2F<user>` and as owner and group of an
-   `ls -l` line. In the run record's `pushAddress.url` the account part is replaced. **A bare login or name inside tool output can stay**:
+   `ls -l` line. In the run record the account part is replaced in `pushAddress.url`, in `pushes[].facts.path` and in
+   `pushes[].pullRequest.url`. **A bare login or name inside tool output can stay**:
    a login can be an ordinary word, so it is not replaced everywhere;
 5. `secrets::scrub`, on every JSON string and every object key too. A relative path with a file extension is judged part by part, so
    `crates/kagentd/src/runs/export/collect.rs` stays and a path with a key-like part does not.
@@ -3396,7 +3401,10 @@ digits under `commit`, `sha`, `baseSha`, `hash` or `...Hash` is cut to its first
 nothing in it: the short id, which still says which.
 A prompt the pins withheld stays withheld: its profile's prompt is in no file, and the worker's `sent.json` has no `system`.
 
-**What is not promised.** The scrub knows patterns. A secret it does not recognise stays (the same limit as recordings), and it also removes
+**What is not promised.** The scrub knows written forms and **cannot be complete**: read an export before you share it. **Not recognised**,
+among others: a password in prose (`password is ...`), `mysql -p<word>`, HTML or XML attributes (`value="..."`), netrc lines, CDATA,
+triple-quoted or byte strings, and a `user:12/ab@host` password of an address (it reads as a port). A secret it does not recognise stays
+(the same limit as recordings), and it also removes
 harmless long words; the written forms also remove code that reads like an assignment (`token: String`). A PEM block with no first line
 is removed from the start of the text to its `-----END` line. A file over 4 MiB is cut at that size before the scrub, and a stored request
 over 1 MiB was cut when it was written (33.3), so a secret that stands across a cut may keep a part. One export reads at most 64 MiB of the
@@ -3435,7 +3443,7 @@ archive can leave its folder. A file of the run folder that is not a regular fil
 ### 33.6 The page
 
 On a run's Overview, a card **Export**: **Export this run**, and after it "Written to <path> (n files, m KB). What looks like a secret was
-removed. Your memory, the conversation's digest, and the system text around each worker's own instructions are left out. A bare login or name inside tool output can stay. KAgent's file
+removed. Your memory, the conversation's digest, and the system text around each worker's own instructions are left out. A bare login or name inside tool output can stay. Read an export before you share it. KAgent's file
 tools treat the folder as its own data; a command in the shell can still read it." A failure is shown with the daemon's words.
 
 ### 33.7 Not built, and not verified
