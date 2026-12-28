@@ -45,6 +45,11 @@ function startedAgent(text: string): Pick<ChildView, "id" | "title" | "profile">
   }
 }
 
+/** The report of a profile with an answer shape starts with KAgent's line about it (agents.md section 12): only then is the fact asked for. */
+export function hasShape(output: string): boolean {
+  return /^(Fields: |The answer did not follow the profile's output contract: )/.test(output);
+}
+
 /** The subagents the transcript tells of, in the order they were started: each result of an `agent_run` or `coder_run` call, with the state its last report gives; one without a report is `running` while the daemon says so, else `cancelled` (stopped, or cut off). */
 export function agentsIn(messages: Message[], running: Set<string>): ChildView[] {
   const out: ChildView[] = [];

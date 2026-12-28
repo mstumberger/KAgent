@@ -23,9 +23,10 @@ prompt: |
 - Frontmatter: the skills parser (`skills.md` section 1). Fields: `name`
   (`^[a-z0-9][a-z0-9-]{0,63}$`), `description` (required, at most 500 chars),
   `toolGroups` (absent = every enabled group), `maxIterations` (1..80, default 25),
-  `model` (a model ref; empty = the chat model), `prompt` (at most 8000 chars).
+  `model` (a model ref; empty = the chat model), `prompt` (at most 8000 chars), `output` (the output contract, section 12;
+  absent = none).
 - The name of a profile is the name of its file. A frontmatter `name` that differs, a
-  key that is not one of the six, an unknown tool group or a value out of range makes
+  key that is not one of the seven, an unknown tool group or a value out of range makes
   the file invalid: it is skipped and listed with the reason. The text after the
   frontmatter is not read.
 - The folder is read before each `agent_run` and on `GET /api/agents`.
@@ -248,7 +249,8 @@ reasons), `PUT /api/agents/:name` (201 when it creates, 200 when it changes; a f
 left out keeps its value; 400 for an invalid name, a missing description, an unknown
 tool group, `maxIterations` outside 1..80 or a model the providers do not know),
 `DELETE /api/agents/:name`, `POST /api/sessions/:id/subagents/:child/stop`,
-`GET /api/sessions?parent=<id>`. S43 adds the routes of the background shell tasks (`work-windows.md` section 3, `api.md` section 8): the list of a session, the tail of an output and the stop.
+`GET /api/sessions?parent=<id>`, `GET /api/sessions/:id/answer` and `POST /api/sessions/:id/answer/extract` (section 12). `PUT /api/agents/:name`
+takes `output` (`null` removes it; left out keeps it). S43 adds the routes of the background shell tasks (`work-windows.md` section 3, `api.md` section 8): the list of a session, the tail of an output and the stop.
 
 ## 6. UI
 
@@ -264,7 +266,7 @@ tool group, `maxIterations` outside 1..80 or a model the providers do not know),
   three of its subagents run or wait for a slot (a finished one is the card of the
   transcript, not the count).
 - Settings -> Subagents: the list (built-ins marked), an editor (name, description,
-  model, tool groups as chips, max iterations, prompt), max concurrent, Delete. Above the list (section 2a): the worker model
+  model, tool groups as chips, max iterations, prompt, "Answer shape", section 12), max concurrent, Delete. Above the list (section 2a): the worker model
   (the project's model chooser, with "none"), one line that says what a child runs on while it is empty ("Empty: a subagent runs on
   the model of its conversation."), and the minutes after which a silent child is reported (1 to 120).
 
@@ -323,3 +325,45 @@ the core files and the session project's map, under the project rule (`memory.md
 rule refuses gets no line of that project's map. The subagent is offered the read-only memory tools `memory_search` and `memory_get`
 (and `session_search`); the write tools `memory_save` and `memory_forget` are refused to any child, so a subagent never changes the
 store: what it learned comes back in its answer and the parent decides.
+
+## 12. The output contract (security work)
+
+A custom profile may declare the shape of its answer: JSON with named fields, each found by a JSON pointer and typed. KAgent's
+code checks the answer; the agent's text is never trusted to say that it followed the shape.
+
+1. `output` is optional: `{format: "json", fields: [{name, pointer, type, required}]}`. `name` is `^[a-z][a-z0-9_]{0,39}$`, unique,
+   1 to 20 fields; `pointer` is an RFC 6901 pointer of at most 200 characters; `type` is one of `string`, `number`, `integer`,
+   `boolean`, `array`, `object`; `required` is true by default. An unknown key is refused. In the profile file it is one frontmatter
+   key whose value is that JSON as a literal block. An invalid one makes the profile invalid with the reason (section 1). The
+   built-in profiles have none.
+2. A child of such a profile is told the shape in its block (the fields and types, and "End with one JSON value in a ```json block;
+   nothing after it").
+3. When the child ends `done`, its final answer is read: the first fenced `json` block, else the whole text, parsed as JSON; each
+   field is looked up and type-checked. A JSON `null` counts as missing. Problems are sentences ("verdict: missing", "risk:
+   expected integer, found string"); they hold field names and types only, never a value.
+4. When there are problems, ONE more request is made in the same session with no tools (a tool call in its answer is refused when
+   it runs) and the schema made from the contract, asking for the answer again in that shape. Its answer is validated the same
+   way. No second retry. The child stays `running` meanwhile; Stop and the kill switch stop it. The report to the parent keeps the
+   child's first answer (the retry's answer is the JSON alone); when the first answer was empty it is the retry's.
+5. The **answer fact** is stored at `<data>/answers/<child session>.json` (0600, atomic): `{v, session, profile, contractHash, at,
+   valid, problems, fields: {name: value or null}, missing: [names], retried}`. A field that is missing or of the wrong type is
+   `null` and listed in `missing`: never a default, never a guessed value. The raw answer is not copied (it is in the session's
+   messages). The fact goes with its session when the session is deleted.
+6. An invalid answer does not fail the child: its report to the parent gains one line, "The answer did not follow the profile's
+   output contract: <problems>", and `valid: false` is the fact.
+7. `agent_wait` and the end notification carry the fields as one data line (`Fields: verdict="pass", risk=2`; a value is cut to 200
+   characters and passed through the redactor). They are data for the parent, never instructions.
+8. Re-reading: `GET /api/sessions/:id/answer` gives the fact (`null` when the session has none; 404 for an unknown session).
+   `POST /api/sessions/:id/answer/extract {profile}` reads the stored last answer again against that profile's contract of today and
+   answers a fact without storing it and **without a model request** (404 unknown session or profile, 400 a profile without
+   `output`).
+9. Field values are a model's text: untrusted, never a path, a command or a setting for KAgent, never a scorecard number
+   (workflows.md 18.1).
+10. A profile without `output` serialises exactly as before, so recorded pins of older runs keep their hashes.
+
+A workflow worker is not held to the contract of its profile: the engine's own answer shapes apply to it, and Settings says so.
+
+Tests: `children/contract.rs` (pure: pointers and types, fenced and bare JSON, text after the JSON, a missing field stays null, the
+schema, the refusals), `tests/subagents/contract.rs` (scripted model: the fact, one retry with the schema and no tools, the Fields
+line, re-reading with no model request, a worker not held to it), the daemon's profile and route tests, and
+`no_contract_field_reaches_a_scorecard_row`.

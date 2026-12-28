@@ -7,8 +7,9 @@ import Markdown from "./Markdown";
 import { stopSubagent } from "../store";
 import { openTab, subagentTab } from "./work/state";
 import type { ChildView } from "../settings/subagents/api";
-import { PREVIEW_CHARS, elapsedOf, reportsOf, type AgentCard } from "./agents";
+import { PREVIEW_CHARS, elapsedOf, hasShape, reportsOf, type AgentCard } from "./agents";
 import "./agents.css";
+import AnswerFields from "./AnswerFields";
 
 const LABEL = { queued: "queued", running: "running", done: "done", failed: "failed", cancelled: "cancelled" } as const;
 
@@ -72,6 +73,7 @@ export default function AgentsCard({ child, parentId }: { child: AgentCard; pare
       </div>
       {live && child.tool && <CoderLive child={child} />}
       {child.output.trim() !== "" && <pre className="agent-output">{[...child.output.trim()].slice(0, PREVIEW_CHARS).join("")}</pre>}
+      {!live && hasShape(child.output) && <AnswerFields childId={child.id} />}
     </section>
   );
 }

@@ -340,6 +340,7 @@ CREATE TABLE dns_queries(device TEXT, name TEXT, qtype INTEGER, ts INTEGER);    
 | widgets | `<data>/widgets/<sessionId>/<n>.html` |
 | background output | `<data>/task-out/<taskId>.log` |
 | saved big results | `<data>/task-out/<session id>/<call id>.txt` (0600, folder 0700): a tool result over 8,000 bytes after redaction (`context.md` section 4.7); removed with the session |
+| answer facts | `<data>/answers/<child session id>.json` (0600, folder 0700): what a subagent's answer held of its profile's output contract (`agents.md` section 12); removed with the session |
 | Telegram pairing | `<config>/telegram.json` (0600): `{botUsername, chatId, userId, firstName, pairedAt}` (the owner's private chat and user id), `<config>/telegram-strangers.json` (0600, `{count, last}`); token in Secret Service (`app=kagent, kind=telegram, id=bot`), file fallback `<config>/telegram.secret` (0600) when `KAGENT_HOME` is set |
 | Brave Search key | Secret Service (`app=kagent, kind=search, id=brave`), same file fallback `<config>/search.secret` |
 | Google Calendar connection (S45) | Secret Service (`app=kagent, kind=calendar, id=oauth`), file fallback `<config>/calendar.json` (0600) when `KAGENT_HOME` is set or no keyring answers: one JSON text `{"clientSecret", "refreshToken", "account"}`. The access token is never stored. `calendar.md` section 1 |

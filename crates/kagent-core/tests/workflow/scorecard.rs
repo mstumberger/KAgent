@@ -146,3 +146,30 @@ async fn the_backfill_of_old_runs_happens_once_and_the_owners_reset_is_not_undon
     assert_eq!(w.engine.backfill_scorecard(), 0);
     assert!(Scorecard::new(&path).snapshot().0.is_empty());
 }
+
+/// A custom implementer that declares an answer shape.
+fn with_contract(name: &str) -> Option<kagent_core::agent::children::Profile> {
+    let output = serde_json::from_value(serde_json::json!({"format": "json", "fields": [{"name": "verdict_field", "pointer": "/verdict_field", "type": "integer"}]})).unwrap();
+    lookup_profile(name).map(|p| if name == "custom-a" { kagent_core::agent::children::Profile { output: Some(output), ..p } } else { p })
+}
+
+#[tokio::test]
+async fn no_contract_field_reaches_a_scorecard_row() {
+    let mut w = wf().await;
+    let engine = kagent_core::workflow::Engine::new(w.agent.clone(), w.dir.path().join("runs"), Arc::new(with_contract), definitions(w.defs.clone()));
+    engine.set_differ(Arc::new(|_, files| format!("diff of {}", files.join(","))));
+    engine.set_pin_key(PIN_KEY.to_vec());
+    w.engine = engine;
+    let (sc, path) = attach(&w);
+    let def = text("shaped", "", false, "", 1).replace("profile: implementer", "profile: custom-a");
+    assert!(def.contains("custom-a"), "{def}");
+    w.defs.lock().unwrap().insert("shaped".into(), def);
+    w.model.script("Implement T1: build the thing", vec![say("{\"verdict_field\": 987654}")]);
+    w.model.script("Review T1: build the thing", vec![pass()]);
+    let id = w.start("shaped", "build the thing").await.id;
+    w.until_state(&id, RunState::Done).await;
+    let rows = sc.snapshot().0;
+    assert!(rows.iter().any(|r| r.worker == "subagent:custom-a" && r.requests == Some(1)), "no retry for a worker: {rows:?}");
+    let stored = std::fs::read_to_string(&path).unwrap();
+    assert!(!stored.contains("verdict_field") && !stored.contains("987654"), "{stored}");
+}

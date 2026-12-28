@@ -3,6 +3,7 @@
 //! agent `runner.rs`, the files `profiles.rs`; the orchestration itself is
 //! `kagent_core::agent::children`.
 
+pub mod answer_http;
 pub mod http;
 mod profiles;
 pub mod steer_http;
@@ -16,7 +17,7 @@ use std::sync::{Arc, RwLock};
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use kagent_core::agent::children::Profile;
+use kagent_core::agent::children::{OutputContract, Profile};
 use kagent_core::session::{SessionMeta, SessionStore};
 
 pub use profiles::{check, parse, render, valid_name};
@@ -36,6 +37,8 @@ pub struct AgentProfileView {
     pub tool_groups: Vec<String>,
     pub max_iterations: usize,
     pub prompt: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output: Option<OutputContract>,
 }
 
 /// A file of the folder that is not a valid profile (agents.md section 1): the UI lists
@@ -58,6 +61,7 @@ pub fn view(profile: &Profile) -> AgentProfileView {
         tool_groups: profile.tool_groups.clone(),
         max_iterations: profile.max_iterations,
         prompt: profile.prompt.clone(),
+        output: profile.output.clone(),
     }
 }
 

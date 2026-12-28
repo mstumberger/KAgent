@@ -17,6 +17,7 @@ mod rules;
 mod steer;
 mod tools;
 mod boxes;
+mod contract;
 mod worker;
 mod words;
 

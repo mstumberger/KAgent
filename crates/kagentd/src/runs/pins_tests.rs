@@ -11,7 +11,7 @@ use super::tests::{engine, sample};
 
 fn pinned_sample(project: &str, prompt: &str) -> kagent_core::workflow::Run {
     let mut run = sample(project, RunState::Done, vec![]);
-    let profile = Profile { name: "implementer".into(), description: "d".into(), model: "p::m".into(), tool_groups: vec![], max_iterations: 5, prompt: prompt.into(), read_only: false };
+    let profile = Profile { name: "implementer".into(), description: "d".into(), model: "p::m".into(), tool_groups: vec![], max_iterations: 5, prompt: prompt.into(), read_only: false, output: None };
     run.pins = Some(Pins {
         version: PINS_VERSION,
         engine: "9.9.9".into(),

@@ -9,7 +9,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use kagent_core::agent::children::{Profile, DEFAULT_MAX_ITERATIONS};
+use kagent_core::agent::children::{OutputContract, Profile, DEFAULT_MAX_ITERATIONS};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -55,6 +55,14 @@ struct ProfileBody {
     tool_groups: Option<Vec<String>>,
     max_iterations: Option<usize>,
     prompt: Option<String>,
+    /// Left out: keeps; `null`: removes it.
+    #[serde(deserialize_with = "present")]
+    output: Option<Value>,
+}
+
+/// A key that is there, its `null` included.
+fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(d).map(Some)
 }
 
 impl ProfileHub {
@@ -81,7 +89,7 @@ impl ProfileHub {
 /// out keeps its value). `model_known` says whether a model ref is one the providers
 /// know. The answer and whether it was created.
 pub async fn put(hub: &ProfileHub, name: &str, body: &Value, model_known: impl Fn(&str) -> bool) -> Result<(AgentProfileView, bool), Refusal> {
-    let req: ProfileBody = serde_json::from_value(body.clone()).map_err(|e| invalid(format!("expected an object with description, model, toolGroups, maxIterations and prompt: {e}")))?;
+    let req: ProfileBody = serde_json::from_value(body.clone()).map_err(|e| invalid(format!("expected an object with description, model, toolGroups, maxIterations, prompt and output: {e}")))?;
     if Profile::builtin(name).is_some() {
         return Err(built_in(name));
     }
@@ -95,6 +103,11 @@ pub async fn put(hub: &ProfileHub, name: &str, body: &Value, model_known: impl F
         max_iterations: req.max_iterations.unwrap_or_else(|| current.as_ref().map_or(DEFAULT_MAX_ITERATIONS, |p| p.max_iterations)),
         prompt: req.prompt.clone().unwrap_or_else(|| was(|p| p.prompt.clone())),
         read_only: false,
+        output: match &req.output {
+            None => current.as_ref().and_then(|p| p.output.clone()),
+            Some(Value::Null) => None,
+            Some(v) => Some(serde_json::from_value::<OutputContract>(v.clone()).map_err(|e| invalid(format!("output: {e}")))?),
+        },
     };
     for text in [&mut profile.description, &mut profile.model, &mut profile.prompt] {
         *text = text.trim().to_string();
@@ -223,6 +236,23 @@ mod tests {
         // An unknown profile.
         assert_eq!(remove(&hub, "nope").await.unwrap_err(), unknown("nope"));
         assert_eq!(remove(&hub, "../settings").await.unwrap_err(), unknown("../settings"), "the name is checked before it becomes a path");
+    }
+
+    #[tokio::test]
+    async fn the_contract_is_kept_removed_and_checked() {
+        let (_dir, hub) = hub();
+        let known = |_: &str| true;
+        let output = json!({ "format": "json", "fields": [{ "name": "verdict", "pointer": "/verdict", "type": "string", "required": true }] });
+        let (made, _) = put(&hub, "judge", &json!({ "description": "d", "output": output }), known).await.unwrap();
+        assert_eq!(serde_json::to_value(&made).unwrap()["output"], output);
+        let (kept, _) = put(&hub, "judge", &json!({ "description": "e" }), known).await.unwrap();
+        assert!(kept.output.is_some(), "left out keeps it");
+        let bad = put(&hub, "judge", &json!({ "output": { "format": "json", "fields": [] } }), known).await.unwrap_err();
+        assert_eq!((bad.0, bad.2.as_str()), (StatusCode::BAD_REQUEST, "output: 1 to 20 fields, not 0"));
+        assert!(hub.find("judge").unwrap().output.is_some(), "nothing was written");
+        let (cleared, _) = put(&hub, "judge", &json!({ "output": null }), known).await.unwrap();
+        assert!(cleared.output.is_none());
+        assert!(serde_json::to_value(&cleared).unwrap().get("output").is_none());
     }
 
     #[tokio::test]

@@ -113,3 +113,7 @@
 .coder-files { opacity: 0.8; overflow-wrap: anywhere; }
 .coder-tail { list-style: none; margin: 2px 0 0; padding: 0 0 0 8px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 1px; opacity: 0.85; }
 .coder-tail li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.agent-answer { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0 10px 8px 32px; font-size: 12.5px; }
+.agent-answer dt { color: var(--dim); }
+.agent-answer dd { margin: 0; font-family: var(--font-mono); overflow-wrap: anywhere; }
+.agent-answer-bad { color: var(--bad); font-size: 12.5px; margin: 0 10px 6px 32px; }

@@ -4,6 +4,7 @@
 //! background task's completion (`notify`). Tested with the scripted model in
 //! `tests/subagents.rs`.
 
+mod answer;
 mod start;
 
 use std::sync::Arc;
@@ -109,7 +110,8 @@ impl Agent {
             let cap = if r.read_only { WORKER_READ_ONLY_MAX_OUTPUT } else { WORKER_MAX_OUTPUT };
             config.options.max_output_tokens = Some(config.options.max_output_tokens.map_or(cap, |n| n.min(cap)));
         }
-        config.max_iterations = job.max_iterations.max(1);
+        // The retry for the answer's shape is one request (agents.md section 12.4).
+        config.max_iterations = if self.children.is_retrying(session_id) { 1 } else { job.max_iterations.max(1) };
         config.session_prompt.push_str(&job.block);
     }
 
@@ -182,26 +184,27 @@ impl Agent {
     /// child tells nobody: it was stopped on purpose), then tell the UI, so that whoever
     /// hears a child ended knows its parent was told.
     async fn child_ended(self: &Arc<Self>, id: &str, result: TurnResult) {
-        // The owner interrupted it (steering.md section 4): the cancelled turn was followed by one that holds the
-        // owner's message, started where the session settled. The child goes on; what ends is the last of them.
-        let mut result = result;
-        if self.children.take_interrupt(id) {
-            let read = self.children.queued_interrupts(id);
-            self.steer_delivered(id, &read);
-            result = self.wait_idle(id).await;
-        }
+        let result = self.settle(id, result).await;
         let answer = self.answer(id).await;
-        let (status, output) = match result.status {
+        let (mut status, mut output) = match result.status {
             TurnStatus::Completed => (ChildStatus::Done, answer),
             TurnStatus::Failed => (ChildStatus::Failed, if answer.is_empty() { result.text.trim().to_string() } else { answer }),
             TurnStatus::Cancelled => (ChildStatus::Cancelled, String::new()),
         };
+        // A profile with an answer shape: checked here, asked for once more when it does not follow (agents.md section 12).
+        let mut detail = String::new();
+        if let Some(contract) = self.children.job(id).filter(|_| status == ChildStatus::Done).and_then(|job| job.contract) {
+            match self.hold_to_contract(id, &contract, std::mem::take(&mut output)).await {
+                Some(checked) => (output, detail) = (checked.output, checked.detail),
+                None => status = ChildStatus::Cancelled,
+            }
+        }
         // A report of a child a phone wrote to carries its words. Before the end is known: whoever waits for it reads the report as a result.
         let words = self.children.behind(id).or_else(|| crate::audit::remote::of_words(&self.children.words(id)));
         if let Some((parent, _, _, _)) = self.children.get(id).filter(|_| status != ChildStatus::Cancelled) {
             self.wrote_into(&parent, words.clone());
         }
-        let Some((parent, view, end)) = self.children.finish(id, status, result.error, output) else { return };
+        let Some((parent, view, end)) = self.children.finish_with(id, status, result.error, output, detail) else { return };
         self.pump_children().await;
         if status != ChildStatus::Cancelled {
             // What is left of today's budget, when the child's model has a price (agents.md section 2a).
@@ -301,6 +304,7 @@ impl Agent {
                 Ok(ChildStatus::Cancelled)
             }
             Some((view, _, _)) if view.status == ChildStatus::Running => {
+                self.children.ask_stop(id);
                 self.cancel(id).await;
                 Ok(ChildStatus::Cancelled)
             }
@@ -325,6 +329,7 @@ impl Agent {
 
     /// The kill switch: no child waiting for a slot starts after it.
     pub(crate) fn cancel_queued_children(&self) -> usize {
+        self.children.ask_stop_all();
         self.cancel_waiting(|_| true)
     }
 
@@ -341,6 +346,7 @@ impl Agent {
             self.store.delete(sid).await?;
             self.recording_removed(sid);
             self.remove_results(sid);
+            self.remove_answer(sid).await;
         }
         Ok(())
     }

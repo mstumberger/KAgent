@@ -79,11 +79,18 @@ impl Agent {
         // memory; empty when memory is off or there is no daemon source.
         let context_tokens = self.children.model_window().and_then(|read| read(model)).map_or(0, |info| info.context_tokens);
         let memory = self.child_memory().map(|m| m.subagent_block(meta.project.as_deref(), model, context_tokens)).unwrap_or_default();
+        // A workflow worker is not held to its profile's answer shape: the engine has its own (agents.md section 12).
+        let contract = req.profile.output.clone().filter(|_| !req.worker);
+        // The owner's paragraph for a job that changes things (agent-loop.md F.4a): a subagent's, not a workflow worker's.
+        let mut block = subagent_block(description, &req.profile, !req.worker && req.profile.builds());
+        if let Some(c) = &contract {
+            block.push_str(&super::super::contract::shape_lines(c));
+        }
         let job = Job {
             model_ref: model.to_string(),
             max_iterations: req.profile.max_iterations,
-            // The owner's paragraph for a job that changes things (agent-loop.md F.4a): a subagent's, not a workflow worker's.
-            block: subagent_block(description, &req.profile, !req.worker && req.profile.builds()),
+            block,
+            contract,
             text: Some(job_text(&digest, prompt, &memory)),
             fixed_return: super::brief::wants_report(prompt),
             decisions: super::brief::wants_decisions(prompt),

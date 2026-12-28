@@ -236,6 +236,8 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
 
     // Big tool results are saved here, one folder per session (context.md section 4.7).
     agent.set_results_dir(paths.data.join("task-out"));
+    // What code read from a subagent's answer (agents.md section 12).
+    agent.set_answers_dir(paths.data.join("answers"));
     // "Record for tests" (agent-loop.md G.2): where the recordings of the conversations that switched it on are written.
     agent.set_recorder(Arc::new(kagent_core::recording::Recorder::new(paths.data.join("recordings"))));
     // Which tools a chat model is shown (agent-loop.md section D).

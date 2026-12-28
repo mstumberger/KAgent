@@ -8,6 +8,7 @@ import ChooserField from "../../components/chooser/ChooserField";
 import type { PickerModel } from "../../picker";
 import { MAX_ITERATIONS, MAX_PROMPT, bodyOf, draftErrors, emptyDraft, type Draft } from "./draft";
 import { groupAbout, groupLabel } from "../groups";
+import ShapeEditor from "./ShapeEditor";
 
 interface Props {
   initial: Draft;
@@ -103,6 +104,7 @@ export default function ProfileEditor({ initial, editing = false, taken, models,
           </span>
         )}
       </label>
+      <ShapeEditor shape={draft.shape} error={errors.shape} onChange={(shape) => setDraft((d) => ({ ...d, shape }))} />
       <div className="row">
         <button className="primary" type="submit" disabled={busy}>
           Save

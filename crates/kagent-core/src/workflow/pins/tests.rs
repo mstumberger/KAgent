@@ -84,9 +84,9 @@ fn the_workers_and_models_of_a_definition_are_listed_once_each() {
 
 #[test]
 fn a_subagent_worker_takes_only_the_prompt_and_the_model_from_the_pin() {
-    let was = Profile { name: "w".into(), description: "was".into(), model: "p::old".into(), tool_groups: vec!["files".into(), "shell".into()], max_iterations: 60, prompt: "OLD PROMPT".into(), read_only: false };
+    let was = Profile { name: "w".into(), description: "was".into(), model: "p::old".into(), tool_groups: vec!["files".into(), "shell".into()], max_iterations: 60, prompt: "OLD PROMPT".into(), read_only: false, output: None };
     let pins = pins_of(&definition(), vec![PinnedProfile::of_subagent("w", Some(&was))]);
-    let today = Profile { name: "w".into(), description: "today".into(), model: "p::new".into(), tool_groups: vec!["files".into()], max_iterations: 5, prompt: "NEW PROMPT".into(), read_only: true };
+    let today = Profile { name: "w".into(), description: "today".into(), model: "p::new".into(), tool_groups: vec!["files".into()], max_iterations: 5, prompt: "NEW PROMPT".into(), read_only: true, output: None };
     let got = pins.subagent_today(today.clone());
     assert_eq!((got.prompt.as_str(), got.model.as_str()), ("OLD PROMPT", "p::old"), "the record's");
     assert_eq!((got.tool_groups, got.max_iterations, got.read_only, got.description.as_str(), got.name.as_str()), (vec!["files".to_string()], 5, true, "today", "w"), "today's");

@@ -4,7 +4,7 @@
 //! are read here. A file that is not a valid profile is not used: the caller lists it with
 //! its reason (agents.md: skipped with a warning, shown in the UI).
 
-use kagent_core::agent::children::{Profile, DEFAULT_MAX_ITERATIONS};
+use kagent_core::agent::children::{contract, OutputContract, Profile, DEFAULT_MAX_ITERATIONS};
 use kagent_core::skills::frontmatter;
 
 use crate::sections::closest;
@@ -16,7 +16,7 @@ pub const MAX_PROMPT_CHARS: usize = 8_000;
 /// `maxIterations`: 1..=80.
 pub const MAX_ITERATIONS: usize = 80;
 /// The keys of the frontmatter.
-const KEYS: [&str; 6] = ["name", "description", "model", "toolGroups", "maxIterations", "prompt"];
+const KEYS: [&str; 7] = ["name", "description", "model", "toolGroups", "maxIterations", "prompt", "output"];
 
 /// `^[a-z0-9][a-z0-9-]{0,63}$`, the rule of a skill's name.
 pub fn valid_name(name: &str) -> bool {
@@ -47,12 +47,15 @@ pub fn check(profile: &Profile, known_groups: &[&str]) -> Result<(), String> {
     if profile.prompt.chars().count() > MAX_PROMPT_CHARS {
         return Err(format!("the prompt has {} characters; at most {MAX_PROMPT_CHARS}", profile.prompt.chars().count()));
     }
+    if let Some(output) = &profile.output {
+        contract::check(output)?;
+    }
     Ok(())
 }
 
 /// The profile in the file `file` (`<name>.md`), or why there is none. The name is the
 /// file's: a frontmatter `name` that differs from it is an error, not a second name for
-/// the file. A key that is not one of the six is an error too (a misspelt `toolGroups`
+/// the file. A key that is not one of the seven is an error too (a misspelt `toolGroups`
 /// would otherwise widen the profile to every group without a word).
 pub fn parse(file: &str, raw: &str, known_groups: &[&str]) -> Result<Profile, String> {
     let stem = file.strip_suffix(".md").unwrap_or(file);
@@ -69,6 +72,7 @@ pub fn parse(file: &str, raw: &str, known_groups: &[&str]) -> Result<Profile, St
         max_iterations: DEFAULT_MAX_ITERATIONS,
         prompt: String::new(),
         read_only: false,
+        output: None,
     };
     for (key, value) in fields(&block) {
         match key.as_str() {
@@ -77,6 +81,7 @@ pub fn parse(file: &str, raw: &str, known_groups: &[&str]) -> Result<Profile, St
             "toolGroups" => profile.tool_groups = groups(&value),
             "maxIterations" => profile.max_iterations = iterations(&value)?,
             "prompt" => profile.prompt = value.trim().to_string(),
+            "output" => profile.output = shape(&value)?,
             other => {
                 let keys: Vec<String> = KEYS.iter().map(|k| k.to_string()).collect();
                 return Err(match closest(other, &keys) {
@@ -99,6 +104,9 @@ pub fn render(profile: &Profile) -> String {
     out.push_str(&if profile.tool_groups.is_empty() { "toolGroups:\n".to_string() } else { format!("toolGroups: [{}]\n", profile.tool_groups.join(", ")) });
     out.push_str(&format!("maxIterations: {}\n", profile.max_iterations));
     out.push_str(&literal("prompt", &profile.prompt));
+    if let Some(output) = &profile.output {
+        out.push_str(&literal("output", &serde_json::to_string_pretty(output).unwrap_or_default()));
+    }
     out.push_str("---\n");
     out
 }
@@ -202,6 +210,14 @@ fn iterations(text: &str) -> Result<usize, String> {
     text.parse::<usize>().map_err(|_| format!("maxIterations must be a whole number, not '{text}'"))
 }
 
+/// `output`: the contract as JSON (agents.md section 12); blank is none.
+fn shape(text: &str) -> Result<Option<OutputContract>, String> {
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    serde_json::from_str(text).map(Some).map_err(|e| format!("output: not a contract in JSON ({e})"))
+}
+
 /// One value on its own line, or as a literal block when it has more than one line or
 /// does not start like plain text.
 fn scalar(key: &str, text: &str) -> String {
@@ -243,7 +259,33 @@ mod tests {
             max_iterations: 25,
             prompt: "Extra system prompt text for the subagent.\n\n- step one\n- step two".into(),
             read_only: false,
+            output: None,
         }
+    }
+
+    #[test]
+    fn the_file_round_trips_the_contract() {
+        let output: OutputContract = serde_json::from_str(r#"{"format":"json","fields":[{"name":"verdict","pointer":"/verdict","type":"string"},{"name":"risk","pointer":"/r","type":"integer","required":false}]}"#).unwrap();
+        let p = Profile { output: Some(output), ..profile() };
+        let text = render(&p);
+        assert!(text.contains("\noutput: |\n  {\n"), "{text}");
+        assert_eq!(parse(FILE, &text, &KNOWN).unwrap(), p);
+    }
+
+    #[test]
+    fn a_profile_without_output_renders_and_hashes_as_before() {
+        let p = profile();
+        assert!(!render(&p).contains("output"), "{}", render(&p));
+        // The pins hash the profile's JSON (workflow/pins.rs): no new key in it.
+        assert!(!serde_json::to_string(&p).unwrap().contains("output"));
+    }
+
+    #[test]
+    fn an_invalid_contract_lists_the_file_with_its_reason() {
+        let why = |output: &str| parse("x.md", &format!("---\ndescription: d\noutput: |\n  {output}\n---\n"), &KNOWN).unwrap_err();
+        assert_eq!(why(r#"{"format":"json","fields":[]}"#), "output: 1 to 20 fields, not 0");
+        assert!(why("not json").starts_with("output: not a contract in JSON"), "{}", why("not json"));
+        assert!(why(r#"{"format":"json","fields":[{"name":"a","pointer":"a","type":"string"}]}"#).contains("JSON pointer"));
     }
 
     #[test]
@@ -297,7 +339,7 @@ mod tests {
         // A misspelt key is an error, with the key it is closest to.
         assert_eq!(why("x.md", "---\ndescription: d\ntoolGroup: [files]\n---\n"), "unknown key 'toolGroup' (did you mean \"toolGroups\"?)");
         assert_eq!(why("x.md", "---\ndescription: d\npromptt: x\n---\n"), "unknown key 'promptt' (did you mean \"prompt\"?)");
-        assert_eq!(why("x.md", "---\ndescription: d\nlicence: MIT\n---\n"), "unknown key 'licence': the keys are name, description, model, toolGroups, maxIterations, prompt");
+        assert_eq!(why("x.md", "---\ndescription: d\nlicence: MIT\n---\n"), "unknown key 'licence': the keys are name, description, model, toolGroups, maxIterations, prompt, output");
         // Comment lines are not keys.
         assert!(parse("x.md", "---\n# a comment\ndescription: d\n---\n", &KNOWN).is_ok());
         assert!(check(&Profile { prompt: "é".repeat(MAX_PROMPT_CHARS + 1), ..Profile::general() }, &KNOWN).is_err());

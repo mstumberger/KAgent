@@ -15,3 +15,5 @@
 .sb-prompt { font-family: var(--font-mono); font-size: 12.5px; }
 .sb-max input { max-width: 120px; }
 .sb-delete { margin-left: auto; }
+.sb-shape-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sb-shape-row input[type="text"] { flex: 1; min-width: 120px; font-family: var(--font-mono); font-size: 12.5px; }
