@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 
 use kagent_core::audit::{AuditKind, AuditLog};
 use kagent_core::protocol::AgentEvent;
+use kagent_core::remote::{check, Around, Listen, Mode, Refusal, RemoteSection, KEY};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, watch};
 
@@ -44,15 +45,14 @@ pub struct Remote {
     quiet: Mutex<HashMap<&'static str, (Instant, u64)>>,
 }
 
-/// The mode of `settings.remote` is one of those that let a phone in. Anything else, a word nobody knows too, is off. (Moves to the typed
-/// struct of `kagent_core::remote` when that branch is joined.)
-fn mode_is_on(s: &Settings) -> bool {
-    matches!(s.extra.get("remote").and_then(|r| r.get("mode")).and_then(Value::as_str), Some("lan" | "vpn" | "public"))
+/// `settings.remote`, read by the parser of the Gateway: typed, every range checked. No key: the defaults, so off.
+fn section(s: &Settings) -> Result<RemoteSection, Refusal> {
+    s.extra.get(KEY).map_or_else(|| Ok(RemoteSection::default()), |v| RemoteSection::from_value(v.clone()))
 }
 
-/// The ports `settings.remote` names. (Moves to the typed struct too.)
-fn ports(s: &Settings) -> Vec<u16> {
-    ["port", "pairingPort"].iter().filter_map(|k| s.extra.get("remote")?.get(k)?.as_u64()).filter_map(|p| u16::try_from(p).ok()).collect()
+/// The mode the settings name; settings that cannot be read are off.
+pub fn mode(s: &Settings) -> Mode {
+    section(s).map(|r| r.mode).unwrap_or_default()
 }
 
 impl Remote {
@@ -71,13 +71,26 @@ impl Remote {
         Arc::new(remote)
     }
 
-    /// `settings.remote` was read or changed: the shell's guard knows the ports (remote.md section 3.3).
+    /// `settings.remote` was read or changed: the guards know the ports and the owner's certificate files (remote.md section 3.3). A
+    /// section that cannot be read names none: the guards keep what they knew, and the log says why remote access is off.
     pub fn after_settings(&self) {
-        kagent_core::agent::hooks::protect::gateway::set_ports(ports(&self.settings.read().unwrap()));
+        if let Ok(section) = section(&self.settings.read().unwrap()) {
+            kagent_core::agent::hooks::protect::gateway::follow(section);
+        }
+        match self.listens() {
+            Ok(_) | Err(Refusal::Off) => {}
+            Err(why) => tracing::warn!("remote access is off: {why}"),
+        }
     }
 
+    /// Where the Gateway listens with the settings now in force, or why it does not start: its own check, so its own sentence (section 4.4).
+    pub fn listens(&self) -> Result<Listen, Refusal> {
+        check(&section(&self.settings.read().unwrap())?, Around::of_this_process())
+    }
+
+    /// A phone is let in only with settings the Gateway starts with. Anything else, unreadable settings too, is off.
     pub fn is_on(&self) -> bool {
-        mode_is_on(&self.settings.read().unwrap())
+        self.listens().is_ok()
     }
 
     /// Make the Gateway key; one that exists stops at once.

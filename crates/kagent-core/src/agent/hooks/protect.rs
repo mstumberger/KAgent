@@ -132,14 +132,18 @@ fn install_root() -> PathBuf {
 
 fn protected() -> Protected {
     let (config, data) = dirs();
-    Protected {
+    let mut all = Protected {
         files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), data.join("audit.jsonl"), data.join("tasks.json"), data.join("scorecard.jsonl"), data.join("net.sqlite"), data.join("net.sqlite-wal"), data.join("net.sqlite-shm"), config.join("mcp.json"), config.join("check-approvals.json"), config.join("skill-projects.json"), config.join("allow-list.json"), config.join("allow-list-rules-backup.json"), config.join("providers.json"), config.join("projects.json"), data.join("usage.sqlite"), data.join("usage.sqlite-wal"), data.join("usage.sqlite-shm"), config.join("gateway-key.json"), config.join("remote-devices.json"), config.join("remote-push.secret")].map(|p| lexical(&p)).to_vec(),
-        folders: [config.join("agents"), config.join("memory"), config.join("workflows"), config.join("coders"), data.join("runs"), data.join("sessions"), data.join("desk"), data.join("tickets"), config.join("gateway"), install_root()].map(|p| lexical(&p)).to_vec(),
+        folders: [config.join("agents"), config.join("memory"), config.join("workflows"), config.join("coders"), data.join("runs"), data.join("sessions"), data.join("desk"), data.join("tickets"), config.join(crate::remote::FOLDER), install_root()].map(|p| lexical(&p)).to_vec(),
         credentials: credentials(),
         data: lexical(&data),
         // Where the folder really is (the canonical form of a path is among its `forms`); written form while it does not exist.
         memory: memory_folder(),
-    }
+    };
+    // The owner's own certificate and key, when the Gateway is set to use them (remote.md section 5.2): they can be anywhere.
+    let (certificate, key) = gateway::own_files();
+    all.files.extend(certificate.into_iter().chain(key));
+    all
 }
 
 /// Every credential file, the ONE list of all tools (token-guard.md section 1), each also where the links of its folder lead.

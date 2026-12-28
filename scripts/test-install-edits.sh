@@ -56,9 +56,9 @@ owner_case; "$stubs/systemctl" --user stop kagentd.service; touch "$work/active"
 spy "$KAGENT_PORT"; attempt --restart; nospy
 check "a foreign process on the port: never sent the token, and cannot be asked (--force named)" '[ "$rc" = 1 ] && [[ "$out" == *"--force"* ]] && ! grep -q tok123 "$work/spy.log"'
 rm -f "$work/mainpid_override"
-owner_case; touch "$work/redirect"; spy 17998; attempt --restart; nospy
+owner_case; touch "$work/redirect"; spy $spy_port; attempt --restart; nospy
 check "a redirect from the daemon is not followed: the token is not sent on, and it cannot be asked" '[ "$rc" = 1 ] && [[ "$out" == *"--force"* ]] && ! grep -q tok123 "$work/spy.log"'
-owner_case; spy 17998; http_proxy=http://127.0.0.1:17998 HTTP_PROXY=http://127.0.0.1:17998 attempt --restart; nospy
+owner_case; spy $spy_port; http_proxy=http://127.0.0.1:$spy_port HTTP_PROXY=http://127.0.0.1:$spy_port attempt --restart; nospy
 check "an http_proxy never sees the token: KAgent is asked directly" 'switched && ! grep -q tok123 "$work/spy.log" && [ ! -s "$work/spy.log" ]'
 attempt --uninstall
 owner_case

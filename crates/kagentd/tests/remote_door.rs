@@ -77,7 +77,7 @@ async fn start(files: &[(&str, Value)]) -> Daemon {
 async fn start_with_remote() -> Daemon {
     let device = |id: &str, name: &str| json!({"id": id, "name": name, "tlsKey": "t", "stepUpKey": "s", "pairedAt": "2026-12-27T10:00:00Z"});
     let devices = json!({"schemaVersion": 1, "machine": "desk", "devices": [device(PHONE, "Pixel"), device(OTHER, "Tablet")], "revoked": [{"id": OLD, "name": "Old", "at": "2026-12-27T10:00:00Z", "cause": "window"}]});
-    start(&[("settings.json", json!({"remote": {"mode": "lan"}})), ("remote-devices.json", devices)]).await
+    start(&[("settings.json", json!({"remote": {"mode": "lan", "address": "192.168.1.5"}})), ("remote-devices.json", devices)]).await
 }
 
 impl Daemon {
@@ -297,4 +297,15 @@ async fn a_user_who_never_turns_it_on_gets_no_file_and_no_way_in() {
     }
     let real = d.issue().await;
     assert_eq!(d.phone(&real, Method::GET, "/api/state", Value::Null).await, (403, "remote_off".into()), "a key alone opens nothing");
+}
+
+#[tokio::test]
+async fn settings_that_cannot_be_read_let_nobody_in_and_the_daemon_still_answers_the_owner() {
+    let device = json!({"id": PHONE, "name": "Pixel", "tlsKey": "t", "stepUpKey": "s", "pairedAt": "2026-12-27T10:00:00Z"});
+    let devices = json!({"schemaVersion": 1, "machine": "desk", "devices": [device], "revoked": []});
+    let odd = json!({"remote": {"mode": "lan", "address": "192.168.1.5", "alowedDevices": []}});
+    let d = start(&[("settings.json", odd), ("remote-devices.json", devices)]).await;
+    let key = d.issue().await;
+    assert_eq!(d.phone(&key, Method::GET, "/api/state", Value::Null).await, (403, "remote_off".into()));
+    assert_eq!(d.window(Method::GET, "/api/state", Value::Null).await.0, 200);
 }

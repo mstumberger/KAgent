@@ -32,6 +32,9 @@ echo tok123 > "$home/.config/kagent/token"; chmod 600 "$home/.config/kagent/toke
 for t in bash sh cat cp mv rm rmdir mkdir ln readlink realpath dirname basename ls stat date seq sleep git curl flock chmod printf touch tee env python3 kill wc mktemp tail head sed grep awk find sort xargs sha256sum cut tr cmp diff uname tty true false; do
   p="$(command -v "$t" 2>/dev/null)" && ln -sf "$p" "$tools/$t"
 done
+# Two ports that are free now: another checkout may run this suite at the same time.
+test_ports="$(python3 -c 'import socket as s; a, b = s.socket(), s.socket(); a.bind(("127.0.0.1", 0)); b.bind(("127.0.0.1", 0)); print(a.getsockname()[1], b.getsockname()[1])')"
+printf '%s' "${test_ports#* }" > "$work/spy_port"
 cat > "$work/fakedaemon.py" <<'PY'
 import http.server, json, os, re, sys
 port, unit, tokfile, work = int(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4]
@@ -48,7 +51,7 @@ class H(http.server.BaseHTTPRequestHandler):
             body = {"buildCommit": commit, "running": ["s1"] if flag("busy") else [], "pendingApprovals": [], "version": "0.0.3"}
             if flag("garbage"): body = "<html>not json"
         elif p == "/api/runs" and flag("redirect"):
-            self.send_response(302); self.send_header("Location", "http://127.0.0.1:17998/api/runs"); self.end_headers(); return
+            self.send_response(302); self.send_header("Location", "http://127.0.0.1:%s/api/runs" % open(work + "/spy_port").read()); self.end_headers(); return
         elif p == "/api/runs" and not flag("oldapi"):
             body = {"runs": [{"id": "r1", "state": "working" if flag("busyrun") else "done"}]}
         elif p == "/api/self-queue" and not flag("oldapi"):
@@ -88,6 +91,17 @@ start_daemon() {
   echo \$! > "\$w/daemon.pid"
   for _ in \$(seq 1 50); do (exec 3<>/dev/tcp/127.0.0.1/\$KAGENT_PORT) 2>/dev/null && return 0; sleep 0.1; done
 }
+case " \$* " in *" kagent-gateway.service "*) # the Gateway's unit: only whether it runs and is enabled
+  case " \$* " in
+    *" is-active "*) [ -f "\$w/gw_active" ] ;;
+    *" is-enabled "*) [ -f "\$w/gw_enabled" ] ;;
+    *" restart "*|*" start "*) if [ -f "\$w/gw_fails" ]; then exit 1; fi; touch "\$w/gw_active" ;;
+    *" enable "*) touch "\$w/gw_enabled" ;;
+    *" disable "*) rm -f "\$w/gw_enabled" ;;
+    *" stop "*) rm -f "\$w/gw_active" ;;
+  esac
+  exit ;;
+esac
 case " \$* " in
   *" is-active "*) [ -f "\$w/active" ] ;;
   *" is-enabled "*) [ -f "\$w/enabled" ] ;;
@@ -106,9 +120,9 @@ printf '#!/bin/bash\n[ "${1:-}" = -u ] && echo "${FAKE_UID:-1000}" || /usr/bin/i
 printf '#!/bin/bash\nexit 0\n' > "$stubs/update-desktop-database"; chmod +x "$stubs/update-desktop-database"
 export HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" XDG_STATE_HOME="$home/.local/state" PATH="$stubs:$tools"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
-export KAGENT_INSTALL_WAIT=2 KAGENT_PORT=17999
+export KAGENT_INSTALL_WAIT=2 KAGENT_PORT="${test_ports% *}"; spy_port="${test_ports#* }"
 unset KAGENT_INSTALL_ROOT KAGENT_HOME KAGENT_INSTALL_TEST_STOP KAGENT_INSTALL_TEST_HOW KAGENT_INSTALL_TEST_LOG
-root="$home/.local/lib/kagent"; unit="$home/.config/systemd/user/kagentd.service"; install="${KAGENT_TEST_INSTALL:-$repo/scripts/install.sh}"
+root="$home/.local/lib/kagent"; unit="$home/.config/systemd/user/kagentd.service"; gw_unit="$home/.config/systemd/user/kagent-gateway.service"; install="${KAGENT_TEST_INSTALL:-$repo/scripts/install.sh}"
 sysctl_log() { if [ -f "$log/systemctl" ]; then cat "$log/systemctl"; fi; }
 
 # --- the fake checkout: committed sources, then the "build" (files made after the commit, naming the commit they were built from)
@@ -132,7 +146,8 @@ build() { # build NAME [STATE]: fake programs whose --version names the HEAD com
   mkdir -p "$fake/target/release" "$fake/web/dist"
   printf '#!/bin/bash\n[ "${1:-}" = --version ] && echo "kagentd 0.0.3 commit %s %s %s"\n' "$h" "$st" "$1" > "$fake/target/release/kagentd"
   printf '#!/bin/bash\n[ "${1:-}" = --version ] && echo "kagent 0.0.3 commit %s %s %s"\n' "$h" "$st" "$1" > "$fake/target/release/kagent"
-  chmod +x "$fake/target/release/kagentd" "$fake/target/release/kagent"; echo "<html>$1</html>" > "$fake/web/dist/index.html"
+  printf '#!/bin/bash\n[ "${1:-}" = --version ] && echo "kagent-gateway 0.0.3 commit %s %s %s"\n' "$h" "$st" "$1" > "$fake/target/release/kagent-gateway"
+  chmod +x "$fake/target/release/kagentd" "$fake/target/release/kagent" "$fake/target/release/kagent-gateway"; echo "<html>$1</html>" > "$fake/web/dist/index.html"
   printf '{"commit": "%s", "dirty": %s}\n' "$h" "$([ "$st" = clean ] && echo false || echo true)" > "$fake/web/dist/build.json"
 }
 commit() { echo "$1" >> "$fake/crates/kagentd/src/agent_api/wrap.rs"; git -C "$fake" add -A; git -C "$fake" commit -q -m "$1"; }

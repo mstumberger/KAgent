@@ -96,9 +96,9 @@ own `Origin` (`from_the_window`, as the Jira log route; else 403 `not_the_window
 |---|---|
 | the `settings` tool | `remote` and all under it: refused for `set` as every protected key; `get` shows `mode` only |
 | `/api/agent/*`, MCP, Telegram, tasks, workflows, subagents | no route and no tool touches it; a test walks the registry as `agent_api/allow.rs` does |
-| `read_file`, `search_files` | `<config>/gateway/`, `<config>/gateway-key.json` and `<config>/remote-devices.json` join the credentials of `hooks/protect.rs` (refused in every mode) |
-| `write_file`, `edit_file` | the same files, and `~/.config/systemd/user/kagent-gateway.service` with its `.d` folder, are protected files: destructive, a card every time |
-| `shell`, `terminal`, `input` | a command that reads or names one of these files is refused in every mode, as `<config>/token` is (`token-guard.md` section 2), and so is a call to port 7443, 7444 or the ports now set, on this machine or any private address, as one to 7878 is. A command that names the program `kagent-gateway` or its unit is marked destructive (a card in every mode, never remembered, no allow-list entry) |
+| `read_file`, `search_files` | `<config>/gateway/`, `<config>/gateway-key.json`, `<config>/remote-devices.json` and the owner's own `keyFile` join the credentials of `hooks/protect.rs` (refused in every mode) |
+| `write_file`, `edit_file` | the same files, the owner's own `certFile`, and `~/.config/systemd/user/kagent-gateway.service` with every drop-in folder that applies to it, are protected files: destructive, a card every time |
+| `shell`, `terminal`, `input` | a command that reads or names one of these files is refused in every mode, as `<config>/token` is (`token-guard.md` section 2), and so is a call to port 7443, 7444 or the ports now set, on this machine, any private address or an address the settings name, as one to 7878 is. A command that names the program `kagent-gateway` or its unit is marked destructive (a card in every mode, never remembered, no allow-list entry) |
 | `systemd` tool on `kagent-gateway.service` | refused: "remote access is the owner's, in Settings -> Remote access" |
 | `input`, `message`, `terminal` | do not click or type into KAgent's window (`time-tracker.md` 13.7.1). While a pairing code is in force the daemon counts it as an open confirmation there |
 | `screen`, screen watch, "look at my screen" | refused while a pairing code is in force: "a pairing code is on the screen" |
@@ -146,12 +146,13 @@ An IPv4-mapped IPv6 address (`::ffff:a.b.c.d`) is judged as its IPv4 address; a 
 | carrier-shared | 0 | 17 | ok | ok |
 | global | 0 | 16 | 16 | ok |
 
-Under `KAGENT_HOME` only (a throwaway daemon in a test), loopback is taken as private; the same rule as `KAGENT_PORT`. A test proves that without
+Under `KAGENT_HOME` only (a throwaway daemon in a test), loopback is taken as private; the same rule as `KAGENT_PORT`. An empty `KAGENT_HOME` is none. A test proves that without
 `KAGENT_HOME` it is 14.
 
 ### 4.4 Start refusals
 
-Checked in this order; the first that fails is printed on standard error (one line, `kagent-gateway: <sentence>`) and is the exit status. `<...>` is filled in.
+Checked in this order; the first that fails is printed on standard error (one line, `kagent-gateway: <sentence>`) and is the exit status. `<...>` is filled in; what comes from the settings or a
+file name is shown without control characters and cut at 200 characters, so it stays one line.
 
 | Status | Sentence |
 |---|---|
@@ -166,10 +167,10 @@ Checked in this order; the first that fails is printed on standard error (one li
 | 16 | `refused: <address> is a public address. Mode <mode> takes private addresses only.` |
 | 17 | `refused: <address> is a shared carrier or VPN address. Mode lan does not take it; mode vpn does.` |
 | 18 | `refused: mode public needs the acknowledgement: publicAcknowledgement is missing or not the exact sentence.` |
-| 19 | `refused: port <port> is already used by <the daemon\|pairing\|the Gateway> in the settings.` |
+| 19 | `refused: port <port> is already used by <the daemon\|pairing> in the settings.` |
 | 27 | `refused: the pairing address <address> is not a private address.` |
 | 20 | `refused: the certificate files cannot be used: <reason>.` (section 5.2) |
-| 21 | `refused: <path> is not safe: <a link\|not owned by you\|readable by others>.` (any file of `<config>/gateway/`) |
+| 21 | `refused: <path> is not safe: <a link\|not owned by you\|readable by others\|not a plain file>.` (`<config>/gateway/` and any file in it) |
 | 22 | `refused: there is no Gateway key: issue one in Settings -> Remote access.` |
 | 26 | `refused: KAgent does not answer on 127.0.0.1:<port>.` (after 60 s of trying; no listener was open) |
 | 24 | `refused: KAgent does not accept this Gateway key: issue a new one in Settings -> Remote access.` |
@@ -192,20 +193,23 @@ the mode is on:
 
 TLS 1.3 only, with `rustls` (already in the tree) and its default TLS 1.3 suites (AES-256-GCM, AES-128-GCM, ChaCha20-Poly1305), ALPN `http/1.1`. No early data, no session tickets and no
 resumption: every connection runs the full check of the client certificate, so a revoked device cannot resume. Plain HTTP is never answered: bytes that are no TLS
-hello close the connection with no reply. New crates of the Gateway: `tokio-rustls` (in the lock file already) and `rcgen` (makes the certificates).
+hello close the connection with no reply. New crates of the Gateway: `tokio-rustls` (in the lock file already), `rcgen` (makes the certificates) and `x509-parser` (reads the
+dates and the public key of one that is there; ticket 05 reads a client certificate's subject with it).
 
 ### 5.2 The Gateway's own certificate, or the owner's
 
 - **Own (default)**: made at the first start: ECDSA P-256, self-signed, subject `CN=KAgent Gateway`, valid 10 years. At a start with under 30 days left a new certificate is made
-  **with the same key**. A lost or deleted key means a new one: every phone must be paired again, and the page says so.
+  **with the same key**. A lost or deleted key means a new one: every phone must be paired again, and the page says so. A key file that is there but
+  **damaged** is refused with 20 (`<path> is damaged: put it back, or delete it and pair every phone again`), never replaced: a new key would unpair every phone unasked. This one is judged after 21,
+  because the file must be safe before it is read. A certificate that is damaged or of another key is made again. Nothing is written before every check up to 22 has passed.
 - **The owner's** (`certFile`, `keyFile`): PEM, a chain with the leaf first. Refused (status 20) with the reason: `only one of the two files is set`, `<path> cannot be read`,
-  `<path> is a link`, `the key file is readable by others` (mode and 0o077), `the key does not belong to the certificate`, `the certificate has expired`, `the key type is not supported` (ECDSA P-256 and P-384, Ed25519 and RSA from 2048 are).
+  `<path> is a link`, `<path> holds no certificate`, `<path> holds no private key` (a key with a passphrase too), `the key file is readable by others` (mode and 0o077), `the key does not belong to the certificate`, `the certificate has expired`, `the key type is not supported` (ECDSA P-256 and P-384, Ed25519 and RSA from 2048 are).
   Read at the start only. A renewal must **keep the key**, else the phones refuse it (5.4).
 
 ### 5.3 The device certificate authority
 
 A second key pair the Gateway makes at its first start (P-256, `CN=KAgent device CA`, 10 years). It signs client certificates and nothing else, and no other authority is ever
-accepted for them. A client certificate: subject `CN=<device id>`, the phone's public key, extended key usage client authentication only, a random 128-bit serial, valid 10 years. It ends by revoke, not by its date.
+accepted for them. Its files are kept, made again and refused as `tls.key` and `tls.crt` are (5.2), also when the owner brings his own certificate. A client certificate: subject `CN=<device id>`, the phone's public key, extended key usage client authentication only, a random 128-bit serial, valid 10 years. It ends by revoke, not by its date.
 
 Files, all in `<config>/gateway/` (0700; each file 0600, written atomically, never through a link): `tls.key`, `tls.crt`, `device-ca.key`, `device-ca.crt`, `gateway-key.secret` (section 6.1).
 
@@ -246,7 +250,7 @@ In `bearer_auth` (`server/door.rs`), after the owner's token did not match: a va
 | Case | Answer |
 |---|---|
 | the hash does not match, or there is none | 401 `gateway_key_refused` |
-| it matches, `mode` is `off` | 403 `remote_off` |
+| it matches, `mode` is `off`, or the Gateway would not start with the settings (statuses 10 to 19 and 27) | 403 `remote_off` |
 | it matches, no `X-KAgent-Device`, or more than one | 403 `unknown_device` |
 | the device was revoked | 403 `device_revoked` |
 | the device is not in the list | 403 `unknown_device` |
@@ -596,7 +600,7 @@ Records that exist gain, only when a device is behind them: `toolCall`, `change`
 `scripts/install.sh` (ticket 03 amends `install.md` sections 2 to 5 with this):
 
 - The release gets `bin/kagent-gateway`, with the same commit stamp and checks as `bin/kagentd` (`kagent-gateway --version`). The only commands are `kagent-gateway run`, `--version`, `--help`; it takes no setting, address or key as an argument.
-- The user unit `$XDG_CONFIG_HOME/systemd/user/kagent-gateway.service` is written and left **disabled and stopped**. An update restarts it only when it was running, with the daemon. It is part of the record of a switch and is put back like the daemon's unit. There is no link in `~/.local/bin` and no container.
+- The user unit `$XDG_CONFIG_HOME/systemd/user/kagent-gateway.service` is written and left **disabled and stopped**. An update restarts it only when it was running, with the daemon. It is part of the record of a switch and is put back like the daemon's unit; an update changes its `ExecStart=` line and keeps every other. A unit that does not have the one line `ExecStart=<folder>/kagent-gateway run` is refused. There is no link in `~/.local/bin` and no container.
 
 ```
 [Unit]

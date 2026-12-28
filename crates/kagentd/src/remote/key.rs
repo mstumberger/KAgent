@@ -7,6 +7,7 @@ use std::sync::RwLock;
 
 use chrono::{DateTime, Utc};
 use kagent_core::atomic::{write_with, Options};
+use kagent_core::remote::{FOLDER, KEY_FILE};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 
@@ -57,11 +58,11 @@ impl GatewayKey {
             }
             found
         });
-        Self { record_path, folder: config.join("gateway"), record: RwLock::new(record) }
+        Self { record_path, folder: config.join(FOLDER), record: RwLock::new(record) }
     }
 
     fn secret_path(&self) -> PathBuf {
-        self.folder.join("gateway-key.secret")
+        self.folder.join(KEY_FILE)
     }
 
     pub fn exists(&self) -> bool {

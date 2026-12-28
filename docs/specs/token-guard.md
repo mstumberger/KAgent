@@ -31,8 +31,8 @@ KAgent's own API, nor one whose path argument resolves into `<config>` or `<data
 router blocks, whose rows the caps count and the unblock trusts. `sqlite3` with a protected file as an operand counts as a change.
 
 Remote access (v0.0.4, `remote.md` section 3.3): the folder `<config>/gateway/` with every file in it, whatever its name (the Gateway key, its TLS keys),
-`<config>/gateway-key.json`, `<config>/remote-devices.json` and `<config>/remote-push.secret`. They are protected files too, and so is the unit
-`kagent-gateway.service` with its `.d` folder.
+`<config>/gateway-key.json`, `<config>/remote-devices.json`, `<config>/remote-push.secret` and the owner's own `keyFile`, wherever it lies. They are protected files too, and so are his `certFile` and the
+unit `kagent-gateway.service` with every drop-in folder that applies to it.
 
 ## 2. Commands: refused, never asked (security, the owner's rule of 2026-12-27)
 
@@ -91,7 +91,7 @@ text. The digits alone (`grep 7878 x`, `ss -ltn | grep 7878`, a file name) are n
 
 **The Gateway's ports** (7443, 7444 and the ports now set, `protect/gateway.rs`) lead to the same API and are refused by the same rule. The Gateway listens on an
 address of the home network or a VPN, never on loopback, and which one is this machine's changes: so beside the hosts above every private address counts
-(`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, link-local, `fc00::/7`) and the machine's name with a domain. The cost, taken on purpose: another
+(`10/8`, `172.16/12`, `192.168/16`, `100.64/10`, link-local, `fc00::/7`), the machine's name with a domain, and the addresses and the name `settings.remote` holds. The cost, taken on purpose: another
 machine of the home that answers on one of these ports is refused too.
 
 **A card, not a refusal**: a command that names the program or the unit `kagent-gateway`, whatever it does with it (stop, disable, replace), asks in every mode

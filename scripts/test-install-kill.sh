@@ -6,7 +6,7 @@
 owner_unit() { printf '# Managed by kagentd (settings.startup.autostart). Manual edits are overwritten.\n[Unit]\nDescription=KAgent system agent daemon\n\n[Service]\nWorkingDirectory=%s/target\nExecStart=%s/target/release/kagentd serve%s\nRestart=on-failure\nMemoryMax=4G\n\n[Install]\nWantedBy=graphical-session.target\n' "$fake" "$fake" "${1:-}"; }
 owner_case() { # owner_case [EXTRA ARGS OF EXECSTART]
   "$stubs/systemctl" --user stop kagentd.service
-  rm -f "$work/active" "$work/enabled" "$work/busy" "$work/busyrun" "$work/busyplan" "$work/busyself" "$work/oldapi" "$work/garbage" "$work/down" "$work/hang" "$work/wrongcommit" "$work/mainpid_override" "$work/redirect"
+  rm -f "$work/active" "$work/enabled" "$work/busy" "$work/busyrun" "$work/busyplan" "$work/busyself" "$work/oldapi" "$work/garbage" "$work/down" "$work/hang" "$work/wrongcommit" "$work/mainpid_override" "$work/redirect" "$work/gw_active" "$work/gw_enabled" "$work/gw_fails"
   rm -rf "$home/.local" "$home/.config/systemd"
   mkdir -p "$home/.local/bin" "$home/.local/lib" "$home/.local/state" "$home/.local/share/applications" "$home/.config/systemd/user"
   echo tool > "$home/.local/bin/other-tool"
@@ -19,7 +19,8 @@ daemon_commit() { curl -s --max-time 2 -H @- "http://127.0.0.1:$KAGENT_PORT/api/
 # service (active, enabled, which program answers).
 fp() {
   { (cd "$home" && find . ! -type f -printf '%y %m %p -> %l\n' && find . -type f -printf 'f %m %T@ %p\n' && find . -type f -exec sha256sum {} +)
-    echo "active=$([ -f "$work/active" ] && echo y || echo n) enabled=$([ -f "$work/enabled" ] && echo y || echo n) daemon=$(daemon_commit)"; } | LC_ALL=C sort
+    echo "active=$([ -f "$work/active" ] && echo y || echo n) enabled=$([ -f "$work/enabled" ] && echo y || echo n) daemon=$(daemon_commit)"
+    echo "gateway active=$([ -f "$work/gw_active" ] && echo y || echo n) enabled=$([ -f "$work/gw_enabled" ] && echo y || echo n)"; } | LC_ALL=C sort
 }
 same_as() { local now; now="$(fp)"; if [ "$now" = "$1" ]; then return 0; fi; diff <(echo "$1") <(echo "$now") | grep '^[<>]' | head -6 | sed 's/^/      /'; return 1; }
 hooked() { # hooked K HOW ARGS: a run stopped at its K-th changing step (reached=1), or one that ended before it (reached=0)
@@ -29,7 +30,7 @@ hooked() { # hooked K HOW ARGS: a run stopped at its K-th changing step (reached
   reached=0; if grep -q "^point $k " "$work/points"; then reached=1; fi
   step="$(sed -n "s/^point $k //p" "$work/points")"
 }
-switched() { [ "$rc" = 0 ] && grep -q "^ExecStart=$root/releases/$(id1)/bin/kagentd serve$" "$unit" && [ "$(readlink "$home/.local/bin/kagentd")" = "$root/releases/$(id1)/bin/kagentd" ] && [ "$(daemon_commit)" = "$(id1)" ]; }
+switched() { [ "$rc" = 0 ] && grep -q "^ExecStart=$root/releases/$(id1)/bin/kagent-gateway run$" "$gw_unit" && [ ! -f "$work/gw_enabled" ] && [ ! -f "$work/gw_active" ] && grep -q "^ExecStart=$root/releases/$(id1)/bin/kagentd serve$" "$unit" && [ "$(readlink "$home/.local/bin/kagentd")" = "$root/releases/$(id1)/bin/kagentd" ] && [ "$(daemon_commit)" = "$(id1)" ]; }
 staged() { [ "$rc" = 0 ] && [ -f "$root/manifest/$(id1).list" ] && [ -x "$root/releases/$(id1)/bin/kagentd" ] && [ "$(owner_unit)" = "$(cat "$unit")" ] && [ "$(daemon_commit)" = oldoldoldold ]; }
 kill_cases=0
 
