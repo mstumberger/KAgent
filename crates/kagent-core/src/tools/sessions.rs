@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 
 use crate::agent::hooks::protect;
 use crate::protocol::{Message, Role};
+use crate::secrets::scrub;
 use crate::session::{SessionMeta, SessionStore};
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 
@@ -16,6 +17,8 @@ pub struct Sessions {
     contract: ToolContract,
     store: SessionStore,
     access: SessionsAccess,
+    /// The owner's home: exports go inside it (a test puts a temporary folder here).
+    home: std::path::PathBuf,
     /// What a turn may receive of a project (routes.md section 12.11); the daemon always attaches it.
     rules: Option<std::sync::Arc<crate::content_rule::ContentRules>>,
 }
@@ -33,7 +36,7 @@ impl Sessions {
         )
         .mutating(SideEffect::Workspace, Risk::Low);
         contract.needs_approval = false; // export writes a new file in the user's documents; archive and move are reversible changes of the owner's own list (tools.md section 15)
-        Ok(Self { contract, store: SessionStore::new(dir)?, access: SessionsAccess::default(), rules: None })
+        Ok(Self { contract, store: SessionStore::new(dir)?, access: SessionsAccess::default(), home: super::xdg::home(), rules: None })
     }
 
     /// The tool that can archive and move: `access` is attached to the agent once it exists.
@@ -83,6 +86,20 @@ pub fn head(meta: &SessionMeta) -> String {
 /// What `read` and `export` give: the head, then the transcript.
 pub fn document(meta: &SessionMeta, msgs: &[Message]) -> String {
     format!("{}{}", head(meta), transcript(&meta.title, msgs))
+}
+
+/// The conversation as an export writes it: its secrets replaced in every field, before a transcript line cuts it, so that no
+/// part of a secret stays behind. The title is also the file's name.
+fn without_secrets(meta: &SessionMeta, msgs: &[Message]) -> (SessionMeta, Vec<Message>) {
+    let mut meta = meta.clone();
+    meta.title = scrub(&meta.title);
+    meta.model = meta.model.as_deref().map(scrub);
+    let mut msgs = msgs.to_vec();
+    for m in &mut msgs {
+        m.content = scrub(&m.content);
+        m.tool_calls.iter_mut().for_each(|c| crate::recording::scrub_value(&mut c.input));
+    }
+    (meta, msgs)
 }
 
 /// Markdown transcript: who said what (and via voice), tool calls with a short result.
@@ -175,11 +192,13 @@ impl Tool for Sessions {
         let Some(meta) = metas.iter().find(|m| m.id == wanted || m.id.starts_with(&wanted)) else {
             return Ok(ToolOutput::error(format!("no session {wanted} (see sessions list)")));
         };
-        let text = document(meta, &self.store.load_messages(&meta.id).await?);
+        let msgs = self.store.load_messages(&meta.id).await?;
         match action {
-            "read" => Ok(ToolOutput::ok(crate::util::cut_with_note(&text, 20_000, "export the session to read all of it"))),
+            "read" => Ok(ToolOutput::ok(crate::util::cut_with_note(&document(meta, &msgs), 20_000, "export the session to read all of it"))),
             "export" => {
-                let home = super::xdg::home();
+                let (meta, msgs) = without_secrets(meta, &msgs);
+                let text = document(&meta, &msgs);
+                let home = self.home.clone();
                 let path = match input.get("path").and_then(Value::as_str).filter(|p| !p.is_empty()) {
                     Some(p) => super::xdg::expand(p),
                     None => home.join("Documents/KAgent").join(format!("{}-{}.md", meta.updated_at.format("%Y-%m-%d"), safe_title(&meta.title))),
@@ -286,6 +305,40 @@ mod tests {
         assert!(t.contains("[widget 7]\n\n"), "{t}");
         assert_eq!(t.matches("[widget ").count(), 3, "the three lines that are the marker: {t}");
         assert!(t.contains(&format!("still text: {marker}")), "a marker inside a line of text is text: {t}");
+    }
+
+    /// docs/specs/tools.md, `sessions`: an export has its secrets removed, also from the file name, and a secret that lies
+    /// across the cut of a tool line leaves no part behind.
+    #[tokio::test]
+    async fn an_exported_file_holds_no_secret() {
+        // Made up; `ZqZq` stands in all three, so that a part of one is found too.
+        let key = "sk-ZqZqmadeup0000madeup";
+        let run = "ZqZqMadeUp0123456789ZqZqMadeUp0123456789";
+        let home = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut tool = Sessions::new(dir.path().to_path_buf()).unwrap();
+        tool.home = home.path().to_path_buf();
+        let store = crate::session::SessionStore::new(dir.path()).unwrap();
+        let id = store.create(&format!("router {key}")).await.unwrap().id;
+        // The long run starts a few characters before the cut of the input (200) and of the result (160).
+        let call = ToolCall { id: "c1".into(), name: "terminal".into(), input: json!({"command": format!("{} {run}", "a ".repeat(90))}) };
+        let msgs = [
+            Message::user(format!("my password: ZqZqhunter2hunter2 and {key}")),
+            Message::assistant("", vec![call.clone()]),
+            Message::tool_result(&call, format!("{} {run}", "b ".repeat(72)), false),
+            Message::assistant(format!("The key is {run}, the file is /etc/fstab."), vec![]),
+        ];
+        store.append(&id, &msgs).await.unwrap();
+        let ctx = ToolContext::standalone(std::time::Duration::from_secs(5), 100_000);
+        for path in [None, Some(home.path().join("out.md"))] {
+            let out = tool.call(json!({"action": "export", "session": id, "path": path}), ctx.clone()).await.unwrap();
+            assert!(!out.is_error, "{}", out.content);
+            let file = std::path::PathBuf::from(out.content.strip_prefix("exported to ").expect("the path"));
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(!text.contains("ZqZq"), "a secret is in the file: {text}");
+            assert!(!out.content.contains("ZqZq"), "a secret is in the file name: {}", out.content);
+            assert!(text.contains(crate::secrets::REMOVED) && text.contains("the file is /etc/fstab."), "{text}");
+        }
     }
 
     /// agent-loop.md B.2 question 4: a cut list or transcript says so and how to get the rest.

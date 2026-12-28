@@ -745,6 +745,8 @@ exported_by: KAgent 0.1.0
 - The exports folder `~/Documents/KAgent` is export only: KAgent writes there and never reads it back. It is not a memory, import or
   search source, it has no cap, and the sweep of `footprint.md` section 7 does not touch it (it is the owner's Documents).
   `export` to a `path` stays inside the home folder, judged as `write_file` judges it (section 4: links resolved, also the last part).
+- An exported file has its secrets removed (the scrub of `memory.md` section 4, `[removed]`): the title (also in the file name), the model,
+  every message, tool call input and result, each before it is cut to length, so that no part of a secret stays behind.
 
 ### `sessions`: `archive` and `move` (shell.md section 5.1, 2026-12)
 
