@@ -4,6 +4,7 @@ import type { Ticket, TState } from "./api";
 import { STATES, STATE_LABEL, byState } from "./model";
 import QuickAdd from "./QuickAdd";
 import Row from "./Row";
+import TodoHint, { type HintProject } from "./TodoHint";
 import type { Pick } from "./model";
 
 interface Props {
@@ -14,9 +15,11 @@ interface Props {
   onMove: (key: string, state: TState) => void;
   onAdd: (title: string, state: TState) => Promise<void>;
   pick: Pick;
+  /** The projects the To do column speaks of. */
+  hint: HintProject[];
 }
 
-export default function Board({ tickets, selected, projectName, onOpen, onMove, onAdd, pick }: Props) {
+export default function Board({ tickets, selected, projectName, onOpen, onMove, onAdd, pick, hint }: Props) {
   const groups = byState(tickets);
   const [over, setOver] = useState<TState | null>(null);
   return (
@@ -46,6 +49,7 @@ export default function Board({ tickets, selected, projectName, onOpen, onMove, 
             <span>{STATE_LABEL[s]}</span>
             <span className="tk-count">{groups[s].length}</span>
           </h3>
+          {s === "todo" && <TodoHint projects={hint} />}
           <QuickAdd state={s} onAdd={onAdd} />
           <div className="tk-cards">
             {groups[s].map((t) => (

@@ -49,12 +49,22 @@ export interface Ticket {
   missing?: Missing[];
   notes: { at: string; by: "owner" | "agent"; text: string }[];
   history: { at: string; by: "owner" | "agent"; what: string }[];
+  /** The desk's word on a listed ticket (factory.md section 12.11); left out while there is nothing to say. */
+  desk?: DeskSummary;
   /** Left out by the daemon while there is none. */
   outOfLine?: Mark[];
   /** The ticket's Jira issue (tickets.md section 16.2); left out while there is none. */
   jira?: JiraRecord;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface DeskSummary {
+  phase: "queued" | "planning" | "planned" | "building" | "built" | "held";
+  position: number | null;
+  reason: string;
+  /** Start would take it. */
+  canStart: boolean;
 }
 
 /** What a ticket keeps of its Jira issue (tickets.md section 16.2). */

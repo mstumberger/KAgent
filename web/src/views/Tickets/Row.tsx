@@ -4,6 +4,7 @@ import type { Ticket, TState } from "./api";
 import { PRIORITY_LABEL, STATES, needsText } from "./model";
 import MoveMenu from "./MoveMenu";
 import KindPick, { noKind } from "./KindPick";
+import DeskMark from "./DeskMark";
 import type { Pick } from "./model";
 
 interface Props {
@@ -58,6 +59,7 @@ export default function Row({ ticket: t, card = false, selected, project, onOpen
       {project && <span className="tk-project">{project}</span>}
       {t.assignee && <span className="tk-assignee" title="Assigned to the owner">me</span>}
       {noKind(t) && <KindPick ticket={t} isSelf={pick.isSelf(t)} onPick={pick.choose} />}
+      {t.desk && !noKind(t) && <DeskMark desk={t.desk} />}
       <MoveMenu ticket={t} onMove={onMove} />
     </div>
   );

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AddedProject, ProjectView } from "../../api";
 import { refreshProjects } from "../../components/sidebar/store";
-import { useStore } from "../../store";
+import { getStore, patch, useStore } from "../../store";
 import { errorMessage } from "../../views/runs/api";
 import type { SectionProps } from "../registry";
 import { Badge, GroupCard, ListDetail, SectionPage } from "../ui";
@@ -22,7 +22,11 @@ export default function Projects({ title, description }: SectionProps) {
   const [view, setView] = useState<ProjectsView | null>(null);
   const [counts, setCounts] = useState<Record<string, number> | null>(null);
   const [profiles, setProfiles] = useState<string[]>([]);
-  const [picked, setPicked] = useState<string | null>(null);
+  // A link from the Tickets board names a folder: it is picked once.
+  const [picked, setPicked] = useState<string | null>(() => getStore().projectFolder);
+  useEffect(() => {
+    patch({ projectFolder: null });
+  }, []);
   const [error, setError] = useState("");
   const [addError, setAddError] = useState("");
   const [folder, setFolder] = useState("");
@@ -69,7 +73,7 @@ export default function Projects({ title, description }: SectionProps) {
       <Sessions folder={entry.path} sessions={st.sessions} />
     </>
   ) : (
-    <p className="hint" data-testid="pj-pick">Pick a project</p>
+    <p className="hint" data-testid="pj-pick">{view && picked ? `${picked} is not in the list: add it below first.` : "Pick a project"}</p>
   );
 
   return (

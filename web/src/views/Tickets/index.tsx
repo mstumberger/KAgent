@@ -49,6 +49,9 @@ export default function Tickets() {
   // A move or a kind the daemon refused as not ready: the pane of that ticket opens with its questions (factory.md section 8.4).
   const [need, setNeed] = useState<{ key: string; state?: TState; kind?: Kind; missing?: Missing[] } | null>(null);
 
+  // The switches of "start work on a move to todo" (factory.md section 12.2): a change of one changes what the list says.
+  const auto = (s.state?.settings?.desk as { auto?: Record<string, { on?: boolean }> } | undefined)?.auto;
+  const switches = JSON.stringify(auto ?? {});
   // Read again whenever a ticket changed; an answer that arrives after a newer one is dropped.
   useEffect(() => {
     let live = true;
@@ -65,7 +68,7 @@ export default function Tickets() {
     return () => {
       live = false;
     };
-  }, [s.ticketsTick]);
+  }, [s.ticketsTick, switches]);
   useEffect(() => {
     let live = true;
     api.get<{ projects: KnownProject[] }>("/api/projects").then(
@@ -108,7 +111,8 @@ export default function Tickets() {
   const shown = useMemo(() => data.tickets.filter((t) => matches(t, filters) && (mode !== "mine" || isMine(t))), [data.tickets, filters, mode]);
   const open = data.tickets.find((t) => t.key === selected) ?? null;
 
-  const apply = (t: Ticket) => setData((d) => ({ ...d, tickets: d.tickets.map((x) => (x.key === t.key ? t : x)) }));
+  // The answer of a change has no `desk` word: the last one stays until the list is read again.
+  const apply = (t: Ticket) => setData((d) => ({ ...d, tickets: d.tickets.map((x) => (x.key === t.key ? { ...t, desk: x.desk } : x)) }));
   const change = async (key: string, body: Change) => {
     apply(await ticketsApi.change(key, body));
   };
@@ -175,6 +179,12 @@ export default function Tickets() {
   function projectNameOf(t: Ticket): string {
     return data.projects.find((p) => p.path === t.project)?.name ?? "Inbox";
   }
+  // The projects the board shows: each says whether a move to To do starts a plan in it.
+  const hint = useMemo(() => {
+    const paths = new Set(shown.map((t) => t.project).filter((x): x is string => !!x));
+    if (filters.project && filters.project !== "inbox") paths.add(filters.project);
+    return [...paths].map((path) => ({ path, name: projects.find((x) => x.value === path)?.label ?? path, on: !!auto?.[path]?.on }));
+  }, [shown, filters.project, projects, auto]);
   const pick = { isSelf: (t: Ticket) => /^kagent$/i.test(projectNameOf(t)), choose: chooseKind };
   const choose = (m: Mode) => {
     setMode(m);
@@ -223,7 +233,7 @@ export default function Tickets() {
         {mode === "review" ? (
           <Review joinable={joinable} onOpenTicket={setSelected} onTickets={() => patch({ ticketsTick: s.ticketsTick + 1 })} />
         ) : mode === "board" ? (
-          <Board tickets={shown} selected={selected} projectName={nameOf} onOpen={setSelected} onMove={move} onAdd={add} pick={pick} />
+          <Board tickets={shown} selected={selected} projectName={nameOf} onOpen={setSelected} onMove={move} onAdd={add} pick={pick} hint={hint} />
         ) : (
           <List tickets={shown} only={mode === "mine" ? ["in_progress", "in_review"] : undefined} selected={selected} projectName={nameOf} onOpen={setSelected} onMove={move} onAdd={add} pick={pick} />
         )}
