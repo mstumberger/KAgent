@@ -11,6 +11,8 @@ use kagent_core::workflow::prompt_log::{self, SentPrompt};
 use kagent_core::workflow::{Role, Run, Task};
 use serde_json::{json, Value};
 
+use super::left_out;
+
 /// The most bytes read of one file of the run folder.
 const MAX_READ: u64 = 4 * 1024 * 1024;
 
@@ -32,7 +34,8 @@ pub struct Item {
     pub body: Body,
 }
 
-pub struct NotRecorded {
+/// What the manifest says of one worker: a file that is missing, or a block left out.
+pub struct Note {
     pub session: String,
     pub role: &'static str,
     pub what: &'static str,
@@ -40,7 +43,8 @@ pub struct NotRecorded {
 
 pub struct Collected {
     pub items: Vec<Item>,
-    pub not_recorded: Vec<NotRecorded>,
+    pub not_recorded: Vec<Note>,
+    pub left_out: Vec<Note>,
     pub withheld: usize,
 }
 
@@ -118,12 +122,12 @@ pub async fn collect(run: &Run, dir: &Path, sessions: &SessionStore) -> Collecte
     for task in &run.tasks {
         attempts(task, &mut items);
     }
-    let mut not_recorded = Vec::new();
+    let (mut not_recorded, mut left_out) = (Vec::new(), Vec::new());
     for worker in workers(run, dir) {
-        prompts(run, dir, sessions, &worker, &mut items, &mut not_recorded).await;
+        prompts(run, dir, sessions, &worker, &mut items, &mut not_recorded, &mut left_out).await;
     }
     let withheld = run.pins.as_ref().map_or(0, |p| p.profiles.iter().filter(|p| p.withheld.is_some()).count());
-    Collected { items, not_recorded, withheld }
+    Collected { items, not_recorded, left_out, withheld }
 }
 
 fn plan(run: &Run, dir: &Path, items: &mut Vec<Item>) {
@@ -212,8 +216,10 @@ fn profile_prompt(run: &Run, worker: &Worker) -> String {
     }
 }
 
-async fn prompts(run: &Run, dir: &Path, sessions: &SessionStore, worker: &Worker, items: &mut Vec<Item>, not_recorded: &mut Vec<NotRecorded>) {
+async fn prompts(run: &Run, dir: &Path, sessions: &SessionStore, worker: &Worker, items: &mut Vec<Item>, not_recorded: &mut Vec<Note>, left_out: &mut Vec<Note>) {
     let role = worker.role.word();
+    // The owner's memory and the session digest, cut before the scrub (33.4).
+    let mut left = BTreeSet::new();
     let file = |stem: &str, extension: &'static str, kind: &'static str, body: Body| Item {
         step: Some(role),
         task: (!worker.task.is_empty()).then(|| worker.task.clone()),
@@ -223,11 +229,12 @@ async fn prompts(run: &Run, dir: &Path, sessions: &SessionStore, worker: &Worker
     };
     let brief = sessions.load_messages(&worker.session).await.ok().and_then(|m| m.into_iter().find(|m| m.role == MessageRole::User)).map(|m| m.content);
     match brief {
-        Some(brief) => {
+        Some(mut brief) => {
+            left_out::message(&mut brief, &mut left);
             let text = format!("# The brief\n\n{brief}\n\n# The profile's prompt as the run recorded it\n\n{}\n", profile_prompt(run, worker));
             items.push(file("stored", ".md", "prompt_stored", Body::Text(text)));
         }
-        None => not_recorded.push(NotRecorded { session: worker.session.clone(), role, what: "stored" }),
+        None => not_recorded.push(Note { session: worker.session.clone(), role, what: "stored" }),
     }
     let folder = dir.join("prompts");
     let sent = prompt_log::path_of(dir, &worker.session)
@@ -240,8 +247,11 @@ async fn prompts(run: &Run, dir: &Path, sessions: &SessionStore, worker: &Worker
             if let Some(why) = prompt_log::withheld(run, &worker.task, worker.role) {
                 sent.system = format!("[not stored: {why}]");
             }
+            left_out::system(&mut sent.system, &mut left);
+            sent.messages.iter_mut().for_each(|m| left_out::message(&mut m.content, &mut left));
             items.push(file("sent", ".json", "prompt_sent", Body::Json(json!(sent))));
         }
-        None => not_recorded.push(NotRecorded { session: worker.session.clone(), role, what: "sent" }),
+        None => not_recorded.push(Note { session: worker.session.clone(), role, what: "sent" }),
     }
+    left_out.extend(left.into_iter().map(|what| Note { session: worker.session.clone(), role, what }));
 }

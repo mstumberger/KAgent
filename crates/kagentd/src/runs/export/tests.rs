@@ -1,6 +1,8 @@
 //! The export of a run (workflows.md section 33) on a run folder and sessions in a temporary folder: what is in the archive, what the
 //! manifest says, and that no secret is in any byte of it.
 
+mod left_out;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

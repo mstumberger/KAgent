@@ -3,6 +3,7 @@
 
 mod collect;
 pub mod http;
+mod left_out;
 mod scrub;
 mod tar;
 
@@ -62,6 +63,7 @@ pub struct Manifest {
     engine: &'static str,
     files: Vec<FileRow>,
     not_recorded: Vec<Missing>,
+    left_out: Vec<Missing>,
     redaction: Redaction,
 }
 
@@ -97,7 +99,8 @@ pub async fn build(run: &Run, sources: Sources<'_>) -> std::io::Result<Vec<(Clea
         files.push(FileRow { path: path.clone(), role: item.role, step: item.step, task, attempt: item.attempt, round: item.round, writer, bytes: body.bytes().len(), sha256: body.digest() });
         entries.push((path.under(&top), body));
     }
-    let not_recorded = collected.not_recorded.into_iter().map(|m| Missing { session: scrubber.clean(&m.session), role: m.role, what: m.what }).collect();
+    let mut about = |rows: Vec<collect::Note>| rows.into_iter().map(|m| Missing { session: scrubber.clean(&m.session), role: m.role, what: m.what }).collect();
+    let (not_recorded, left_out) = (about(collected.not_recorded), about(collected.left_out));
     let manifest = Manifest {
         format: "kagent-run-export",
         version: 1,
@@ -109,6 +112,7 @@ pub async fn build(run: &Run, sources: Sources<'_>) -> std::io::Result<Vec<(Clea
         engine: env!("CARGO_PKG_VERSION"),
         files,
         not_recorded,
+        left_out,
         redaction: Redaction { scrubbed, withheld: collected.withheld },
     };
     let body = Scrubber::manifest(&manifest).map_err(std::io::Error::other)?;
