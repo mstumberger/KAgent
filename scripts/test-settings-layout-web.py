@@ -7,6 +7,7 @@
   control outside the column, the body of a page scrolls, the header leaves room for it;
 - warnings at 360x640, 500x400 and 800x300: one, several and a very long toast, and the amber bars in the flow: the sidebar's controls stay reachable
   (nothing covers them), the stack is bounded;
+- switches: focusing the last one of a page, and a click on a low one, never scroll `main` (the whole screen);
 - the close button: only in the app window (?app), posts {mode: "hidden"} to /api/ui/window, absent in a browser tab and in the widget.
 Screenshots go to /tmp/kagent-settings-layout-shots/ (removed at the end of a clean run). Run from the repo root with KAGENT_DIST set to a build of web/."""
 import tempfile
@@ -49,6 +50,14 @@ REACH = """((sel) => { const e = document.querySelector(sel); if (!e) return 'ab
 RETRIES = {"n": 0}
 
 
+# A switch's checkbox is hidden with `position: absolute`: in a parent that is not positioned it belongs to `main`, and focusing it
+# scrolls the whole screen (the header goes, the bottom is empty). Focus the last switch of the page and see where `main` stands.
+FOCUS_LAST = """(() => { const m = document.querySelector('main'); m.scrollTop = 0;
+  const all = [...document.querySelectorAll('.settings-detail .ui-toggle input:not(:disabled), .settings-detail .pv-switch input:not(:disabled)')];
+  if (!all.length) return 0;
+  all[all.length - 1].focus(); const at = m.scrollTop; m.scrollTop = 0; document.activeElement.blur(); return at; })()"""
+
+
 async def open_(env, theme, **kw):
     """Env.open, again when the mock closed a kept-alive connection (Chrome then shows ERR_EMPTY_RESPONSE)."""
     for attempt in range(6):
@@ -77,7 +86,7 @@ async def sweep(env, results, theme):
         await env.size(w, h)
         await open_(env, theme, hash="&view=settings&section=general")
         await page.settle(0.3)
-        failures = {look: [] for look in lib.THEMES}
+        failures, shifted = {look: [] for look in lib.THEMES}, []
         for section in SECTIONS:
             await goto(page, section)
             for look, found in (await lib.by_theme(page, PAGE)).items():
@@ -85,10 +94,17 @@ async def sweep(env, results, theme):
                 if bad:
                     failures[look].append(f"{section}: {'; '.join(bad)}")
                     await page.shot(f"{section}-{w}x{h}-{look}")
+            # Where the focus scrolls does not depend on the theme: once.
+            at = await page.js(FOCUS_LAST)
+            if at:
+                shifted.append(f"{section}: main scrolled by {at}")
         for look, lines in failures.items():
             for f in lines:
                 print("  ", look, f"{w}x{h}", f)
             results[f"{w}x{h} {look}: every one of the {len(SECTIONS)} settings pages fits"] = not lines
+        for f in shifted:
+            print("  ", f"{w}x{h}", f)
+        results[f"{w}x{h}: focusing the last switch of a page never scrolls the whole screen"] = not shifted
 
 
 async def swap(env, results, theme):
@@ -342,13 +358,47 @@ async def aligned(env, results, theme):
     results[f"{theme}: the magnifier is in the middle of the search field"] = await page.js("(() => { const m = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.top + r.height / 2; }; return Math.abs(m('.sb-search svg') - m('.sb-search input')) <= 1; })()")
 
 
+def switch_calls(method, path, body):
+    if path == "/api/providers/anthropic" and method == "PUT":
+        lib.CALLS.append(f"PUT {path} {json.dumps(body)}")
+        return 200, {}
+    return None
+
+
+lib.ROUTES.append(switch_calls)
+
+
+async def low_switch(env, results, theme):
+    """One real click on the last switch of a provider with 45 models: the screen stays where it is."""
+    page = env.page
+    await env.size(1913, 1181)
+    many = [lib.model("anthropic", "Anthropic", f"model-{i:02d}") for i in range(45)]
+    await open_(env, theme, hash="&view=settings&section=models", models=many)
+    await page.until("document.querySelectorAll('.pv-model').length >= 45", "the 45 models")
+    await asyncio.sleep(0.4)
+    body = "document.querySelector('.settings-detail [data-scroll-root=page]')"
+    last = "[...document.querySelectorAll('.pv-model .ui-toggle')].pop()"
+    await page.js(f"(() => {{ const b = {body}; b.scrollTop += {last}.getBoundingClientRect().top - b.getBoundingClientRect().top - b.clientHeight / 2; }})()")
+    head = f"{body}.previousElementSibling.getBoundingClientRect().top"
+    before = await page.js(head)
+    x, y = await page.js(f"(() => {{ const r = {last}.querySelector('.ui-toggle-track').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()")
+    lib.CALLS.clear()
+    await page.mouse("mousePressed", x, y)
+    await page.mouse("mouseReleased", x, y)
+    await asyncio.sleep(0.5)
+    await page.shot(f"low-switch-{theme}")
+    results[f"{theme}: the click on the low switch reached it"] = any(c.startswith("PUT /api/providers/anthropic") for c in lib.CALLS)
+    results[f"{theme}: a click on a low switch leaves the screen where it was (main.scrollTop 0)"] = await page.js("document.querySelector('main').scrollTop") == 0
+    results[f"{theme}: a click on a low switch leaves the page header where it was"] = await page.js(head) == before
+
+
 async def main():
     results = {}
     only = [p for p in os.environ.get("KAGENT_LAYOUT_PARTS", "").split(",") if p]
     async with Env("kagent-slayout", SHOTS, settle=True) as env:
         # What does not depend on the theme or the size runs once, dark (factory.md section 11.6); what measures a place or a size runs in both.
         # (`sweep` opens the pages in the dark theme and measures each in both, lib.by_theme.)
-        once, layout = (swap, close_button, footprint_card, window_card, crash_stays, sweep), (swap_layout, close_layout, warnings, bars, aligned)
+        once, layout = (swap, close_button, footprint_card, window_card, crash_stays, sweep), (swap_layout, close_layout, warnings, bars, aligned, low_switch)
         for theme in ("dark", "light"):
             for part in (once + layout if theme == "dark" else layout):
                 # KAGENT_LAYOUT_PARTS=warnings,bars runs some parts only (to show a check fails on an older build).

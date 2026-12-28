@@ -642,6 +642,8 @@ Every rule can be checked by reading one file. A page is done when all hold.
 - R3. Order in a card: the master switch, the main settings, `Advanced`, actions (Test, Send now), destructive actions last.
 - R4. Widths by component only: number 120 px, time 110 px (more where the locale writes AM and PM), text and select up to 380 px, textarea full width. No inline `style`, no page CSS for a width.
 - R5. A page with 7 or more cards gets `CardIndex`.
+- R21. A visually hidden input sits in a positioned parent (`position: relative`): if not, focusing it scrolls `main`, which has no scrollbar to come
+  back with. `main` never scrolls on a settings page (`scripts/test-settings-layout-web.py`).
 
 **Words**
 - R6. A label is at most 5 words, sentence case, no colon, and never repeated by the control beside it (`Toggle` gets `title`, not `label`).

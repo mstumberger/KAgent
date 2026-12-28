@@ -154,7 +154,9 @@
 }
 
 /* ---- toggle */
+/* `relative`: the hidden checkbox must belong to the switch, or focusing it scrolls `main` to reach it. */
 .ui-toggle {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 10px;
