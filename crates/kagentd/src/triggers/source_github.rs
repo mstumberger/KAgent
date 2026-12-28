@@ -35,6 +35,8 @@ struct Data {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Repository {
+    /// The node id: another repository under the same name has another one.
+    id: Option<String>,
     pull_requests: Nodes<Pull>,
 }
 
@@ -56,6 +58,7 @@ pub(super) struct Pull {
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     author: Option<Actor>,
+    author_association: Option<String>,
     labels: Option<Nodes<Label>>,
     status_check_rollup: Option<Rollup>,
     reviews: Option<Nodes<Review>>,
@@ -88,21 +91,35 @@ struct Review {
     author: Option<Actor>,
 }
 
-/// The pull requests of a reply; the error is a fixed sentence.
-pub(super) fn parse(text: &str) -> Result<Vec<Pull>, &'static str> {
+/// What one call said of a repository.
+pub(super) struct Reading {
+    id: String,
+    pulls: Vec<Pull>,
+}
+
+const OTHER_REPOSITORY: &str = "another repository has this name now, so nothing of it is used: check the name, then switch the trigger off and on";
+
+/// The answer of a call; the error is a fixed sentence.
+pub(super) fn parse(text: &str) -> Result<Reading, &'static str> {
     let reply: Reply = serde_json::from_str(text).map_err(|_| "the answer of gh was not understood")?;
-    Ok(reply.data.repository.ok_or("the repository was not found")?.pull_requests.nodes)
+    let repository = reply.data.repository.ok_or("the repository was not found")?;
+    let id = repository.id.filter(|id| (1..=200).contains(&id.len())).ok_or("the answer did not say which repository it is")?;
+    Ok(Reading { id, pulls: repository.pull_requests.nodes })
 }
 
 fn is_bot(who: &Option<Actor>) -> bool {
     who.as_ref().is_some_and(|a| a.kind == "Bot")
 }
 
+/// Whether GitHub said that who made it belongs to the repository. A field that is missing is a no (triggers.md section 7).
+fn belongs(association: &Option<String>) -> bool {
+    matches!(association.as_deref(), Some("OWNER" | "MEMBER" | "COLLABORATOR"))
+}
+
 /// Whether GitHub said that the reviewer has write access. The association alone does not say it: a member or an invited collaborator can have
-/// read access only. A field that is missing is a no (triggers.md section 7).
+/// read access only.
 fn may_write(r: &Review) -> bool {
-    let known = matches!(r.author_association.as_deref(), Some("OWNER" | "MEMBER" | "COLLABORATOR"));
-    known && r.author_can_push_to_repository == Some(true)
+    belongs(&r.author_association) && r.author_can_push_to_repository == Some(true)
 }
 
 fn event(repo: &Repo, p: &Pull, what: PrEvent, review: Option<&Review>) -> Event {
@@ -119,19 +136,19 @@ fn event(repo: &Repo, p: &Pull, what: PrEvent, review: Option<&Review>) -> Event
         bot: is_bot(who) || is_bot(&p.author),
         draft: p.is_draft,
         fork: p.is_cross_repository != Some(false),
-        stranger: review.is_some_and(|r| !may_write(r)),
+        stranger: !belongs(&p.author_association) || review.is_some_and(|r| !may_write(r)),
         labels: p.labels.iter().flat_map(|l| &l.nodes).map(|l| l.name.clone()).collect(),
         title: p.title.clone(),
     }
 }
 
 /// The events of a reading, oldest pull request first, and what is seen after it. No `seen`: the first reading, which has none.
-pub(super) fn compare(repo: &Repo, seen: Option<&RepoSeen>, pulls: &[Pull], now: DateTime<Utc>) -> (Vec<Event>, RepoSeen) {
-    let mut after = seen.cloned().unwrap_or_else(|| RepoSeen { since: now, pulls: BTreeMap::new() });
+pub(super) fn compare(repo: &Repo, seen: Option<&RepoSeen>, reading: &Reading, now: DateTime<Utc>) -> (Vec<Event>, RepoSeen) {
+    let mut after = seen.cloned().unwrap_or_else(|| RepoSeen { id: reading.id.clone(), since: now, pulls: BTreeMap::new() });
     let since = after.since;
     let recent = |t: DateTime<Utc>| seen.is_some() && now - t <= Duration::days(LOOK_BACK_DAYS);
     let mut events = Vec::new();
-    for p in pulls.iter().rev() {
+    for p in reading.pulls.iter().rev() {
         let known = after.pulls.get(&p.number);
         let opened = known.is_none() && p.created_at >= since;
         if opened && recent(p.created_at) {
@@ -209,7 +226,7 @@ impl Github {
         })
     }
 
-    async fn read(&self, repo: &Repo, now: DateTime<Utc>) -> Result<Vec<Pull>, NoReading> {
+    async fn read(&self, repo: &Repo, now: DateTime<Utc>) -> Result<Reading, NoReading> {
         if self.pace.lock().unwrap().auth_needed {
             self.call(&GhCall::AuthStatus, now).await?;
             self.pace.lock().unwrap().auth_needed = false;
@@ -251,7 +268,7 @@ impl Triggers {
     pub(super) async fn poll(&self, gh: &Github) {
         let now = self.now();
         let due: Vec<Trigger> = self.store.list().into_iter().filter(|t| t.polls() && self.due(t) <= now).collect();
-        let mut read: BTreeMap<String, Result<Vec<Pull>, &'static str>> = BTreeMap::new();
+        let mut read: BTreeMap<String, Result<Reading, &'static str>> = BTreeMap::new();
         let mut stopped: Option<&'static str> = None;
         for t in due {
             let Source::Github { repositories, poll_minutes, .. } = &t.source else { continue };
@@ -267,7 +284,11 @@ impl Triggers {
                     read.insert(name.clone(), answer.map_err(|no| no.why));
                 }
                 match read.get(&name) {
-                    Some(Ok(pulls)) => self.reading(&t, repo, &name, pulls, now).await,
+                    Some(Ok(reading)) => {
+                        if let Err(why) = self.reading(&t, repo, &name, reading, now).await {
+                            problem = Some(format!("{}: {why}", repo.shown()));
+                        }
+                    }
                     Some(Err(why)) => problem = Some(format!("{}: {why}", repo.shown())),
                     None => {}
                 }
@@ -289,10 +310,16 @@ impl Triggers {
         self.store.get(&t.id).is_ok_and(|now| now.enabled && now.source == t.source)
     }
 
-    /// The events first, then what was seen: a crash between repeats the events, and their receipts start nothing twice.
-    async fn reading(&self, t: &Trigger, repo: &Repo, name: &str, pulls: &[Pull], now: DateTime<Local>) {
+    /// The events first, then what was seen: a crash between repeats the events, and their receipts start nothing twice. An error: it is not
+    /// the repository that was read first, and nothing of the answer is used.
+    async fn reading(&self, t: &Trigger, repo: &Repo, name: &str, reading: &Reading, now: DateTime<Local>) -> Result<(), &'static str> {
         let at = now.with_timezone(&Utc);
-        let (events, seen) = compare(repo, self.states.get(&t.id).seen.get(name), pulls, at);
+        let state = self.states.get(&t.id);
+        let before = state.seen.get(name);
+        if before.is_some_and(|b| b.id != reading.id) {
+            return Err(OTHER_REPOSITORY);
+        }
+        let (events, seen) = compare(repo, before, reading, at);
         for event in &events {
             self.handle(&t.id, event, 0).await;
         }
@@ -302,6 +329,7 @@ impl Triggers {
                 s.polled_at = Some(at);
             });
         }
+        Ok(())
     }
 
     /// The loop of the readings and of the kept events. It sleeps without a timer while there is nothing to wait for.

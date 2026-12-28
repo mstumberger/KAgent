@@ -235,6 +235,13 @@ mod tests {
         assert!(with(|v| v["event"] = "review_submitted".into()).unwrap_err().contains("`review`"));
         assert!(with(|v| v["review"] = "PRR_x".into()).is_err());
         assert_eq!(with(|v| { v["event"] = "review_submitted".into(); v["review"] = "PRR_kwDO=".into(); }).unwrap().key(), "github:me/app#7:review_submitted:PRR_kwDO=");
+        // Characters nobody sees, in every place of a free text: a model would read what the owner cannot.
+        for hidden in ['\u{200B}', '\u{2060}', '\u{2064}', '\u{00AD}', '\u{180E}', '\u{E0000}', '\u{E0041}', '\u{E007F}'] {
+            let text = format!("Fix{hidden} it");
+            assert!(with(|v| v["title"] = text.clone().into()).unwrap_err().contains("`title`"), "U+{:04X}", hidden as u32);
+            assert!(!label_ok(&text), "U+{:04X}", hidden as u32);
+            assert_eq!(crate::workflow::worktree::clean_line(&text, 300), "Fix it");
+        }
         // What a title may hold: letters of any language, an emoji, a backtick (the fence changes it).
         with(|v| v["title"] = "Popravi šumnike 🐛 `x`".into()).unwrap();
     }

@@ -33,7 +33,7 @@ fn every_call_has_exactly_its_documented_shape() {
     assert_eq!(GhCall::Checks(repo(), n()).argv(), v(&["pr", "checks", "12", "-R", "github.com/owner-1/my.repo_x", "--required", "--json", "name,state,bucket,workflow"]));
     let q = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved isOutdated}}}} rateLimit{remaining resetAt cost}}";
     assert_eq!(GhCall::Threads(repo(), n()).argv(), v(&["api", "--hostname", "github.com", "graphql", "-f", &format!("query={q}"), "-f", "owner=owner-1", "-f", "name=my.repo_x", "-F", "number=12"]));
-    let p = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(states:[OPEN],first:30,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title isDraft isCrossRepository headRefName headRefOid createdAt updatedAt author{__typename login} labels(first:20){nodes{name}} statusCheckRollup{state} reviews(last:10){nodes{id submittedAt authorAssociation authorCanPushToRepository author{__typename login}}}}}} rateLimit{remaining resetAt cost}}";
+    let p = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id pullRequests(states:[OPEN],first:30,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title isDraft isCrossRepository headRefName headRefOid createdAt updatedAt author{__typename login} authorAssociation labels(first:20){nodes{name}} statusCheckRollup{state} reviews(last:10){nodes{id submittedAt authorAssociation authorCanPushToRepository author{__typename login}}}}}} rateLimit{remaining resetAt cost}}";
     assert_eq!(GhCall::Pulls(repo()).argv(), v(&["api", "--hostname", "github.com", "graphql", "-f", &format!("query={p}"), "-f", "owner=owner-1", "-f", "name=my.repo_x"]));
     for c in all_calls() {
         assert!(shape(&c.argv()).is_some(), "the table's own argv passes the run-time check: {c:?}");
@@ -401,4 +401,12 @@ async fn auth_status_output_is_never_read() {
     fake.scene("gho_FAKEFAKEFAKE1234", "gho_FAKEFAKEFAKE1234", 1);
     let e = runner.run(&GhCall::AuthStatus).await.unwrap_err();
     assert_eq!((e.failure, e.detail.as_str()), (Failure::NotLoggedIn, ""));
+}
+
+/// `pr-readiness.md` section 5.2 shows both queries as they are asked.
+#[test]
+fn the_documented_queries_are_the_pinned_ones() {
+    let spec = include_str!("../../../../docs/specs/pr-readiness.md");
+    let shown: Vec<&str> = spec.lines().filter(|l| l.starts_with("query(")).collect();
+    assert_eq!(shown, [THREADS_QUERY, PULLS_QUERY]);
 }

@@ -40,6 +40,8 @@ pub struct Mismatch {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RepoSeen {
+    /// GitHub's id of the repository at the first reading.
+    pub id: String,
     /// The first reading: what is older is no event.
     pub since: DateTime<Utc>,
     pub pulls: BTreeMap<u32, PullSeen>,

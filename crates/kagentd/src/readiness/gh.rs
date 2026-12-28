@@ -23,9 +23,9 @@ pub const THREADS_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!
 /// The SHA-256 of `THREADS_QUERY`; a test pins it too, so a change of the query needs a reviewed change of the test.
 pub const THREADS_QUERY_SHA256: &str = "2ccafb2f1b98488f0b916148e5645fc2408cb864b5ca15995cca84542985f0a8";
 /// The poll of the event triggers (triggers.md section 7): what changed on the open pull requests. No body, comment, log or check name.
-pub const PULLS_QUERY: &str = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(states:[OPEN],first:30,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title isDraft isCrossRepository headRefName headRefOid createdAt updatedAt author{__typename login} labels(first:20){nodes{name}} statusCheckRollup{state} reviews(last:10){nodes{id submittedAt authorAssociation authorCanPushToRepository author{__typename login}}}}}} rateLimit{remaining resetAt cost}}";
+pub const PULLS_QUERY: &str = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id pullRequests(states:[OPEN],first:30,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title isDraft isCrossRepository headRefName headRefOid createdAt updatedAt author{__typename login} authorAssociation labels(first:20){nodes{name}} statusCheckRollup{state} reviews(last:10){nodes{id submittedAt authorAssociation authorCanPushToRepository author{__typename login}}}}}} rateLimit{remaining resetAt cost}}";
 /// The SHA-256 of `PULLS_QUERY`, pinned the same way.
-pub const PULLS_QUERY_SHA256: &str = "a0079e9a3f4ffda26bbc6e33983af3064a725910ecf5ccf0d4333594614fc344";
+pub const PULLS_QUERY_SHA256: &str = "3965c87b7a5ceb7bc977601356b11b13f3719602c7f0517d745e0e3425e8e554";
 pub const HOST: &str = "github.com";
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 pub const STDOUT_CAP: usize = 256 * 1024;

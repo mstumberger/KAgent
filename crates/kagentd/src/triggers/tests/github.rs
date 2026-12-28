@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 fn pull(number: u32, head: char, more: Value) -> Value {
     let mut p = json!({
         "number": number, "title": "Fix the parser", "isDraft": false, "isCrossRepository": false, "headRefName": "fix/parser", "headRefOid": head.to_string().repeat(40),
-        "createdAt": "2026-06-01T08:00:00Z", "updatedAt": "2026-06-15T09:00:00Z", "author": {"__typename": "User", "login": "octocat"},
+        "createdAt": "2026-06-01T08:00:00Z", "updatedAt": "2026-06-15T09:00:00Z", "author": {"__typename": "User", "login": "octocat"}, "authorAssociation": "OWNER",
         "labels": {"nodes": [{"name": "bug"}]}, "statusCheckRollup": {"state": "SUCCESS"}, "reviews": {"nodes": []}
     });
     p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
@@ -21,7 +21,11 @@ fn pull(number: u32, head: char, more: Value) -> Value {
 }
 
 fn reply(pulls: &[Value]) -> String {
-    json!({"data": {"repository": {"pullRequests": {"nodes": pulls}}, "rateLimit": {"remaining": 4999, "resetAt": "2026-06-15T13:00:00Z", "cost": 1}}}).to_string()
+    reply_of("R_app", pulls)
+}
+
+fn reply_of(id: &str, pulls: &[Value]) -> String {
+    json!({"data": {"repository": {"id": id, "pullRequests": {"nodes": pulls}}, "rateLimit": {"remaining": 4999, "resetAt": "2026-06-15T13:00:00Z", "cost": 1}}}).to_string()
 }
 
 struct Hub {
@@ -159,6 +163,74 @@ async fn a_review_fires_only_from_someone_with_write_access() {
     assert_eq!(said.len(), bad.len(), "{said:?}");
     assert!(said.iter().all(|d| d.decision == Word::Filtered && d.reason == "not from someone with write access"), "{said:?}");
     assert_eq!(h.t.receipts.list(&h.id).len(), 3, "the others are dropped before the claim");
+}
+
+/// A stranger may be able to open a pull request between two branches that are there already.
+#[tokio::test]
+async fn a_pull_request_fires_only_when_its_author_belongs_to_the_repository() {
+    let h = Hub::new();
+    h.read(&[pull(7, 'a', json!({"authorAssociation": "NONE"}))]).await;
+    let opened = |n: u32, more: Value| {
+        let mut p = pull(n, 'c', json!({"createdAt": "2026-06-15T12:01:00Z"}));
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        p
+    };
+    let good = ["OWNER", "MEMBER", "COLLABORATOR"].iter().zip(21..).map(|(who, n)| opened(n, json!({"authorAssociation": who})));
+    let bad = ["CONTRIBUTOR", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", "MANNEQUIN", "NONE", "owner", "NEW_VALUE"].iter().zip(31..).map(|(who, n)| opened(n, json!({"authorAssociation": who})));
+    let mut unsaid = opened(41, json!({}));
+    unsaid.as_object_mut().unwrap().remove("authorAssociation");
+    let review = json!({"nodes": [{"id": "PRR_1", "submittedAt": "2026-06-15T12:05:00Z", "authorAssociation": "OWNER", "authorCanPushToRepository": true, "author": {"__typename": "User", "login": "me"}}]});
+    // The stranger's own one with a new commit, failed checks and the owner's review.
+    let theirs = pull(7, 'b', json!({"authorAssociation": "NONE", "statusCheckRollup": {"state": "FAILURE"}, "reviews": review}));
+    let all: Vec<Value> = good.chain(bad).chain([unsaid, opened(42, json!({"authorAssociation": null})), theirs]).collect();
+    h.read(&all).await;
+    let mut numbers: Vec<String> = h.keys().iter().map(|k| k.split(':').nth(1).unwrap().to_string()).collect();
+    numbers.sort();
+    assert_eq!(numbers, ["me/app#21", "me/app#22", "me/app#23"]);
+    let said = h.t.log.list(&h.id);
+    assert_eq!(said.len(), 12, "nine that opened, and three events of 7: {said:?}");
+    assert!(said.iter().all(|d| d.decision == Word::Filtered && d.reason == "not from someone with write access"), "{said:?}");
+}
+
+/// `ignoreBots` off lets a bot through only when GitHub says it belongs to the repository.
+#[tokio::test]
+async fn a_bot_passes_the_same_test() {
+    let h = Hub::new();
+    let mut source = serde_json::to_value(github()).unwrap();
+    source["ignoreBots"] = false.into();
+    h.t.update(&h.id, &json!({"source": source})).await.unwrap();
+    h.read(&[]).await;
+    let bot = |n: u32, who: &str| pull(n, 'c', json!({"createdAt": "2026-06-15T12:01:00Z", "authorAssociation": who, "author": {"__typename": "Bot", "login": "dependabot"}}));
+    h.read(&[bot(1, "CONTRIBUTOR"), bot(2, "COLLABORATOR")]).await;
+    assert_eq!(h.keys(), [format!("github:me/app#2:pr_opened:{}", "c".repeat(40))]);
+}
+
+#[tokio::test]
+async fn another_repository_under_the_same_name_fires_nothing() {
+    let h = Hub::new();
+    h.read(&[pull(7, 'a', json!({}))]).await;
+    for id in [json!("R_other"), json!(null), json!("")] {
+        let mut text: Value = serde_json::from_str(&reply(&[pull(7, 'b', json!({}))])).unwrap();
+        text["data"]["repository"]["id"] = id.clone();
+        h.gh.scene(&text.to_string(), "", 0);
+        h.t.poll(&h.github).await;
+        assert!(h.problem().starts_with("me/app: "), "{id}: {}", h.problem());
+        h.rig.pass(Duration::minutes(10));
+    }
+    assert!(h.keys().is_empty() && h.t.log.list(&h.id).is_empty(), "nothing of it is used");
+    // The first one again: what was seen of it stands.
+    h.read(&[pull(7, 'b', json!({}))]).await;
+    assert_eq!((h.keys().len(), h.problem().as_str()), (1, ""));
+    // The owner's switch is a new first reading.
+    for enabled in [false, true] {
+        h.t.update(&h.id, &json!({"enabled": enabled})).await.unwrap();
+    }
+    for head in ['c', 'd'] {
+        h.gh.scene(&reply_of("R_other", &[pull(7, head, json!({}))]), "", 0);
+        h.t.poll(&h.github).await;
+        h.rig.pass(Duration::minutes(10));
+    }
+    assert_eq!((h.keys().len(), h.problem().as_str()), (2, ""));
 }
 
 /// A kept event is read back from a file: one of a fork (or that does not say so) does not pass there either.
