@@ -57,8 +57,24 @@ fn search_enters(top: &Path, inner: &Path, rg: bool) -> bool {
     !rg || !rest.components().any(|c| c.as_os_str().to_str().is_some_and(|n| n.starts_with('.')))
 }
 
+/// `at` is in `folder`, or a search from it goes into the folder.
+fn at_or_into(at: &Path, folder: &Path, search: bool, rg: bool) -> bool {
+    at.starts_with(folder) || (search && search_enters(at, folder, rg))
+}
+
+/// Where the exports of runs are written (workflows.md section 33.1): KAgent's data too, though outside `<data>`.
+pub const EXPORTS: &str = "~/Documents/KAgent/runs";
+
 /// Why the call may not read `path` (`None`: it may): `dirs` are KAgent's `(<config>, <data>)`, `search` says the call descends.
 pub fn refusal(rules: &ContentRules, scope: Option<&TurnScope>, dirs: &(PathBuf, PathBuf), path: &str, search: bool, rg: bool) -> Option<String> {
+    refusal_with(rules, scope, dirs, Path::new(&crate::tools::files::expand(EXPORTS)), path, search, rg)
+}
+
+/// `refusal` with the folder of the exports.
+pub(super) fn refusal_with(rules: &ContentRules, scope: Option<&TurnScope>, dirs: &(PathBuf, PathBuf), exports: &Path, path: &str, search: bool, rg: bool) -> Option<String> {
+    let exports = real(exports);
+    // A search goes into the exports only once there are any.
+    let to_exports = at_or_into(&real(Path::new(path)), &exports, search && exports.is_dir(), rg);
     let (config, data) = (real(&dirs.0), real(&dirs.1));
     let at = real(Path::new(path));
     let sessions = data.join("sessions");
@@ -67,7 +83,7 @@ pub fn refusal(rules: &ContentRules, scope: Option<&TurnScope>, dirs: &(PathBuf,
             Ok(project) => rules.may_receive(scope, project.as_deref()),
             Err(crate::content_rule::Untold) => rules.may_receive_all(scope),
         }
-    } else if at.starts_with(&data) || at.starts_with(&config) || (search && (search_enters(&at, &data, rg) || search_enters(&at, &config, rg))) {
+    } else if to_exports || at.starts_with(&data) || at.starts_with(&config) || (search && (search_enters(&at, &data, rg) || search_enters(&at, &config, rg))) {
         rules.may_receive_all(scope)
     } else {
         true

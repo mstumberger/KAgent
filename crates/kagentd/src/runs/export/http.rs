@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::{build, CleanPath, Scrubbed, Sources};
 use crate::paths::Paths;
-use crate::runs::http::redacted;
+use crate::runs::http::{redacted, Redactor};
 use crate::server::{ApiResult, HttpError};
 use crate::AppState;
 
@@ -20,14 +20,32 @@ fn failed(why: impl std::fmt::Display) -> HttpError {
     HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", format!("the export was not written: {why}"))
 }
 
+/// The protections an export does not go without: the daemon's redactor, and the key that signs the pins. A key file that is not there
+/// is accepted only for a run without pins.
+pub(super) fn guards(config: &Path, pinned: bool, redact: Option<Redactor>) -> Result<(Vec<String>, Redactor), String> {
+    let redact = redact.ok_or("the daemon's redactor is not ready")?;
+    let path = config.join("runs.secret");
+    let key = match std::fs::read_to_string(&path) {
+        Ok(key) => Some(key.trim().to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && !pinned => None,
+        Err(e) => return Err(format!("the key of the runs ({}) cannot be read, so it could not be kept out: {e}", path.display())),
+    };
+    Ok((key.into_iter().collect(), redact))
+}
+
 /// Write the archive to `<home>/Documents/KAgent/runs/<run id>-<date>.tar.gz` (0600), whole or not at all. A folder that a link leads out
 /// of the home is refused.
 pub(super) fn write(home: &Path, run_id: &str, date: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
     let folder = home.join("Documents/KAgent/runs");
+    let real_home = home.canonicalize()?;
+    let inside = |at: &Path| match at.canonicalize()?.starts_with(&real_home) {
+        true => Ok(()),
+        false => Err(std::io::Error::other(format!("{} leads out of your home folder", folder.display()))),
+    };
+    // Before anything is created: the deepest folder on the way that exists is inside the home.
+    inside(folder.ancestors().find(|a| a.symlink_metadata().is_ok()).unwrap_or(home))?;
     std::fs::create_dir_all(&folder)?;
-    if !folder.canonicalize()?.starts_with(home.canonicalize()?) {
-        return Err(std::io::Error::other(format!("{} leads out of your home folder", folder.display())));
-    }
+    inside(&folder)?;
     let path = folder.join(format!("{run_id}-{date}.tar.gz"));
     kagent_core::atomic::write_with(&path, bytes, kagent_core::atomic::Options::PRIVATE_SYNCED)?;
     Ok(path)
@@ -43,10 +61,10 @@ pub(super) fn archive(home: &Path, run_id: &str, now: DateTime<Utc>, entries: Ve
 pub async fn post(State(st): State<Arc<AppState>>, UrlPath(id): UrlPath<String>) -> ApiResult<Response> {
     let run = st.runs.engine.get(&id).ok_or_else(|| HttpError(StatusCode::NOT_FOUND, "not_found", format!("no run '{id}'")))?;
     let home = dirs::home_dir().ok_or_else(|| failed("there is no home folder"))?;
-    let key = std::fs::read_to_string(Paths::resolve().config.join("runs.secret")).map(|k| k.trim().to_string()).ok();
     let now = Utc::now();
     let redact = st.services.redact.read().unwrap().clone();
-    let sources = Sources { run_dir: &st.runs.engine.run_folder(&run.id), sessions: st.agent.store(), redact, secrets: key.into_iter().collect(), now };
+    let (secrets, redact) = guards(&Paths::resolve().config, run.pins.is_some(), redact).map_err(failed)?;
+    let sources = Sources { run_dir: &st.runs.engine.run_folder(&run.id), sessions: st.agent.store(), redact: Some(redact), secrets, now };
     let entries = build(&run, sources).await.map_err(failed)?;
     let run_id = run.id.clone();
     let (path, files, bytes) = tokio::task::spawn_blocking(move || archive(&home, &run_id, now, entries)).await.map_err(failed)?.map_err(failed)?;

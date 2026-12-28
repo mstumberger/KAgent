@@ -41,7 +41,7 @@ pub struct FileRow {
 pub struct Missing {
     session: Clean,
     role: &'static str,
-    what: &'static str,
+    what: Clean,
 }
 
 #[derive(Serialize)]
@@ -100,7 +100,7 @@ pub async fn build(run: &Run, sources: Sources<'_>) -> std::io::Result<Vec<(Clea
         files.push(FileRow { path: path.clone(), role: item.role, step: item.step, task, attempt: item.attempt, round: item.round, writer, bytes: body.bytes().len(), sha256: body.digest() });
         entries.push((path.under(&top), body));
     }
-    let mut about = |rows: Vec<collect::Note>| rows.into_iter().map(|m| Missing { session: scrubber.clean(&m.session), role: m.role, what: m.what }).collect();
+    let mut about = |rows: Vec<collect::Note>| rows.into_iter().map(|m| Missing { session: scrubber.clean(&m.session), role: m.role, what: scrubber.clean(&m.what) }).collect();
     let (not_recorded, left_out) = (about(collected.not_recorded), about(collected.left_out));
     let manifest = Manifest {
         format: "kagent-run-export",

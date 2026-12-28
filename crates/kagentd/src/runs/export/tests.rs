@@ -2,6 +2,7 @@
 //! manifest says, and that no secret is in any byte of it.
 
 mod left_out;
+mod skipped;
 mod real_prompt;
 mod structure;
 mod written_forms;

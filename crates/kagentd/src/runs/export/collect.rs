@@ -3,8 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
+use kagent_core::platform::open_flags::{O_NOFOLLOW, O_NONBLOCK};
 use kagent_core::protocol::Role as MessageRole;
 use kagent_core::session::SessionStore;
 use kagent_core::workflow::prompt_log::{self, SentPrompt};
@@ -38,7 +40,7 @@ pub struct Item {
 pub struct Note {
     pub session: String,
     pub role: &'static str,
-    pub what: &'static str,
+    pub what: String,
 }
 
 pub struct Collected {
@@ -65,35 +67,52 @@ fn role_of(word: &str) -> Option<Role> {
     [Role::Planner, Role::Implementer, Role::Reviewer].into_iter().find(|r| r.word() == word)
 }
 
-/// A folder of the run that is a folder itself, not a link to one.
-fn is_folder(dir: &Path) -> bool {
-    std::fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir())
+const LINK: &str = "a link or unreadable: not followed";
+
+/// Whether a folder of the run is there as a folder itself: `Ok(false)` without one.
+fn is_folder(dir: &Path) -> Result<bool, &'static str> {
+    match std::fs::symlink_metadata(dir) {
+        Ok(m) if m.is_dir() => Ok(true),
+        Ok(_) => Err("not a folder: not followed"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(_) => Err("cannot be read"),
+    }
 }
 
-/// The text of a regular file.
-fn read(path: &Path) -> Option<String> {
-    if !std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()) {
-        return None;
+/// The text of a regular file, `Ok(None)` when it is not there. A link is not followed: the kind is asked of the open file.
+fn read(path: &Path) -> Result<Option<String>, &'static str> {
+    let file = match std::fs::OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(LINK),
+    };
+    if !file.metadata().is_ok_and(|m| m.is_file()) {
+        return Err("not a regular file");
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(path).ok()?.take(MAX_READ + 1).read_to_end(&mut bytes).ok()?;
+    file.take(MAX_READ + 1).read_to_end(&mut bytes).map_err(|_| "cannot be read")?;
     let cut = bytes.len() as u64 > MAX_READ;
     bytes.truncate(MAX_READ as usize);
     let mut text = String::from_utf8_lossy(&bytes).into_owned();
     if cut {
         text.push_str("\n[cut: the file is over 4 MiB]");
     }
-    Some(text)
+    Ok(Some(text))
 }
 
 /// The names of the files in a folder of the run, in order.
-fn names(dir: &Path) -> Vec<String> {
-    if !is_folder(dir) {
-        return Vec::new();
+fn names(dir: &Path) -> Result<Vec<String>, &'static str> {
+    if !is_folder(dir)? {
+        return Ok(Vec::new());
     }
-    let mut out: Vec<String> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let mut out: Vec<String> = std::fs::read_dir(dir).map_err(|_| "cannot be read")?.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     out.sort();
-    out
+    Ok(out)
+}
+
+/// The row of a file or folder of the run that is not exported.
+fn skipped(rows: &mut Vec<Note>, role: &'static str, name: &str, why: &str) {
+    rows.push(Note { session: String::new(), role, what: format!("{name}: {why}") });
 }
 
 /// What is the engine's or a device's and not the run's record: each task's `baseline` and the name of the paired device.
@@ -130,47 +149,68 @@ pub async fn collect(run: &Run, dir: &Path, sessions: &SessionStore) -> Collecte
     if let Some(pins) = pins {
         items.push(item(&[], "pins", ".json", "pins", Body::Json(pins)));
     }
-    plan(run, dir, &mut items);
-    messages(run, dir, &mut items);
+    let (mut not_recorded, mut left_out) = (Vec::new(), Vec::new());
+    plan(dir, run, &mut items, &mut not_recorded);
+    messages(run, dir, &mut items, &mut not_recorded);
     for task in &run.tasks {
         attempts(task, &mut items);
     }
-    let (mut not_recorded, mut left_out) = (Vec::new(), Vec::new());
-    for worker in workers(run, dir) {
+    for worker in workers(run, dir, sessions, &mut not_recorded).await {
         prompts(run, dir, sessions, &worker, &mut items, &mut not_recorded, &mut left_out).await;
     }
     let withheld = run.pins.as_ref().map_or(0, |p| p.profiles.iter().filter(|p| p.withheld.is_some()).count());
     Collected { items, not_recorded, left_out, withheld }
 }
 
-fn plan(run: &Run, dir: &Path, items: &mut Vec<Item>) {
+fn plan(dir: &Path, run: &Run, items: &mut Vec<Item>, rows: &mut Vec<Note>) {
     let writer = run.planner_session.as_ref().map_or_else(|| "engine".to_string(), |s| format!("{}:{s}", Role::Planner.word()));
     let mut add = |extension: &'static str, body: Body| {
         items.push(Item { step: Some(Role::Planner.word()), writer: writer.clone(), ..item(&[], "plan", extension, "plan", body) });
     };
-    if let Some(text) = read(&dir.join("plan.json")) {
-        match serde_json::from_str::<Value>(&text) {
+    match read(&dir.join("plan.json")) {
+        Ok(Some(text)) => match serde_json::from_str::<Value>(&text) {
             Ok(mut v) => {
                 without_protect_base(&mut v);
                 without_private(&mut v);
                 add(".json", Body::Json(v));
             }
             // A damaged file could hold what is stripped above: it is left out.
-            Err(e) => tracing::warn!("run {}: plan.json is not exported: {e}", run.id),
-        }
+            Err(_) => skipped(rows, "plan", "plan.json", "damaged"),
+        },
+        Ok(None) => {}
+        Err(why) => skipped(rows, "plan", "plan.json", why),
     }
-    if let Some(text) = read(&dir.join("plan.md")) {
-        add(".md", Body::Text(text));
+    match read(&dir.join("plan.md")) {
+        Ok(Some(text)) => add(".md", Body::Text(text)),
+        Ok(None) => {}
+        Err(why) => skipped(rows, "plan", "plan.md", why),
     }
 }
 
-fn messages(run: &Run, dir: &Path, items: &mut Vec<Item>) {
+fn messages(run: &Run, dir: &Path, items: &mut Vec<Item>, rows: &mut Vec<Note>) {
     let folder = dir.join("messages");
-    for name in names(&folder) {
-        let Some(text) = read(&folder.join(&name)) else { continue };
-        let stem = name.strip_suffix(".txt").unwrap_or(&name);
+    let found = names(&folder).unwrap_or_else(|why| {
+        skipped(rows, "message", "messages", why);
+        Vec::new()
+    });
+    for name in &found {
+        let text = match read(&folder.join(name)) {
+            Ok(Some(text)) => text,
+            Ok(None) => continue,
+            Err(why) => {
+                skipped(rows, "message", &format!("messages/{name}"), why);
+                continue;
+            }
+        };
+        let stem = name.strip_suffix(".txt").unwrap_or(name);
         let task = run.messages.iter().find(|m| m.id == stem).map(|m| m.task.clone());
         items.push(Item { task, ..item(&["messages"], stem, ".txt", "message", Body::Text(text)) });
+    }
+    // A long message whose file the record names and the folder does not hold.
+    for file in run.messages.iter().filter_map(|m| m.file.as_deref()) {
+        if !found.iter().any(|name| file == format!("messages/{name}")) {
+            skipped(rows, "message", file, "the file is gone");
+        }
     }
 }
 
@@ -188,27 +228,52 @@ fn attempts(task: &Task, items: &mut Vec<Item>) {
     }
 }
 
-/// Every worker the run knows: the planner, the workers of the tasks, and any other with a stored request (an earlier planner).
-fn workers(run: &Run, dir: &Path) -> Vec<Worker> {
+/// Every worker the run knows: the planner, the workers of the tasks, and any other with a stored request (an earlier planner). A
+/// stored request counts only under its session's own name, and one the record does not name only when the run's session started it.
+async fn workers(run: &Run, dir: &Path, sessions: &SessionStore, rows: &mut Vec<Note>) -> Vec<Worker> {
     let mut out: BTreeMap<String, Worker> = BTreeMap::new();
-    let mut add = |w: Worker| {
-        out.entry(w.session.clone()).or_insert(w);
-    };
     if let Some(session) = &run.planner_session {
-        add(Worker { session: session.clone(), role: Role::Planner, task: String::new(), attempt: None, round: None });
+        out.insert(session.clone(), Worker { session: session.clone(), role: Role::Planner, task: String::new(), attempt: None, round: None });
     }
     for task in &run.tasks {
         for w in &task.workers {
             if let Some(role) = role_of(&w.role) {
-                add(Worker { session: w.session.clone(), role, task: task.id.clone(), attempt: Some(w.attempt), round: Some(w.round) });
+                out.entry(w.session.clone()).or_insert_with(|| Worker { session: w.session.clone(), role, task: task.id.clone(), attempt: Some(w.attempt), round: Some(w.round) });
             }
         }
     }
     let folder = dir.join("prompts");
-    for name in names(&folder) {
-        let Some(sent) = read(&folder.join(&name)).and_then(|t| serde_json::from_str::<SentPrompt>(&t).ok()) else { continue };
-        if let Some(role) = role_of(&sent.role) {
-            add(Worker { session: sent.session, role, task: sent.task, attempt: None, round: None });
+    let found = names(&folder).unwrap_or_else(|why| {
+        skipped(rows, "prompt", "prompts", why);
+        Vec::new()
+    });
+    for name in found {
+        // The marker of a request over the limit is told by its worker's row.
+        if name.strip_suffix(".over").is_some_and(|s| out.contains_key(s)) {
+            continue;
+        }
+        let shown = format!("prompts/{name}");
+        let sent = match read(&folder.join(&name)) {
+            Ok(Some(text)) => serde_json::from_str::<SentPrompt>(&text).ok(),
+            Ok(None) => continue,
+            Err(why) => {
+                skipped(rows, "prompt", &shown, why);
+                continue;
+            }
+        };
+        let Some((sent, role)) = sent.and_then(|s| role_of(&s.role).map(|role| (s, role))) else {
+            skipped(rows, "prompt", &shown, "not a stored request");
+            continue;
+        };
+        if name != format!("{}.json", sent.session) {
+            skipped(rows, "prompt", &shown, "the file names another session");
+        } else if !out.contains_key(&sent.session) {
+            match sessions.meta(&sent.session).await {
+                Ok(meta) if meta.parent.as_deref() == Some(run.run_session.as_str()) => {
+                    out.insert(sent.session.clone(), Worker { session: sent.session, role, task: sent.task, attempt: None, round: None });
+                }
+                _ => skipped(rows, "prompt", &shown, "its session is not one of this run"),
+            }
         }
     }
     out.into_values().collect()
@@ -248,15 +313,18 @@ async fn prompts(run: &Run, dir: &Path, sessions: &SessionStore, worker: &Worker
             let text = format!("# The brief\n\n{brief}\n\n# The profile's prompt as the run recorded it\n\n{}\n", profile_prompt(run, worker));
             items.push(file("stored", ".md", "prompt_stored", Body::Text(text)));
         }
-        None => not_recorded.push(Note { session: worker.session.clone(), role, what: "stored" }),
+        None => not_recorded.push(Note { session: worker.session.clone(), role, what: "stored".into() }),
     }
     let folder = dir.join("prompts");
-    let sent = prompt_log::path_of(dir, &worker.session)
-        .filter(|_| is_folder(&folder))
-        .and_then(|p| read(&p))
-        .and_then(|t| serde_json::from_str::<SentPrompt>(&t).ok());
+    let path = prompt_log::path_of(dir, &worker.session).filter(|_| matches!(is_folder(&folder), Ok(true)));
+    let sent = match path.as_deref().map(read) {
+        Some(Ok(Some(text))) => serde_json::from_str::<SentPrompt>(&text).ok().filter(|s| s.session == worker.session).ok_or("sent: the stored file is not this worker's request".to_string()),
+        Some(Err(why)) => Err(format!("sent: {why}")),
+        _ if path.is_some_and(|p| p.with_extension("over").exists()) => Err("sent: the run's stored requests reached 16 MiB".into()),
+        _ => Err("sent".into()),
+    };
     match sent {
-        Some(mut sent) => {
+        Ok(mut sent) => {
             // Cut and withheld at the write already; done again, so a file from elsewhere cannot bring it in.
             left_out::prompt(&mut sent);
             left.extend(sent.left_out.iter().filter_map(|n| left_out::word(n)));
@@ -265,7 +333,7 @@ async fn prompts(run: &Run, dir: &Path, sessions: &SessionStore, worker: &Worker
             }
             items.push(file("sent", ".json", "prompt_sent", Body::Json(json!(sent))));
         }
-        None => not_recorded.push(Note { session: worker.session.clone(), role, what: "sent" }),
+        Err(what) => not_recorded.push(Note { session: worker.session.clone(), role, what }),
     }
-    left_out.extend(left.into_iter().map(|what| Note { session: worker.session.clone(), role, what }));
+    left_out.extend(left.into_iter().map(|what| Note { session: worker.session.clone(), role, what: what.into() }));
 }

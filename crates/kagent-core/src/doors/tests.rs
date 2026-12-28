@@ -134,3 +134,22 @@ fn kagent_data_is_given_by_the_project_of_what_is_read() {
     let why = no(&remote, &s("a.jsonl"), false).unwrap();
     assert!(why.starts_with("not executed: ") && !why.contains("acme's plan"), "{why}");
 }
+
+#[test]
+fn the_exports_of_runs_are_kagents_data_too() {
+    let r = rig();
+    let remote = scope(None, &["remote::m"]);
+    let local = scope(None, &["local::m"]);
+    let exports = r.home.join("Documents/KAgent/runs");
+    let file = exports.join("run_x-2026-01-01.tar.gz").display().to_string();
+    let home = r.home.display().to_string();
+    let no = |scope: &TurnScope, path: &str, search: bool| super::data::refusal_with(&r.rules, Some(scope), &r.dirs, &exports, path, search, true);
+    assert!(no(&remote, &home, true).is_none(), "no export yet: a search of the home is as before");
+    std::fs::create_dir_all(&exports).unwrap();
+    assert!(no(&remote, &file, false).is_some() && no(&local, &file, false).is_none(), "as <data>/runs");
+    assert!(no(&remote, &exports.display().to_string(), false).is_some(), "the folder itself");
+    assert!(no(&remote, &home, true).is_some() && no(&remote, &home, false).is_none(), "a search goes in, a list does not");
+    // The folder a tool call is checked against is the one the export writes to.
+    let real = crate::tools::files::expand("~/Documents/KAgent/runs/run_x.tar.gz");
+    assert!(super::data::refusal(&r.rules, Some(&remote), &r.dirs, &real, false, true).is_some());
+}
