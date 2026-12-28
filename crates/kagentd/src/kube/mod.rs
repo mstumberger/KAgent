@@ -4,8 +4,12 @@
 pub mod argv;
 pub mod kubeconfig;
 pub mod names;
+pub mod redact;
+pub mod render;
+pub mod run;
 pub mod settings;
 pub mod table;
+pub mod text;
 
 #[cfg(test)]
 mod argv_tests;
