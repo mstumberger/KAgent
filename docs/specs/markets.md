@@ -182,8 +182,9 @@ per-feed 5 minute rule).
 The **Markets** view is a tab of the Alerts view (`Alerts | Markets`), not a tenth sidebar entry: the sidebar, shell, work, health, tracker and tickets
 suites count the nine entries (`sidebar.md`, amendment of 2026-11-29). It shows: the watchlist with price, change, "delayed" and a sparkline; the event
 stream with filters (urgency, asset, type); and each event's evidence (sources with links, numbers, why). Off: one line pointing to Settings ->
-Markets. Settings -> Markets (`ui-settings.md`): on or off, the watchlist, feeds (the starter list with switches, add, Test), thresholds, the urgency
-table, channels per urgency, quiet hours, the local-model switch, the stock key.
+Markets. Settings -> Markets (`ui-settings.md` section 20) has three sub-pages. **Markets**: on or off, the watchlist, the currency of a total.
+**News and prices**: feeds (the starter list with switches, add, Test), the stock key. **Alerts**: thresholds, the urgency table, channels per urgency,
+quiet hours, the local-model switch. While market watch is off, a sub-page says so and links to the switch.
 
 ## 11. Tests (no network)
 

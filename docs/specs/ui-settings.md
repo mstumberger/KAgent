@@ -81,13 +81,19 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Agent | `import` | Import | section 17 | v0.0.3 |
 | Work | `projects` | Projects / Projects | The projects the owner added and the folders found under the roots; a project's name, default coder profile, note, provider rule, sessions and tickets (section 24) | v0.0.3 |
 | Work | `project-rules` | Projects / Project rules | Which providers may receive a project's content (section 24) | v0.0.3 |
-| Work | `time-tracker` | Time tracker | section 19 | v0.0.3 |
+| Work | `time-tracker` | Time tracker / Time tracker | section 19: what is recorded, the switch, Today, Your data | v0.0.3 |
+| Work | `tracker-hours` | Time tracker / Work hours | section 19: the hours, what counts as work | v0.0.4 |
+| Work | `tracker-breaks` | Time tracker / Tickets and breaks | section 19: the current ticket, switching, breaks | v0.0.4 |
+| Work | `tracker-evidence` | Time tracker / Evidence | section 19: the sources of evidence | v0.0.4 |
+| Work | `tracker-jira` | Time tracker / Jira | section 19: Jira, work log files, logging, mirror | v0.0.4 |
 | Work | `calendar` | Calendar / Calendar | `calendar.md` section 2: the cards Connection and Calendars | S45 |
 | Work | `calendar-places` | Calendar / Places and travel | The card Places and travel (Maps key, home address, margin) | S45 |
 | Work | `morning-report` | Calendar / Morning report | The card Morning report | S45 |
 | Watching | `watchers` | Watchers | Quiet hours | S19 |
 | Watching | `network` | Network | section 23: the router the network guard reads | N4 |
-| Watching | `markets` | Markets | section 20 | v0.0.3 |
+| Watching | `markets` | Markets / Markets | section 20: the switch, the watchlist, the currency | v0.0.3 |
+| Watching | `market-feeds` | Markets / News and prices | section 20: the news feeds, the prices | v0.0.4 |
+| Watching | `market-alerts` | Markets / Alerts | section 20: thresholds, urgency, delivery, reading headlines | v0.0.4 |
 | Connections | `browser` | Browser | Backend, port, binary; attach controls from S27 | S19 |
 | Connections | `web` | Web | The chain of search engines (order, switches), Brave key, SearXNG URL; the reader: on or off, the browser it found, "always use the reader for" sites, warmed sites with Forget, Clear the reader's profile (`web.md` sections 3.1, 8, 9) | S30, R1-R3 |
 | Connections | `telegram` | Telegram / Telegram | `bots.md` section 7: the bot, the owner and the refused strangers, the pairing, the token | S29 |
@@ -108,8 +114,10 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
   {id, title, group, icon}[]` in `settings/tree.ts`: **Models** (`models` "Providers",
   `model-settings`, `model-routes`, `model-media`, `local-models`, `llama-cpp`, `ollama`, `model-downloads`, `ocr`), **Projects** (`projects`,
   `project-rules`), **About** (`about`, `whats-new`), **General** (`general`, `root`), **Desktop** (`desktop`, `window`, `screen-watch`, `footprint`),
-  **Voice** (`voice`, `voice-audio`, `speech`, `voice-thinking`), **Telegram** (`telegram`, `telegram-notices`, `telegram-voice`) and **Calendar**
-  (`calendar`, `calendar-places`, `morning-report`). The first section of a parent is what a click on the parent opens. A parent
+  **Voice** (`voice`, `voice-audio`, `speech`, `voice-thinking`), **Telegram** (`telegram`, `telegram-notices`, `telegram-voice`), **Calendar**
+  (`calendar`, `calendar-places`, `morning-report`), **Time tracker** (`time-tracker`, `tracker-hours`, `tracker-breaks`, `tracker-evidence`,
+  `tracker-jira`) and **Markets** (`markets`, `market-feeds`, `market-alerts`). The first section of a parent is what a click on the parent opens. A
+  parent
   is not a page: ids and addresses are those of the sections, flat.
 - The order of the menu is the order of `SECTIONS`; the sections of a parent stand together.
 - A section that a later stage completes shows a one-line "comes with stage SN" note
@@ -502,27 +510,45 @@ id, created, last used, never a key or a hash) each with **Revoke**, which asks 
 request. Settings -> Memory shows a memory captured from a page with the badges "browser" and "not accepted" and the button **Accept** (`PUT
 /api/memory/:name {reviewed: true}`); opening it does not accept it. Verified by `scripts/test-extension-web.py` (dark and light, 1200x820 and 700x500).
 
-## 19. Time tracker (v0.0.3, `time-tracker.md` section 9)
+## 19. Time tracker (v0.0.3, `time-tracker.md` section 9; sub-pages v0.0.4)
 
-Work group, after Projects, id `time-tracker` (`ui.rs` `SECTIONS`; `show settings time-tracker` opens it). Cards, top to bottom: **What is recorded, and where**
-(first run, always shown); **Time tracker** (the switch "Record my time", the only place it can be turned on; the state line; Pause 30 min and Pause
-until resumed; Record now outside the hours; the session line, "not available on this session" where the focused window cannot be read); **Work hours**
-(days, start, end); **What counts as work** (four lists, one entry a line: work folders, included applications, excluded applications, excluded titles; the
-shipped exclusions are shown); **Current ticket** (set, clear); **Switching tickets** (ask, after, every, notification only, speak: a disabled switch while
-notification only is on); **Breaks** (stretch, eyes, lunch and its time, end of day, speak them); **Your data** (keep days, Forget the last 15 minutes,
-Delete everything behind a confirmation); **Today** (blocks, each opening to its activities, each with Delete). The title bar chip and the toasts of the
-questions are `notices.md` and `time-tracker.md` section 9. Checked by `scripts/test-tracker-web.py` (dark and light, 1200x820, the widget, 700x500).
+Work group, after Projects, the parent **Time tracker** with five sub-pages (`ui.rs` `SECTIONS`; `show settings <id>` opens each). Cards, top to bottom:
+
+- **Time tracker** (`time-tracker`): **What is recorded, and where** (first run, always shown); **Time tracker** (the switch "Record my time", the only
+  place it can be turned on; the state line; Pause 30 min and Pause until resumed; Record now outside the hours; the session line, "not available on
+  this session" where the focused window cannot be read); **Your data** (keep days, Forget the last 15 minutes, Delete everything behind a
+  confirmation); **Today** (blocks, each opening to its activities, each with Delete).
+- **Work hours** (`tracker-hours`): **Work hours** (days, start, end); **What counts as work** (four lists, one entry a line: work folders, included
+  applications, excluded applications, excluded titles; the shipped exclusions are shown).
+- **Tickets and breaks** (`tracker-breaks`): **Current ticket** (set, clear); **Switching tickets** (ask, after, every, notification only, speak: a
+  disabled switch while notification only is on); **Breaks** (stretch, eyes, lunch and its time, end of day, speak them).
+- **Evidence** (`tracker-evidence`): **Evidence** (one switch per source; Collect today, disabled while the tracker is off).
+- **Jira** (`tracker-jira`): **Jira**, **Work log files**, **Logging to Jira**, **Mirror tickets to Jira**.
+
+While the tracker is off, each sub-page starts with one line, "The time tracker is off: nothing is recorded.", with a link to the switch; its cards stay,
+so the tracker can be set up before it is switched on. A card that reads a route shows "Loading..." and a failure with "Try again". The title bar chip
+and the toasts of the questions are `notices.md` and `time-tracker.md` section 9. Checked by `scripts/test-tracker-web.py` (dark and light, 1200x820,
+the widget, 700x500) and `scripts/test-settings-work-web.py`.
 
 
-## 20. Markets (v0.0.3, `markets.md` section 10)
+## 20. Markets (v0.0.3, `markets.md` section 10; sub-pages v0.0.4)
 
-Watching group, after Network, id `markets` (`ui.rs` `SECTIONS`, 22 pages; `show settings markets` opens it). Cards, top to bottom: **Market watch** (the switch "Watch my markets", the only place it can be turned on, and
-the four lines of the boundary: no orders and no trading key, no forecast, every text ends with its basis and Not advice, nothing wakes you at night); **Watchlist** (add a ticker, name and class; aliases; Remove); **News feeds**
-(the starter list with a switch each, its terms note and what happened at its last read, the owner's own feeds, Add a feed with Test); **Prices** (Kraken, no key; Alpha Vantage with the password field "Stock data key",
-"disabled: no key yet", the day's requests used); **Price thresholds** (percent and hours per class); **How urgent is it?** (the table: id, urgency, types, sources, watchlist, price, new only, max age, note; Up, Down, Remove, Add a
-rule, Use the shipped table, Save the table; a refusal of the daemon is shown in the header); **How you are told** (Telegram and Desktop per urgency, speak now alerts, quiet hours, the evening time, the cap an hour);
-**Reading headlines** (the local model, and a cloud model for headlines, off, the page says only the headline is sent). The view is the **Markets** tab of Alerts (`sidebar.md`, amendment of 2026-11-29). Checked by
-`scripts/test-markets-web.py` (dark and light, 1200x820 and 700x500).
+Watching group, after Network, the parent **Markets** with three sub-pages (`ui.rs` `SECTIONS`; `show settings <id>` opens each). Cards, top to bottom:
+
+- **Markets** (`markets`): **Market watch** (the switch "Watch my markets", the only place it can be turned on, and the four lines of the boundary: no
+  orders and no trading key, no forecast, every text ends with its basis and Not advice, nothing wakes you at night); **Watchlist** (add a ticker, name
+  and class; aliases; Remove); **Holdings in one currency**.
+- **News and prices** (`market-feeds`): **News feeds** (the starter list with a switch each, its terms note and what happened at its last read, the
+  owner's own feeds, Add a feed with Test); **Prices** (Kraken, no key; Alpha Vantage with the password field "Stock data key", "disabled: no key yet",
+  the day's requests used).
+- **Alerts** (`market-alerts`): **Price thresholds** (percent and hours per class); **How urgent is it?** (the table: id, urgency, types, sources,
+  watchlist, price, new only, max age, note; Up, Down, Remove, Add a rule, Use the shipped table, Save the table; a refusal of the daemon is shown in
+  the header); **How you are told** (Telegram and Desktop per urgency, speak now alerts, quiet hours, the evening time, the cap an hour); **Reading
+  headlines** (the local model, and a cloud model for headlines, off, the page says only the headline is sent).
+
+While market watch is off, each sub-page starts with one line, "Market watch is off: nothing is read or fetched.", with a link to the switch; its cards
+stay. A card that reads a route shows "Loading..." and a failure with "Try again". The view is the **Markets** tab of Alerts (`sidebar.md`, amendment
+of 2026-11-29). Checked by `scripts/test-markets-web.py` (dark and light, 1200x820 and 700x500) and `scripts/test-settings-work-web.py`.
 
 ## 21. Agents (v0.0.3, `agent-integration.md`)
 
