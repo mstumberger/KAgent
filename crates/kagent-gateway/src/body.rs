@@ -13,6 +13,7 @@ use hyper::StatusCode;
 use tokio::time::{sleep, Instant, Sleep};
 
 use crate::answer::Refused;
+use crate::download::Stream;
 use crate::line::{IDLE, TOO_SLOW};
 
 /// The most bytes of a body, as the daemon's own (api.md section 1).
@@ -119,8 +120,11 @@ impl Body for Upload {
     }
 }
 
-enum Source {
+/// Where the bytes of an answer come from.
+pub enum Source {
     Here(Full<Bytes>),
+    /// The app's APK.
+    File(Stream),
     Daemon(Incoming),
 }
 
@@ -131,8 +135,8 @@ pub struct Answer<H> {
 }
 
 impl<H> Answer<H> {
-    pub fn here(body: Full<Bytes>, held: H) -> Self {
-        Self { from: Source::Here(body), held: Some(held) }
+    pub fn here(from: Source, held: H) -> Self {
+        Self { from, held: Some(held) }
     }
 
     pub fn daemon(body: Incoming, held: Option<H>) -> Self {
@@ -142,12 +146,13 @@ impl<H> Answer<H> {
 
 impl<H: Unpin> Body for Answer<H> {
     type Data = Bytes;
-    type Error = hyper::Error;
+    type Error = Box<dyn std::error::Error + Send + Sync>;
 
-    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, hyper::Error>>> {
+    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, Self::Error>>> {
         let frame = match &mut self.from {
             Source::Here(body) => ready!(Pin::new(body).poll_frame(cx)).map(|f| f.map_err(|never| match never {})),
-            Source::Daemon(body) => ready!(Pin::new(body).poll_frame(cx)),
+            Source::File(body) => ready!(Pin::new(body).poll_frame(cx)).map(|f| f.map_err(Into::into)),
+            Source::Daemon(body) => ready!(Pin::new(body).poll_frame(cx)).map(|f| f.map_err(Into::into)),
         };
         if frame.is_none() || self.is_end_stream() {
             self.held = None;
@@ -158,6 +163,7 @@ impl<H: Unpin> Body for Answer<H> {
     fn is_end_stream(&self) -> bool {
         match &self.from {
             Source::Here(body) => body.is_end_stream(),
+            Source::File(body) => body.is_end_stream(),
             Source::Daemon(body) => body.is_end_stream(),
         }
     }
@@ -165,6 +171,7 @@ impl<H: Unpin> Body for Answer<H> {
     fn size_hint(&self) -> SizeHint {
         match &self.from {
             Source::Here(body) => body.size_hint(),
+            Source::File(body) => body.size_hint(),
             Source::Daemon(body) => body.size_hint(),
         }
     }

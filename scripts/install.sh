@@ -2,7 +2,7 @@
 # Put an already built KAgent release into your home folder, so the service never runs from the build folder (docs/specs/install.md).
 # No root, no download, no build, no package. Run it as yourself.
 #
-#   scripts/install.sh [--dry-run] [--restart] [--force] [--with-window] [--repo DIR]   install or update
+#   scripts/install.sh [--dry-run] [--restart] [--force] [--with-window] [--with-apk FILE] [--repo DIR]   install or update
 #   scripts/install.sh --uninstall [--dry-run] [--force]                               remove it again (config and data stay)
 #
 # Everything is checked first and changed second. A switch is recorded on disk before it starts: a failure or an interrupt puts it
@@ -12,13 +12,14 @@ set -euo pipefail
 umask 022
 
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-dry=0; restart=0; force=0; uninstall=0; with_window=0
+dry=0; restart=0; force=0; uninstall=0; with_window=0; apk=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry=1 ;;
     --restart) restart=1 ;;
     --force) force=1 ;;
     --with-window) with_window=1 ;;
+    --with-apk) shift; apk="$(realpath -ms -- "${1:?--with-apk needs a file}")" ;;
     --uninstall) uninstall=1 ;;
     --repo) shift; repo="$(cd "${1:?--repo needs a folder}" && pwd)" ;;
     -h|--help) sed -n 2,11p "$0"; exit 0 ;;
@@ -191,6 +192,8 @@ if [ "$with_window" = 1 ]; then
   [ -x "$window" ] || die "--with-window: $window is missing"
   say "The window program has no stamp of its commit: it is copied as it is (--with-window)."
 fi
+sidecar=""
+if [ -n "$apk" ]; then sidecar="${apk%.apk}.json"; apk_ok "$apk" "$sidecar" "$(git -C "$repo" rev-parse HEAD)"; fi
 for d in "$web" "$repo/skills"; do
   if [ -d "$d" ] && [ -n "$(find "$d" -type l -print -quit)" ]; then die "$d holds a link ($(find "$d" -type l -print -quit)): a release holds no links"; fi
 done
@@ -198,7 +201,7 @@ if [ -n "$(find "$web" "$repo/skills" -name '*
 *' -print -quit 2>/dev/null)" ]; then die "a file name with a line break in web/dist or skills"; fi
 rel="$root/releases/$id"
 [[ "$rel" =~ ^/[A-Za-z0-9_./+-]+$ ]] || die "the release path has characters a unit file cannot carry safely: $rel"
-content="$(content_of "$kd" "$kc" "$web" "$repo/skills" "$skill" "$window" "$kg")"
+content="$(content_of "$kd" "$kc" "$web" "$repo/skills" "$skill" "$window" "$kg" "$apk" "$sidecar")"
 check_links() {
   local l
   for l in kagentd kagent; do
@@ -210,7 +213,8 @@ check_release() {
   reuse=0
   if [ -e "$rel" ] && [ -f "$root/manifest/$id.list" ]; then
     [ -f "$rel/.kagent-release" ] || die "$rel exists and was not made by this script"
-    [ "$(content_of "$rel/bin/kagentd" "$rel/bin/kagent" "$rel/web/dist" "$rel/skills" "$rel/integrations/kagent-for-agents/SKILL.md" "$([ -n "$window" ] && echo "$rel/bin/kagent-window")" "$rel/bin/kagent-gateway")" = "$content" ] || die "$rel exists with other contents than this build (a different build of the same commit): remove it with --uninstall, or build again"
+    if [ -n "$apk" ] && [ ! -f "$rel/apk/kagent.apk" ]; then die "$rel was installed without the app, and a release is not changed later: install the app together with the programs of the next commit"; fi
+    [ "$(content_of "$rel/bin/kagentd" "$rel/bin/kagent" "$rel/web/dist" "$rel/skills" "$rel/integrations/kagent-for-agents/SKILL.md" "$([ -n "$window" ] && echo "$rel/bin/kagent-window")" "$rel/bin/kagent-gateway" "${apk:+$rel/apk/kagent.apk}" "${apk:+$rel/apk/kagent.json}")" = "$content" ] || die "$rel exists with other contents than this build (a different build of the same commit): remove it with --uninstall, or build again"
     [ "$(make_list "$rel")" = "$(cat "$root/manifest/$id.list")" ] || die "$rel holds files that are not in its list: something changed it"
     reuse=1
   elif [ -e "$rel" ] && [ ! -f "$rel/.kagent-release" ]; then die "$rel exists and was not made by this script"
@@ -224,6 +228,7 @@ if [ "$dry" = 1 ]; then
   was_running=0; if running; then was_running=1; fi
   if [ -d "$root/.txn" ]; then say "would: put back the switch of a cut-off run first (its record $root/.txn)"; fi
   if [ "$reuse" = 1 ]; then say "would: keep the release $rel (it is this build)"; else say "would: copy the programs, the web files, the skills and the agent skill into $rel, ask the copied programs for their commit, write its list, then move it into place"; fi
+  if [ -n "$apk" ]; then say "would: offer the app $apk to the paired phones (in the release as apk/kagent.apk)"; fi
   if [ "$was_running" = 1 ] && [ "$restart" != 1 ]; then
     say "would: stop here: kagentd is running, so nothing is switched without --restart"
   else
@@ -297,6 +302,7 @@ else
   mkdir -p "$staged/bin" "$staged/web" "$staged/integrations/kagent-for-agents"
   cp -p -- "$kd" "$staged/bin/kagentd"; cp -p -- "$kc" "$staged/bin/kagent"; cp -p -- "$kg" "$staged/bin/kagent-gateway"
   if [ -n "$window" ]; then cp -p -- "$window" "$staged/bin/kagent-window"; fi
+  if [ -n "$apk" ]; then mkdir -- "$staged/apk"; cp -- "$apk" "$staged/apk/kagent.apk"; cp -- "$sidecar" "$staged/apk/kagent.json"; fi
   cp -rP -- "$web" "$staged/web/dist"
   if [ -d "$repo/skills" ]; then cp -rP -- "$repo/skills" "$staged/skills"; fi
   cp -p -- "$skill" "$staged/integrations/kagent-for-agents/SKILL.md"
@@ -307,7 +313,8 @@ else
     v="$("$staged/bin/$prog" --version 2>&1)" || die "the copy $staged/bin/$prog does not run"
     case "$v" in *" commit $id clean"*) ;; *) die "the copy $staged/bin/$prog names another build than the checkout ($v): nothing was switched" ;; esac
   done
-  [ "$(content_of "$staged/bin/kagentd" "$staged/bin/kagent" "$staged/web/dist" "$staged/skills" "$staged/integrations/kagent-for-agents/SKILL.md" "$([ -n "$window" ] && echo "$staged/bin/kagent-window")" "$staged/bin/kagent-gateway")" = "$content" ] || die "the copy differs from the build (a file changed while it was copied): run again"
+  [ "$(content_of "$staged/bin/kagentd" "$staged/bin/kagent" "$staged/web/dist" "$staged/skills" "$staged/integrations/kagent-for-agents/SKILL.md" "$([ -n "$window" ] && echo "$staged/bin/kagent-window")" "$staged/bin/kagent-gateway" "${apk:+$staged/apk/kagent.apk}" "${apk:+$staged/apk/kagent.json}")" = "$content" ] || die "the copy differs from the build (a file changed while it was copied): run again"
+  if [ -n "$apk" ]; then apk_ok "$staged/apk/kagent.apk" "$staged/apk/kagent.json" "$(git -C "$repo" rev-parse HEAD)"; fi
   point "the list"
   put "$root/manifest/$id.list" < <(make_list "$staged"); made_list=1
   point "move the release into place"

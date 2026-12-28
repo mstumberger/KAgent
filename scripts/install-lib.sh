@@ -256,7 +256,38 @@ remove_release() {
 tree_sum() { if [ -d "$1" ]; then (cd "$1" && find . -type f -print0 | sort -z | xargs -0 -r sha256sum) | sha256sum | cut -d' ' -f1; else echo none; fi; }
 file_sum() { if [ -f "$1" ]; then sha256sum "$1" | cut -d' ' -f1; else echo none; fi; }
 # One number for what a release holds: the programs, the web files, the skills, the agent skill, the window program (or "") and the Gateway.
-content_of() { { echo "kagentd $(file_sum "$1")"; echo "kagent $(file_sum "$2")"; echo "web $(tree_sum "$3")"; echo "skills $(tree_sum "$4")"; echo "skill $(file_sum "$5")"; echo "window $(file_sum "${6:-/nonexistent}")"; echo "gateway $(file_sum "$7")"; } | sha256sum | cut -d' ' -f1; }
+content_of() { { echo "kagentd $(file_sum "$1")"; echo "kagent $(file_sum "$2")"; echo "web $(tree_sum "$3")"; echo "skills $(tree_sum "$4")"; echo "skill $(file_sum "$5")"; echo "window $(file_sum "${6:-/nonexistent}")"; echo "gateway $(file_sum "$7")"; echo "apk $(file_sum "${8:-/nonexistent}") $(file_sum "${9:-/nonexistent}")"; } | sha256sum | cut -d' ' -f1; }
+# The owner's app for --with-apk, and its description beside it (docs/specs/remote.md section 8.5): whole, of this commit, and of this file.
+apk_ok() { # apk_ok FILE.apk FILE.json COMMIT
+  local why
+  case "$1" in *.apk) ;; *) die "--with-apk: $1 is not an .apk file" ;; esac
+  for why in "$1" "$2"; do
+    [ ! -L "$why" ] || die "--with-apk: $why is a link"
+    [ -f "$why" ] || die "--with-apk: $why is missing (scripts/describe-apk.py writes the description)"
+  done
+  why="$(python3 -I -c "$apk_py" "$1" "$2" "$3" 2>&1)" || die "--with-apk: ${why##*$'\n'}"
+}
+apk_py=$(cat <<'PY'
+import hashlib, json, os, re, sys
+apk, sidecar, commit = sys.argv[1:]
+most = 200 * 1024 * 1024
+if os.path.getsize(sidecar) > 4096: sys.exit("the description is too large")
+try: said = json.load(open(sidecar, "rb"))
+except ValueError: sys.exit("the description is not JSON")
+hexes = lambda n: lambda v: isinstance(v, str) and re.fullmatch("[0-9a-f]{%d}" % n, v)
+number = lambda top: lambda v: type(v) is int and 1 <= v <= top
+rules = {"versionCode": number(2100000000), "versionName": lambda v: isinstance(v, str) and re.fullmatch("[!-~]{1,64}", v), "commit": hexes(40), "bytes": number(most), "sha256": hexes(64), "signerSha256": hexes(64)}
+if not isinstance(said, dict) or set(said) != set(rules): sys.exit("the description has not exactly the fields " + ", ".join(rules))
+for name, ok in rules.items():
+    if not ok(said[name]): sys.exit("the description holds a %s that is none" % name)
+if said["commit"] != commit: sys.exit("the app was built from another commit (%s) than %s" % (said["commit"][:12], commit[:12]))
+if os.path.getsize(apk) != said["bytes"]: sys.exit("the app has not the size of its description")
+sha = hashlib.sha256()
+with open(apk, "rb") as f:
+    for piece in iter(lambda: f.read(1 << 20), b""): sha.update(piece)
+if sha.hexdigest() != said["sha256"]: sys.exit("the app has not the SHA-256 of its description")
+PY
+)
 make_list() { (cd "$1" && find . -mindepth 1 \( -type d -printf 'D %P\n' -o -printf 'F %P\n' \) | sort); }
 
 # ------------------------------------------------------------------------------------------------------ the daemon, asked

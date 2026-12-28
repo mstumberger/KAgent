@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use http_body_util::{BodyExt, Full, Limited};
-use hyper::body::{Body, Bytes, Incoming};
+use hyper::body::{Body, Incoming};
 use hyper::header::{self, HeaderName, HeaderValue};
 use hyper::service::service_fn;
 use hyper::{HeaderMap, Method, Request, Response, StatusCode};
@@ -25,8 +25,10 @@ use tokio::task::JoinSet;
 use tokio::time::timeout;
 
 use crate::answer::Refused;
+use crate::apk::Offer;
 use crate::body::{most, Answer, Progress, Upload, TOO_LARGE};
 use crate::control::GatewayKey;
+use crate::download::Own;
 use crate::health::{own, NOT_FOUND};
 use crate::line::{Line, Wire};
 use crate::sessions::Presence;
@@ -85,6 +87,7 @@ pub struct Guest {
     pub daemon: Daemon,
     /// Who it is, by its certificate.
     pub presence: Presence,
+    offer: Arc<Offer>,
     line: Arc<Line>,
     /// A socket the daemon took: carried when the HTTP library is done with the connection.
     socket: Mutex<Option<Socket<Held>>>,
@@ -112,21 +115,21 @@ impl Drop for Held {
 type Reply = Response<Answer<Held>>;
 
 /// An answer that is not the daemon's as it came.
-enum Own {
+enum Here {
     Refused(Refused),
-    Other(Box<Response<Full<Bytes>>>),
+    Other(Box<Own>),
 }
 
-impl From<Refused> for Own {
+impl From<Refused> for Here {
     fn from(why: Refused) -> Self {
         Self::Refused(why)
     }
 }
 
-impl Own {
-    fn response(self) -> Response<Full<Bytes>> {
+impl Here {
+    fn own(self) -> Own {
         match self {
-            Self::Refused(why) => why.response(),
+            Self::Refused(why) => why.response().into(),
             Self::Other(answer) => *answer,
         }
     }
@@ -137,9 +140,9 @@ type Passed = (Response<Incoming>, JoinSet<()>, OwnedSemaphorePermit);
 
 /// Serve one connection until it ends. `leave` ends when its device is out: no request is taken after that, and what is on its way has
 /// `GOODBYE` to end. The daemon refuses the device already.
-pub async fn converse<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(io: T, daemon: Daemon, presence: Presence, leave: impl Future<Output = ()>) {
+pub async fn converse<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>(io: T, daemon: Daemon, presence: Presence, offer: Arc<Offer>, leave: impl Future<Output = ()>) {
     let line = Line::new();
-    let guest = Arc::new(Guest { daemon, presence, line: line.clone(), socket: Mutex::default() });
+    let guest = Arc::new(Guest { daemon, presence, offer, line: line.clone(), socket: Mutex::default() });
     let asked = guest.clone();
     let service = service_fn(move |req| {
         let guest = asked.clone();
@@ -197,7 +200,11 @@ impl Guest {
                 };
                 answer.map(|body| Answer::daemon(body, held))
             }
-            Err(here) => here.response().map(|body| Answer::here(body, held)),
+            Err(here) => {
+                let own = here.own();
+                held._place = own.place;
+                own.answer.map(|body| Answer::here(body, held))
+            }
         };
         if !judged || !progress.is_over() {
             reply.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));
@@ -205,7 +212,7 @@ impl Guest {
         reply
     }
 
-    async fn pass(&self, req: Request<Upload>) -> Result<Passed, Own> {
+    async fn pass(&self, req: Request<Upload>) -> Result<Passed, Here> {
         let quota = self.presence.quota();
         quota.count()?;
         if req.headers().contains_key(header::ORIGIN) {
@@ -214,7 +221,7 @@ impl Guest {
         let to = way(req.uri().path());
         match to {
             Way::Api | Way::Events | Way::Live => {}
-            Way::Own => return Err(Own::Other(Box::new(own(req.method(), req.uri().path())))),
+            Way::Own => return Err(Here::Other(Box::new(own(req.method(), req.uri().path(), req.headers(), &self.offer, &self.presence)))),
             Way::Nowhere => return Err(NOT_FOUND.into()),
         }
         let most = most(req.method().as_str(), req.uri().path());
@@ -226,7 +233,7 @@ impl Guest {
         Ok((answer, way, place))
     }
 
-    async fn forward(&self, req: Request<Upload>) -> Result<(Response<Incoming>, JoinSet<()>), Own> {
+    async fn forward(&self, req: Request<Upload>) -> Result<(Response<Incoming>, JoinSet<()>), Here> {
         let progress = req.body().progress();
         let socket = is_socket(&req);
         let (parts, body) = req.into_parts();
@@ -292,7 +299,7 @@ fn is_socket<B>(req: &Request<B>) -> bool {
 }
 
 /// A 401 of the Gateway key is a fault of this machine and nothing the phone can mend; any other one passes.
-async fn unauthorized(answer: Response<Incoming>) -> Own {
+async fn unauthorized(answer: Response<Incoming>) -> Here {
     let (mut parts, body) = answer.into_parts();
     let Ok(body) = Limited::new(body, MOST_401).collect().await else { return UNREACHABLE.into() };
     let body = body.to_bytes();
@@ -302,5 +309,5 @@ async fn unauthorized(answer: Response<Incoming>) -> Own {
     for name in HOPS {
         parts.headers.remove(name);
     }
-    Own::Other(Box::new(Response::from_parts(parts, Full::new(body))))
+    Here::Other(Box::new(Response::from_parts(parts, Full::new(body)).into()))
 }

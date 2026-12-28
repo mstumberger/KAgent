@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use kagent_core::remote::{Around, Refusal};
-use kagent_gateway::{daemon, door, serve, start};
+use kagent_gateway::{apk, daemon, door, serve, start};
 
 const HELP: &str = "kagent-gateway run        start with the settings of KAgent (Settings -> Remote access)
 kagent-gateway --version
@@ -49,6 +49,9 @@ fn run() -> Refusal {
         Ok(door) => Arc::new(door),
         Err(refusal) => return refusal,
     };
+    // The release this program runs from; a build folder is none.
+    let release = std::env::current_exe().ok().and_then(|exe| kagent_core::release::installed_release(&exe));
+    let offer = apk::Offer::look(release.map(|r| r.join("apk")).as_deref(), kagent_gateway::built_from(), place.uid);
     let gateway = serve::Gateway {
         ready,
         daemon_port: around.daemon_port,
@@ -56,6 +59,7 @@ fn run() -> Refusal {
         door,
         timing: serve::Timing::default(),
         counts: Arc::default(),
+        offer,
     };
     match tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build() {
         Ok(rt) => rt.block_on(gateway.run()),

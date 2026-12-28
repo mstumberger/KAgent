@@ -31,7 +31,7 @@ fn start(daemon: Arc<Daemon>, door: Arc<dyn Door>, give_up: Duration) -> Running
     let rig = Rig::new(json!({"mode": "lan", "address": "127.0.0.1", "port": port}));
     let ready = rig.prepare().unwrap();
     let (pin, counts) = (ready.identity.fingerprint.clone(), Arc::<Counts>::default());
-    let g = Gateway { ready, daemon_port: DAEMON_PORT, control: daemon.clone(), door, timing: Timing { retry: Duration::from_millis(20), give_up }, counts: counts.clone() };
+    let g = Gateway { ready, daemon_port: DAEMON_PORT, control: daemon.clone(), door, timing: Timing { retry: Duration::from_millis(20), give_up }, counts: counts.clone(), offer: Arc::default() };
     Running { port, pin, counts, daemon, task: tokio::spawn(async move { g.run().await }), _rig: rig }
 }
 
@@ -79,7 +79,7 @@ async fn the_health_answer_says_ok_and_nothing_else() {
     for word in ["kagent", env!("CARGO_PKG_VERSION"), "server", "hyper", "lan"] {
         assert!(!lower.contains(word), "{word}: {text}");
     }
-    for request in ["GET / HTTP/1.1", "GET /api/agent HTTP/1.1", "POST /gateway/health HTTP/1.1", "GET /gateway/health/ HTTP/1.1", "GET /gateway/version HTTP/1.1"] {
+    for request in ["GET / HTTP/1.1", "GET /api/agent HTTP/1.1", "POST /gateway/health HTTP/1.1", "GET /gateway/health/ HTTP/1.1", "POST /gateway/version HTTP/1.1"] {
         let text = ask(r.port, client(&r.pin, Some(&phone), &TLS13), &format!("{request}\r\nHost: x\r\nConnection: close\r\n\r\n")).await;
         assert!(text.starts_with("HTTP/1.1 404 ") && text.contains("not_found") && !text.to_lowercase().contains("kagent"), "{request}: {text}");
     }
@@ -132,7 +132,7 @@ async fn a_source_the_mode_does_not_take_is_closed_before_tls_and_counted() {
         let counts = Arc::<Counts>::default();
         let (stop, lost) = tokio::sync::oneshot::channel();
         let (_list, devices) = tokio::sync::watch::channel(Default::default());
-        let hall = Hall { sources, ..Arc::into_inner(Hall::new(&ready, door.clone(), counts.clone(), devices, Sessions::new(tokio::sync::mpsc::unbounded_channel().0, LINGER), DAEMON_PORT)).unwrap() };
+        let hall = Hall { sources, ..Arc::into_inner(Hall::new(&ready, door.clone(), counts.clone(), devices, Sessions::new(tokio::sync::mpsc::unbounded_channel().0, LINGER), DAEMON_PORT, Arc::default())).unwrap() };
         let task = tokio::spawn(serve(listener, Arc::new(hall), lost));
         let got = ask(port, client(&ready.identity.fingerprint, Some(&phone), &TLS13), HEALTH).await;
         assert_eq!(!got.is_empty(), answered, "{mode} home={home}");
@@ -171,7 +171,7 @@ async fn a_port_that_is_taken_is_23_and_no_other_is_tried() {
     let held = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let port = held.local_addr().unwrap().port();
     let rig = Rig::new(json!({"mode": "lan", "address": "127.0.0.1", "port": port}));
-    let g = Gateway { ready: rig.prepare().unwrap(), daemon_port: DAEMON_PORT, control: Daemon::standing(), door: Arc::new(Allowed::default()), timing: Timing::default(), counts: Arc::default() };
+    let g = Gateway { ready: rig.prepare().unwrap(), daemon_port: DAEMON_PORT, control: Daemon::standing(), door: Arc::new(Allowed::default()), timing: Timing::default(), counts: Arc::default(), offer: Arc::default() };
     let refusal = g.run().await;
     assert_eq!(refusal, Refusal::CannotListen(Ipv4Addr::LOCALHOST.into(), port, "address in use".into()));
 }

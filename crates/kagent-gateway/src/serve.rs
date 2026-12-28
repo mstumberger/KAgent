@@ -20,6 +20,7 @@ use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout, Instant};
 use tokio_rustls::TlsAcceptor;
 
+use crate::apk::Offer;
 use crate::control::{hello, Control, ControlError, Link};
 use crate::counts::Counts;
 use crate::door::Door;
@@ -55,12 +56,13 @@ pub struct Hall {
     pub devices: watch::Receiver<DeviceList>,
     pub sessions: Arc<Sessions>,
     pub daemon: Daemon,
+    pub offer: Arc<Offer>,
 }
 
 impl Hall {
-    pub fn new(ready: &Ready, door: Arc<dyn Door>, counts: Arc<Counts>, devices: watch::Receiver<DeviceList>, sessions: Arc<Sessions>, daemon_port: u16) -> Arc<Self> {
+    pub fn new(ready: &Ready, door: Arc<dyn Door>, counts: Arc<Counts>, devices: watch::Receiver<DeviceList>, sessions: Arc<Sessions>, daemon_port: u16, offer: Arc<Offer>) -> Arc<Self> {
         let tls = tls_config(&ready.identity, Some(door.verifier(devices.clone())));
-        Arc::new(Self { tls, sources: ready.listen.sources, counts, door, devices, sessions, daemon: Daemon { port: daemon_port, key: ready.key.clone() } })
+        Arc::new(Self { tls, sources: ready.listen.sources, counts, door, devices, sessions, daemon: Daemon { port: daemon_port, key: ready.key.clone() }, offer })
     }
 }
 
@@ -71,6 +73,8 @@ pub struct Gateway {
     pub door: Arc<dyn Door>,
     pub timing: Timing,
     pub counts: Arc<Counts>,
+    /// The app's APK of this release, if there is one.
+    pub offer: Arc<Offer>,
 }
 
 /// The warning of section 4.5.
@@ -96,7 +100,7 @@ impl Gateway {
                 Err(refusal) => return refusal,
             };
             let sessions = Sessions::new(link.say.clone(), LINGER);
-            let hall = Hall::new(&self.ready, self.door.clone(), self.counts.clone(), link.devices.clone(), sessions.clone(), self.daemon_port);
+            let hall = Hall::new(&self.ready, self.door.clone(), self.counts.clone(), link.devices.clone(), sessions.clone(), self.daemon_port, self.offer.clone());
             let listener = match bind(SocketAddr::new(listen.address, listen.port)) {
                 Ok(l) => l,
                 Err(e) => return Refusal::CannotListen(listen.address, listen.port, e.kind().to_string()),
@@ -231,7 +235,7 @@ async fn one(stream: TcpStream, from: IpAddr, hall: Arc<Hall>, shaking: Shaking)
             _ = devices.wait_for(|list| who(list).as_ref() != Some(&device)) => {}
         }
     };
-    converse(io, hall.daemon.clone(), presence, leave).await;
+    converse(io, hall.daemon.clone(), presence, hall.offer.clone(), leave).await;
 }
 
 pub(crate) type Tls = tokio_rustls::server::TlsStream<tokio::io::Join<tokio::io::Chain<Cursor<[u8; 6]>, tokio::net::tcp::OwnedReadHalf>, tokio::net::tcp::OwnedWriteHalf>>;

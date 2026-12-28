@@ -281,6 +281,7 @@ A router file of its own; it takes the Gateway key and nothing else (the owner's
 | to the daemon | `{"type":"pairingState","open":bool,"error"?}` | the listener opened, closed or failed |
 | to the Gateway | `{"type":"drop","device"}`; answered `{"type":"dropped","device","connections"}` | revoke, section 10 |
 | to the daemon | `{"type":"remoteSession","device","id","state":"opened"\|"closed","requests","at"}` | section 8.1 |
+| to the daemon | `{"type":"apkDownload","device","id","versionCode","bytes"}` | a download of the APK began (section 8.5); `id` is the Remote session, `bytes` how much was asked for |
 | to the daemon | `{"type":"refusedHandshakes","count","sources","since"}` | at most once a minute, only when not 0 |
 
   A message with another type or an unknown field ends the connection. `until` and `at` are RFC 3339 times. `sources` is a number: how many different addresses. A `pairing` message is always answered with a `pairingState`, and the
@@ -450,7 +451,7 @@ The Gateway opens one (`rs_<8 hex>`) at the first accepted connection of a devic
 
 HTTP/1.1 and WebSocket only. `api.md` is the contract: status, headers and body of the daemon's answer reach the phone unchanged and streamed (never collected in memory), except as below.
 
-- **Paths**: `/api/...`, `/ws` and `/live` are forwarded, byte for byte as they came. The Gateway answers `/gateway/health` (`{"ok": true}` and nothing else), `/gateway/version` and `/gateway/apk` (`remote-app.md` section 6) itself. Everything else is 404 `not_found`, `/` too: the web UI is never served. 404 also for `/api/agent`, `/api/capture`, `/api/gateway`, `/api/ticket`, `/api/calendar/oauth` and anything under them. 400 `invalid_input`, and the connection closes, for a target that is not origin form, a decoded `.` or `..` part, `//`, a backslash (raw or encoded), a percent sign without two hex digits, a control character (raw anywhere, encoded in the path: a query may hold `%0A`), a `#`, or any other byte that is not printable ASCII. The path is decoded once, as the daemon does it, and an encoded slash counts as a slash in these checks and in the 404 list (`/api/agent%2Fstatus`); elsewhere it stays part of an id. These lists are a second wall: the daemon's class (6.4) decides.
+- **Paths**: `/api/...`, `/ws` and `/live` are forwarded, byte for byte as they came. The Gateway answers `/gateway/health` (`{"ok": true}` and nothing else), `/gateway/version` and `/gateway/apk` (section 8.5) itself. Everything else is 404 `not_found`, `/` too: the web UI is never served. 404 also for `/api/agent`, `/api/capture`, `/api/gateway`, `/api/ticket`, `/api/calendar/oauth` and anything under them. 400 `invalid_input`, and the connection closes, for a target that is not origin form, a decoded `.` or `..` part, `//`, a backslash (raw or encoded), a percent sign without two hex digits, a control character (raw anywhere, encoded in the path: a query may hold `%0A`), a `#`, or any other byte that is not printable ASCII. The path is decoded once, as the daemon does it, and an encoded slash counts as a slash in these checks and in the 404 list (`/api/agent%2Fstatus`); elsewhere it stays part of an id. These lists are a second wall: the daemon's class (6.4) decides.
 - **The head is judged as raw bytes**, before the HTTP library reads it, because the library is kinder than this page: HTTP/1.1 only, lines end with `\r\n` and nothing else, no continued line, one body length. Anything else is 400 and the connection closes. A request that was sent before the one before it was answered (pipelining) is 400 too.
 - **Request headers forwarded**: `Accept`, `Accept-Language`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `Range`, `If-Range`, `If-None-Match`, `If-Modified-Since`, `X-KAgent-Step-Up`, and for the two sockets `Sec-WebSocket-Key`, `-Version` and `-Protocol`, with `Connection: Upgrade` and `Upgrade: websocket` of the Gateway's own. `Sec-WebSocket-Extensions` is not forwarded: the size of a packed frame says nothing of its message. Everything else is dropped, `Expect`, the trailers of a body and `X-Forwarded-*` too. Of the answer only the headers of the connection itself are changed (`Connection`, `Keep-Alive`, `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`).
 - **Set by the Gateway**: `Host: 127.0.0.1:<port>`, `Authorization: Bearer <Gateway key>`, `X-KAgent-Device`, `X-KAgent-Remote-Session`. What the phone sent under these names is dropped first: a device cannot name another device.
@@ -471,6 +472,7 @@ HTTP/1.1 and WebSocket only. `api.md` is the contract: status, headers and body 
 | sockets per device | 4 on `/ws`, 1 on `/live`, apart from the 32 | 429 `rate_limited` with `Retry-After: 1` |
 | a message on a socket, from the phone | 1 MiB, its fragments together | the socket is closed (1009); no byte of the content past the limit reaches the daemon |
 | an idle connection | 120 s (a socket: the daemon's ping) | closed |
+| downloads of the APK per device | 10 within an hour, counted for as long as the Gateway runs, whatever its Remote sessions | 429 `rate_limited` with `Retry-After` |
 
 ### 8.4 Failures and growing waits
 
@@ -486,6 +488,49 @@ HTTP/1.1 and WebSocket only. `api.md` is the contract: status, headers and body 
 - "In a row" ends with a Step-up that was accepted, or after 24 hours without a failure. Ordinary requests do not end it (else a thief could reset it at will).
 - From the 3rd on, `POST /api/remote/step-up/challenge` and requests that carry a Step-up answer 429 `slow_down` with `Retry-After` (they count for nothing, and a challenge that was asked before stays): 2 s, doubled each time, at most 5 minutes.
 - **The 10th in a row unpairs the device**: a revoke with cause `failures` (section 10), and a notice in the window. Other devices keep working.
+
+### 8.5 The app's APK
+
+The Gateway offers a Paired device the APK of the release it runs from, and nothing else: no address, name or version of the request chooses a file. Both routes are answered behind the mutual TLS of 5.4, so a
+stranger and a revoked device fail in the handshake and never reach them. The pairing listener (7.3) does not have them: the first install is by hand (`remote-app.md` section 6).
+
+- **The place**: `<release>/apk/kagent.apk` and `<release>/apk/kagent.json`, put there by `scripts/install.sh --with-apk` (section 14). `<release>` is the installed release the program runs from (`<release>/bin/kagent-gateway`
+  with the marker file, no folder writable by others). A Gateway run from a build folder offers nothing. There is no setting for it. The agent cannot write there unasked: the install folder is protected (`hooks/protect.rs`).
+- **The description** (`kagent.json`, the sidecar) is made by the owner's build step (`scripts/describe-apk.py`, section 14.1). JSON, at most 4 KiB, all fields needed, an unknown one refuses the file:
+
+| Field | Rule |
+|---|---|
+| `versionCode` | 1 to 2100000000 |
+| `versionName` | 1 to 64 printable ASCII characters, no space |
+| `commit` | the 40 hex digits (lower case) of the commit the APK was built from |
+| `bytes` | the size of the APK, 1 to 209715200 (200 MiB) |
+| `sha256` | of the APK, 64 hex digits, lower case |
+| `signerSha256` | of the signing certificate (DER), 64 hex digits, lower case, as `apksigner verify --print-certs` prints it |
+
+- **Checked once, at the start of the Gateway**, on the open file: both are regular files, no links, of the user the Gateway runs as and not writable by group or others; `commit` is the commit the Gateway was built from, and its tree was clean; the size is
+  measured and the SHA-256 computed here, and both must be the sidecar's. One miss and nothing is offered, with one line in the log that says why. The Gateway starts all the same. An APK that is not there is no fault.
+- **Changed later**: the file stays open, so a file put in its place is not served. At each request and after each piece read, the size and the times of change of the open file must still be those of the check; else nothing is offered
+  any more, and an answer on its way is cut off (it is shorter than its `Content-Length`). A new APK is offered after the next start, which an install does.
+- **Data, never a program**: the Gateway reads bytes. It does not unpack the APK, run it, or read a signature, and it holds no signing key. `signerSha256` is what the sidecar says, **not verified here**: the app compares the certificate of the
+  file itself with its own (`remote-app.md` section 6), and that check is what a compromised Gateway cannot pass.
+
+`GET /gateway/version`: 200 `{commit, daemonVersion, minApp, apk}`. `commit` is the Gateway's (12 hex digits or `unknown`), `daemonVersion` the version of the release (both programs have one), `minApp` the lowest `versionCode` this release works with (a
+constant, 1 now). `apk` is `{versionCode, versionName, bytes, sha256, signerSha256}`, or `null`: no update is offered.
+
+`GET /gateway/apk`: the file.
+
+| Answer | When |
+|---|---|
+| 200 | the whole file: `Content-Type: application/vnd.android.package-archive`, `Content-Length`, `Accept-Ranges: bytes`, `ETag: "<sha256>"` |
+| 206 | one range of bytes (`Range: bytes=a-b`, `a-` or `-n`) with `Content-Range`: a download that broke off goes on. With an `If-Range` that is not the `ETag`, with several ranges or with one that cannot be read: the whole file, 200 |
+| 404 `not_found` | "no app update is offered" |
+| 416 `range_not_satisfiable` | the range begins past the end; `Content-Range: bytes */<bytes>` |
+| 429 `rate_limited` | the eleventh download of this device within an hour, `Retry-After` in seconds; a range counts as one. The limits of 8.3 count too |
+
+The file is read a piece at a time and never held in memory. Another method is 404, as on every route of the Gateway's own. Each download that begins is one line in the audit log (`apkDownload`, section 13).
+The routes are the Gateway's: the daemon has none for them, so they have no class in `remote/routes.txt`.
+
+Not built yet: the 426 `app_too_old` of `remote-app.md` section 6. The Gateway says `minApp` and refuses no app by it.
 
 ## 9. Step-up
 
@@ -692,6 +737,7 @@ One new `kind`, `remote` (`config.md` section 6), session `owner`. `data` has `e
 | `pairingClosed` | `cause`: `paired`, `expired`, `ended` (by the owner, or the window went out of sight), `replaced`, `locked`, `lost` (the Gateway or its listener) | a code ended |
 | `refusedHandshakes` | `count`, `sources`, `since` | at most one line a minute, never one per try |
 | `sessionOpened`, `sessionClosed` | `device`, `remoteSession`; on close `requests` (`null`: the Gateway went away before it said), `seconds` | 8.1 |
+| `apkDownload` | `device`, `remoteSession`, `versionCode`, `bytes` | a download of the APK began (8.5): the whole file or the range that was asked for |
 | `request` | `device`, `remoteSession`, `method`, `route` (the pattern, `/api/tasks/:id`), `status` | each remote request that is not a `GET`; reads are only counted |
 | `refused` | `device`, `route`, `code`; `method` for `machine_only` | `machine_only` (instead of a `request` line), `device_revoked`, `unknown_device` (`device` is `null` for a header that is no device id: its text is not written down) |
 | `refused` | `code`, `count` | `gateway_key_refused`, `remote_off`, `forbidden` (no device is known): at most one line a minute per code, `count` says how many it stands for |
@@ -736,6 +782,31 @@ WantedBy=default.target
 - `--uninstall`: `disable --now`, the unit and the program removed. `<config>/gateway/`, `gateway-key.json` and `remote-devices.json` are config and stay, as all config does; the script says so and names the button that revokes the key.
 - The Gateway finds the daemon as the `kagent` command does: `127.0.0.1:7878`, or `KAGENT_PORT` under `KAGENT_HOME` (tests).
 
+### 14.1 Publishing the app: the owner's step
+
+Signing is the owner's alone. The key is in no file of the repository, no script takes it or its password, and neither the daemon nor the Gateway knows it. Agents build unsigned or debug APKs for tests only.
+
+`scripts/install.sh --with-apk <file.apk>` puts the APK and the sidecar beside it (`<file>.json`) into the release. It is refused before anything is changed unless the sidecar has exactly the fields of 8.5, names HEAD of the checkout, and has the size
+and the SHA-256 of the file. A release is never changed later: one that was installed without an APK gets none, so the APK is built first and installed together with the programs of its commit.
+
+`scripts/describe-apk.py <file.apk>` writes that sidecar. It reads the version with `aapt2` and the signing certificate with `apksigner` (the newest build tools under `$ANDROID_HOME`, or `--build-tools <folder>`). It refuses an APK that is not signed or has more than one
+signer, one signed with Android's debug key, another application id than `org.kagent.app`, uncommitted changes, and a commit that is on no remote branch. The APK does not name its commit itself: build it from the checkout the script looks at.
+
+```
+cd <checkout> && git status --short && git branch -r --contains HEAD    # nothing changed, and the commit is pushed
+# versionCode in android/app/build.gradle.kts is higher than the one on the phone
+export ANDROID_HOME=$HOME/Android/Sdk
+(cd android && ./gradlew clean :app:assembleRelease)
+$ANDROID_HOME/build-tools/36.0.0/apksigner sign --ks <your key store> --out $HOME/kagent.apk \
+  android/app/build/outputs/apk/release/app-release-unsigned.apk        # asks for the password
+scripts/describe-apk.py $HOME/kagent.apk                                # writes $HOME/kagent.json
+cargo build --release -p kagentd -p kagent-gateway && (cd web && pnpm build)   # the same commit
+scripts/install.sh --with-apk $HOME/kagent.apk --restart
+```
+
+The first time, the key store is made with `keytool -genkeypair -keystore <your key store> -alias kagent -keyalg EC -groupname secp256r1 -validity 10000`, outside the repository, with a backup: without it no update can ever be installed over the app.
+The first install on the phone is by hand: `adb install $HOME/kagent.apk`.
+
 ## 15. What is not built, and what is left open
 
 ### 15.1 Not built
@@ -771,4 +842,4 @@ A real phone (keystore, StrongBox, the prompt, a locked screen), real Firebase, 
 | D7 one owner, a key in the phone | 7.3, 15.1 | D17 follows the phone's lock | 8.1, `remote-app.md` 2 |
 | D8 mutual TLS, QR, own certificate | 5, 7 | D18 what the phone keeps | `remote-app.md` 2 |
 | D9 the modes | 4 | D19 packaging | 14 |
-| D10 pass-through proxy only | 5.5 | D20 the APK | `remote-app.md` 6 |
+| D10 pass-through proxy only | 5.5 | D20 the APK | 8.5, 14.1, `remote-app.md` 6 |

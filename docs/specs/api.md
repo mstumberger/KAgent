@@ -1294,7 +1294,8 @@ The Gateway's own door (the Gateway key without a device; the owner's token is 4
 
 Codes a remote origin can get on any route: 401 `gateway_key_refused`; 403 `remote_off`, `unknown_device`, `device_revoked`, `machine_only`, `step_up_required`, `step_up_unknown`,
 `step_up_expired`, `step_up_mismatch`, `step_up_bad_signature`; 429 `slow_down`. The Step-up travels in `X-KAgent-Step-Up: <challengeId>.<signature>` on the unchanged request.
-The Gateway itself adds 426 `app_too_old`, 429 `rate_limited`, 503 `daemon_unreachable` and `gateway_key_refused`, 504 `timeout`, in the error shape of section 1.
+The Gateway answers `GET /gateway/health`, `GET /gateway/version` and `GET /gateway/apk` itself (`remote.md` section 8.5; 404 `not_found`, 416 `range_not_satisfiable`).
+The Gateway itself adds 426 `app_too_old` (not built yet), 429 `rate_limited`, 503 `daemon_unreachable` and `gateway_key_refused`, 504 `timeout`, in the error shape of section 1.
 
 Additions to earlier answers: `lastTurn` (section 21) has `startedBy: {device, name, remoteSession}` when a Paired device started the turn, and so have a workflow run and a comparison it started. Event `{"type":"remoteChanged"}` after a pairing, a revoke, a change of
 the settings, the key, the pairing code or the Gateway's state: read `GET /api/remote` again. A `/ws` or `/live` socket of a revoked device closes with 4003.

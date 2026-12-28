@@ -175,3 +175,49 @@ fn public_warns_in_the_log_at_every_start() {
         assert!(line.contains(" WARN ") && line.contains("WARNING: remote access is PUBLIC.") && line.contains("203.0.113.5:7443."), "start {start}: {line}");
     }
 }
+
+/// The program looks for the app beside itself, in the release it runs from, and starts all the same when that is not one to offer.
+#[test]
+fn the_app_is_looked_for_in_the_release_of_the_program() {
+    // Beside the build: a link to the program needs the same file system, and a link is never "busy" as a copy can be.
+    let release = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    for folder in ["bin", "apk"] {
+        std::fs::create_dir(release.path().join(folder)).unwrap();
+    }
+    for folder in ["", "bin", "apk"] {
+        std::fs::set_permissions(release.path().join(folder), std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program: a folder
+    }
+    let exe = release.path().join("bin/kagent-gateway");
+    std::fs::hard_link(env!("CARGO_BIN_EXE_kagent-gateway"), &exe).unwrap();
+    std::fs::write(release.path().join("apk/kagent.apk"), "the app").unwrap();
+    std::fs::set_permissions(release.path().join("apk/kagent.apk"), std::fs::Permissions::from_mode(0o644)).unwrap(); // not a program
+    let marker = release.path().join(".kagent-release");
+    let d = home(&json!({"mode": "lan", "address": "127.0.0.1", "port": free_port()}), true);
+    for (installed, want) in [(false, "no app update is offered: there is none in this release"), (true, "no app update is offered: kagent.json is missing")] {
+        if installed {
+            std::fs::write(&marker, "kagent-release 1").unwrap();
+            std::fs::set_permissions(&marker, std::fs::Permissions::from_mode(0o644)).unwrap(); // not a program
+        }
+        let mut c = Command::new(&exe);
+        c.arg("run").env_clear().env("HOME", d.path()).env("KAGENT_HOME", d.path()).env("KAGENT_PORT", "17878");
+        let mut p = Kept(c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap());
+        let said = BufReader::new(p.0.stderr.take().unwrap()).lines().map_while(Result::ok).find(|l| l.contains("app update") || l.contains("refused"));
+        assert!(said.as_deref().is_some_and(|l| l.contains(want)), "{said:?}");
+    }
+}
+
+/// The signing key of the app is the owner's and in no file here (section 14.1, scenario S-remote-24.4).
+#[test]
+fn no_signing_key_is_in_the_repository() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let git = |args: &[&str]| {
+        let out = Command::new("git").args(["--no-pager", "--no-optional-locks"]).args(args).current_dir(&root).output().unwrap();
+        // 1: `grep` found nothing.
+        assert!(matches!(out.status.code(), Some(0 | 1)), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert!(git(&["ls-files"]).contains("scripts/install.sh"), "the files of the repository are read");
+    assert_eq!(git(&["ls-files", "--", "*.jks", "*.keystore", "*.p12", "*.pfx", "*.pepk"]), "");
+    let setting = ["(store|key)", "(Password|File)[ =(]+[\"']"].concat();
+    assert_eq!(git(&["grep", "-lE", &setting, "--", "*.gradle", "*.kts", "*.properties", "*.sh", "*.py", "*.yml"]), "");
+}

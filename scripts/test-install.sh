@@ -178,6 +178,7 @@ check "the real skill names the daemon's apiVersion ($api) and tells an agent wh
 . "$(dirname "$0")/test-install-kill.sh"
 . "$(dirname "$0")/test-install-edits.sh"
 . "$(dirname "$0")/test-install-gateway.sh"
+. "$(dirname "$0")/test-install-apk.sh"
 
 # 14. nothing outside the temporary folder
 after="$(watch)"

@@ -127,6 +127,7 @@ impl Remote {
             ToDaemon::Hello(_) => {}
             ToDaemon::PairingState { open, error } => self.listener_is(open, error),
             ToDaemon::RemoteSession { device, id, state, requests, .. } => self.session(&device, &id, state, requests),
+            ToDaemon::ApkDownload { device, id, version_code, bytes } => self.apk_download(&device, &id, version_code, bytes),
             // Its answer to a `drop`, which the end of a device sends (section 10).
             ToDaemon::Dropped { device, connections } => {
                 tracing::info!("{connections} connections of {} were closed", one_line(&device));

@@ -64,6 +64,13 @@ impl Remote {
         self.note(json!({"event": "sessionClosed", "device": {"id": device, "name": o.name}, "remoteSession": o.id, "requests": requests, "seconds": o.since.elapsed().as_secs()}));
     }
 
+    /// A phone began to download the app (section 8.5). Only of a session that is open: its name is known then.
+    pub(super) fn apk_download(&self, device: &str, id: &str, version_code: u32, bytes: u64) {
+        let name = self.sessions.open.lock().unwrap().get(device).filter(|o| o.id == id).map(|o| o.name.clone());
+        let Some(name) = name else { return tracing::warn!("the Gateway named a download of no open Remote session") };
+        self.note(json!({"event": "apkDownload", "device": {"id": device, "name": name}, "remoteSession": id, "versionCode": version_code, "bytes": bytes}));
+    }
+
     /// The Gateway is gone, and every connection with it.
     pub(super) fn sessions_lost(&self) {
         let all = std::mem::take(&mut *self.sessions.open.lock().unwrap());

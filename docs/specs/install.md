@@ -13,7 +13,7 @@ touches the owner's unit, links, menu entries and service only when a record on 
 ## 1. Commands
 
 ```
-scripts/install.sh [--dry-run] [--restart] [--force] [--with-window] [--repo DIR]   install, or update
+scripts/install.sh [--dry-run] [--restart] [--force] [--with-window] [--with-apk FILE] [--repo DIR]   install, or update
 scripts/install.sh --uninstall [--dry-run] [--force]                               take it out again
 ```
 
@@ -21,6 +21,8 @@ scripts/install.sh --uninstall [--dry-run] [--force]                            
 - `--repo DIR`: the checkout that holds the build (default: the script's own). Tests use a fake one.
 - `--restart`: the owner says a running service may be switched now (section 4).
 - `--force`: only for "KAgent could not be asked whether it is idle" (section 3, check 8); it never overrides a busy KAgent.
+- `--with-apk FILE`: also put the owner's signed app and its description (`FILE` with `.json` for `.apk`) into the release, as `apk/kagent.apk` and `apk/kagent.json`: the Gateway offers them to
+  the paired phones (`remote.md` sections 8.5 and 14.1). Refused unless the description is whole, names HEAD and has the size and the SHA-256 of the file. A release that was installed without one is not changed.
 - `--with-window`: also copy `window/target/release/kagent-window`. The window program has no stamp of its commit (it is a separate
   workspace), so it is never installed without this flag.
 
@@ -219,6 +221,9 @@ never see it.
 started; an update leaves a stopped one stopped and restarts a running one once; a failed switch and an uninstall put it back or take it out; a
 record of before the Gateway; a missing build, another commit's build and units that cannot be kept exactly are refused. The suite takes two
 free ports of the system, so two checkouts can run it at once.
+
+`scripts/test-install-apk.sh` (sourced after it) adds **the APK**: in the release and on its list; another commit, another hash, another size, a missing, incomplete or longer description, a link: refused with nothing changed;
+the same build again with and without it; and `scripts/describe-apk.py` against stand-ins for the build tools.
 
 **The stop loops.** The script has a test hook (`KAGENT_INSTALL_TEST_STOP=N`, `KAGENT_INSTALL_TEST_HOW=kill|int|fail`) that stops it at
 its N-th changing step by `kill -9`, by SIGINT, or by making that step fail. It counts **only when the `systemctl` on PATH is the test's
