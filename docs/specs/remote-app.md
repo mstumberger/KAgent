@@ -173,7 +173,7 @@ The bar at the bottom: **Chat, Tickets, Runs, Alerts, More**. "More" lists the o
 | `tools`, `skills`, `memory`, `agents`, `coders`, `workflows`, `hooks`, `mcp`, `outside-agents`, `projects`, `project-rules` | 21 | `tools` holds the allow list. A new MCP sign-in: "at the machine only" |
 | `voice`, `telegram`, `calendar`, `browser`, `web`, `time-tracker`, `training`, `import`, `whats-new`, `desktop` | 22 | `browser` with the extension: its pairing and the calendar's Connect "at the machine only"; the screen watch, OCR's vision and window cards where the web UI has them |
 | `general`, `appearance`, `home-assistant`, `watchers`, `network`, `markets`, `tasks`, `about` | 22 | named by no ticket; they belong to "the rest". `appearance` changes the desktop's look; the app's own theme is under "This phone" |
-| `remote` (new, group Channels, title "Remote access") | 04 in the web UI, 22 in the app | in the app: the mode, the address and the Paired devices with **Revoke**; everything else is read-only with the sentence "at the machine only" |
+| `remote` (new, group Connections, title "Remote access") | 04 in the web UI, 22 in the app | in the app: the mode, the address and the Paired devices with **Revoke**; everything else is read-only with the sentence "at the machine only" |
 | "This phone" (the app's own) | 07, 11, 24 | theme, notifications, version and update, "Remove this phone" |
 
 A page asks for a Step-up when the daemon says so (`remote.md` 9.3). The app sends one `PUT /api/settings` for one Save, so one Save is one fingerprint. A secret typed on the phone is sent once and kept nowhere.

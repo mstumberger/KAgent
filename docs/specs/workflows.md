@@ -345,7 +345,7 @@ only: a worker keeps its role's model, its four parts and its brief as it was (t
 ## 12. Settings -> Workflows and schedules (W6, v0.0.3)
 
 The owner sees the definitions (shipped and his own), duplicates a shipped one, edits his own with a form, and attaches a schedule that
-starts a run. Page id `workflows` (group Agent capabilities, after Coding agents); `web/src/settings/workflows/`.
+starts a run. Page id `workflows` (group Agent, after Coding agents); `web/src/settings/workflows/`.
 
 ### 12.1 Who writes a definition (security work)
 

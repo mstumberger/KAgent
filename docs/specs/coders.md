@@ -475,7 +475,7 @@ absolute path), and from S36 `codexBinary`; S38 adds `worktree` and the three no
 research, default true) and `researchPerDay` (1..100, default 10). All of `coders.*` is protected
 in the `settings` tool (it decides which program runs and for how long).
 
-Settings -> **Coding agents** (`coders`, group "Agent capabilities", after Subagents):
+Settings -> **Coding agents** (`coders`, group "Agent", after Subagents):
 
 - S35: one row per tool with its state: installed (path and version), "not installed" with
   the install link, "not supported" with the missing option;

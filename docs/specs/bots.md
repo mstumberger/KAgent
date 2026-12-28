@@ -217,7 +217,7 @@ api.md section 6. `telegramStatus` is emitted on every change of the polling sta
 (`off`, `disabled`, `unpaired`, `polling`, `error`). `PUT /api/telegram` saves as `PUT
 /api/settings` does and sends `settingsChanged`.
 
-## 7. UI: Settings -> Telegram (group "Channels")
+## 7. UI: Settings -> Telegram (group "Connections")
 
 - Status card: off; not configured; waiting for pairing (with the bot username);
   connected (chat id, since when); error.

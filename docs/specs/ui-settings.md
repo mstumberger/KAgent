@@ -2,7 +2,7 @@
 
 Settings live in five places today (the Settings, Tools, Providers and Voice views and
 the header), with three ways of saving and no grouping. From S19 on there is one
-settings screen laid out like ZCode's: a left menu of sections in three groups, one
+settings screen laid out like ZCode's: a left menu of sections in six groups, one
 section on the right. The new capabilities (skills, memory, subagents, hooks, Telegram)
 become sections there, never new main tabs.
 
@@ -30,8 +30,9 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 
 - Two panes: left `nav.settings-nav` (220 px), right `section.settings-detail`. Below
   900 px of viewport width the menu is a `<select>` at the top of the page.
-- Menu: three groups with a small heading each; items have an icon and a label; the
-  active item gets `aria-current="page"`. The menu does not collapse (as in ZCode).
+- Menu: six groups with a small heading each; items have an icon and a label; the
+  active item gets `aria-current="page"`. The groups do not collapse (as in ZCode); a page
+  with sub-pages is a parent that folds (section 22).
 - Content: a `SectionPage` with a header (title, one-line description, actions on the
   right) and the section body. Max width 860 px; the page scrolls.
 - Deep link: `#view=settings&section=<id>`. A missing or unknown `section` opens the
@@ -44,38 +45,53 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 
 | Group | id | Title | Content | Stage |
 |---|---|---|---|---|
-| Basics | `general` | General | Persona (name, address, language); startup (start with session, greeting); start as widget (`startWidget`); root helper status and privilege method | S19 |
-| Basics | `appearance` | Appearance | Two choices. Theme: auto (follows the system's light or dark setting), dark or light; a browser with no choice stored starts light in the System Interface skin and auto in the KAgent skin (`theme.ts` `defaultPref`, `brand.md`). Colours (the skin): **System Interface** (`si`, the default, `brand.md`) or **KAgent** (`kagent`, the look before v0.0.3). The switch at the foot of the sidebar goes through light, dark and auto. The page carries the theme in use as `data-theme`, the choice as `data-theme-pref`, the skin as `data-skin`, and keeps the skin in `localStorage` `kagent.skin` (the theme in `kagent.theme`; `web/src/theme.ts`, `web/src/skin.ts`; v0.0.3) | S19, v0.0.3 |
-| Basics | `models` | Models | The Providers page as it is (provider list, catalog, models, roles) plus "Roles" (fallback, vision, fast) and "Advanced" (reasoning level, max output tokens, temperature, max iterations, approval timeout) | S19 |
-| Basics | `local-models` | Local models | `local-models.md` section 4: the machine, the recommended models per job, downloads through Ollama (after Models) | S47 |
-| Basics | `usage` | Usage | `usage.md` section 13: the range, the totals, the bars by day, the table by provider and model, the limits now, the export (v0.0.3, after Local models) | P4 |
-| Basics | `training` | Training | `training.md` section 15: the runs, "New run" in five steps, a run's page, the sandbox and the environment, the night window, the default teacher | v0.0.3 |
-| Basics | `voice` | Voice | Live model, voice, pause media; brain and context from S26; the card "At start" (v0.0.3): Listen on start, the idle time, Say the greeting out loud (`voice.md` section 14); the card "Speech" (v0.0.3): speech-to-text and text-to-speech providers with their links, keys, models, voices and a Test row each, the engine switch, the privacy line (`voice-providers.md` section 8) | S19 |
-| Basics | `browser` | Browser | Backend, port, binary; attach controls from S27 | S19 |
-| Basics | `desktop` | Desktop and apps | Editor, project folders, the Screen watch card, the Footprint and window card (section 14b) | S19 |
-| Basics | `projects` | Projects | The projects the owner added and the folders found under the roots; a project's name, default coder profile, note, provider rule, sessions and tickets (section 24) | v0.0.3 |
-| Basics | `watchers` | Watchers | Quiet hours | S19 |
-| Basics | `web` | Web | The chain of search engines (order, switches), Brave key, SearXNG URL; the reader: on or off, the browser it found, "always use the reader for" sites, warmed sites with Forget, Clear the reader's profile (`web.md` sections 3.1, 8, 9) | S30, R1-R3 |
-| Basics | `about` | About | The mark and wordmark, the user guide, the link "What's new in vN" (a row of the sections table that was missing; section 26) | v0.0.3 |
-| Basics | `whats-new` | What's new | `whats-new.md` section 7: the versions, the features with steps and pictures, "Also in this version" (section 26) | v0.0.3 |
-| Agent capabilities | `skills` | Skills | `skills.md` section 9 | S20 |
-| Agent capabilities | `memory` | Memory | `memory.md` section 7 | S25 |
-| Agent capabilities | `agents` | Subagents | Profiles and concurrency (`agents.md`); the worker model with the model chooser and the line "Empty: a subagent runs on the model of its conversation.", and the minutes after which a silent subagent is reported (`agents.md` section 2a, T8) | S31 |
-| Agent capabilities | `coders` | Coding agents | Each tool with its state, the shipped profiles, the time limit (`coders.md` section 5); from S38 the card Worktrees and notices (with the cap `maxWorktrees`) | S35 |
-| Agent capabilities | `workflows` | Workflows | `workflows.md` section 12: the definitions (shipped and own) with a detail and the steps, Duplicate, the step form for own ones (worker, model, review rounds, approval), Delete, and the Schedule card with the last runs | W6 |
-| Agent capabilities | `tools` | Tools and permissions | Permission mode, the allowed commands of the shell tool (`allow-list.md` section 8), always-allow rules of the other tools, per-tool overrides, tool groups for chat and for MCP, the contracts table (today's Tools view) | S19 |
-| Agent capabilities | `tasks` | Automations | The defaults of `settings.tasks`: approval policy, delivery, time limit (`timeoutMin`), runs at once (`maxConcurrent`) | v0.0.2 |
-| Agent capabilities | `hooks` | Hooks | `hooks.md` section 7 | S32 |
-| Agent capabilities | `calendar` | Calendar | `calendar.md` section 2: four cards (Connection, Calendars, Places and travel, Morning report), after Automations | S45 |
-| Channels | `telegram` | Telegram | `bots.md` section 7: the owner and the refused strangers, the pairing, what is sent (run progress, alerts, the morning report, approvals) | S29, v0.0.3 |
-| Channels | `remote-access` | Remote access | section 28: the state, the Gateway's settings, the Gateway key, pairing a phone, the Paired devices | v0.0.4 |
+| General | `general` | General | Persona (name, address, language); startup (start with session, greeting); start as widget (`startWidget`); root helper status and privilege method | S19 |
+| General | `appearance` | Appearance | Two choices. Theme: auto (follows the system's light or dark setting), dark or light; a browser with no choice stored starts light in the System Interface skin and auto in the KAgent skin (`theme.ts` `defaultPref`, `brand.md`). Colours (the skin): **System Interface** (`si`, the default, `brand.md`) or **KAgent** (`kagent`, the look before v0.0.3). The switch at the foot of the sidebar goes through light, dark and auto. The page carries the theme in use as `data-theme`, the choice as `data-theme-pref`, the skin as `data-skin`, and keeps the skin in `localStorage` `kagent.skin` (the theme in `kagent.theme`; `web/src/theme.ts`, `web/src/skin.ts`; v0.0.3) | S19, v0.0.3 |
+| General | `desktop` | Desktop and apps | Editor, project folders, the Screen watch card, the Footprint and window card (section 14b) | S19 |
+| General | `about` | About / About | The mark and wordmark, the user guide, the link "What's new in vN" (a row of the sections table that was missing; section 26) | v0.0.3 |
+| General | `whats-new` | About / What's new | `whats-new.md` section 7: the versions, the features with steps and pictures, "Also in this version" (section 26) | v0.0.3 |
+| Models and voice | `models` | Models / Providers | The Providers page as it is (provider list, catalog, models, roles) plus "Roles" (fallback, vision, fast) and "Advanced" (reasoning level, max output tokens, temperature, max iterations, approval timeout) | S19 |
+| Models and voice | `local-models` | Models / Local models | `local-models.md` section 4: the machine, the recommended models per job, downloads through Ollama | S47 |
+| Models and voice | `voice` | Voice | Live model, voice, pause media; brain and context from S26; the card "At start" (v0.0.3): Listen on start, the idle time, Say the greeting out loud (`voice.md` section 14); the card "Speech" (v0.0.3): speech-to-text and text-to-speech providers with their links, keys, models, voices and a Test row each, the engine switch, the privacy line (`voice-providers.md` section 8) | S19 |
+| Models and voice | `usage` | Usage | `usage.md` section 13: the range, the totals, the bars by day, the table by provider and model, the limits now, the export (v0.0.3) | P4 |
+| Models and voice | `training` | Training | `training.md` section 15: the runs, "New run" in five steps, a run's page, the sandbox and the environment, the night window, the default teacher | v0.0.3 |
+| Agent | `skills` | Skills | `skills.md` section 9 | S20 |
+| Agent | `memory` | Memory | `memory.md` section 7 | S25 |
+| Agent | `tools` | Tools and permissions | Permission mode, the allowed commands of the shell tool (`allow-list.md` section 8), always-allow rules of the other tools, per-tool overrides, tool groups for chat and for MCP, the contracts table (today's Tools view) | S19 |
+| Agent | `agents` | Subagents | Profiles and concurrency (`agents.md`); the worker model with the model chooser and the line "Empty: a subagent runs on the model of its conversation.", and the minutes after which a silent subagent is reported (`agents.md` section 2a, T8) | S31 |
+| Agent | `coders` | Coding agents | Each tool with its state, the shipped profiles, the time limit (`coders.md` section 5); from S38 the card Worktrees and notices (with the cap `maxWorktrees`) | S35 |
+| Agent | `workflows` | Workflows | `workflows.md` section 12: the definitions (shipped and own) with a detail and the steps, Duplicate, the step form for own ones (worker, model, review rounds, approval), Delete, and the Schedule card with the last runs | W6 |
+| Agent | `tasks` | Automations | The defaults of `settings.tasks`: approval policy, delivery, time limit (`timeoutMin`), runs at once (`maxConcurrent`) | v0.0.2 |
+| Agent | `hooks` | Hooks | `hooks.md` section 7 | S32 |
+| Agent | `mcp` | MCP servers | section 17 | v0.0.3 |
+| Agent | `import` | Import | section 17 | v0.0.3 |
+| Work | `projects` | Projects / Projects | The projects the owner added and the folders found under the roots; a project's name, default coder profile, note, provider rule, sessions and tickets (section 24) | v0.0.3 |
+| Work | `project-rules` | Projects / Project rules | Which providers may receive a project's content (section 24) | v0.0.3 |
+| Work | `time-tracker` | Time tracker | section 19 | v0.0.3 |
+| Work | `calendar` | Calendar | `calendar.md` section 2: four cards (Connection, Calendars, Places and travel, Morning report) | S45 |
+| Watching | `watchers` | Watchers | Quiet hours | S19 |
+| Watching | `network` | Network | section 23: the router the network guard reads | N4 |
+| Watching | `markets` | Markets | section 20 | v0.0.3 |
+| Connections | `browser` | Browser | Backend, port, binary; attach controls from S27 | S19 |
+| Connections | `web` | Web | The chain of search engines (order, switches), Brave key, SearXNG URL; the reader: on or off, the browser it found, "always use the reader for" sites, warmed sites with Forget, Clear the reader's profile (`web.md` sections 3.1, 8, 9) | S30, R1-R3 |
+| Connections | `telegram` | Telegram | `bots.md` section 7: the owner and the refused strangers, the pairing, what is sent (run progress, alerts, the morning report, approvals) | S29, v0.0.3 |
+| Connections | `remote-access` | Remote access | section 28: the state, the Gateway's settings, the Gateway key, pairing a phone, the Paired devices | v0.0.4 |
+| Connections | `outside-agents` | Agents | section 21 | v0.0.3 |
+| Connections | `home-assistant` | Home Assistant | `home-assistant.md`: the address, the token and the switch | A-ha |
 
 - The tasks themselves are in the Tasks tab (`automations.md`); the `tasks` section holds
   only the defaults of `settings.tasks` (decision of 2026-11-27).
 - The registry is `web/src/settings/registry.ts`:
-  `SECTIONS: {id, title, group, description, keywords, component}[]`. The menu, the
+  `SECTIONS: {id, title, group, parent?, description, keywords, icon, component}[]`. The menu, the
   deep-link check and the render switch all come from it. A new section is one file
-  under `sections/` plus one entry.
+  under `sections/` plus one entry, and its id in `ui.rs` `SECTIONS` (a test of `kagentd`
+  compares the two lists).
+- A section with `parent` is a sub-page. The parents are a second list, `PARENTS:
+  {id, title, group, icon}[]` in `settings/tree.ts`: **Models** (`models` "Providers",
+  `local-models`), **Projects** (`projects`, `project-rules`) and **About** (`about`,
+  `whats-new`). The first section of a parent is what a click on the parent opens. A parent
+  is not a page: ids and addresses are those of the sections, flat.
+- The order of the menu is the order of `SECTIONS`; the sections of a parent stand together.
 - A section that a later stage completes shows a one-line "comes with stage SN" note
   until then. No empty placeholders.
 
@@ -94,6 +110,22 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | `ListDetail` | `items, keyOf, renderRow, selectedKey, onSelect, detail, actions?` | list on the left, detail on the right (generalised from `Providers.tsx` `.pv-*`) |
 
 Each stays under 120 lines. `ui.tsx` may be split into `ui/` files if it grows.
+
+The rows and frames of a page with sub-pages (`settings/parts/`, one file each, under 120 lines, their
+rules in `parts/parts.css` with colour tokens only, R20):
+
+| Component | Props | Use |
+|---|---|---|
+| `DetailPage` | `back: {label, onBack}, title, state?, actions?, children` | one item of a page (`/settings/<page>/<item>`): a `SectionPage` frame with "Back to ..." above the title |
+| `ItemList` | `label, children, empty?` | a named list; `empty` is shown when it has no row |
+| `ItemRow` | `name, title?, onOpen?, grip?, switch?: {checked, onChange, label, disabled?}, badges?, info?, actions?, state?` | one item on ONE line at every width: only the name shrinks (ellipsis, `title` holds it all), the rest never does; in a list under 520 px `info` is hidden. With `onOpen` the name is a button |
+| `StatusCard` | `title, state: {label, tone}, text?, facts?: {label, value}[], action?, children?` | a state in words, the facts, one main action |
+| `ProgressRow` | `name, title?, done, total, format, state: running\|paused\|failed\|done, note?, onPause?, onResume?, onCancel?, busy?` | a long job: a `progressbar` with a name and its values; a `total` of null has no percentage |
+| `MeterRow` | `label, used, total, format, tone?, hint?` | a `meter` with its numbers as text, never colour alone |
+| `LinkRow` | `text, linkLabel, section` | "This is set in ..." with a link to another settings page |
+
+`SectionPage` shows the parent of a sub-page as a small line above the title (the pages do not
+change); `DetailPage` puts its Back link there instead.
 
 **Names and access** (section 27, R18 and R19). `Row` and `Field` give their label and hint ids to the controls below them (`useRowNames()`,
 `settings/rowNames.ts`): a control with no `aria-label` (or `title`) of its own takes `aria-labelledby` from the label, and every one takes
@@ -281,7 +313,7 @@ they differ). The number is 12, not 11: S41 took 11.
 
 ## 13. The Local models page (S47)
 
-Section `local-models`, group Basics, after Models (`sections/LocalModels.tsx`; one file per piece under
+Section `local-models`, group Models and voice, under Models after Providers (`sections/LocalModels.tsx`; one file per piece under
 `settings/local-models/`: `Machine`, `Group`, `Row`, `jobs.ts`, `api.ts`, `local-models.css`). The menu has 17 pages; the
 deep link is `#view=settings&section=local-models` (the link parser accepts a hyphen), and `ui show` takes the same id.
 `GET /api/local-models` is read on open and after each `localModelsChanged` that removed a pull; the event itself only
@@ -397,7 +429,7 @@ Spec: `shell.md`. What this document says about the screen changes in three plac
 
 ## 17. The MCP servers and Import pages (v0.0.3)
 
-Specs: `mcp-client.md` section 7, `import.md` section 6. Both are pages of the group "Agent capabilities" (`/settings/mcp`,
+Specs: `mcp-client.md` section 7, `import.md` section 6. Both are pages of the group "Agent" (`/settings/mcp`,
 `/settings/import`; ids in `ui.rs` `SECTIONS`). Suite: `scripts/test-mcp-import-web.py`.
 
 - **MCP servers**: a warning that a server is a program with the owner's rights and that its text is untrusted; the master switch
@@ -448,7 +480,7 @@ request. Settings -> Memory shows a memory captured from a page with the badges 
 
 ## 19. Time tracker (v0.0.3, `time-tracker.md` section 9)
 
-Basics group, after Watchers, id `time-tracker` (`ui.rs` `SECTIONS`; `show settings time-tracker` opens it). Cards, top to bottom: **What is recorded, and where**
+Work group, after Projects, id `time-tracker` (`ui.rs` `SECTIONS`; `show settings time-tracker` opens it). Cards, top to bottom: **What is recorded, and where**
 (first run, always shown); **Time tracker** (the switch "Record my time", the only place it can be turned on; the state line; Pause 30 min and Pause
 until resumed; Record now outside the hours; the session line, "not available on this session" where the focused window cannot be read); **Work hours**
 (days, start, end); **What counts as work** (four lists, one entry a line: work folders, included applications, excluded applications, excluded titles; the
@@ -460,7 +492,7 @@ questions are `notices.md` and `time-tracker.md` section 9. Checked by `scripts/
 
 ## 20. Markets (v0.0.3, `markets.md` section 10)
 
-Basics group, after Time tracker, id `markets` (`ui.rs` `SECTIONS`, 22 pages; `show settings markets` opens it). Cards, top to bottom: **Market watch** (the switch "Watch my markets", the only place it can be turned on, and
+Watching group, after Network, id `markets` (`ui.rs` `SECTIONS`, 22 pages; `show settings markets` opens it). Cards, top to bottom: **Market watch** (the switch "Watch my markets", the only place it can be turned on, and
 the four lines of the boundary: no orders and no trading key, no forecast, every text ends with its basis and Not advice, nothing wakes you at night); **Watchlist** (add a ticker, name and class; aliases; Remove); **News feeds**
 (the starter list with a switch each, its terms note and what happened at its last read, the owner's own feeds, Add a feed with Test); **Prices** (Kraken, no key; Alpha Vantage with the password field "Stock data key",
 "disabled: no key yet", the day's requests used); **Price thresholds** (percent and hours per class); **How urgent is it?** (the table: id, urgency, types, sources, watchlist, price, new only, max age, note; Up, Down, Remove, Add a
@@ -470,7 +502,7 @@ rule, Use the shipped table, Save the table; a refusal of the daemon is shown in
 
 ## 21. Agents (v0.0.3, `agent-integration.md`)
 
-Page `outside-agents` (menu title "Agents", group Channels; `settings/sections/OutsideAgents.tsx`, `settings/agents/`), read again on `agentsChanged`. Cards: **Agent tokens** (a name and an
+Page `outside-agents` (menu title "Agents", group Connections; `settings/sections/OutsideAgents.tsx`, `settings/agents/`), read again on `agentsChanged`. Cards: **Agent tokens** (a name and an
 expiry, **Make a token**; the token is shown once with the file and the MCP line and **I saved it**; the list with created, last used, expiry, what each may call and propose,
 **Groups** (check boxes over the groups that can be listed, **Use the defaults**) and **Revoke**, which asks first); **Waiting for you** (the agent's cards, and the proposals with state and
 the agent's words as plain text marked "The agent says"); **What agents may do** (`settings.agents.allow`, the default of every token); **Recent requests**. The agent's approval card
@@ -479,7 +511,7 @@ markdown, no link) and has no "Always" and no "This session". Verified by `scrip
 
 ## 14. The Training page (v0.0.3, `training.md`)
 
-Section `training`, group Basics, after Markets (`sections/Training.tsx`; one file per piece under `settings/training/`: `Machine`, `Runs`, `NewRun`, `RunPage`, `LossCurve`,
+Section `training`, group Models and voice, after Usage (`sections/Training.tsx`; one file per piece under `settings/training/`: `Machine`, `Runs`, `NewRun`, `RunPage`, `LossCurve`,
 `presets.ts`, `api.ts`, `training.css`). The deep link is `#view=settings&section=training`; `ui show` takes the same id (24 sections). The page reads `GET /api/training` on open,
 every 3 s while a run goes or the environment is being made, and a run's page every 2 s. List mode: the **Runs** card (New run, Try the pipeline, the rows with state and counts),
 the **Default teacher** card (the chooser, saved in `settings.training`), **The machine** (sandbox mechanism or what is missing, the Rust toolchain and clippy, the training
@@ -495,11 +527,19 @@ the counts and the reasons, the loss curve (SVG), the before and after table, th
 The owner's four requests of 2026-12-05.
 
 1. **The settings menu replaces the sidebar.** Pressing Settings in the sidebar replaces the sidebar's content (not a second column) with a **Back** button at the top, under the
-   sidebar's top bar and status row, and the menu of the sections (`settings/SettingsMenu.tsx`, the same groups and items as before; there is no search). The page no longer draws its own
+   sidebar's top bar and status row, and the menu of the sections (`settings/SettingsMenu.tsx`). The page no longer draws its own
    menu column. Back, and Escape when nothing else is open (no dialog, menu or Dropdown list, no focus in a field, the drawer shut), return to the normal sidebar and to the view the owner
    was on before Settings (`components/sidebar/settingsMode.ts` records the last view that is not Settings; a window opened on a Settings address goes back to the chat). A section is
    still a deep link (`#view=settings&section=...`) and a reload keeps the place. A collapsed sidebar (the rail) is opened to the menu while Settings is shown, from 900 px of width. Below
    900 px the inline sidebar stays the rail and the drawer (the toggle) shows the settings menu with Back; the page's own select (`.settings-jump`) stays at the top of the page.
+   - **The menu is a tree.** A parent is a button with `aria-expanded` and a chevron, its sub-pages are indented under it. Only the parent of the open page is unfolded on entry; the owner
+     can unfold another by hand. A click on a parent opens its first page and unfolds it; on the parent of the open page it folds or unfolds. The open page has `aria-current="page"`;
+     a folded parent of the open page is marked as active. In the menu Up, Down, Home and End move, Right unfolds, Left folds or goes to the parent, and Tab goes on as everywhere.
+     Opening a page scrolls its item into view inside the menu (nothing outside the menu scrolls).
+   - **Search.** A field "Search settings" on top of the menu filters over title, parent title, description and keywords, ignoring case and accents (`settings/search.ts`; every
+     word typed must be found). The results are a flat list, "Parent / Page", titles first; Enter opens the first. Escape clears the field, and with an empty field leaves Settings
+     (in the drawer it closes the drawer). Nothing found: "No setting matches."
+   - **Narrow window.** The drawer shows the same tree; the page's select names a sub-page "Parent / Page".
 2. **Every page fits.** At 2560x1440, 1920x1080, 1200x820, 800x600 and 360x640, dark and light: no horizontal scroll of the page, no control outside the window that cannot be scrolled to, the
    body of a page scrolls when it is taller than the window, long text wraps or is cut with a title. The causes are fixed in the shared layout (`settings-shell.css`, `shell.css`, `controls.css`), not in a page.
    The header of a page is bounded (it scrolls inside itself in a short window) so a long description never takes the window. Checked by `scripts/test-settings-layout-web.py`.
@@ -521,7 +561,7 @@ The owner's four requests of 2026-12-05.
 - Cards: Status, Threats, Devices, Live connections (refresh every 10 s only while the view is visible), Interfaces, Blocks, Lists, DNS
   (N9), Lockdown (N8). What each holds: `network-guard.md` section 14.
 - Every string from the network (host names, DNS names, comments, log lines) is rendered as plain text, never markdown or a link.
-- The router form ("Network (MikroTik)" card of Security) moves to a settings section `network` (group Basics, after `watchers`) with
+- The router form ("Network (MikroTik)" card of Security) moves to a settings section `network` (group Watching, after `watchers`) with
   the blocking switch `netguard.blocking.enabled`, the caps and, from N9, the DNS sessions. Turning blocking on shows a confirm sheet
   with the setup lines the router needs (`kagent-rw` user and the raw rules).
 - Remove-all, lockdown and list changes open a confirm sheet; no tool reaches them.
@@ -560,7 +600,7 @@ The owner's four requests of 2026-12-05.
 
 ## 24. Settings -> Projects (v0.0.3, Part 3 of projects-and-memory)
 
-A section `projects` ("Projects", group Basics, after `desktop`; `ui.rs` SECTIONS and `registry.ts`; icon `folder`). One wide page of two
+A section `projects` ("Projects", group Work, under the parent Projects; `ui.rs` SECTIONS and `registry.ts`; icon `folder`). One wide page of two
 columns (`wide`; below 900 px one column, the list first), as Models and Skills. It writes only the registry routes (`api.md`, `/api/projects`),
 the session routes that exist (`PUT .../archive`, `DELETE /api/sessions/{id}`) and `PUT /api/settings` for `desktop.projectRoots`. No new
 route but the extended `PATCH /api/projects/{name}`. It reads `GET /api/projects`, the sessions the window already holds (`GET /api/sessions`, filtered by the folder: they stay in step with Open, Archive and Delete), `GET /api/tickets`
@@ -627,7 +667,7 @@ Checked by `scripts/test-memory-web.py` (the tree, counts, folders, search and f
 
 ## 26. Settings -> What's new (v0.0.3, 2026-12-19, `whats-new.md` section 7)
 
-A section after About, in Basics; no main tab. `registry.ts` has the entry `whats-new` (icon `star` or the nearest existing one) with the component
+A section under the parent About, after About, in General; no main tab. `registry.ts` has the entry `whats-new` (icon `star` or the nearest existing one) with the component
 `sections/WhatsNew.tsx`; `ui.rs` `SECTIONS` holds `about` and `whats-new` (32 ids), and `test-whats-new-web.py` compares the registry with the
 daemon's list. The page reads `GET /api/whats-new` once when it opens: a version header with the badge "Installed", one card per feature
 (title, text, numbered steps, pictures that open larger on a click), then "Also in this version" by area. Text of the list is data: a string
@@ -640,6 +680,7 @@ save it, no toast). The CSS lives in `web/src/whats-new.css`; the page fits 700x
 Every rule can be checked by reading one file. A page is done when all hold.
 
 **Layout**
+- A page over about two screens with separate topics is split into sub-pages; a sub-page is a page with a flat id and a `parent`.
 - R1. A page is `SectionPage` > `GroupCard`s. No `<section>` or `<h4>` of its own, except the detail side of a `ListDetail`.
 - R2. One setting = one `Row`: label and hint left, control right. `Field` (label above) only for a textarea, for text wider than 380 px (paths,
   commands, addresses with a long value), and inside a grid of 3 or more short inputs (`.ui-form-grid`).
@@ -684,7 +725,7 @@ harness of every shared component (`web/form-harness/`, not part of the product 
 
 ## 28. Settings -> Remote access (v0.0.4, `remote.md` sections 3 to 7)
 
-A section in Channels, after Telegram: the other way to reach KAgent from a phone. `registry.ts` has the entry `remote-access` (component
+A section in Connections, after Telegram: the other way to reach KAgent from a phone. `registry.ts` has the entry `remote-access` (component
 `sections/RemoteAccess.tsx`, parts in `web/src/settings/remote/`); `ui.rs` `SECTIONS` holds it. The page reads `GET /api/remote` when it opens and
 on every `remoteChanged`, and saves through its own routes, not `PUT /api/settings`. From the top:
 
