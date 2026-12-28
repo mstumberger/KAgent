@@ -7,7 +7,7 @@ import { errorMessage, ticketsApi, type Change, type Kind, type Listing, type Mi
 import Board from "./Board";
 import Detail from "./Detail";
 import List from "./List";
-import NewTicket from "./NewTicket";
+import NewTicket, { type Preset } from "./NewTicket";
 import Review from "./Review";
 import Signals from "./Signals";
 import { KINDS, MODES, STATE_LABEL, addTarget, inProject, isMine, matches, readMode, storeMode, type Filters, type Mode } from "./model";
@@ -44,7 +44,8 @@ export default function Tickets() {
   // The open ticket is the address (`/tickets/<KEY>`, shell.md section 2).
   const selected = s.placeId;
   const setSelected = (key: string | null) => setPlace(key);
-  const [adding, setAdding] = useState(false);
+  // The New ticket panel: closed, or open with what a quick add brought along.
+  const [adding, setAdding] = useState<Preset | null>(null);
   const [announce, setAnnounce] = useState("");
   // A move or a kind the daemon refused as not ready: the pane of that ticket opens with its questions (factory.md section 8.4).
   const [need, setNeed] = useState<{ key: string; state?: TState; kind?: Kind; missing?: Missing[] } | null>(null);
@@ -88,7 +89,7 @@ export default function Tickets() {
     const key = (e: KeyboardEvent) => {
       if (e.key !== "c" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target)) return;
       e.preventDefault();
-      setAdding(true);
+      setAdding({});
     };
     window.addEventListener("keydown", key);
     return () => {
@@ -167,7 +168,12 @@ export default function Tickets() {
     setAnnounce(`${t.key} added to ${STATE_LABEL[t.state]}`);
   };
   const add = async (title: string, state: TState) => {
-    const t = await ticketsApi.create({ title, state, project: addTarget(filters.project) });
+    // A work ticket needs a done-when line, so a quick add in a project opens the panel with the title (factory.md section 12.11).
+    if (addTarget(filters.project)) {
+      setAdding({ title, state, kind: "project" });
+      return;
+    }
+    const t = await ticketsApi.create({ title, state, project: null });
     setData((d) => ({ ...d, tickets: [...d.tickets, t] }));
     setAnnounce(`${t.key} added to ${STATE_LABEL[state]}`);
   };
@@ -208,7 +214,7 @@ export default function Tickets() {
             ))}
           </div>
           <span className="spacer" />
-          <button type="button" className="primary" onClick={() => setAdding(true)} title="New ticket (c)">
+          <button type="button" className="primary" onClick={() => setAdding({})} title="New ticket (c)">
             New ticket
           </button>
         </div>
@@ -226,7 +232,7 @@ export default function Tickets() {
           </Select>
           <input type="search" placeholder="Filter tickets" aria-label="Filter tickets" value={filters.text} onChange={(e) => setFilters({ ...filters, text: e.target.value })} />
         </div>}
-        {adding && <NewTicket projects={projects.filter((p) => p.value !== "" && p.value !== "inbox")} project={addTarget(filters.project) ?? ""} onCreate={make} onClose={() => setAdding(false)} />}
+        {adding && <NewTicket key={`${adding.state ?? ""}:${adding.title ?? ""}`} preset={adding} projects={projects.filter((p) => p.value !== "" && p.value !== "inbox")} project={addTarget(filters.project) ?? ""} onCreate={make} onClose={() => setAdding(null)} />}
         {error && <div className="tk-error" role="alert">{error}</div>}
         {mode !== "review" && <Signals tick={s.ticketsTick} onOpenTicket={setSelected} onChanged={() => patch({ ticketsTick: s.ticketsTick + 1 })} />}
         {mode !== "review" && loaded && data.tickets.filter((t) => inProject(t, filters.project)).length === 0 && <div className="tk-none">No tickets yet. Press c to add one.</div>}

@@ -127,8 +127,8 @@ The sidebar gets an entry **Tickets** (icon `list`, between Tasks and Alerts; `n
 - **List** (default): sections per state in the order in progress, in review, todo, backlog, done, dropped (done and
   dropped closed by default), each with its count. A row: key, title, priority mark, labels, project name (when "All
   projects"), assignee mark. A click, or Enter on the focused row, opens the detail pane. Quick add: an input at the top of
-  every section, "Add to <state>", Enter creates a ticket in that state in the selected project (with "All projects": the
-  Inbox).
+  every section, "Add to <state>". With "All projects" or the Inbox, Enter creates a ticket in that state in the Inbox; with a project
+  selected, Enter opens the New ticket panel with the title, that project, the kind `project` and that state (`factory.md` section 12.11).
 - **Board**: a column per state, a card per ticket (key, title, priority, labels), quick add at the top of every column. A
   card is dragged to another column to change its state (HTML drag and drop; the column is highlighted); the keyboard
   alternative is the **Move to** menu on every card (a button `Move <key>`, a menu with the six states, Escape closes it).

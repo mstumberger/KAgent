@@ -657,7 +657,7 @@ Specs: `tickets.md`, `diff.md`, `steering.md`. Same transport, auth and error sh
 | Method path | Request | Response |
 |---|---|---|
 | GET `/api/tickets` | query `project` (a path or `inbox`), `state`, `label`, `q` | `{projects: [{id, path, name, prefix, count}], tickets: [Ticket]}`; a listed ticket may carry `desk` (`factory.md` section 12.11); every Ticket the routes send carries `missing: [{item, question}]` while it is not ready (`factory.md` section 8.3) |
-| POST `/api/tickets` | `{project?, title, description?, state?, priority?, labels?, parent?, links?, assignee?, doneWhen?, kind?, quick?}` | `201` Ticket; 400 for a folder that is not one, a limit, a bad field; 409 at 500 tickets |
+| POST `/api/tickets` | `{project?, title, description?, state?, priority?, labels?, parent?, links?, assignee?, doneWhen?, kind?}` | `201` Ticket; 400 for a folder that is not one, a limit, a bad field; 409 at 500 tickets |
 | POST `/api/tickets/:key/comments` | the same body (owner only, no agent route) | `202 {via: "ticket", state: "noted", comments, notes}`: the comments on the ticket's diff become one note `by: owner` of the ticket; 400, 404, 409 when the ticket holds 200 notes (`diff.md` section 10) |
 | PUT `/api/tickets/:key` | any of those but `project`, and `note?`, `textIsMine?: true` (the text of a captured ticket is the owner's own now: `factory.md` 12.3) | Ticket; 404 unknown key |
 | DELETE `/api/tickets/:key` | | `204`; 404 |

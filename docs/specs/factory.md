@@ -59,7 +59,7 @@ A ticket has an optional `kind` (`tickets.md` section 2):
 browser extension capture, the bots' desk and the workflow engine's run tickets. A legacy ticket is never judged: it loads, is shown, can
 be changed and moved, `ready` is `true`, and nothing refuses it. The kind is not guessed for it and no file is rewritten by a start.
 Only a request that names a `kind` is checked.
-The window's quick add in a project is the one exception since section 12.11: it makes a ticket of kind `project`.
+The window's quick add in a project is no quick add since section 12.11: it opens the New ticket form, and makes a ticket of kind `project`.
 
 ### 3.2 `ready` is computed
 
@@ -78,10 +78,6 @@ event). The refusal names every missing item. Through the API it is 400 `not_rea
   a name that matches nothing: "there is no project called X: which project is it for: ...?"; a name that matches more than one (a
   project name is unique, but a folder name is not): "X matches A (/path) and B (/path): which one?"
 - done when: "how will we know it worked? Give at least one line (done_when)."
-
-**Two exceptions, both the owner's in his window** (section 12.11): a quick add (`quick: true`) may make a `project` ticket that has no
-`doneWhen` line yet (the project is still needed), and giving a ticket its FIRST kind is saved even where it rests in `todo` and is not ready.
-Neither starts anything: a ticket that is not ready is never planned.
 
 A change of an existing ticket of a kind other than `note` into `todo`, `in_progress` or `in_review` is refused the same way while it is
 not ready (an unready one may rest in `backlog`, `done` or `dropped`).
@@ -824,8 +820,8 @@ the owner picked one of them or typed his own.
 - While he types (after 250 ms of rest) the window asks `POST /api/tickets/check` and shows the daemon's questions as "Still missing:" in a
   status region; **Create** is disabled until `ready` and the title is not empty, and the reason is the text next to it (the questions, or
   "Give it a title."). The window decides nothing about a kind's rule. Create sends `{title, state: todo, project, kind, doneWhen?}`. A
-  ticket made this way for work is handed to the desk like any ready one (5.1). Quick add in a project's section makes kind `project`
-  (section 12.11); quick add in the Inbox, the bots, the capture and the workflow engine keep making tickets with no kind.
+  ticket made this way for work is handed to the desk like any ready one (5.1). Quick add in a project's section or column opens this panel with
+  the title typed, kind `project`, that project and the section's state (section 12.11); quick add in the Inbox, the bots, the capture and the workflow engine keep making tickets with no kind.
 - A ticket with `ready: false` shows **Needs N answers** (N is the length of `missing`) on its row, its board card and its pane. The pane
   has a block with each question; **done when** has a field and **Answer** (one PUT `{doneWhen}`); a missing **project** says why it
   cannot be answered there: a ticket stays in the project it was made in (keys are per project), so make it again in the project, or change
@@ -834,9 +830,8 @@ the owner picked one of them or typed his own.
   opens its pane with the questions, headed "To move it to To do, answer:", and answering sends one PUT `{doneWhen, state}`. No error
   text is shown for it.
 - **A ticket with no kind** says "No kind: will not start" in backlog and todo and has a picker (section 12.11). Its pane also has **Kind**
-  ("No kind" is shown while there is none) with the four kinds. A first kind is saved even when the ticket is not ready, in To do too
-  (3.3): it shows **Needs N answers**. A later change of kind to one it is not ready for is refused in To do, and the pane shows what the
-  kind needs and sends `{kind, doneWhen}` together.
+  ("No kind" is shown while there is none) with the four kinds. A ticket changed to a kind it is not ready for may rest in the backlog
+  and shows **Needs N answers**; in To do the daemon refuses, and the pane shows what the kind needs and sends `{kind, doneWhen}` together.
 - The keyboard alone: `c`, the arrow keys in the radio group, Tab through the fields, Enter in a field does not submit while Create is off,
   Escape closes the panel; every block has labels and the status regions are `role=status`. 360 px: the choices stack, nothing scrolls sideways.
 
@@ -1601,11 +1596,12 @@ so). In `backlog` only a ticket with no kind has one ("No kind: will not start")
 
 **No kind.** The card and the pane show "No kind: will not start" with a picker, one click each: **Work in a project** (`project`),
 **KAgent itself** (`self`, only for the project named KAgent) and **This computer** (`machine`); in the Inbox only **This computer** (the
-others need a project). The click is one `PUT {kind}`.
+others need a project). The click is one `PUT {kind}`. In To do a kind of work needs its done-when line at once (3.3 does not change): the
+refused click opens the ticket with that question, and the answer sends `{kind, doneWhen}` together.
 
-**Quick add** in a project (the filter names one) posts `kind: "project", quick: true`: the owner types a title and no question is asked.
-The ticket then says what is missing ("Needs 1 answer"). `quick` counts only from the owner's window; from a phone and from any other caller
-a ticket that is not ready is refused as ever. Quick add in the Inbox sends no kind.
+**Quick add** in a project (the filter names one): the daemon refuses a work ticket without a done-when line, so Enter sends nothing and
+opens the New ticket panel with the title filled in, the kind **Work in a project**, that project and the column's state; one done-when line
+finishes it. Quick add in the Inbox (and with "All projects") stays one line, makes the ticket at once and sends no kind.
 
 **The board's To do column** says, for the projects it shows: "Moving a ticket here starts its plan" where the switch is on, and a link to
 the switch where it is off.
