@@ -32,6 +32,7 @@ import ImportGuide from "./sections/Import";
 import UsageSection from "./sections/Usage";
 import OutsideAgents from "./sections/OutsideAgents";
 import Training from "./sections/Training";
+import RemoteAccess from "./sections/RemoteAccess";
 import About from "./sections/About";
 import WhatsNew from "./sections/WhatsNew";
 
@@ -344,6 +345,15 @@ export const SECTIONS: Section[] = [
     keywords: ["bot", "BotFather", "token", "pairing", "chat", "notifications", "approvals", "phone"],
     icon: "talk",
     component: Telegram,
+  },
+  {
+    id: "remote-access",
+    title: "Remote access",
+    group: "Channels",
+    description: "Reach KAgent from a Paired device through the Gateway. Off unless you turn it on.",
+    keywords: ["remote", "phone", "Android", "Gateway", "Gateway key", "pairing", "QR code", "paired device", "vpn", "lan", "public"],
+    icon: "shield",
+    component: RemoteAccess,
   },
 ];
 

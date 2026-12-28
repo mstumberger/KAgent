@@ -186,7 +186,7 @@ fn every_route_is_in_the_table_with_its_credential() {
     assert_eq!(count(CaptureKey), 3);
     assert_eq!(count(Agent), 4);
     assert_eq!(count(AgentNotRun), 5);
-    assert_eq!(count(GatewayKey), 1);
+    assert_eq!(count(GatewayKey), 3, "the control connection, a pairing, and the answer to every other path");
     for sentinel in ["/api/state", "/api/socket-ticket", "/api/agent-tokens/{id}/unlock", "/api/allow-list", "/api/netguard/pause", "/api/ui/ticket", "/api/local-models/migrate", "/api/local-models/migrate/{id}", "/api/local-models/migrate/{id}/cancel", "/api/local-models/migrate/runs", "/api/local-models/migrate/{id}/continue", "/api/local-models/migrate/{id}/undo", "/api/local-models/migrate/{id}/backup", "/api/local-models/runtime", "/api/local-models/runtime/setup", "/api/local-models/runtime/rollback", "/api/training/hub/preview", "/api/training/hub/preview/rows", "/api/training/hub/datasets", "/api/training/hub/datasets/{key}", "/api/training/hub/datasets/{key}/cancel", "/api/training/hub/datasets/{key}/prepare"] {
         assert!(rows.iter().any(|(p, c)| p == sentinel && *c == Owner), "{sentinel}");
     }

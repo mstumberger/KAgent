@@ -9,8 +9,10 @@ use serde_json::json;
 use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
 
-use crate::door::{Closed, Door};
-use crate::serve::{bind, public_warning, serve, tls_config, Counts, Gateway, Timing};
+use crate::counts::Counts;
+use crate::door::Door;
+use crate::serve::{bind, public_warning, serve, Gateway, Hall, Timing};
+use crate::sessions::{Sessions, LINGER};
 use crate::test_rig::{ask, client, free_port, raw, until_port, Allowed, Daemon, Phone, Rig, DAEMON_PORT};
 
 const HEALTH: &str = "GET /gateway/health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
@@ -98,16 +100,6 @@ async fn nobody_but_an_allowed_phone_gets_an_answer() {
 }
 
 #[tokio::test]
-async fn the_door_of_this_build_lets_nobody_in() {
-    let phone = Phone::new();
-    let r = start(Daemon::standing(), Arc::new(Closed), LONG);
-    until_port(r.port, true).await;
-    for who in [None, Some(&phone)] {
-        assert_eq!(ask(r.port, client(&r.pin, who, &TLS13), HEALTH).await, "");
-    }
-}
-
-#[tokio::test]
 async fn a_verifier_that_makes_the_certificate_optional_still_opens_nothing() {
     let r = start(Daemon::standing(), Arc::new(Allowed { certs: vec![], optional: true }), LONG);
     until_port(r.port, true).await;
@@ -135,8 +127,9 @@ async fn a_source_the_mode_does_not_take_is_closed_before_tls_and_counted() {
         let sources = SourceRule { mode, around: Around { under_kagent_home: home, daemon_port: DAEMON_PORT } };
         let counts = Arc::<Counts>::default();
         let (stop, lost) = tokio::sync::oneshot::channel();
-        let devices = tokio::sync::watch::channel(Default::default()).1;
-        let task = tokio::spawn(serve(listener, tls_config(&ready.identity, door.verifier(devices)), sources, counts.clone(), lost));
+        let (_list, devices) = tokio::sync::watch::channel(Default::default());
+        let hall = Hall { sources, ..Arc::into_inner(Hall::new(&ready, door.clone(), counts.clone(), devices, Sessions::new(tokio::sync::mpsc::unbounded_channel().0, LINGER))).unwrap() };
+        let task = tokio::spawn(serve(listener, Arc::new(hall), lost));
         let got = ask(port, client(&ready.identity.fingerprint, Some(&phone), &TLS13), HEALTH).await;
         assert_eq!(!got.is_empty(), answered, "{mode} home={home}");
         assert_eq!(counts.sources.load(Ordering::Relaxed), u64::from(!answered), "{mode} home={home}");
@@ -148,7 +141,7 @@ async fn a_source_the_mode_does_not_take_is_closed_before_tls_and_counted() {
 
 #[tokio::test]
 async fn no_daemon_is_26_and_the_port_was_never_open() {
-    let r = start(Arc::default(), Arc::new(Closed), Duration::from_millis(400));
+    let r = start(Arc::default(), Arc::new(Allowed::default()), Duration::from_millis(400));
     let began = Instant::now();
     while !r.task.is_finished() {
         assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, r.port)).await.is_err(), "a listener without a daemon");
@@ -163,7 +156,7 @@ async fn no_daemon_is_26_and_the_port_was_never_open() {
 async fn a_key_that_is_not_taken_is_24_at_once() {
     let d = Daemon::standing();
     d.refuse.store(true, Ordering::SeqCst);
-    let r = start(d, Arc::new(Closed), LONG);
+    let r = start(d, Arc::new(Allowed::default()), LONG);
     assert_eq!(r.task.await.unwrap(), Refusal::KeyRefused);
     assert_eq!(r.daemon.asked.load(Ordering::SeqCst), 1);
     assert!(TcpStream::connect((Ipv4Addr::LOCALHOST, r.port)).await.is_err());
@@ -174,7 +167,7 @@ async fn a_port_that_is_taken_is_23_and_no_other_is_tried() {
     let held = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let port = held.local_addr().unwrap().port();
     let rig = Rig::new(json!({"mode": "lan", "address": "127.0.0.1", "port": port}));
-    let g = Gateway { ready: rig.prepare().unwrap(), daemon_port: DAEMON_PORT, control: Daemon::standing(), door: Arc::new(Closed), timing: Timing::default(), counts: Arc::default() };
+    let g = Gateway { ready: rig.prepare().unwrap(), daemon_port: DAEMON_PORT, control: Daemon::standing(), door: Arc::new(Allowed::default()), timing: Timing::default(), counts: Arc::default() };
     let refusal = g.run().await;
     assert_eq!(refusal, Refusal::CannotListen(Ipv4Addr::LOCALHOST.into(), port, "address in use".into()));
 }

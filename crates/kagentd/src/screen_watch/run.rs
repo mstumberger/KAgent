@@ -148,6 +148,10 @@ impl Run {
         if self.target == Target::Monitor && env.cards_open() > 0 {
             return Frame::Wait;
         }
+        // Whatever is watched: the window may be KAgent's own (remote.md section 3.3).
+        if env.code_shown() {
+            return Frame::Wait;
+        }
         if !self.touch(true, |w| w.paused = false) {
             return Frame::Over;
         }

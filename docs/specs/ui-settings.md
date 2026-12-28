@@ -68,6 +68,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Agent capabilities | `hooks` | Hooks | `hooks.md` section 7 | S32 |
 | Agent capabilities | `calendar` | Calendar | `calendar.md` section 2: four cards (Connection, Calendars, Places and travel, Morning report), after Automations | S45 |
 | Channels | `telegram` | Telegram | `bots.md` section 7: the owner and the refused strangers, the pairing, what is sent (run progress, alerts, the morning report, approvals) | S29, v0.0.3 |
+| Channels | `remote-access` | Remote access | section 28: the state, the Gateway's settings, the Gateway key, pairing a phone, the Paired devices | v0.0.4 |
 
 - The tasks themselves are in the Tasks tab (`automations.md`); the `tasks` section holds
   only the defaults of `settings.tasks` (decision of 2026-11-27).
@@ -674,3 +675,17 @@ or a numeric `rgba(` in CSS, `style={{` in TSX (except the percentage width of a
 `scripts/settings-rules-known.txt`, one file and rule per line, in blocks `# S-A` to `# S-H`; an entry that is no longer needed fails too, so the
 list only shrinks. The behaviour (keyboard, names, contrast, the shared fields) is checked by `scripts/test-settings-form-web.py`, which builds a
 harness of every shared component (`web/form-harness/`, not part of the product build).
+
+## 28. Settings -> Remote access (v0.0.4, `remote.md` sections 3 to 7)
+
+A section in Channels, after Telegram: the other way to reach KAgent from a phone. `registry.ts` has the entry `remote-access` (component
+`sections/RemoteAccess.tsx`, parts in `web/src/settings/remote/`); `ui.rs` `SECTIONS` holds it. The page reads `GET /api/remote` when it opens and
+on every `remoteChanged`, and saves through its own routes, not `PUT /api/settings`. From the top:
+
+| Card | What is there |
+|---|---|
+| State | one sentence: off; on in a mode at `address:port`; else that the Gateway is starting, not connected or did not start, with the daemon's sentence. "There is no Gateway key yet." While the saved mode is `public`, the warning of `remote.md` section 4.5 |
+| How the phone reaches this machine | mode, the acknowledgement (mode `public` only, with the warning, always empty at first), `address`, `port`, `advertise`, `pairingAddress`, `pairingPort`, `certFile`, `keyFile`, one Save button. A refusal stands, word for word, under the field it names, else above the button. The `push` keys are not shown yet |
+| Gateway key | "Issue a Gateway key", or its issue time and "Revoke the Gateway key" behind a question. The key is never shown |
+| Pair a phone | "Pair a phone", the QR code (SVG, dark on white), the seconds left, the certificate fingerprint in groups of four, "Stop". A code that ends is gone at once and the card says how: used, expired, stopped, 5 wrong codes. The payload is nowhere as text. Leaving the section (another section or view, a close or a reload of the window) ends the code this page made; losing the focus ends nothing, and a code made in another window is left alone |
+| Paired devices | name, paired at, last seen, connected or not, failures; the cap. No button yet: the revoke of one device comes with ticket 06 |

@@ -41,6 +41,7 @@ pub struct Fake {
     pub locked: AtomicBool,
     pub busy: AtomicBool,
     pub cards: AtomicUsize,
+    pub code: AtomicBool,
     pub gone: AtomicBool,
     pub same_frame: AtomicBool,
     pub captures: AtomicU32,
@@ -70,6 +71,7 @@ impl Fake {
             locked: AtomicBool::new(false),
             busy: AtomicBool::new(false),
             cards: AtomicUsize::new(0),
+            code: AtomicBool::new(false),
             gone: AtomicBool::new(false),
             same_frame: AtomicBool::new(false),
             captures: AtomicU32::new(0),
@@ -135,6 +137,9 @@ impl Env for Fake {
     }
     async fn locked(&self) -> bool {
         self.locked.load(Ordering::SeqCst)
+    }
+    fn code_shown(&self) -> bool {
+        self.code.load(Ordering::SeqCst)
     }
     fn cards_open(&self) -> usize {
         self.cards.load(Ordering::SeqCst)

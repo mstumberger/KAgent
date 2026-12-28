@@ -8,7 +8,7 @@ use kagent_core::audit::remote::{current, RemoteOrigin};
 use super::tests::{rig, Rig, OLD_PHONE, PHONE};
 use super::*;
 
-const OWNER: &str = "owner-token-0123456789";
+pub const OWNER: &str = "owner-token-0123456789";
 const SESSION: &str = "rs_9f8e7d6c";
 
 /// What a handler sees of who asks: the extension and the task's scope.
@@ -20,7 +20,7 @@ async fn echo(body: String) -> String {
     body
 }
 
-fn app(r: &Rig) -> Router {
+pub fn app(r: &Rig) -> Router {
     let api = Router::new()
         .route("/state", get(who))
         .route("/sessions/{id}/todo", put(who))
@@ -35,15 +35,15 @@ fn app(r: &Rig) -> Router {
     Router::new().merge(gateway::routes(r.remote.clone())).nest("/api", api)
 }
 
-struct Answer(u16, Value);
+pub struct Answer(pub u16, pub Value);
 
 impl Answer {
-    fn code(&self) -> (u16, &str) {
+    pub fn code(&self) -> (u16, &str) {
         (self.0, self.1["error"]["code"].as_str().unwrap_or(""))
     }
 }
 
-async fn send(r: &Rig, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Answer {
+pub async fn send(r: &Rig, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Answer {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let app = app(r);
@@ -59,7 +59,7 @@ async fn send(r: &Rig, method: &str, path: &str, headers: &[(&str, &str)], body:
     Answer(status, serde_json::from_str(&text).unwrap_or(Value::String(text)))
 }
 
-fn auth(key: &str) -> String {
+pub fn auth(key: &str) -> String {
     format!("Bearer {key}")
 }
 
@@ -157,7 +157,8 @@ async fn the_gateways_own_door_takes_the_key_and_nothing_else() {
             send(r, "POST", a, &headers, "").await.0
         }
     };
-    assert_eq!(at("/api/gateway/control", vec![("authorization", key.clone())]).await, 404, "let in, and there is no route yet");
+    assert_eq!(at("/api/gateway/nothing", vec![("authorization", key.clone())]).await, 404, "let in, and there is no such route");
+    assert_eq!(at("/api/gateway/control", vec![("authorization", key.clone())]).await, 405, "let in; it is a GET");
     assert_eq!(at("/api/gateway/control", vec![("authorization", owner)]).await, 401, "the owner's token");
     assert_eq!(at("/api/gateway/control", vec![]).await, 401);
     assert_eq!(at("/api/gateway/control", vec![("authorization", key.clone()), ("origin", "http://x".into())]).await, 403);
@@ -223,10 +224,10 @@ fn a_flood_of_bad_keys_is_counted_not_written() {
     let r = rig();
     let start = Instant::now();
     for i in 0..100 {
-        r.remote.note_quietly("gateway_key_refused", start + Duration::from_millis(i));
+        r.remote.note_quietly("refused", "gateway_key_refused", start + Duration::from_millis(i));
     }
-    r.remote.note_quietly("remote_off", start);
-    r.remote.note_quietly("gateway_key_refused", start + NOTE_EVERY);
+    r.remote.note_quietly("refused", "remote_off", start);
+    r.remote.note_quietly("refused", "gateway_key_refused", start + NOTE_EVERY);
     let counts: Vec<Value> = r.notes().iter().map(|n| n["count"].clone()).collect();
     assert_eq!(counts, [json!(1), json!(1), json!(100)]);
 }

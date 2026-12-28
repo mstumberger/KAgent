@@ -1,7 +1,7 @@
 //! What the tests share: a throwaway config folder, a stand-in for the daemon, a door that lets one certificate in, and a TLS client.
 //! Everything is on 127.0.0.1; no key of these tests exists anywhere else.
 
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -10,6 +10,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use hyper::body::Bytes;
+use hyper::StatusCode;
+use kagent_core::remote::wire::{DeviceList, Hello, ToDaemon, ToGateway};
 use kagent_core::remote::{Around, Refusal};
 use rcgen::{CertificateParams, KeyPair};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -19,9 +22,9 @@ use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, DistinguishedName, Error, SignatureScheme, SupportedProtocolVersion};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
-use crate::control::{Control, ControlError, DeviceList, GatewayKey, Hello, Link};
+use crate::control::{Control, ControlError, GatewayKey, Link};
 use crate::door::Door;
 use crate::identity::fingerprint_of;
 use crate::start::{prepare, Place, Ready};
@@ -86,6 +89,14 @@ pub fn set_mode(path: &Path, mode: u32) {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap(); // not a program
 }
 
+/// The daemon's end of the connection that stands: it is lost when this is dropped.
+pub struct Standing {
+    pub devices: watch::Sender<DeviceList>,
+    pub orders: mpsc::UnboundedSender<ToGateway>,
+    pub said: mpsc::UnboundedReceiver<ToDaemon>,
+    _lost: oneshot::Sender<()>,
+}
+
 /// A stand-in for the daemon. `refuse`: the key is not taken; `up` false: no answer.
 #[derive(Default)]
 pub struct Daemon {
@@ -93,7 +104,10 @@ pub struct Daemon {
     pub refuse: std::sync::atomic::AtomicBool,
     pub asked: AtomicUsize,
     pub hellos: Mutex<Vec<Hello>>,
-    link: Mutex<Option<oneshot::Sender<()>>>,
+    /// What a pairing request is answered with, and what came.
+    pub pairs: Mutex<Option<(u16, serde_json::Value)>>,
+    pub paired: Mutex<Vec<(Bytes, IpAddr)>>,
+    link: Mutex<Option<Standing>>,
 }
 
 impl Daemon {
@@ -101,6 +115,23 @@ impl Daemon {
         let d = Self::default();
         d.up.store(true, Ordering::SeqCst);
         Arc::new(d)
+    }
+    /// Say something to the Gateway.
+    pub fn order(&self, order: ToGateway) {
+        self.link.lock().unwrap().as_ref().unwrap().orders.send(order).unwrap();
+    }
+    pub fn list(&self, list: DeviceList) {
+        self.link.lock().unwrap().as_ref().unwrap().devices.send_replace(list);
+    }
+    /// The next thing the Gateway says.
+    pub async fn said(&self) -> ToDaemon {
+        for _ in 0..1000 {
+            if let Ok(message) = self.link.lock().unwrap().as_mut().unwrap().said.try_recv() {
+                return message;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the Gateway said nothing");
     }
     /// The daemon goes away: its connection is lost.
     pub fn stop(&self) {
@@ -121,9 +152,18 @@ impl Control for Daemon {
         }
         assert_eq!(key.expose(), key_text());
         self.hellos.lock().unwrap().push(hello.clone());
-        let (tx, lost) = oneshot::channel();
-        *self.link.lock().unwrap() = Some(tx);
-        Ok(Link { devices: watch::channel(DeviceList::default()).1, lost })
+        let (_lost, lost) = oneshot::channel();
+        let (devices, list) = watch::channel(DeviceList::default());
+        let ((orders, ordered), (say, said)) = (mpsc::unbounded_channel(), mpsc::unbounded_channel());
+        *self.link.lock().unwrap() = Some(Standing { devices, orders, said, _lost });
+        Ok(Link { devices: list, orders: ordered, say, lost })
+    }
+
+    async fn pair(&self, key: &GatewayKey, body: Bytes, source: IpAddr) -> Result<(StatusCode, Bytes), ControlError> {
+        assert_eq!(key.expose(), key_text());
+        self.paired.lock().unwrap().push((body, source));
+        let (status, body) = self.pairs.lock().unwrap().clone().ok_or(ControlError::Unreachable)?;
+        Ok((StatusCode::from_u16(status).unwrap(), body.to_string().into()))
     }
 }
 
@@ -137,6 +177,9 @@ pub struct Allowed {
 impl Door for Allowed {
     fn verifier(&self, _: watch::Receiver<DeviceList>) -> Arc<dyn ClientCertVerifier> {
         Arc::new(self.clone())
+    }
+    fn who(&self, cert: &CertificateDer<'_>, _: &DeviceList) -> Option<String> {
+        self.certs.iter().any(|c| c == cert).then(|| "d_0000000a".to_string())
     }
 }
 
@@ -198,6 +241,12 @@ pub struct Phone {
 }
 
 impl Phone {
+    /// A phone with a certificate somebody else makes for its key.
+    pub fn with(make: impl FnOnce(&KeyPair) -> CertificateDer<'static>) -> Self {
+        let key = KeyPair::generate().unwrap();
+        let cert = make(&key);
+        Self { key, cert }
+    }
     pub fn new() -> Self {
         let key = KeyPair::generate().unwrap();
         let cert = CertificateParams::default().self_signed(&key).unwrap().der().clone();

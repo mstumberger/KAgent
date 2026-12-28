@@ -134,7 +134,7 @@ pub fn look(folder: &Folder, pair: &'static Pair, now: DateTime<Utc>) -> Result<
 
 impl Found {
     /// Make and write what is missing: the key first, then its certificate.
-    pub fn settle(self, folder: &Folder, now: DateTime<Utc>) -> Result<Identity, Refusal> {
+    pub fn settle(self, folder: &Folder, now: DateTime<Utc>) -> Result<(KeyPair, CertificateDer<'static>), Refusal> {
         let cannot = |_| unusable(format!("{} cannot be made", self.pair.cert_file));
         let key = match self.key {
             Some(k) => k,
@@ -148,18 +148,23 @@ impl Found {
         let cert = match self.cert {
             Some(c) => c,
             None => {
-                let c = params(self.pair, now).self_signed(&key).map_err(cannot)?.der().clone();
+                let c = own_params(self.pair, now).self_signed(&key).map_err(cannot)?.der().clone();
                 folder.write(self.pair.cert_file, pem("CERTIFICATE", &c).as_bytes())?;
                 tracing::info!("made a certificate: {}", self.pair.cert_file);
                 c
             }
         };
-        identity(vec![cert], &PrivatePkcs8KeyDer::from(key.serialized_der()).into())
+        Ok((key, cert))
     }
 }
 
-/// The certificate of a pair: from the start of today, for 10 years, with a random 128-bit serial.
-fn params(pair: &Pair, now: DateTime<Utc>) -> CertificateParams {
+/// What the listener shows, of the Gateway's own pair.
+pub fn of_pair(key: &KeyPair, cert: CertificateDer<'static>) -> Result<Identity, Refusal> {
+    identity(vec![cert], &PrivatePkcs8KeyDer::from(key.serialized_der()).into())
+}
+
+/// A certificate of this name: from the start of today, for 10 years, with a random 128-bit serial.
+pub(crate) fn params(common_name: &str, now: DateTime<Utc>) -> CertificateParams {
     let day = |t: DateTime<Utc>| rcgen::date_time_ymd(t.year(), t.month() as u8, t.day() as u8);
     let mut p = CertificateParams::default();
     p.not_before = day(now);
@@ -169,7 +174,13 @@ fn params(pair: &Pair, now: DateTime<Utc>) -> CertificateParams {
     serial[0] = serial[0] & 0x7f | 0x40; // positive, and always 16 bytes
     p.serial_number = Some(SerialNumber::from_slice(&serial));
     p.distinguished_name = DistinguishedName::new();
-    p.distinguished_name.push(DnType::CommonName, pair.common_name);
+    p.distinguished_name.push(DnType::CommonName, common_name);
+    p
+}
+
+/// The certificate of one of the Gateway's own pairs.
+fn own_params(pair: &Pair, now: DateTime<Utc>) -> CertificateParams {
+    let mut p = params(pair.common_name, now);
     if pair.ca {
         // It signs the certificates of phones and no further authority.
         p.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
@@ -180,6 +191,11 @@ fn params(pair: &Pair, now: DateTime<Utc>) -> CertificateParams {
         p.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     }
     p
+}
+
+/// The SubjectPublicKeyInfo of a certificate.
+pub(crate) fn public_key_of(cert: &[u8]) -> Option<Vec<u8>> {
+    facts(cert).map(|(key, _)| key)
 }
 
 pub(crate) fn pem(label: &str, der: &[u8]) -> String {

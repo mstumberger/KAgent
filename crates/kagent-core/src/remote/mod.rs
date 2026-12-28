@@ -4,10 +4,13 @@
 
 mod check;
 mod classify;
+pub mod pair;
 mod refusal;
 mod settings;
+pub mod shown;
 #[cfg(test)]
 mod tests;
+pub mod wire;
 
 pub use check::{check, Around, Listen, SourceRule};
 pub use classify::{classify, AddressClass};

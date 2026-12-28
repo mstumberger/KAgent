@@ -11,15 +11,35 @@ use super::*;
 pub const PHONE: &str = "d_1a2b3c4d";
 pub const OLD_PHONE: &str = "d_00000001";
 
+/// Stands in for systemd: what it was asked, and what it answers.
+#[derive(Default)]
+pub struct FakeUnit {
+    pub asked: Mutex<Vec<String>>,
+    /// The output of `show`.
+    pub shows: Mutex<String>,
+    pub fails: Mutex<Option<String>>,
+}
+
+impl unit::Unit for FakeUnit {
+    fn systemctl(&self, args: &[&str]) -> Result<String, String> {
+        if args[0] == "show" {
+            return Ok(self.shows.lock().unwrap().clone());
+        }
+        self.asked.lock().unwrap().push(args.join(" "));
+        self.fails.lock().unwrap().clone().map_or_else(|| Ok(String::new()), Err)
+    }
+}
+
 pub struct Rig {
+    pub unit: Arc<FakeUnit>,
     pub dir: tempfile::TempDir,
     pub remote: Arc<Remote>,
     pub settings: Arc<RwLock<Settings>>,
     pub events: broadcast::Receiver<AgentEvent>,
 }
 
-fn device(id: &str, name: &str) -> Device {
-    Device { id: id.into(), name: name.into(), tls_key: "tls".into(), step_up_key: "su".into(), paired_at: chrono::Utc::now(), last_seen: None, failures: 0, push: None }
+pub fn device(id: &str, name: &str) -> Device {
+    Device { id: id.into(), name: name.into(), tls_key: "tls".into(), step_up_key: "su".into(), paired_at: chrono::Utc::now(), last_seen: Some(chrono::Utc::now()), failures: 0, push: None }
 }
 
 /// A folder of its own with mode `lan`, one Paired device and one revoked, and no key.
@@ -29,18 +49,31 @@ pub fn rig() -> Rig {
     settings.write().unwrap().extra.insert("remote".into(), json!({"mode": "lan", "address": "192.168.1.5"}));
     let audit = Arc::new(AuditLog::open(&dir.path().join("audit.jsonl")).unwrap());
     let (tx, events) = broadcast::channel(64);
-    let remote = Remote::open(dir.path(), settings.clone(), audit, tx);
+    let unit = Arc::new(FakeUnit::default());
+    let remote = Remote::open(dir.path(), settings.clone(), audit, tx, Outside { unit: Some(unit.clone()), notifier: None });
     remote
         .devices
         .update(|f| {
             f.devices.push(device(PHONE, "Pixel"));
             f.revoked.push(RevokedDevice { id: OLD_PHONE.into(), name: "Old".into(), at: chrono::Utc::now(), cause: "window".into() });
+            Ok::<_, String>(())
         })
         .unwrap();
-    Rig { dir, remote, settings, events }
+    Rig { unit, dir, remote, settings, events }
 }
 
 impl Rig {
+    /// Change the list of devices as it is in the file.
+    pub fn list(&self, change: impl FnOnce(&mut DeviceFile)) {
+        self.remote
+            .devices
+            .update(|f| {
+                change(f);
+                Ok::<_, String>(())
+            })
+            .unwrap();
+    }
+
     pub fn file(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
     }
@@ -143,9 +176,15 @@ fn the_device_list_is_written_private_and_whole() {
     assert_eq!(mode_of(&r.file("remote-devices.json")), 0o600);
     let again = devices::Devices::load(r.file("remote-devices.json"));
     assert_eq!((again.standing(PHONE), again.standing(OLD_PHONE), again.standing("d_ffffffff")), (Standing::Paired { name: "Pixel".into() }, Standing::Revoked { name: "Old".into() }, Standing::Unknown));
-    again.update(|f| f.devices.push(device(OLD_PHONE, "Old again"))).unwrap();
+    let add = |id: &str, name: &str| {
+        again.update(|f| {
+            f.devices.push(device(id, name));
+            Ok::<_, String>(())
+        })
+    };
+    add(OLD_PHONE, "Old again").unwrap();
     assert_eq!(again.standing(OLD_PHONE), Standing::Revoked { name: "Old".into() }, "a revoked id stays revoked");
-    assert!(again.update(|f| f.devices.push(device(PHONE, "twice"))).is_err());
+    assert!(add(PHONE, "twice").is_err());
 }
 
 #[test]

@@ -5,11 +5,17 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::RwLock;
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
+use kagent_core::remote::pair::PairRequest;
+use kagent_core::remote::wire::{is_device_id, DeviceKey, DeviceList};
+use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 const SCHEMA: u32 = 1;
+/// A phone that was paired and not seen for this long is forgotten.
+const UNSEEN: TimeDelta = TimeDelta::minutes(10);
+const SEEN_EVERY: TimeDelta = TimeDelta::minutes(1);
 pub const MAX_DEVICES: usize = 10;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,22 +67,12 @@ impl DeviceFile {
             Err("another schema version")
         } else if self.devices.len() > MAX_DEVICES {
             Err("too many devices")
-        } else if !self.devices.iter().all(|d| is_id(&d.id) && seen.insert(&d.id)) {
+        } else if !self.devices.iter().all(|d| is_device_id(&d.id) && seen.insert(&d.id)) {
             Err("a device id is malformed or there twice")
         } else {
             Ok(())
         }
     }
-}
-
-/// `<letter prefix>_<8 lowercase hex>`.
-pub fn is_short_id(value: &str, prefix: &str) -> bool {
-    value.strip_prefix(prefix).is_some_and(|h| h.len() == 8 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
-}
-
-/// `d_<8 hex>`.
-pub fn is_id(id: &str) -> bool {
-    is_short_id(id, "d_")
 }
 
 /// What the list says about an id.
@@ -89,7 +85,6 @@ pub enum Standing {
 
 pub struct Devices {
     /// Where `update` writes.
-    #[cfg(test)]
     path: PathBuf,
     file: RwLock<DeviceFile>,
 }
@@ -113,11 +108,7 @@ impl Devices {
                 DeviceFile::default()
             }
         };
-        Self {
-            #[cfg(test)]
-            path,
-            file: RwLock::new(file),
-        }
+        Self { path, file: RwLock::new(file) }
     }
 
     /// A revoked id stays revoked, also when it is in both lists.
@@ -129,17 +120,116 @@ impl Devices {
         file.devices.iter().find(|d| d.id == id).map_or(Standing::Unknown, |d| Standing::Paired { name: d.name.clone() })
     }
 
-    /// Change the list and write it (0600, whole); nothing changes when it cannot be written. Built for the tests only
-    /// until pairing, its first caller, exists.
-    #[cfg(test)]
-    pub fn update(&self, change: impl FnOnce(&mut DeviceFile)) -> Result<(), String> {
+    /// What the Gateway's door is told: every Paired device with its TLS key, and the revoked ids.
+    pub fn for_the_gateway(&self) -> DeviceList {
+        let file = self.file.read().unwrap();
+        DeviceList {
+            devices: file.devices.iter().filter(|d| !file.revoked.iter().any(|r| r.id == d.id)).map(|d| DeviceKey { id: d.id.clone(), tls_key: d.tls_key.clone() }).collect(),
+            revoked: file.revoked.iter().map(|r| r.id.clone()).collect(),
+        }
+    }
+
+    pub fn all(&self) -> Vec<Device> {
+        self.file.read().unwrap().devices.clone()
+    }
+
+    /// A device was here; written at most once a minute.
+    pub fn seen(&self, id: &str, now: DateTime<Utc>) -> Result<(), String> {
+        let fresh = |d: &Device| d.last_seen.is_some_and(|at| (now - at).abs() < SEEN_EVERY);
+        if self.file.read().unwrap().devices.iter().find(|d| d.id == id).is_none_or(fresh) {
+            return Ok(());
+        }
+        self.update(|f| {
+            if let Some(d) = f.devices.iter_mut().find(|d| d.id == id) {
+                d.last_seen = Some(now);
+            }
+            Ok(())
+        })
+    }
+
+    pub fn count(&self) -> usize {
+        self.file.read().unwrap().devices.len()
+    }
+
+    /// Change the list and write it (0600, whole); nothing changes when `change` refuses or it cannot be written.
+    pub fn update<T, E: From<String>>(&self, change: impl FnOnce(&mut DeviceFile) -> Result<T, E>) -> Result<T, E> {
         let mut file = self.file.write().unwrap();
         let mut next = file.clone();
-        change(&mut next);
-        next.check()?;
-        let bytes = serde_json::to_vec_pretty(&next).map_err(|e| e.to_string())?;
-        kagent_core::atomic::write_with(&self.path, &bytes, kagent_core::atomic::Options::PRIVATE_SYNCED).map_err(|e| e.to_string())?;
+        let done = change(&mut next)?;
+        next.check().map_err(|why| E::from(why.to_string()))?;
+        let bytes = serde_json::to_vec_pretty(&next).map_err(|e| E::from(e.to_string()))?;
+        kagent_core::atomic::write_with(&self.path, &bytes, kagent_core::atomic::Options::PRIVATE_SYNCED).map_err(|e| E::from(format!("{}: {e}", self.path.display())))?;
         *file = next;
-        Ok(())
+        Ok(done)
     }
+
+    /// The id of this machine, `m_` and 16 hex: made once, then kept.
+    pub fn machine(&self) -> Result<String, String> {
+        let is_one = |m: &str| m.strip_prefix("m_").is_some_and(|h| h.len() == 16 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+        let held = self.file.read().unwrap().machine.clone();
+        if is_one(&held) {
+            return Ok(held);
+        }
+        self.update(|f| {
+            if !is_one(&f.machine) {
+                f.machine = format!("m_{}", hex(8));
+            }
+            Ok(f.machine.clone())
+        })
+    }
+
+    /// Write down a phone whose request was proved: under the lock of the list, so two at once cannot pass the most.
+    pub fn pair(&self, request: &PairRequest, now: DateTime<Utc>) -> Result<Device, NotPaired> {
+        self.update(|f| {
+            if f.devices.len() >= MAX_DEVICES {
+                return Err(NotPaired::Conflict(format!("{MAX_DEVICES} phones are paired: revoke one first")));
+            }
+            let new = [&request.device_key, &request.step_up_key];
+            if f.devices.iter().any(|d| new.contains(&&d.tls_key) || new.contains(&&d.step_up_key)) {
+                return Err(NotPaired::Conflict("this phone's key is known already".into()));
+            }
+            let taken = |id: &String| f.devices.iter().any(|d| d.id == *id) || f.revoked.iter().any(|r| r.id == *id);
+            let id = std::iter::repeat_with(|| format!("d_{}", hex(4))).find(|id| !taken(id)).unwrap_or_default();
+            let device = Device { id, name: request.name.clone(), tls_key: request.device_key.clone(), step_up_key: request.step_up_key.clone(), paired_at: now, last_seen: None, failures: 0, push: None };
+            f.devices.push(device.clone());
+            Ok(device)
+        })
+    }
+
+    /// When the next phone that was never seen is forgotten.
+    pub fn next_unseen(&self) -> Option<DateTime<Utc>> {
+        self.file.read().unwrap().devices.iter().filter(|d| d.last_seen.is_none()).map(|d| d.paired_at + UNSEEN).min()
+    }
+
+    /// Forget the phones that were paired 10 minutes ago and never came: their answer was lost (section 7.3).
+    pub fn forget_unseen(&self, now: DateTime<Utc>) -> Result<Vec<Device>, String> {
+        if self.next_unseen().is_none_or(|at| at > now) {
+            return Ok(Vec::new());
+        }
+        self.update(|f| {
+            let (gone, stay) = std::mem::take(&mut f.devices).into_iter().partition(|d| d.last_seen.is_none() && d.paired_at + UNSEEN <= now);
+            f.devices = stay;
+            Ok(gone)
+        })
+    }
+}
+
+/// Why a phone was not written down.
+#[derive(Debug, PartialEq, Eq)]
+pub enum NotPaired {
+    Conflict(String),
+    NotWritten(String),
+}
+
+impl From<String> for NotPaired {
+    fn from(why: String) -> Self {
+        Self::NotWritten(why)
+    }
+}
+
+/// `n` random bytes in hex.
+fn hex(n: usize) -> String {
+    let mut bytes = vec![0u8; n];
+    rand::rng().fill_bytes(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

@@ -2692,13 +2692,13 @@ against a fake gateway. No test uses the network, a phone, root, Firebase, a mic
 ### S-remote-04 Pair a phone (section 7)
 
 1. **[auto]** The whole exchange with a test client: the device is in the list with name and paired at, the certificate is for its key, the code is used up, the listener is closed, a connection with the certificate is let in.
-2. **[auto]** The payload is at most 512 bytes with the longest names, and the QR code decodes to it. No code, log line or audit line holds the pairing code.
-3. **[auto]** After 120 s, after one use and after a new code the old one is `no_code`. The pairing port is closed before a code is made and after it ends.
+2. **[auto]** The payload is at most 512 bytes with the longest names, and the QR code the page draws decodes to it. No code, log line or audit line holds the pairing code.
+3. **[auto]** After 120 s and after one use the code is `no_code`; the one before is a wrong code while a new one is in force. The pairing port is closed before a code is made and after it ends.
 4. **[auto]** 5 wrong proofs: the fifth is `locked`, the listener closes, the right code no longer works, waiting does not open it, a new code does. Another Paired device's requests go on all the while.
 5. **[auto]** A Gateway that swaps the Step-up key, the device key, the name or the fingerprint in the request: the proof fails. A wrong signature is `wrong_key`; a point off the curve 400; a known key 409; an 11th phone 409.
 6. **[auto]** The Gateway key, an agent token and a request without the window's `Origin` cannot make a code. While one is in force `screen` refuses and `input` does not touch KAgent's window.
 7. **[auto]** A device that is never seen is gone after 10 minutes. A pairing raises the notice and the audit line `paired`.
-8. **[auto UI]** `scripts/test-remote-web.py` (mocked API): the page Remote access with mode, address, warning and acknowledgement, the QR code with its countdown, the list with last seen, Revoke, the last refusal's sentence; dark and light.
+8. **[auto UI]** `scripts/test-remote-web.py` (a throwaway daemon, the Gateway's side of the control connection played by the suite): the page Remote access with mode, address, warning and acknowledgement, the Gateway key issued and revoked, the QR code with its countdown and Stop, the list with last seen, the last refusal's sentence; dark and light. The revoke of one device comes with ticket 06.
 
 ### S-remote-05 Pass-through (sections 5.4, 6.6, 8)
 

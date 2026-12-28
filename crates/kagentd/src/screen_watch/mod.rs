@@ -156,6 +156,8 @@ pub trait Env: Send + Sync {
     /// The PNG of the target. Never stored by the caller.
     async fn capture(&self, target: Target, window_id: Option<&str>) -> Result<Vec<u8>, CaptureError>;
     async fn locked(&self) -> bool;
+    /// A pairing code of remote access is on the screen.
+    fn code_shown(&self) -> bool;
     /// Approval cards waiting on the screen: KAgent never captures its own.
     fn cards_open(&self) -> usize;
     /// A turn is thinking on the local model the watch uses.

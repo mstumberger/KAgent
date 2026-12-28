@@ -1,0 +1,76 @@
+/* Settings -> Remote access. Shared controls keep their rules in controls.css. */
+.remote-state {
+  margin: 0;
+  color: var(--ink);
+}
+
+.remote-said,
+.remote-over,
+.remote-left {
+  margin: 6px 0 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.remote-warning {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--bad);
+  border-radius: 8px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.remote-public {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.remote-pairing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.remote-qr {
+  max-width: 100%;
+  height: auto;
+}
+
+.remote-compare {
+  margin: 6px 0 0;
+  color: var(--ink);
+}
+
+.remote-fingerprint {
+  background: none;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 1em;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+.remote-devices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.remote-devices li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  border-top: 1px solid var(--rim);
+}
+
+.remote-device-name {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}

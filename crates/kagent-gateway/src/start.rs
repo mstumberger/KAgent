@@ -2,10 +2,12 @@
 //! 22. A refused start writes nothing.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use kagent_core::remote::{check, Around, Listen, Refusal, RemoteSection, FOLDER, KEY_FILE};
 
+use crate::authority::Authority;
 use crate::control::GatewayKey;
 use crate::files::Folder;
 use crate::identity::{self, Identity};
@@ -24,6 +26,8 @@ pub struct Ready {
     pub listen: Listen,
     pub identity: Identity,
     pub key: GatewayKey,
+    /// Signs the certificates of the phones.
+    pub authority: Arc<Authority>,
 }
 
 /// The user this process acts as, from the kernel (never from `/proc`, which can be missing). Root by either id counts as root.
@@ -57,11 +61,14 @@ pub fn prepare(place: &Place, now: DateTime<Utc>) -> Result<Ready, Refusal> {
     let key = folder.read(KEY_FILE)?.as_deref().and_then(GatewayKey::parse).ok_or(Refusal::NoKey)?;
 
     // Nothing refuses from here on but a disk that cannot be written.
-    device_ca.settle(&folder, now)?;
+    let (ca_key, ca_cert) = device_ca.settle(&folder, now)?;
     let identity = match (theirs, own) {
         (Some(id), _) => id,
-        (None, Some(own)) => own.settle(&folder, now)?,
+        (None, Some(own)) => {
+            let (key, cert) = own.settle(&folder, now)?;
+            identity::of_pair(&key, cert)?
+        }
         (None, None) => return Err(Refusal::Certificate("there is none".into())),
     };
-    Ok(Ready { listen, identity, key })
+    Ok(Ready { listen, identity, key, authority: Arc::new(Authority::new(ca_key, ca_cert)) })
 }

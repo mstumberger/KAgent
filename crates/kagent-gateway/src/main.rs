@@ -4,7 +4,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use kagent_core::remote::{Around, Refusal};
-use kagent_gateway::{control, door, serve, start};
+use kagent_gateway::{daemon, door, serve, start};
 
 const HELP: &str = "kagent-gateway run        start with the settings of KAgent (Settings -> Remote access)
 kagent-gateway --version
@@ -45,11 +45,15 @@ fn run() -> Refusal {
         Ok(r) => r,
         Err(refusal) => return refusal,
     };
+    let door = match door::Paired::new(&ready.authority.cert) {
+        Ok(door) => Arc::new(door),
+        Err(refusal) => return refusal,
+    };
     let gateway = serve::Gateway {
         ready,
         daemon_port: around.daemon_port,
-        control: Arc::new(control::NotBuilt),
-        door: Arc::new(door::Closed),
+        control: Arc::new(daemon::Daemon { port: around.daemon_port }),
+        door,
         timing: serve::Timing::default(),
         counts: Arc::default(),
     };

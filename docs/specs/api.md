@@ -1257,10 +1257,11 @@ everywhere here.
 |---|---|---|---|
 | GET `/api/remote` | both | | `RemoteView` |
 | PUT `/api/remote/settings` | window | a part of `settings.remote` | `RemoteView`; 400 with the sentence of `remote.md` section 4.4, nothing saved |
-| POST `/api/remote/key` | window | | `RemoteView` (until `GET /api/remote` exists only its part `key: {issued, issuedAt}`); issues the Gateway key (replaces one); the key is in no answer |
+| POST `/api/remote/key` | window | | `RemoteView`; issues the Gateway key (replaces one); the key is in no answer |
 | DELETE `/api/remote/key` | window | | `{stoppedTurns, stoppedRuns}`: all remote access ends; 404 without a key |
-| POST `/api/remote/pairing-code` | window | | `{payload, qr: {size, rows}, expiresAt, ttlSec: 120}`; 409 with the sentence of `remote.md` section 7.2 |
+| POST `/api/remote/pairing-code` | window | | `{payload, qr, expiresAt, ttlSec: 120}`, `payload` is the text of the QR code, `qr` its matrix `{size, rows}` (`rows[y][x]` `1` dark, no quiet zone; `remote.md` section 7.1); 409 with the sentence of `remote.md` section 7.2 |
 | DELETE `/api/remote/pairing-code` | window | | 204; ends a code early, also when there is none |
+| GET `/api/remote/devices` | both | | `{devices}`, as in `RemoteView` |
 | DELETE `/api/remote/devices/:id` | both | | `{revoked, stoppedTurns, stoppedRuns}` (`remote.md` section 10); 404 |
 | PUT `/api/remote/push/credential` | window | `{serviceAccount: string}` (16 KB) | `RemoteView`; 400 for a wrong shape or another project; never returned |
 | DELETE `/api/remote/push/credential` | window | | `RemoteView` |
@@ -1281,7 +1282,7 @@ The Gateway's own door (the Gateway key without a device; the owner's token is 4
 | Method and path | Body | Answer |
 |---|---|---|
 | GET `/api/gateway/control` | WebSocket, the key in the bearer header | the messages of `remote.md` section 6.3 |
-| POST `/api/gateway/pair` | `{v, name, deviceKey, stepUpKey, proof, deviceSig, stepUpSig}` | `{deviceId, name}`; 403 `no_code`, `wrong_code`, `wrong_key`, `locked`; 400; 409 (`remote.md` section 7.4) |
+| POST `/api/gateway/pair` | `{v, name, deviceKey, stepUpKey, proof, deviceSig, stepUpSig}` | `{deviceId, name, machine}`; 403 `no_code`, `wrong_code`, `wrong_key`, `locked`; 400; 409 (`remote.md` section 7.4) |
 
 Codes a remote origin can get on any route: 401 `gateway_key_refused`; 403 `remote_off`, `unknown_device`, `device_revoked`, `machine_only`, `step_up_required`, `step_up_unknown`,
 `step_up_expired`, `step_up_mismatch`, `step_up_bad_signature`; 429 `slow_down`. The Step-up travels in `X-KAgent-Step-Up: <challengeId>.<signature>` on the unchanged request.
