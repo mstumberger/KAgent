@@ -3,6 +3,7 @@
 
 mod left_out;
 mod skipped;
+mod wiring;
 mod real_prompt;
 mod structure;
 mod written_forms;
