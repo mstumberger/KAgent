@@ -379,7 +379,8 @@ limits: one `PUT /api/settings {"usage": ...}`). A local provider shows "no limi
 `/tmp/kagent-v003-chooser-shots/`.
 
 A model's row on the Models page is one line: the name alone shrinks, cut with "..." (its title has the whole id). A list under 520 px hides the price,
-under 340 px also the context size (both stand in the edit dialog); a badge that has no room beside 60 px of name is hidden. Nothing starts a new line.
+under 340 px also the context size (both stand in the edit dialog); a badge that has no room beside 60 px of name is hidden, the last
+ones first (a tag that warns comes first). Nothing starts a new line.
 
 ## 16. The shell: the address and the layout rules (v0.0.3)
 

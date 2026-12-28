@@ -205,6 +205,8 @@ input.pv-title-input:focus {
 .pv-model > .pv-marks {
   flex: 0 1 auto;
   min-width: 0;
+  /* The name says more than a third tag does. */
+  max-width: 35%;
   height: 20px;
   display: flex;
   flex-wrap: wrap;

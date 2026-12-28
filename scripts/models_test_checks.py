@@ -221,7 +221,7 @@ async def all_checks(env, results, theme, h):
 
 
 LONG_ID = "vendor/" + "an-extremely-long-model-name-" * 2 + "preview-20261228-thinking"
-# One row's measures: its height, the name's widths and title, and whether Test, edit and delete stand on its line and inside it.
+# One row's measures: its height, the name's widths and title, and whether Test and the menu button stand on its line and inside it.
 ROW = """((mid) => { const row = [...document.querySelectorAll('.pv-model')].find(r => r.querySelector('.pv-model-id').title === mid);
   const name = row.querySelector('.pv-model-id'), r = row.getBoundingClientRect(), n = name.getBoundingClientRect();
   const buttons = [...row.querySelectorAll('.pv-test, .pv-iconbtn')].map(b => b.getBoundingClientRect());
@@ -237,25 +237,29 @@ async def long_name_checks(env, results, theme, h):
     page = env.page
     t = theme
     extra = {"kind": "chat", "free": False, "gated": False, "inputPrice": 1.07, "outputPrice": 8.5}
-    gated = LONG_ID + "-free"
-    rows = [h.row("m-short"), h.row(LONG_ID, details=extra, supportsImage=True, contextWindow=1000000), h.row(gated, details={**extra, "free": True, "gated": True})]
+    gated, tagged = LONG_ID + "-free", LONG_ID + "-tags"
+    rows = [h.row("m-short"), h.row(LONG_ID, details=extra, supportsImage=True, contextWindow=1000000), h.row(gated, details={**extra, "free": True, "gated": True}),
+            h.row(tagged, details=extra, supportsImage=True)]
     rows[2]["locked"] = True
+    rows[3]["tags"] = ["coding", "local-only", "long-context", "quantized", "thinking", "tools", "vision", "red-team"]  # 8: the most a row keeps (models.md section 14.0)
     assert len(LONG_ID) >= 90
     for w, h_ in ((1200, 820), (360, 640)):
         await env.size(w, h_)
         await h.open_models(env, theme, [h.provider("gw", NAME, rows, template="custom")])
         await env.size(w, h_)
-        await page.until("document.querySelectorAll('.pv-model').length === 3", "the rows")
+        await page.until("document.querySelectorAll('.pv-model').length === 4", "the rows")
         await asyncio.sleep(0.3)
         short = await page.js(f"({ROW})('m-short')")
-        for what, mid in (("a long name", LONG_ID), ("a long name of a gated model", gated)):
+        for what, mid in (("a long name", LONG_ID), ("a long name of a gated model", gated), ("a long name with eight tags", tagged)):
             m = await page.js(f"({ROW})({mid!r})")
             checks = {"the name is cut": m["scroll"] > m["client"], "its title holds the full id": m["title"] == mid,
-                      "Test, edit and delete are inside the row": m["buttons"] == 3 and m["inside"],
+                      "Test and the menu are inside the row": m["buttons"] == 2 and m["inside"],
                       "the name keeps at least 60 px": m["client"] >= 60,
                       "no badge is cut in half": m["cut"] == 0}
             checks["the row is as high as a short one"] = abs(m["height"] - short["height"]) < 1
-            checks["Test, edit and delete are on its line"] = m["line"]
+            checks["Test and the menu are on its line"] = m["line"]
+            if mid == tagged:
+                checks["the tag that warns is the first badge"] = await page.js(f"[...document.querySelectorAll('.pv-model')].find(r => r.querySelector('.pv-model-id').title === {mid!r}).querySelector('.pv-marks .ui-badge').textContent") == "red-team"
             for k, v in checks.items():
                 results[f"{t}: {w} px, {what}: {k}"] = v
             if not all(checks.values()):
