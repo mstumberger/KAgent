@@ -13,21 +13,21 @@ use super::checks::{approve, script};
 use super::rig::*;
 use super::worktree::{git, gitify};
 
-const IMPL: &str = "Implement T1: build it";
-const REVIEW: &str = "Review T1: build it";
+pub const IMPL: &str = "Implement T1: build it";
+pub const REVIEW: &str = "Review T1: build it";
 
 /// A definition with an implementer that protects `list` (YAML), `extra` lines of its step, a reviewer and the `checks:` block.
-fn def(list: &str, extra: &str, checks: &str) -> String {
+pub fn def(list: &str, extra: &str, checks: &str) -> String {
     format!("name: prot\ndescription: d\nsteps:\n  - id: build\n    role: implementer\n    for_each: task\n    worker: {{kind: subagent, profile: implementer}}\n    protect: {list}\n{extra}  - id: review\n    role: reviewer\n    for_each: task\n    worker: {{kind: subagent, profile: reviewer}}\n    on_changes: {{back_to: build, max_rounds: 4, then: owner}}\n  - id: wrap\n    role: orchestrator\n    do: summary\n{checks}")
 }
 
-async fn prot(list: &str) -> Wf {
+pub async fn prot(list: &str) -> Wf {
     let w = wf().await;
     w.defs.lock().unwrap().insert("prot".into(), def(list, "", ""));
     w
 }
 
-fn patterns(run: &kagent_core::workflow::Run) -> Vec<(&str, By)> {
+pub fn patterns(run: &kagent_core::workflow::Run) -> Vec<(&str, By)> {
     run.protected.iter().map(|p| (p.pattern.as_str(), p.by)).collect()
 }
 
@@ -46,16 +46,16 @@ async fn the_patterns_are_copied_to_the_run_and_told_to_the_worker() {
     assert!(!w.model.of(REVIEW)[0].users[0].contains("the owner protects these paths"), "a reviewer changes nothing anyway");
 }
 
-fn ran(w: &Wf, tool: &str) -> usize {
+pub fn ran(w: &Wf, tool: &str) -> usize {
     w.spans.lock().unwrap().entries.iter().filter(|(n, _, _)| *n == tool).count()
 }
 
-fn write(path: &str) -> Step {
+pub fn write(path: &str) -> Step {
     Step::Say(tool("write_file", json!({"path": path, "content": "x"})))
 }
 
 /// The files of a project with a script worth protecting.
-fn files(w: &Wf) {
+pub fn files(w: &Wf) {
     for d in ["scripts", "src"] {
         std::fs::create_dir_all(w.project.join(d)).unwrap();
     }
@@ -125,7 +125,7 @@ async fn a_symlink_and_a_dotdot_path_to_a_protected_file_are_refused() {
 }
 
 /// Two implementer rounds that wait for the test, which leaves in the folder what a shell command of the worker would.
-async fn two_rounds(w: &Wf) -> (String, Arc<Notify>, Arc<Notify>) {
+pub async fn two_rounds(w: &Wf) -> (String, Arc<Notify>, Arc<Notify>) {
     let (one, two) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
     w.model.script(IMPL, vec![gate(&one, "report 1"), gate(&two, "report 2\nf1: fixed - it is back as it was"), say("report 3\nf2: fixed - done")]);
     w.model.script(REVIEW, vec![pass()]);
@@ -133,7 +133,7 @@ async fn two_rounds(w: &Wf) -> (String, Arc<Notify>, Arc<Notify>) {
     (id, one, two)
 }
 
-async fn asked(w: &Wf, n: usize) {
+pub async fn asked(w: &Wf, n: usize) {
     until(10, &format!("round {n} runs"), || w.model.of(IMPL).len() == n).await;
 }
 
@@ -356,7 +356,7 @@ async fn more_than_5000_files_refuses_the_start() {
     assert!(w.engine.list(None).is_empty() && w.model.requests() == 0);
 }
 
-fn list(p: &[&str]) -> Vec<String> {
+pub fn list(p: &[&str]) -> Vec<String> {
     p.iter().map(|s| s.to_string()).collect()
 }
 
@@ -427,7 +427,7 @@ async fn an_added_protection_is_checked_and_a_run_that_ended_takes_none() {
 }
 
 /// A second engine over the same folder: the daemon after a restart.
-fn restarted(w: &Wf) -> Arc<Engine> {
+pub fn restarted(w: &Wf) -> Arc<Engine> {
     let engine = Engine::new(w.agent.clone(), w.dir.path().join("runs"), Arc::new(lookup_profile), definitions(w.defs.clone()));
     engine.set_differ(Arc::new(|_, files| format!("diff of {}", files.join(","))));
     engine.set_pin_key(PIN_KEY.to_vec());

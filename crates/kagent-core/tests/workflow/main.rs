@@ -44,6 +44,7 @@ mod writeset;
 mod usage;
 mod worker_box;
 mod protect;
+mod protect_ways;
 mod plan_repair;
 mod run_control;
 mod briefs;

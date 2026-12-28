@@ -59,6 +59,7 @@ pub(super) fn after_checks(t: &mut Task, mut round: Round, limit: u32) {
             t.state = TaskState::Changes;
         }
     } else {
+        round.accepted = true;
         t.rounds.push(round);
         t.state = TaskState::InReview;
     }
