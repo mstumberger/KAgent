@@ -188,6 +188,9 @@ impl Agent {
         origin: Origin,
         listed: Option<&crate::allowlist::ListedRun>,
     ) -> Result<Passed, String> {
+        if let Some(why) = self.words_refusal(session_id, assessment, rule_ask.is_some()) {
+            return Err(why);
+        }
         // A call the owner approved as a proposal (agent-integration.md section 5): the engine can still refuse it, but he
         // is not asked a second time, unless a hook of his own asks.
         let caller = self.callers.get(&call.id);
@@ -278,6 +281,7 @@ impl Agent {
         let can_remember = request.can_remember;
         let (request_id, request_summary, request_reason) = (request.request_id.clone(), request.summary.clone(), request.reason.clone());
         let (decision, via, by) = self.broker.request_answered(request, cancel).await;
+        self.answered_with_words(session_id, &decision, &by);
         let signed = via == crate::permission::ApprovalVia::Click && by.as_ref().is_none_or(|by| by.step_up);
         if let Some(audit) = &self.audit {
             let mut data = serde_json::json!({
@@ -339,7 +343,11 @@ impl Agent {
             // sent one here meant to allow the call.
             ApprovalDecision::Answer { .. } => Ok(()),
         };
-        allowed.map(|()| Passed::Answered { signed })
+        // Asked again: the device may have gone out while the card waited.
+        match allowed.is_ok().then(|| self.words_refusal(session_id, assessment, rule_ask.is_some())).flatten() {
+            Some(why) => Err(why),
+            None => allowed.map(|()| Passed::Answered { signed }),
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

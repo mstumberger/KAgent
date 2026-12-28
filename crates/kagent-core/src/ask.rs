@@ -191,6 +191,7 @@ impl Tool for AskOwner {
         };
         let request_id = request.request_id.clone();
         let (decision, via, by) = agent.broker().request_answered(request, &ctx.cancel).await;
+        agent.answered_with_words(&ctx.session_id, &decision, &by);
         if let Some(audit) = &agent.audit {
             let mut data = json!({ "requestId": request_id, "tool": ASK_TOOL, "summary": ASK_SUMMARY, "decision": decision.label(), "via": via.label() });
             crate::audit::remote::answered(&mut data, by);

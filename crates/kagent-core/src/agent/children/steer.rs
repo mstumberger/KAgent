@@ -62,6 +62,8 @@ impl Agent {
             ChildStatus::Running => {}
             ended => return Err(TellError::Ended(ended)),
         }
+        // Before the message can be read: what the worker does from now on may be what a phone asked for (remote.md section 9.2).
+        self.wrote_into(id, crate::audit::remote::words());
         let (steer_id, parent_id, view) = self.children.steer_add(id, text, interrupt).ok_or_else(|| TellError::Unknown(id.into()))?;
         // From the owner's window or API (no `parent`): the owner's words; from a lead model's `agent_tell`: the lead's (security review 3).
         let line = if parent.is_none() { text.replace('\n', " ") } else { format!("{}{}", super::super::daemon_words::LEAD_PREFIX, super::super::daemon_words::neutralise(&text.replace('\n', " "))) };
@@ -78,7 +80,7 @@ impl Agent {
         if parent.is_none() {
             self.relayed_to(id, &relayed); // sent with the worker's note mark (agent-loop.md I.6)
         }
-        state.pending.lock().unwrap().push_back(TurnInput { text: relayed, via: Via::Agent, system_suffix: None, images: Vec::new(), resume: false, after_limit: false, by_owner: false, remote: self.children.behind(id) });
+        state.pending.lock().unwrap().push_back(TurnInput { text: relayed, via: Via::Agent, system_suffix: None, images: Vec::new(), resume: false, after_limit: false, by_owner: false, remote: self.children.behind(id), words: None });
         if !self.cancel(id).await {
             // It ended between the check and the cancel.
             self.children.mark_interrupt(id, false);

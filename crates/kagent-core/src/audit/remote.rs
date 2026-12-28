@@ -61,6 +61,8 @@ pub struct RemoteOrigin {
 
 tokio::task_local! {
     static BEHIND: Option<RemoteOrigin>;
+    /// The device whose words are in what is being sent, when the work itself is of the machine (`with_words`).
+    static WORDS: Option<RemoteOrigin>;
 }
 
 fn behind() -> Option<RemoteOrigin> {
@@ -70,6 +72,30 @@ fn behind() -> Option<RemoteOrigin> {
 /// The device behind the running code; `None`: the machine itself. A Step-up is for one request, so whoever keeps this does not keep it.
 pub fn current() -> Option<RemoteOrigin> {
     behind().map(|by| RemoteOrigin { step_up: false, ..by })
+}
+
+/// The device whose words are in what the running code sends: the one behind it, else the one `with_words` names.
+pub fn words() -> Option<RemoteOrigin> {
+    current().or_else(|| WORDS.try_with(Clone::clone).ok().flatten())
+}
+
+/// Run `f`, which passes on text that words of `by` are in. The work stays whose it was: a revoke of `by` does not stop it.
+pub async fn with_words<F: Future>(by: Option<RemoteOrigin>, f: F) -> F::Output {
+    WORDS.scope(by, f).await
+}
+
+/// `by` wrote into work that others started; each device is kept once.
+pub fn join(joined: &mut Vec<RemoteOrigin>, by: Option<RemoteOrigin>) {
+    if let Some(by) = by {
+        if !joined.iter().any(|j| j.device == by.device && j.stay.is_over() == by.stay.is_over()) {
+            joined.push(by);
+        }
+    }
+}
+
+/// The device that stands behind the calls of work these wrote into: one that is out before all others, else the last.
+pub fn of_words(joined: &[RemoteOrigin]) -> Option<RemoteOrigin> {
+    joined.iter().find(|by| by.stay.is_over()).or(joined.last()).cloned()
 }
 
 /// Whether a device is behind the running code and neither its request nor the card of the running tool call came with a Step-up: what is

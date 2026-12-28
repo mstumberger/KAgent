@@ -151,7 +151,7 @@ plain | workflow_run | {"workflow": "w", "goal": "g"} | as POST /runs in a known
 plain | workflow_answer | {"run": "run_x", "question": "q", "text": "t"} | words to a worker, never the owner's approval
 plain | workflow_message | {"run": "run_x", "task": "T1", "text": "t"} | words to a worker
 plain | agent_run | {"description": "d", "prompt": "p"} | a subagent has the rights of the turn, and the phone behind it
-plain | agent_tell | {"id": "a", "text": "t"} | words to a subagent
+plain | agent_tell | {"id": "a", "text": "t"} | words to a subagent; from a turn a phone started or wrote into they put its calls under the signature
 plain | ask | {"question": "q"} | a question of a worker
 plain | report_progress | {"steps": []} | a worker's list of steps
 plain | create_image | {"prompt": "p"} | a model's work within the media budgets, which are protected settings

@@ -85,6 +85,8 @@ struct Inner {
     order: Vec<String>,
     children: HashMap<String, Child>,
     restrictions: HashMap<String, Restriction>,
+    /// The Paired devices that wrote to a child (remote.md section 9.2), for as long as it is known.
+    words: HashMap<String, Vec<RemoteOrigin>>,
 }
 
 /// The subagents of this daemon run, and what each restricted session may do.
@@ -179,6 +181,7 @@ impl Children {
         let _ = self.files.end(session_id);
         let mut inner = self.lock();
         inner.restrictions.remove(session_id);
+        inner.words.remove(session_id);
         if let Some(child) = inner.children.remove(session_id) {
             if child.view.status == ChildStatus::Running {
                 inner.running = inner.running.saturating_sub(1);
@@ -278,6 +281,15 @@ impl Children {
     /// The Paired device behind a child.
     pub(super) fn behind(&self, id: &str) -> Option<RemoteOrigin> {
         self.lock().children.get(id)?.remote.clone()
+    }
+
+    /// `by` wrote to the child `id`, or to a worker that will have this id.
+    pub(crate) fn wrote(&self, id: &str, by: Option<RemoteOrigin>) {
+        crate::audit::remote::join(self.lock().words.entry(id.to_string()).or_default(), by);
+    }
+
+    pub(crate) fn words(&self, id: &str) -> Vec<RemoteOrigin> {
+        self.lock().words.get(id).cloned().unwrap_or_default()
     }
 
     /// The coder runs that are running now.

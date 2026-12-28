@@ -60,6 +60,8 @@ pub(crate) struct TurnInput {
     pub by_owner: bool,
     /// The Paired device that sent it (remote.md section 13): behind the turn it starts, `None` for the machine itself.
     pub remote: Option<crate::audit::remote::RemoteOrigin>,
+    /// The Paired device whose words are in it, when the machine itself sends it (the report of a subagent a phone wrote to).
+    pub words: Option<crate::audit::remote::RemoteOrigin>,
 }
 
 /// What `take` did with a sent input.
@@ -98,6 +100,8 @@ impl SessionState {
             return Taken::Out;
         }
         if running.is_some() {
+            // From now on, not from when it is read: the note of a new message can come before it.
+            self.join(input);
             self.pending.lock().unwrap().push_back(input.clone());
             return Taken::Queued;
         }
@@ -237,6 +241,7 @@ impl Agent {
     /// Append messages from outside the loop (voice transcripts) to the history.
     pub async fn append_external(&self, session_id: &str, messages: Vec<Message>) -> anyhow::Result<()> {
         let state = self.state(session_id).await?;
+        self.wrote_into(session_id, crate::audit::remote::words());
         self.push_messages(session_id, &state, messages).await
     }
 
@@ -250,6 +255,8 @@ impl Agent {
     /// refused (`todo::normalise`) changes nothing.
     pub async fn set_todo(&self, session_id: &str, items: Vec<TodoItemInput>) -> anyhow::Result<Vec<TodoItem>> {
         let items = crate::todo::normalise(items)?;
+        // A running turn is told of the new list.
+        self.wrote_into(session_id, crate::audit::remote::words());
         let state = self.state(session_id).await?;
         let mut meta = state.meta.lock().await;
         let before = std::mem::replace(&mut meta.todo, items.clone());

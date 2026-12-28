@@ -242,6 +242,7 @@ pub async fn wf_with(approvals: bool) -> Wf {
     let mut tools = ToolRegistry::new();
     tools.register(Arc::new(ProbeTool::ro("probe_a", &spans)));
     tools.register(Arc::new(ProbeTool::mut_("probe_c", &spans)));
+    tools.register(Arc::new(common::WideProbe(ProbeTool::mut_("probe_wide", &spans))));
     // Stand-ins of the file tool and the shell, for the write-set's guard (workflows.md section 25.6): they record, they write nothing.
     tools.register(Arc::new(ProbeTool::mut_("write_file", &spans)));
     tools.register(Arc::new(ProbeTool::mut_("shell", &spans)));

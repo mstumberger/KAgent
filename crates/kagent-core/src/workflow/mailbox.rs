@@ -131,8 +131,9 @@ impl Engine {
             Some(origin) if hears => {
                 let note = prompts::question_for_brain(&run_id, &run.title, &role, &task, &qid, text, &options);
                 let (agent, origin) = (self.agent.clone(), origin.clone());
+                let words = remote::of_words(&run.words);
                 tokio::spawn(remote::scope(run.started_by.clone(), async move {
-                    let _ = agent.notify(&origin, &note).await;
+                    let _ = remote::with_words(words, agent.notify(&origin, &note)).await;
                 }));
                 let (this, run_id, qid) = (self.clone(), run_id.clone(), qid.clone());
                 let wait = self.config().answer_wait;
@@ -212,6 +213,7 @@ impl Engine {
         if q.answer.is_some() {
             return Err(EngineError::Conflict("the question was answered already".into()));
         }
+        self.heard(run_id)?;
         self.modify(run_id, |r| {
             if let Some(q) = r.questions.iter_mut().find(|q| q.id == qid) {
                 q.state = QuestionState::Answered;
@@ -282,6 +284,7 @@ impl Engine {
         } else {
             (text.to_string(), None)
         };
+        self.heard(run_id)?;
         let message = Message { id, task: task.to_string(), text: body, state: Delivery::Queued, at: self.now(), delivered_at: None, file, owner_text: owner };
         let out = message.clone();
         self.modify(run_id, |r| {

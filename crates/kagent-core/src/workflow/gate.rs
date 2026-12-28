@@ -89,6 +89,7 @@ impl Engine {
     /// A worker session of `run`/`task` exists and is about to run: from here its requests are gated and its time is counted.
     pub(super) fn register_worker(&self, run: &str, task: &str, role: Role, session: &str, coder: bool, slot: &Mutex<Option<String>>) {
         self.workers.lock().unwrap().insert(session.to_string(), (run.to_string(), task.to_string()));
+        self.words_to(run, session);
         self.gate.hits.lock().unwrap().remove(session);
         self.gate.streamed.lock().unwrap().remove(session);
         self.gate.live.lock().unwrap().insert(session.to_string(), Live { run: run.into(), task: task.into(), role, started: self.now(), coder });

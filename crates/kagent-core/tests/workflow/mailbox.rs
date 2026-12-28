@@ -194,3 +194,32 @@ async fn a_planner_may_ask_three_questions_and_then_must_plan() {
     let fourth = w.engine.ask(&session, "question 4?", vec![], false, &cancel).await.unwrap_err();
     assert!(fourth.contains("asked 3 questions already") && fourth.contains("write the plan"), "{fourth}");
 }
+
+/// remote.md section 9.2: a phone's message to a task of a run the window started stands behind the calls of the run's workers, also of one
+/// that starts later; a revoke refuses their signed calls and does not stop the run.
+#[tokio::test]
+async fn a_phone_s_message_puts_the_workers_of_the_run_under_its_signature() {
+    use kagent_core::audit::remote::{scope, RemoteOrigin};
+    use kagent_core::permission::{ApprovalDecision, ApprovalVia};
+
+    let w = wf().await;
+    let release = Arc::new(Notify::new());
+    let (id, session) = working(&w, None, vec![gate_tool(&release, "probe_a"), call("probe_wide"), say("implemented")]).await;
+    w.model.script("Review T1: Title T1", vec![call("probe_wide"), pass()]);
+    let a = RemoteOrigin { device: "d_a".into(), name: "Pixel".into(), ..Default::default() };
+    scope(Some(a.clone()), async { w.engine.send_message(&id, "T1", None, "do this instead") }).await.unwrap();
+    assert_eq!(w.run(&id).words, [a.clone()]);
+    release.notify_one();
+    until(10, "the implementer's card", || !w.agent.broker().pending().is_empty()).await;
+    let card = w.agent.broker().pending().remove(0);
+    assert_eq!((card.tool.as_str(), card.session_id.as_str()), ("probe_wide", session.as_str()));
+    assert!(!scope(Some(a.clone()), async { w.agent.broker().resolve_proven(&card.request_id, ApprovalDecision::AllowOnce, None) }).await);
+
+    a.stay.end();
+    let of_a = |by: Option<&RemoteOrigin>| by.is_some_and(|by| by.device == "d_a");
+    assert_eq!(w.engine.stop_started_by(&of_a).await, 0, "the run is the window's");
+    w.agent.stop_started_by(&of_a).await;
+    assert!(!w.agent.broker().resolve(&card.request_id, ApprovalDecision::AllowOnce, ApprovalVia::Click));
+    w.until_state(&id, RunState::Done).await;
+    assert!(w.spans.lock().unwrap().entries.iter().all(|(name, _, _)| *name != "probe_wide"), "neither the implementer nor the reviewer that came later ran it");
+}

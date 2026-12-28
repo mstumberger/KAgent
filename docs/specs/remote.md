@@ -493,6 +493,13 @@ In every mode, `lan` too. It never makes a card where the window has none, and i
 `assess`), and with a phone behind the call (`audit::remote::current()`) the engine asks for it in every mode, `trusted` and `full` too, before every override, remembered rule and entry of the allow list. The card carries the flag, so its yes from a
 phone is signed. Nothing of it is remembered for a phone. Without a phone behind the call the flag decides nothing: the window, voice at the desktop and Telegram ask as they always did.
 
+**Words of a phone in work of others count too.** A phone can write into a turn it did not start: a message into the running turn, the text of its answer to a question or of its no, a new todo list, a message to a running subagent (a plain one or an
+interruption), a message, an answer or a correction of the plan to a workflow run. From that moment to the end of the turn the device stands behind every call of it, as in a turn it started: a call of the table below asks in `full` and `trusted` too, no
+allowance of the conversation covers it, and the phone's yes is signed. Which call came from which words is not guessed. At the window the owner answers the card with a click as before. A subagent keeps it for as long as it is known, a run for all its
+workers, also those that start later (`words` in its record); the turn that reads the report of such a subagent or run has it from there on. The next turn of the window has it no more. What such a turn starts (a subagent, a background command, a run) is
+started by the device (10.2). In code: `agent/behind.rs`, `workflow/behind.rs`. Not covered, because it is content at rest and no word into running work: what the device wrote into a memory, a ticket or a note that a later turn of the window reads, and
+the history of a conversation.
+
 **A. An approval** (`POST /api/approvals/:requestId`), when the decision is `allowOnce`, `allowSession` or `allowAlways` and the waiting card (`permission/broker.rs` `ApprovalRequest`) has one of:
 
 | On the card | Defined in |
@@ -639,6 +646,8 @@ New: a turn knows the device that started it. `startedBy: {device, name, remoteS
 
 - **Started by a device**: a turn begun by its message, retry, investigate, comment or voice; what that turn starts in turn (subagents, background commands, the turn a finished background command wakes); a workflow run, comparison, desk plan or build, session review, training run or task run it started by hand; the desk plan that begins because it made a ticket ready, changed a planned one or asked for the self queue; a screen watch; a tool call through `/api/ui/tools/:name/call`.
 - **Not**: a turn others started, also when the device wrote into it, answered its card or steered it. A message of the device that still waits in a queue is taken out.
+  The turn goes on, but no signed call of it can pass any more (9.2): a card that waits for one is answered with a no, and every later one is refused without a card, also a yes at the window that crosses the revoke. The answer names the reason ("a phone
+  that wrote into this work was revoked"); a new message of the owner starts a turn that is free of it. The same holds for a subagent the device wrote to, and for the workers of a run: these stay so until they end.
 - Stopping a turn is what the Stop button does (the work of the conversation is paused, agent-loop.md H.2a); runs, training and task runs get their own stop. What is stopped is told: `lastTurn` `cancelled` with the error "the phone that started this was revoked"; a run and a comparison end `stopped` with the same reason; a training run has it in its log.
 - **Counted**: `stoppedTurns` are the turns of a model that ran, a subagent's too. `stoppedRuns` are the workflow runs that were not over (a paused, parked or waiting one too), the comparisons (one each, with their candidates), the training run that is going, the task runs, the screen watch, the coder runs (a desk plan and a session review are one) and the background commands. The workers of a run are counted with it. A subagent or a coder run that waited for a slot never starts and is not counted. A tool call of `/api/ui/tools/:name/call` ends with its request (10.1) and is not counted.
 - **No work begins behind the revoke.** Whoever starts work for a device asks whether the device is out under the lock the search for its work takes, or after the work is in the list the search reads. The stay of the device ends before the search.

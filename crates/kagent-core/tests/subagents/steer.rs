@@ -58,7 +58,7 @@ use kagent_core::model::ModelResponse;
 use kagent_core::protocol::{Role, ToolCall, Via};
 
 /// A held request that answers with one tool call when released.
-fn gated_call(release: &Arc<Notify>, name: &str, input: serde_json::Value) -> Step {
+pub fn gated_call(release: &Arc<Notify>, name: &str, input: serde_json::Value) -> Step {
     Step::Gate { release: release.clone(), response: ModelResponse { tool_calls: vec![ToolCall { id: format!("call_{name}"), name: name.into(), input }], ..Default::default() } }
 }
 

@@ -80,3 +80,18 @@ async fn a_comparison_of_the_phone_is_one_run_and_stops_with_its_candidates() {
     assert_eq!(runs.len(), 2);
     assert!(runs.iter().all(|r| r.state == RunState::Stopped && r.reason == REVOKED && of_the_phone(r.started_by.as_ref())), "{runs:?}");
 }
+
+#[tokio::test]
+async fn after_a_restart_a_run_still_knows_the_phone_that_wrote_into_it_and_whether_it_is_out() {
+    let w = wf().await;
+    w.model.script("Plan: of the window", vec![plan(&[("T1", &[], &[])])]);
+    let id = w.start("plan-implement-review", "of the window").await.id;
+    w.until_state(&id, RunState::AwaitingApproval).await;
+    scope(Some(phone()), async { w.engine.send_message(&id, "T1", None, "do this instead") }).await.unwrap();
+
+    let out = restarted(&w);
+    assert_eq!(out.adopt(|_| None).await, 0, "the run is the window's");
+    let run = out.get(&id).unwrap();
+    assert_eq!((run.state, run.words.len()), (RunState::AwaitingApproval, 1));
+    assert!(of_the_phone(run.words.first()) && run.words[0].stay.is_over());
+}

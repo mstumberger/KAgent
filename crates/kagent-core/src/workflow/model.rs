@@ -226,6 +226,9 @@ pub struct Run {
     /// The Paired device that started the run by hand (remote.md section 10.2): behind its workers; the run stops when the device is revoked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_by: Option<crate::audit::remote::RemoteOrigin>,
+    /// The Paired devices that wrote into a run others started (section 9.2): behind the calls of its workers; a revoke does not stop the run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<crate::audit::remote::RemoteOrigin>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
