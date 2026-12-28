@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use kagent_core::platform::open_flags::O_NONBLOCK;
 use kagent_core::workflow::backtest::{BacktestState, DiskFree, ItemState, GIB};
 use kagent_core::workflow::{Engine, RunState};
 use serde_json::{json, Value};
@@ -110,7 +111,7 @@ fn hold_worktree_add(project: &Path, source: String, adding: Arc<AtomicBool>, re
     let trees = project.join(".kagent/worktrees");
     std::thread::spawn(move || loop {
         // Opening a pipe to write fails while nobody reads it.
-        match std::fs::OpenOptions::new().write(true).custom_flags(0o4000).open(&pipe) {
+        match std::fs::OpenOptions::new().write(true).custom_flags(O_NONBLOCK).open(&pipe) {
             Ok(writer) => {
                 let new = std::fs::read_dir(&trees).into_iter().flatten().flatten().any(|e| !e.file_name().to_string_lossy().contains(&source));
                 if new && !release.load(Ordering::SeqCst) {
