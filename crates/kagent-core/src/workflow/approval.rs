@@ -1,5 +1,6 @@
-//! What the owner approves when a trigger is saved (triggers.md section 2, rule 4, security work): the definition of the workflow and every
-//! profile a worker of it can have, each by the hash the pins of a run use. One hash over the parts decides; the parts only say what changed.
+//! What the owner approves when a trigger is saved (triggers.md section 2, rule 4, security work): the definition of the workflow, every
+//! profile a worker of it can have, each by the hash the pins of a run use, the project's sandbox policy and the push setting. One hash over
+//! the parts decides; the parts only say what changed. The permission mode is compared apart (`wider`): a narrower one is no change.
 
 use std::collections::BTreeMap;
 
@@ -7,13 +8,26 @@ use super::definition::{Definition, Kind, WorkerRef};
 use super::engine::Engine;
 use super::pins::{hash_of, workers_of, PinnedProfile, Pins};
 use super::roles::REVIEWER;
+use crate::permission::PermissionMode;
+
+const SANDBOX: &str = "setting/sandbox";
+const PUSH: &str = "setting/push";
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Approval {
     /// The SHA-256 of `parts`.
     pub hash: String,
-    /// `workflow/<name>`, `subagent/<profile>` and `coder/<profile>` with the hash of each; an empty one: there is no such profile.
+    /// `workflow/<name>`, `subagent/<profile>`, `coder/<profile>` and the two settings with the hash of each; an empty one: there is no such
+    /// profile.
     pub parts: BTreeMap<String, String>,
+    /// The hash of the workflow and its profiles alone (`Engine::workflow_hash`): what the owner's page showed.
+    pub shown: String,
+}
+
+/// Why the permission mode of today does not fit an approval given under `approved`: it allows more.
+pub fn wider(now: PermissionMode, approved: PermissionMode) -> Option<String> {
+    let word = |m: PermissionMode| serde_json::to_value(m).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+    (now > approved).then(|| format!("the permission mode is '{}' now, wider than '{}' when you approved this trigger: open it and save it again, or narrow the mode", word(now), word(approved)))
 }
 
 fn part(kind: Kind, name: &str) -> String {
@@ -25,14 +39,13 @@ fn part(kind: Kind, name: &str) -> String {
 }
 
 impl Approval {
-    fn of(parts: BTreeMap<String, String>) -> Self {
-        Self { hash: hash_of(&parts), parts }
-    }
-
     /// Why this is not what was approved with the parts `approved`: it names the workflow or the profile that changed.
     pub fn changed_since(&self, approved: &BTreeMap<String, String>) -> String {
         if approved.is_empty() {
             return "the approval of this trigger does not cover the profiles of its workers: open it and save it again".into();
+        }
+        if [SANDBOX, PUSH].iter().any(|k| !approved.contains_key(*k)) {
+            return "the approval of this trigger does not cover the project's sandbox and the push setting: open it and save it again".into();
         }
         let changed: Vec<String> = self
             .parts
@@ -41,6 +54,8 @@ impl Approval {
             .map(|(k, _)| match k.split_once('/') {
                 Some(("subagent", name)) => format!("the profile '{name}'"),
                 Some(("coder", name)) => format!("the coding agent profile '{name}'"),
+                _ if k == SANDBOX => "the project's sandbox settings".into(),
+                _ if k == PUSH => "the push setting".into(),
                 _ => "the workflow".into(),
             })
             .rev()
@@ -56,8 +71,24 @@ impl Approval {
 }
 
 impl Engine {
-    /// `def` and the profiles of its workers as they are now.
-    pub fn approval(&self, def: &Definition) -> Approval {
+    /// The hash of `def` and the profiles of its workers as they are now.
+    pub fn workflow_hash(&self, def: &Definition) -> String {
+        hash_of(&self.workflow_parts(def))
+    }
+
+    /// `def`, the profiles of its workers, the sandbox policy of `project` and the push setting as they are now.
+    pub fn approval(&self, def: &Definition, project: &str) -> Approval {
+        let mut parts = self.workflow_parts(def);
+        let shown = hash_of(&parts);
+        // The path the run will have: the policies are kept under it.
+        let project = std::fs::canonicalize(project).map_or_else(|_| project.to_string(), |p| p.to_string_lossy().to_string());
+        let sandbox = self.approvals().map(|s| s.effective(&project).policy).map(|p| (p.mode, p.worker_network, p.coder_sandbox, p.grants, p.network));
+        parts.insert(SANDBOX.into(), hash_of(&sandbox));
+        parts.insert(PUSH.into(), hash_of(&self.config().push));
+        Approval { hash: hash_of(&parts), parts, shown }
+    }
+
+    fn workflow_parts(&self, def: &Definition) -> BTreeMap<String, String> {
         let mut workers = workers_of(def);
         // Who a team's members review with (`review_worker`), whether or not its program is there now: a missing one is no change.
         for m in &def.team {
@@ -76,6 +107,6 @@ impl Engine {
             };
             (part(w.kind, &w.profile), pin.hash)
         });
-        Approval::of(profiles.chain([(format!("workflow/{}", def.name), hash_of(def))]).collect())
+        profiles.chain([(format!("workflow/{}", def.name), hash_of(def))]).collect()
     }
 }

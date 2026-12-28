@@ -23,6 +23,8 @@ async fn the_owner_approves_the_hash_that_was_shown_and_a_new_trigger_is_off() {
     assert!(!made.enabled);
     // Another workflow is another approval.
     assert_eq!(status(t.update(&made.id, &json!({"workflow": "review-only"})).await.unwrap_err()), StatusCode::BAD_REQUEST);
+    let elsewhere = tempfile::tempdir().unwrap();
+    assert_eq!(status(t.update(&made.id, &json!({"project": elsewhere.path()})).await.unwrap_err()), StatusCode::BAD_REQUEST, "another project has another sandbox");
     assert_eq!(status(t.update(&made.id, &json!({"definitionHash": "old"})).await.unwrap_err()), StatusCode::CONFLICT);
     assert_eq!(status(t.update("trg_00000000", &json!({"enabled": true})).await.unwrap_err()), StatusCode::NOT_FOUND);
     let on = t.update(&made.id, &json!({"enabled": true, "goal": "Look again."})).await.unwrap();

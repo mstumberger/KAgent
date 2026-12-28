@@ -36,11 +36,11 @@ fn hostile() -> Event {
 
 fn request(w: &Wf, workflow: &str, approved: Option<Approval>, event: Event) -> StartRequest {
     let origin = RunTrigger { id: "trg_0123abcd".into(), key: event.key(), depth: 1 };
-    StartRequest { workflow: workflow.into(), project: w.project.to_string_lossy().to_string(), goal: "the owner's goal".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: false, desk: false, trigger: approved.map(|approved| TriggerStart { origin, approved }), event: Some(event) }
+    StartRequest { workflow: workflow.into(), project: w.project.to_string_lossy().to_string(), goal: "the owner's goal".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: false, desk: false, trigger: approved.map(|approved| TriggerStart { origin, approved, mode: w.agent.permissions().mode() }), event: Some(event) }
 }
 
 fn approved(w: &Wf, workflow: &str) -> Approval {
-    w.engine.approval(&definitions(w.defs.clone())(workflow).unwrap())
+    w.engine.approval(&definitions(w.defs.clone())(workflow).unwrap(), &w.project.to_string_lossy())
 }
 
 /// The text is the brief, then one fence with the record, and what a stranger wrote is nowhere else.

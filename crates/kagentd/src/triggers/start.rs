@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::Local;
+use kagent_core::permission::PermissionMode;
 use kagent_core::workflow::approval::Approval;
 use kagent_core::workflow::event::{Event, RunTrigger};
 use kagent_core::workflow::push_names::DEFAULT_PREFIX;
@@ -34,8 +35,12 @@ pub(super) fn pushed_by(runs: &[Run], prefix: &str, branch: &str, commit: &str) 
 
 #[async_trait]
 impl RunStarter for EngineStarter {
-    fn approval(&self, workflow: &str) -> Result<Approval, String> {
-        self.0.usable(workflow).map(|d| self.0.engine.approval(&d))
+    fn approval(&self, workflow: &str, project: &str) -> Result<Approval, String> {
+        self.0.usable(workflow).map(|d| self.0.engine.approval(&d, project))
+    }
+
+    fn mode(&self) -> PermissionMode {
+        self.0.engine.agent().permissions().mode()
     }
 
     async fn start(&self, t: &Trigger, event: &Event, depth: u32) -> Result<String, String> {
@@ -51,7 +56,7 @@ impl RunStarter for EngineStarter {
             schedule: None,
             attended: false,
             desk: false,
-            trigger: Some(TriggerStart { origin, approved: Approval { hash: t.definition_hash.clone(), parts: t.approved.clone() } }),
+            trigger: Some(TriggerStart { origin, approved: Approval { hash: t.definition_hash.clone(), parts: t.approved.clone(), ..Default::default() }, mode: t.permission_mode }),
             event: Some(event.clone()),
         };
         self.0.engine.start_run(request).await.map(|run| run.id).map_err(|e| e.to_string())

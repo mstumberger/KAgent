@@ -95,12 +95,13 @@ interface Props {
   /** The trigger that is changed; none: a new one. */
   trigger?: Trigger;
   workflows: TriggerList["workflows"];
+  mode: string;
   busy: boolean;
   onSave: (body: TriggerBody) => void;
   onCancel: () => void;
 }
 
-export default function TriggerForm({ trigger, workflows, busy, onSave, onCancel }: Props) {
+export default function TriggerForm({ trigger, workflows, mode, busy, onSave, onCancel }: Props) {
   const [name, setName] = useState(trigger?.name ?? "");
   const [workflow, setWorkflow] = useState(trigger?.workflow ?? workflows[0]?.name ?? "");
   const [project, setProject] = useState(trigger?.project ?? "");
@@ -138,7 +139,7 @@ export default function TriggerForm({ trigger, workflows, busy, onSave, onCancel
             </option>
           ))}
         </Select>
-        <span className="hint">Saving approves this workflow and the profiles of its workers as they are now. When one changes later, the trigger starts nothing until you save it again.</span>
+        <span className="hint">Saving approves this workflow and the profiles of its workers, the project's sandbox settings, the push setting and the permission mode (now {mode}). When one changes later, or the mode gets wider, the trigger starts nothing until you save it again. Hooks, MCP servers and skills are not covered: look at them yourself.</span>
       </label>
       <label className="ui-field">
         <span className="ui-field-label">Goal</span>

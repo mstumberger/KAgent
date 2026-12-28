@@ -7,6 +7,7 @@ use super::claim::{Receipt, ReceiptState};
 use super::fire::Triggers;
 use super::state::Queued;
 use super::{Source, Trigger};
+use crate::tasks::store::policy::Word;
 
 /// A receipt with the name its route takes.
 #[derive(Serialize)]
@@ -19,8 +20,11 @@ struct ReceiptView {
 
 impl Triggers {
     pub fn view(&self, t: &Trigger) -> Value {
-        let now = self.starter.approval(&t.workflow);
-        let changed = now.as_ref().ok().filter(|a| a.hash != t.definition_hash).map(|a| a.changed_since(&t.approved));
+        let (changed, unusable) = match self.still_approved(t) {
+            Ok(()) => (None, None),
+            Err((Word::NotUsable, why)) => (None, Some(why)),
+            Err((_, why)) => (Some(why), None),
+        };
         let state = self.states.get(&t.id);
         let unstarted: Vec<ReceiptView> = self.unstarted(&t.id).into_iter().map(|r| ReceiptView { hash: r.hash(), receipt: r }).collect();
         let last = self.receipts.list(&t.id).into_iter().find(|r| r.state == ReceiptState::Started);
@@ -28,7 +32,7 @@ impl Triggers {
         let more = json!({
             "definitionChanged": changed.is_some(),
             "changed": changed,
-            "workflowProblem": now.err(),
+            "workflowProblem": unusable,
             "sourceText": t.source.describe(),
             "lastStart": last.map(|r| json!({"at": r.at, "run": r.run})),
             "unstarted": unstarted,

@@ -140,6 +140,8 @@ pub enum Word {
     PayloadMismatch,
     /// The workflow is not the one the owner approved.
     DefinitionChanged,
+    /// The permission mode allows more than when the owner approved it.
+    PermissionWider,
     /// A field of the event failed its rule.
     InvalidEvent,
     /// Too many runs that started each other.
@@ -162,6 +164,7 @@ impl std::fmt::Display for Word {
             Self::Duplicate => "duplicate",
             Self::PayloadMismatch => "payload_mismatch",
             Self::DefinitionChanged => "definition_changed",
+            Self::PermissionWider => "permission_wider",
             Self::InvalidEvent => "invalid_event",
             Self::ChainLimit => "chain_limit",
         })

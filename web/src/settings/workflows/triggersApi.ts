@@ -53,6 +53,8 @@ export interface Trigger {
 export interface TriggerList {
   triggers: Trigger[];
   workflows: { name: string; hash: string }[];
+  /** The permission mode now: saving approves it too. */
+  permissionMode: string;
   problem: string | null;
 }
 

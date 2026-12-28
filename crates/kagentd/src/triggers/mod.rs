@@ -19,6 +19,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 
+use kagent_core::permission::PermissionMode;
 use kagent_core::workflow::event::{label_ok, Outcome, PrEvent};
 use kagent_core::workflow::{definition::valid_name, push_names::ref_problem};
 use serde::{Deserialize, Serialize};
@@ -40,11 +41,15 @@ pub struct Trigger {
     pub name: String,
     pub enabled: bool,
     pub workflow: String,
-    /// The approval hash (triggers.md section 2, rule 4): of the definition and the profiles of its workers, as the owner approved them.
+    /// The approval hash (triggers.md section 2, rule 4): of the definition, the profiles of its workers, the project's sandbox policy and the
+    /// push setting, as the owner approved them.
     pub definition_hash: String,
     /// The parts of that hash, to say what changed. The daemon writes them; the hash alone decides. None: an approval of before there were parts.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub approved: BTreeMap<String, String>,
+    /// The permission mode at the approval: nothing starts under a wider one.
+    #[serde(default = "narrowest")]
+    pub permission_mode: PermissionMode,
     pub project: String,
     pub goal: String,
     pub source: Source,
@@ -78,6 +83,10 @@ pub enum Source {
         #[serde(default = "ten")]
         poll_minutes: u32,
     },
+}
+
+fn narrowest() -> PermissionMode {
+    PermissionMode::ReadOnly
 }
 
 fn yes() -> bool {

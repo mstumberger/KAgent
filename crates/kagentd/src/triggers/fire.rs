@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Local};
 use kagent_core::audit::{AuditKind, AuditLog};
-use kagent_core::workflow::approval::Approval;
+use kagent_core::permission::PermissionMode;
+use kagent_core::workflow::approval::{wider, Approval};
 use kagent_core::workflow::event::Event;
 use serde_json::json;
 use tokio::sync::Notify;
@@ -41,9 +42,11 @@ pub struct Started {
 /// The engine as the triggers see it.
 #[async_trait]
 pub trait RunStarter: Send + Sync {
-    /// The workflow and the profiles of its workers now, or why it cannot run.
-    fn approval(&self, workflow: &str) -> Result<Approval, String>;
-    /// Start the trigger's workflow, unattended, only when it and its profiles still have the approved hash. An error: no run was made.
+    /// The workflow, the profiles of its workers and the settings that decide its power in `project` now, or why it cannot run.
+    fn approval(&self, workflow: &str, project: &str) -> Result<Approval, String>;
+    /// The permission mode now.
+    fn mode(&self) -> PermissionMode;
+    /// Start the trigger's workflow, unattended, only when what the owner approved still holds. An error: no run was made.
     async fn start(&self, trigger: &Trigger, event: &Event, depth: u32) -> Result<String, String>;
     /// The depth of the run that pushed the branch or the commit of a pull request (0: none did, or one no trigger started). `None`: the
     /// branch is one of a run that is not here.
@@ -252,10 +255,10 @@ impl Triggers {
         }
     }
 
-    /// The workflow and its profiles are what the owner approved (triggers.md section 2, rule 4). The engine tests it again at the start.
-    fn still_approved(&self, t: &Trigger) -> Result<(), (Word, String)> {
-        match self.starter.approval(&t.workflow) {
-            Ok(now) if now.hash == t.definition_hash => Ok(()),
+    /// What would run is what the owner approved (triggers.md section 2, rule 4). The engine tests it again at the start.
+    pub(super) fn still_approved(&self, t: &Trigger) -> Result<(), (Word, String)> {
+        match self.starter.approval(&t.workflow, &t.project) {
+            Ok(now) if now.hash == t.definition_hash => wider(self.starter.mode(), t.permission_mode).map_or(Ok(()), |why| Err((Word::PermissionWider, why))),
             Ok(now) => Err((Word::DefinitionChanged, now.changed_since(&t.approved))),
             Err(why) => Err((Word::NotUsable, why)),
         }

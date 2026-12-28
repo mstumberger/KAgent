@@ -27,7 +27,7 @@ pub(super) fn on_source(t: &Triggers, runs: &Arc<Runs>, project: &str, source: S
 }
 
 fn make(t: &Triggers, runs: &Arc<Runs>, workflow: &str, project: &str, source: Source) -> String {
-    let now = EngineStarter(runs.clone()).approval(workflow).unwrap();
+    let now = EngineStarter(runs.clone()).approval(workflow, project).unwrap();
     let made = t.store.create(Trigger { workflow: workflow.into(), definition_hash: now.hash, approved: now.parts, project: project.into(), ..trigger(source) }).unwrap();
     t.store.replace(Trigger { enabled: true, ..made.clone() }).unwrap();
     made.id
@@ -149,12 +149,66 @@ async fn a_changed_profile_ends_the_approval_until_the_owner_approves_again() {
         t.update(&id, &serde_json::json!({"enabled": enabled})).await.unwrap();
     }
     assert_eq!(t.store.get(&id).unwrap().approved, first.approved);
-    let now = engine.approval("look").unwrap();
-    t.update(&id, &serde_json::json!({"definitionHash": now.hash})).await.unwrap();
+    let now = engine.approval("look", &first.project).unwrap();
+    assert_eq!(now.shown, runs.engine.workflow_hash(&runs.usable("look").unwrap()), "what the list shows");
+    t.update(&id, &serde_json::json!({"definitionHash": now.shown})).await.unwrap();
     assert!(t.view(&t.store.get(&id).unwrap())["changed"].is_null());
     t.run_ended(&ended("run_0000001b", None)).await;
     let made = runs.engine.list(None);
     assert_eq!(made.len(), 1);
+    runs.engine.stop_run(&made[0].id).await.unwrap();
+}
+
+/// What decides how much an unattended run may do is part of the approval: the trigger's own look says it, and the engine.
+#[tokio::test]
+async fn a_changed_sandbox_push_setting_or_wider_mode_ends_the_approval() {
+    use kagent_core::permission::PermissionMode;
+    use kagent_core::workflow::checks::SandboxMode;
+    let (runs, d) = rig_with(Arc::new(Hang)).await;
+    let t = over(&runs, d.path());
+    let id = on(&t, &runs, d.path(), "plan-only");
+    let first = t.store.get(&id).unwrap();
+    assert_eq!(first.permission_mode, PermissionMode::Ask);
+    let (engine, mut n) = (EngineStarter(runs.clone()), 0);
+    let mut says = async |word: Word, words: &str| {
+        n += 1;
+        t.run_ended(&ended(&format!("run_0000002{n}"), None)).await;
+        let last = t.log.list(&id).pop().unwrap();
+        assert!(last.decision == word && last.reason.contains(words), "{words}: {last:?}");
+        let e = engine.start(&first, &event_of(&ended("run_0000002f", None)).unwrap(), 1).await.unwrap_err();
+        assert!(e.contains(words), "the engine: {e}");
+        assert!(t.view(&first)["changed"].as_str().unwrap().contains(words) && runs.engine.list(None).is_empty());
+    };
+    let policies = runs.engine.approvals().unwrap();
+    let now = chrono::Utc::now();
+    for (network, coders) in [(true, false), (false, true)] {
+        policies.set_workers(&first.project, network, coders, now).unwrap();
+        says(Word::DefinitionChanged, "the project's sandbox settings changed since you approved").await;
+    }
+    policies.set_workers(&first.project, false, false, now).unwrap();
+    policies.set_policy(&first.project, SandboxMode::Unsandboxed, &[], &[], now).unwrap();
+    says(Word::DefinitionChanged, "the project's sandbox settings changed").await;
+    policies.set_policy(&first.project, SandboxMode::Sandboxed, &[], &[], now).unwrap();
+    let push = |enabled: bool| kagent_core::workflow::push_names::PushPolicy { enabled, ..Default::default() };
+    runs.set_push(push(true));
+    says(Word::DefinitionChanged, "the push setting changed since you approved").await;
+    runs.set_push(push(false));
+    let mode = |m: PermissionMode| runs.engine.agent().permissions().set_mode(m);
+    for (m, name) in [(PermissionMode::Trusted, "trusted"), (PermissionMode::Full, "full")] {
+        mode(m);
+        says(Word::PermissionWider, &format!("the permission mode is '{name}' now, wider than 'ask'")).await;
+    }
+    // The switch is no approval, saving is one; a narrower mode is no change.
+    for enabled in [false, true] {
+        t.update(&id, &serde_json::json!({"enabled": enabled})).await.unwrap();
+    }
+    says(Word::PermissionWider, "wider than 'ask'").await;
+    t.update(&id, &serde_json::json!({"definitionHash": engine.approval("plan-only", &first.project).unwrap().shown})).await.unwrap();
+    assert_eq!(t.store.get(&id).unwrap().permission_mode, PermissionMode::Full);
+    mode(PermissionMode::Ask);
+    t.run_ended(&ended("run_0000002e", None)).await;
+    let made = runs.engine.list(None);
+    assert_eq!(made.len(), 1, "{:?}", t.log.list(&id));
     runs.engine.stop_run(&made[0].id).await.unwrap();
 }
 

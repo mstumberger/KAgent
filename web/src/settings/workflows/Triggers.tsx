@@ -166,7 +166,7 @@ export default function Triggers({ onChanged }: { onChanged: (message: string) =
             </p>
           )}
           {form && list ? (
-            <TriggerForm key={form === "new" ? "new" : form.id} trigger={form === "new" ? undefined : form} workflows={list.workflows} busy={busy} onSave={(b) => void save(b)} onCancel={() => setForm(null)} />
+            <TriggerForm key={form === "new" ? "new" : form.id} trigger={form === "new" ? undefined : form} workflows={list.workflows} mode={list.permissionMode} busy={busy} onSave={(b) => void save(b)} onCancel={() => setForm(null)} />
           ) : (
             <button type="button" disabled={!list || !!list.problem} onClick={() => setForm("new")}>
               New trigger

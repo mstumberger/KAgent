@@ -109,6 +109,8 @@ pub struct StartRequest {
 pub struct TriggerStart {
     pub origin: super::event::RunTrigger,
     pub approved: super::approval::Approval,
+    /// The permission mode at the approval: a wider one now starts nothing.
+    pub mode: crate::permission::PermissionMode,
 }
 
 pub struct Engine {

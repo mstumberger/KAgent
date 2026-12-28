@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Local, TimeZone};
+use kagent_core::permission::PermissionMode;
 use kagent_core::workflow::approval::Approval;
 use kagent_core::workflow::event::{Event, Outcome, PrEvent};
 
@@ -26,12 +27,13 @@ const HASH: &str = "h1";
 
 /// A workflow whose definition has this hash.
 fn seen(hash: &str) -> Approval {
-    Approval { hash: hash.into(), parts: [("workflow/plan-only".to_string(), hash.to_string())].into() }
+    Approval { hash: hash.into(), parts: [("workflow/plan-only".to_string(), hash.to_string())].into(), shown: hash.into() }
 }
 
 /// The engine: it counts starts and looks at the disk at the moment of each.
 struct Fake {
     now_is: Mutex<Result<Approval, String>>,
+    mode: Mutex<PermissionMode>,
     refuse: Mutex<Option<String>>,
     /// The process dies in the middle of the start: it never answers. `made`: whether the run was on the disk already.
     dies: Mutex<Option<bool>>,
@@ -49,8 +51,12 @@ struct Fake {
 
 #[async_trait]
 impl RunStarter for Fake {
-    fn approval(&self, _workflow: &str) -> Result<Approval, String> {
+    fn approval(&self, _workflow: &str, _project: &str) -> Result<Approval, String> {
         self.now_is.lock().unwrap().clone()
+    }
+
+    fn mode(&self) -> PermissionMode {
+        *self.mode.lock().unwrap()
     }
 
     async fn start(&self, t: &Trigger, event: &Event, depth: u32) -> Result<String, String> {
@@ -108,6 +114,7 @@ impl Rig {
         let now = Arc::new(Mutex::new(Local.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap()));
         let fake = Fake {
             now_is: Mutex::new(Ok(seen(HASH))),
+            mode: Default::default(),
             refuse: Default::default(),
             dies: Default::default(),
             long: Default::default(),
@@ -158,7 +165,7 @@ fn after_run() -> Source {
 /// No pause and runs that end at once: what a test does not ask about does not stop an event.
 fn trigger(source: Source) -> Trigger {
     let policy = TriggerPolicy { cooldown_sec: 0, ..Default::default() };
-    Trigger { id: String::new(), name: "look".into(), enabled: false, workflow: "plan-only".into(), definition_hash: HASH.into(), approved: seen(HASH).parts, project: "/tmp".into(), goal: "Look at it.".into(), source, policy }
+    Trigger { id: String::new(), name: "look".into(), enabled: false, workflow: "plan-only".into(), definition_hash: HASH.into(), approved: seen(HASH).parts, permission_mode: PermissionMode::Ask, project: "/tmp".into(), goal: "Look at it.".into(), source, policy }
 }
 
 /// Pull request 7 with a commit made of `c`.

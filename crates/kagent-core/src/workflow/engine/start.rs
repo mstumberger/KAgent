@@ -90,12 +90,15 @@ impl Engine {
             Some(p) => (p.pins, p.protected),
             None => (self.make_pins(&def), Vec::new()),
         };
-        // A trigger starts the definition and the profiles the owner approved, and no others (triggers.md section 2, rule 4): tested here on
-        // the definition that runs and on the profiles recorded for the run.
+        // A trigger starts the definition and the profiles the owner approved, under the settings of the approval, and no others
+        // (triggers.md section 2, rule 4): tested here on the definition that runs and on the profiles recorded for the run.
         if let Some(t) = &req.trigger {
-            let now = self.approval(&def);
+            let now = self.approval(&def, req.project.trim());
             if now.hash != t.approved.hash || !now.covers(&pins) {
                 return Err(EngineError::Invalid(now.changed_since(&t.approved.parts)));
+            }
+            if let Some(why) = super::super::approval::wider(self.agent.permissions().mode(), t.mode) {
+                return Err(EngineError::Invalid(why));
             }
         }
         let attended = req.attended;

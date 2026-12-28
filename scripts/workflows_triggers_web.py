@@ -30,7 +30,7 @@ def trigger_route(method, path, body):
         lib.CALLS.append(f"{method} {path} {json.dumps(body)}")
     rest = path.split("/")[3:]
     if not rest and method == "GET":
-        return 200, {"triggers": list(T.values()), "workflows": [{"name": "implement-review", "hash": "h-now"}, {"name": "plan-only", "hash": "h-plan"}], "problem": None}
+        return 200, {"triggers": list(T.values()), "workflows": [{"name": "implement-review", "hash": "h-now"}, {"name": "plan-only", "hash": "h-plan"}], "permissionMode": "trusted", "problem": None}
     if not rest:
         T["trg_2"] = {**T["trg_1"], **body, "id": "trg_2", "enabled": False, "definitionChanged": False, "changed": None, "sourceText": "a run of any workflow ended done", "lastStart": None, "unstarted": [], "mismatch": None, "poll": None}
         return 201, T["trg_2"]
@@ -82,6 +82,8 @@ async def trigger_checks(env, results, theme, S, fresh, put, click, pick, HASH):
     await page.js(f"[...document.querySelectorAll(\"{row} button\")].find(b => b.textContent === 'Change').click()")
     await page.until("!!document.querySelector('.wf-trigger-form')", "the form")
     results[f"{t}: the form has no row for a missed time"] = await page.js("!document.querySelector('.wf-trigger-form [aria-label=\"If a time is missed\"]') && !!document.querySelector('.wf-trigger-form [aria-label=\"If the last run still goes\"]')")
+    said = await page.js("document.querySelector('.wf-trigger-form').textContent")
+    results[f"{t}: the form says what the approval covers and what not"] = all(w in said for w in ["the project's sandbox settings", "the push setting", "the permission mode (now trusted)", "Hooks, MCP servers and skills are not covered"])
     await click(page, "Save trigger")
     await page.until(f"!document.querySelector(\"{row} [data-error=definition]\")", "saving approved the workflow")
     saved = next((json.loads(c.split(" ", 2)[2]) for c in reversed(lib.CALLS) if c.startswith("PUT /api/triggers/trg_1 ")), {})
