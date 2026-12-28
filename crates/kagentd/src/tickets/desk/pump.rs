@@ -113,6 +113,11 @@ impl Desk {
         auto::is_on(&self.config().auto, t.project.as_deref())
     }
 
+    /// Whether a move to todo starts a plan in this folder, however it is spelled.
+    pub fn is_on_folder(&self, folder: &str) -> bool {
+        auto::is_on(&self.config().auto, Some(folder))
+    }
+
     /// A note of the desk on the ticket, unless it is the last one already.
     pub(super) fn note(&self, key: &str, text: &str) {
         if self.tickets.get(key).is_ok_and(|t| t.notes.last().is_some_and(|n| n.text == text)) {

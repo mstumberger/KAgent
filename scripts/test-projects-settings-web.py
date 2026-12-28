@@ -110,7 +110,7 @@ async def start_work(env, results, t):
     await page.until(f"!!{box}", "the switch")
     named = await page.js(f"document.getElementById({box}.getAttribute('aria-labelledby'))?.textContent")
     results[f"{t}: the switch is named Start work when I move a ticket to todo"] = named == "Start work when I move a ticket to todo"
-    results[f"{t}: the start switch is off by default and says a move starts nothing"] = not await page.js(f"{box}.checked") and "a move starts nothing" in await page.js("document.querySelector('.pj-detail').textContent")
+    results[f"{t}: the start switch is off by default and says a move starts nothing"] = not await page.js(f"{box}.checked") and "moving a ticket to todo starts nothing. A new ticket that is ready is still planned at once while Ticket plans -> plan at once is on." in await page.js("document.querySelector('.pj-detail').textContent")
     await page.js(f"{box}.focus()")
     await space()
     await page.until("!!document.querySelector('.ui-confirm')", "what it means")

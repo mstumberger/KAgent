@@ -13,6 +13,9 @@ interface DeskSettings {
 
 const LABEL = "Start work when I move a ticket to todo";
 
+const OFF =
+  "Off: moving a ticket to todo starts nothing. A new ticket that is ready is still planned at once while Ticket plans -> plan at once is on.";
+
 function meaning(desk: DeskSettings): string {
   // Left out of the settings while unset: the daemon then asks for fable (config.md section 31); "" names no model.
   const name = desk.planModel ?? "fable";
@@ -32,7 +35,7 @@ export default function AutoStart({ path }: { path: string }) {
   const set = (value: boolean) => void save("desk", { auto: { [path]: { on: value } } });
   return (
     <GroupCard title="Start work" description="A ticket you move to To do in this project is planned by itself. The build waits for your Go.">
-      <Row label={LABEL} hint={on ? meaning(desk) : "Off: a move starts nothing."}>
+      <Row label={LABEL} hint={on ? meaning(desk) : OFF}>
         <Toggle checked={on} disabled={!settings || busy} onChange={(value) => (value ? setAsking(true) : set(false))} />
       </Row>
       {asking && (

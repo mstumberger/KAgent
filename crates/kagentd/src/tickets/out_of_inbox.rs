@@ -95,10 +95,11 @@ impl Tickets {
             },
             ..Default::default()
         };
+        let on = self.desk.get().and_then(std::sync::Weak::upgrade).is_some_and(|d| d.is_on_folder(&input.project));
         let new = match foreign {
-            // Saved and nothing else: no record of the queue and no plan at creation. It waits for the owner's Start.
-            Some(by) => self.create_saved(create, by)?,
-            None => self.create_as(create, By::Owner, Mover::OwnerWindow.unless_a_phone())?,
+            // Saved and nothing else: no record of the queue and no plan at creation. A switch that is off means off.
+            None if on => self.create_as(create, By::Owner, Mover::OwnerWindow.unless_a_phone())?,
+            _ => self.create_saved(create, foreign.unwrap_or(By::Owner))?,
         };
         self.update(key, Update { state: Some(TState::Dropped), ..Default::default() }, By::Owner)?;
         let note = format!("Moved to {} ({}).", new.key, project_name(new.project.as_deref()));

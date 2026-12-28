@@ -6,7 +6,7 @@ use kagent_core::audit::remote::{scope, RemoteOrigin};
 
 use super::desk::brief::{of_ticket, plan_prompt};
 use super::desk::tests::Rig;
-use super::desk::tests_auto::{items, queue_rig};
+use super::desk::tests_auto::{items, queue_rig, switch};
 use super::out_of_inbox::{may_move, MoveInput};
 use super::*;
 
@@ -169,5 +169,18 @@ fn a_brief_names_who_wrote_a_text_that_is_not_the_owners() {
         let prompt = plan_prompt(&t, None);
         assert!(!prompt.contains("his words, verbatim") && prompt.contains(names), "{names}: {prompt}");
         assert_eq!(of_ticket(&t), bound, "what a Go is bound to does not change with it");
+    }
+}
+
+#[tokio::test]
+async fn a_move_into_a_project_that_is_off_starts_nothing() {
+    let r = queue_rig().await;
+    switch(&r, false);
+    for state in [State::Todo, State::Backlog] {
+        let (new, _) = r.tickets.move_out(&inbox(&r, state, By::Owner).key, to(&r, Kind::Project)).unwrap();
+        // Long enough for a plan at creation, which runs on a task of its own.
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        nothing_starts(&r, "a move with the switch off").await;
+        assert!(!r.has_entry(&new.key), "{state:?}: {:?}", r.desk.view(&new.key).map(|v| v.phase));
     }
 }

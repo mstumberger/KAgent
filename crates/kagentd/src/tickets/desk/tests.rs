@@ -139,6 +139,11 @@ impl Rig {
     }
 
     /// The runs of the tool so far (the mode of each: `plan` or `edit`).
+    /// Whether the desk keeps anything of this ticket.
+    pub fn has_entry(&self, key: &str) -> bool {
+        self.desk.files.all().iter().any(|e| e.key == key)
+    }
+
     pub fn starts(&self) -> Vec<String> {
         std::fs::read_to_string(self.out("starts")).unwrap_or_default().lines().map(str::to_string).collect()
     }
