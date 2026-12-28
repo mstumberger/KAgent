@@ -1,9 +1,9 @@
 //! `GET /api/remote` (api.md section 34, `RemoteView`): what the page and the app show of remote access. No key, hash, code, public key,
-//! credential or push address is in it.
+//! credential or push address is in it. The addresses of this machine's interfaces go to the window only, never to a Paired device.
 
 use std::sync::Arc;
 
-use kagent_core::remote::{Around, Refusal};
+use kagent_core::remote::{suggest, Around, Refusal};
 use serde_json::{json, Value};
 
 use super::devices::MAX_DEVICES;
@@ -55,7 +55,7 @@ impl Remote {
         // A section that cannot be read shows the defaults; `gateway` says why it is off.
         let settings = section(&self.settings.read().unwrap()).unwrap_or_default();
         let (pairing, stopped) = self.pairing_view();
-        json!({
+        let mut view = json!({
             "settings": settings,
             "key": {"issued": self.key.exists(), "issuedAt": self.key.issued_at()},
             "gateway": gateway,
@@ -64,6 +64,11 @@ impl Remote {
             "pairingStopped": stopped,
             "push": {"credential": false, "lastError": null},
             "limits": {"devices": MAX_DEVICES},
-        })
+        });
+        // What the form is filled with before the first Save (remote.md section 6.5).
+        if this.is_none() {
+            view["candidates"] = json!(suggest::of_this_machine());
+        }
+        view
     }
 }
