@@ -167,7 +167,8 @@ async fn a_planted_key_a_token_and_a_password_are_in_no_file() {
     rig.put(&format!("messages/{KEY}.txt"), "named like a key");
     rig.put("plan.json", &json!({"summary": "s", "apiKey": "onlyByItsName", KEY: 1, "tasks": []}).to_string());
     let entries = rig.build().await;
-    let raw: String = entries.iter().map(|(p, b)| format!("{}\n{}\n", p.as_str(), String::from_utf8_lossy(b.bytes()))).collect();
+    let archive = super::tar::pack(&entries, 0).unwrap();
+    let raw = String::from_utf8_lossy(&super::tar::tests::gunzip(&archive)).into_owned();
     for secret in SECRETS.iter().chain(&["onlyByItsName"]) {
         assert!(!raw.contains(secret), "{secret} is in the archive: ...{}...", raw.split(secret).next().unwrap().chars().rev().take(200).collect::<Vec<_>>().into_iter().rev().collect::<String>());
     }
@@ -247,4 +248,62 @@ async fn exporting_twice_changes_nothing_in_the_run_folder() {
     rig.build().await;
     rig.build().await;
     assert_eq!(hash_of(&rig.run_dir()), before);
+}
+
+#[tokio::test]
+async fn the_system_tar_reads_the_archive() {
+    let rig = rig("plain").await;
+    let Some(tar) = kagent_core::tools::xdg::which("tar") else {
+        println!("NOT RUN: there is no tar program on this machine");
+        return;
+    };
+    let entries = rig.build().await;
+    let archive = rig.dir.path().join("e.tar.gz");
+    std::fs::write(&archive, super::tar::pack(&entries, 1_700_000_000).unwrap()).unwrap();
+    let out = rig.dir.path().join("unpacked");
+    std::fs::create_dir_all(&out).unwrap();
+    let done = std::process::Command::new(tar).arg("-xzf").arg(&archive).arg("-C").arg(&out).output().unwrap();
+    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+    for (path, body) in &entries {
+        assert_eq!(std::fs::read(out.join(path.as_str())).unwrap(), body.bytes(), "{}", path.as_str());
+    }
+}
+
+fn names_in(dir: &Path) -> Vec<String> {
+    std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect()
+}
+
+#[tokio::test]
+async fn the_written_archive_is_private_and_no_temporary_file_is_left_on_success_or_failure() {
+    let rig = rig("plain").await;
+    let home = rig.dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let now = chrono::Utc::now();
+    let entries = rig.build().await;
+    let count = entries.len();
+    let (path, files, bytes) = super::http::archive(&home, &rig.run.id, now, entries).unwrap();
+    let folder = home.join("Documents/KAgent/runs");
+    let day = now.with_timezone(&chrono::Local).format("%Y-%m-%d");
+    assert_eq!(path, folder.join(format!("{}-{day}.tar.gz", rig.run.id)));
+    assert_eq!((files, bytes as u64), (count, std::fs::metadata(&path).unwrap().len()));
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions()) & 0o777, 0o600);
+    assert_eq!(names_in(&folder), [path.file_name().unwrap().to_string_lossy()]);
+    assert_eq!(super::tar::tests::unpack(&std::fs::read(&path).unwrap()).len(), count);
+    // A target that cannot be replaced: an error, and nothing half written stays.
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir_all(path.join("in-the-way")).unwrap();
+    assert!(super::http::write(&home, &rig.run.id, &day.to_string(), b"x").is_err());
+    assert_eq!(names_in(&folder), [path.file_name().unwrap().to_string_lossy()]);
+}
+
+#[test]
+fn a_folder_that_a_link_leads_out_of_the_home_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (home, outside) = (dir.path().join("home"), dir.path().join("outside"));
+    std::fs::create_dir_all(home.join("Documents/KAgent")).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, home.join("Documents/KAgent/runs")).unwrap();
+    let e = super::http::write(&home, "run_x", "2026-01-01", b"x").unwrap_err();
+    assert!(e.to_string().contains("leads out of your home folder"), "{e}");
+    assert_eq!(names_in(&outside), Vec::<String>::new());
 }

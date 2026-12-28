@@ -1,8 +1,10 @@
 //! The export of a run (workflows.md section 33): the run's files are collected (`collect.rs`), each passes the scrub (`scrub.rs`), and
-//! the manifest lists every one with its size and hash.
+//! the manifest lists every one with its size and hash. `tar.rs` packs them, `http.rs` is the owner's route.
 
 mod collect;
+pub mod http;
 mod scrub;
+mod tar;
 
 #[cfg(test)]
 mod tests;

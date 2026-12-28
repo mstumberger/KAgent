@@ -6,8 +6,6 @@ pub mod checks;
 pub mod comments;
 pub mod compare;
 pub mod defs;
-// The route that reaches it comes with the archive writer: until then the module is built for its tests only.
-#[cfg(test)]
 pub mod export;
 pub mod http;
 pub mod key;

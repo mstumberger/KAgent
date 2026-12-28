@@ -182,6 +182,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/runs/{id}", get(crate::runs::http::get))
         .route("/runs/{id}/rerun", post(crate::runs::pins::post_rerun))
         .route("/runs/{id}/protect", post(crate::runs::protect::post))
+        .route("/runs/{id}/export", post(crate::runs::export::http::post))
         .route("/runs/{id}/pins", get(crate::runs::pins::get_pins))
         .route("/runs/{id}/stop", post(crate::runs::http::stop))
         .route("/runs/{id}/pause", post(crate::runs::http::pause))
