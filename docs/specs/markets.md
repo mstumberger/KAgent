@@ -113,6 +113,9 @@ names of common tickers (it is used for matching only; an owner's own aliases co
 
 ## 6. Classification (F3)
 
+- **Decision model first** (`decision.rs`; `decision.md` section 6): with `decisionModel` set, and its provider allowed by the same local or
+  cloud rule (`localModel` for a local one, `cloudHeadlines` for another), the headline is labelled by four pick-one questions and the opinion
+  says `decision`. Empty, not allowed or any error: the chat path below, unchanged; the reason of an error is logged at most once per 10 minutes.
 - **Model** (`classify.rs`, `model.rs`): a local model first. The installed Ollama model is chosen from the shipped local-models list (a `chat` model
   that is installed, the recommended one first, else any installed non-embedding model); call `POST /api/chat` with `format: "json"`, temperature 0,
   4096 context, 160 tokens; else a `chat` model of KAgent's llama.cpp router (the smallest first), asked through the provider layer with

@@ -56,8 +56,8 @@ type AuditRecord = /* config.md section 6 */;
 | POST `/api/providers` | `{templateId, name?, baseUrl?, apiKey?, headers?}` | `ProviderView` (201). Prefills models from the template; a provider whose models come from its own list (`opencode`, `opencode-go`, `openrouter`) is fetched at once, a failure left on the card |
 | PUT `/api/providers/:id` | `{name?, baseUrl?, apiKey? /*"" = keep, null = clear*/, headers?, enabled?, models?: [{id, enabled, config?}]}` | `ProviderView` |
 | DELETE `/api/providers/:id` | | 204; every model setting naming one of its models (`chatModel`, `fastModel`, `fallbackModel`, `visionModel`, `liveModel`) is set to "" |
-| POST `/api/providers/:id/fetch-models` | | `ProviderView` (merged into the entry as it is when the answer arrives; new models arrive disabled, models.md section 3) or 502 `provider_error` |
-| POST `/api/providers/:id/test` | `{modelId?}` | `{ok, latencyMs, reply?, unlocked?, error?: {code, message}}` (one short completion "Reply with OK"; `code` is one of `auth`, `model_not_found`, `rate_limit`, `network`, `server`, `no_endpoint`, `provider_unavailable`, `model_unavailable`, `unknown`: `models.md` section 17; the string `error` of before is gone). On a free model of OpenCode (`details.gated`) a 200 answers `unlocked: true` and is remembered for the model (`details.freeAnswered`); a 403 answers `ok: false`, code `model_unavailable` and the text "free only inside OpenCode: ..." and is remembered as `false`, also for a model a test had unlocked before (`models.md` section 15) |
+| POST `/api/providers/:id/fetch-models` | | `ProviderView` (merged into the entry as it is when the answer arrives; new models arrive disabled, models.md section 3; an entry whose `architecture.output_modalities` holds `"decisions"` becomes a decision model, `details.kind: "decision"`, `decision.md` section 2) or 502 `provider_error` |
+| POST `/api/providers/:id/test` | `{modelId?}` | `{ok, latencyMs, reply?, unlocked?, error?: {code, message}}` (one short completion "Reply with OK"; a decision model is asked one fixed yes-or-no question instead and `reply` is like `yes, 0.98`, `decision.md` section 3; `code` is one of `auth`, `model_not_found`, `rate_limit`, `network`, `server`, `no_endpoint`, `provider_unavailable`, `model_unavailable`, `unknown`: `models.md` section 17; the string `error` of before is gone). On a free model of OpenCode (`details.gated`) a 200 answers `unlocked: true` and is remembered for the model (`details.freeAnswered`); a 403 answers `ok: false`, code `model_unavailable` and the text "free only inside OpenCode: ..." and is remembered as `false`, also for a model a test had unlocked before (`models.md` section 15) |
 | PUT `/api/providers/order` | `{order: string[]}` | 204 |
 | GET `/api/models` | | `{chat: ModelView[], fast: ModelView[], live: ModelView[], vision: ModelView[], embedding: [{ref, id, name, providerId, providerName, local}]}` (enabled only) |
 | GET `/api/tools` | | `ToolView[]` |
@@ -1046,6 +1046,9 @@ ledger id is in it.
 
 - `GET /api/models` gains the lists `video` and `music` (models whose effective outputs hold `video`, or `audio` and are not speech or live).
   `PUT /api/settings` takes `videoModel` and `musicModel` and refuses (400) a model that does not make that kind.
+- `GET /api/models` gains the list `decision` (`decision.md`): the enabled decision models, each row with `"decision": true`; no other list
+  holds one. `PUT /api/settings` takes `decisionModel` (`""` or `null` for none) and refuses (400, `"<ref> is not a decision model"`) anything
+  but an enabled decision model; every other model setting, `agents.workerModel` and the routes refuse a decision model.
 
 ## 19b. Training (v0.0.3, `training.md` section 14)
 

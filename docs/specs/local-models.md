@@ -535,6 +535,9 @@ For every provider of template `llama-router` (KAgent's own and one at another a
   program on that address, a wrong path), never "not in the library".
 - Other answers follow the general rules (429 and other 5xx retried within 30 s).
 
+A **decision model** of a router (llama.cpp's listing says it puts out `decisions`) is recognised when the provider's models are fetched: it
+never chats, shows the badge "Decision", and is picked in Settings -> Models, row "Decision model" (`decision.md`).
+
 ### 13.7 The page and the routes
 
 - `GET /api/local-models/router`: `{state: "notInstalled" | "stopped" | "starting" | "running" | "failed", port, error, restarts,
