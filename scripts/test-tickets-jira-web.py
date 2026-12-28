@@ -249,7 +249,7 @@ async def card(env, results, theme):
     reset_state()
     lib.STUB["settings"]["tickets"] = {"jiraMirror": {"enabled": False, "project": "KA", "issueType": "Task"}}
     await env.size(1200, 820)
-    await env.open(theme, hash="&view=settings&section=time-tracker")
+    await env.open(theme, hash="&view=settings&section=tracker-jira")
     await page.until(f"!!{q('mirror-switch')}", "the Mirror tickets to Jira card")
     results[f"{t}: the card shows the switch off"] = await page.js(f"!{q('mirror-switch')}.querySelector('input').checked")
     await page.js(f"{q('mirror-switch')}.querySelector('input').click()")

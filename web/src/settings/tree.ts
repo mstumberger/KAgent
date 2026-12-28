@@ -19,6 +19,7 @@ export const PARENTS: Parent[] = [
   { id: "projects", title: "Projects", group: "Work", icon: "folder" },
   { id: "calendar", title: "Calendar", group: "Work", icon: "calendar" },
   { id: "telegram", title: "Telegram", group: "Connections", icon: "talk" },
+  { id: "time-tracker", title: "Time tracker", group: "Work", icon: "calendar" },
 ];
 
 export type Entry = { parent: null; page: Section } | { parent: Parent; pages: Section[] };

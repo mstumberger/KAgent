@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import { events } from "../../events";
 import { notify } from "../../components/toasts";
 import { useStore } from "../../store";
-import { collectEvidence, readEvidence, type EvidenceCollector, type EvidenceDay } from "../../tracker";
+import { collectEvidence, readEvidence, type EvidenceCollector } from "../../tracker";
+import CardState from "../form/CardState";
 import { GroupCard, Row, Toggle } from "../ui";
+import { useLoad } from "../useLoad";
 import { useSettingPatch } from "../useSettingPatch";
 
 const LABEL: Record<EvidenceCollector["name"], string> = {
@@ -32,23 +34,21 @@ export default function Evidence() {
   const cfg = useStore().state?.settings?.tracker?.evidence ?? {};
   const enabled = useStore().state?.settings?.tracker?.enabled ?? false;
   const { save } = useSettingPatch();
-  const [day, setDay] = useState<EvidenceDay | null>(null);
+  const [again, setAgain] = useState(0);
+  const load = useLoad(() => readEvidence(), [again]);
+  const day = load.data;
   const [busy, setBusy] = useState(false);
-  const load = () => {
-    readEvidence().then(setDay, () => setDay(null));
-  };
   useEffect(() => {
-    load();
     return events.on((ev) => {
-      if (ev.type === "trackerChanged") load();
+      if (ev.type === "trackerChanged") setAgain((n) => n + 1);
     });
   }, []);
   const collect = () => {
     setBusy(true);
     collectEvidence().then(
-      (d) => {
-        setDay(d);
+      () => {
         setBusy(false);
+        load.reload();
       },
       (e) => {
         setBusy(false);
@@ -60,16 +60,18 @@ export default function Evidence() {
   const items = day ? day.blocks.reduce((n, b) => n + b.items.length, day.unplaced.length) : 0;
   return (
     <GroupCard title="Evidence" description="After the fact, read what other tools on this machine kept about the day and attach it to your blocks. Read-only, off until you switch a source on. Secrets are removed before anything is stored.">
-      {rows.map((c) => (
-        <Row key={c.name} label={LABEL[c.name]} hint={c.reads}>
-          <div className="trk-status" data-testid={`evidence-${c.name}`} data-status={c.status}>
-            <Toggle title={`Evidence: ${LABEL[c.name]}`} checked={(cfg as Record<string, boolean | undefined>)[c.name] ?? false} onChange={(v) => void save("tracker", { evidence: { [c.name]: v } }).then(load)} />
-            <span className="hint" data-testid={`evidence-state-${c.name}`}>
-              {state(c)}
-            </span>
-          </div>
-        </Row>
-      ))}
+      <CardState load={load}>
+        {rows.map((c) => (
+          <Row key={c.name} label={LABEL[c.name]} hint={c.reads}>
+            <div className="trk-status" data-testid={`evidence-${c.name}`} data-status={c.status}>
+              <Toggle title={`Evidence: ${LABEL[c.name]}`} checked={(cfg as Record<string, boolean | undefined>)[c.name] ?? false} onChange={(v) => void save("tracker", { evidence: { [c.name]: v } }).then(load.reload)} />
+              <span className="hint" data-testid={`evidence-state-${c.name}`}>
+                {state(c)}
+              </span>
+            </div>
+          </Row>
+        ))}
+      </CardState>
       <div className="row">
         <button className="primary" disabled={busy || !enabled} onClick={collect} title={enabled ? undefined : "Switch the tracker on first"}>
           {busy ? "Collecting..." : "Collect today"}

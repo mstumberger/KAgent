@@ -5,9 +5,11 @@ import { api } from "../../api";
 import { events } from "../../events";
 import { notify } from "../../components/toasts";
 import { useStore } from "../../store";
-import { readJiraView, type JiraView } from "../../views/Time/api";
+import { readJiraView } from "../../views/Time/api";
+import CardState from "../form/CardState";
 import { Field, GroupCard, Row, Toggle } from "../ui";
 import { useDraft } from "../useDraft";
+import { useLoad } from "../useLoad";
 import { useSettingPatch } from "../useSettingPatch";
 import Select from "../Select";
 
@@ -27,7 +29,9 @@ const fail = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function Jira() {
   const cfg = useStore().state?.settings?.tracker?.jira ?? {};
   const { save } = useSettingPatch();
-  const [view, setView] = useState<JiraView | null>(null);
+  const [again, setAgain] = useState(0);
+  const load = useLoad(() => readJiraView(), [again]);
+  const view = load.data;
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [testNote, setTestNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -38,13 +42,9 @@ export function Jira() {
   const [mcp, setMcp, d5] = useDraft(cfg.mcpServer ?? "");
   const [local, setLocal, d6] = useDraft(cfg.allowLocal ?? false);
   const dirty = d1 || d2 || d3 || d4 || d5 || d6;
-  const load = () => {
-    readJiraView().then(setView, () => setView(null));
-  };
   useEffect(() => {
-    load();
     return events.on((ev) => {
-      if (ev.type === "settingsChanged") load();
+      if (ev.type === "settingsChanged") setAgain((n) => n + 1);
     });
   }, []);
   const run = (what: Promise<unknown>) => {
@@ -52,7 +52,7 @@ export function Jira() {
     what.then(
       () => {
         setBusy(false);
-        load();
+        load.reload();
       },
       (e) => {
         setBusy(false);
@@ -67,7 +67,7 @@ export function Jira() {
       (r) => {
         setBusy(false);
         setTestNote({ ok: r.ok, text: r.message });
-        load();
+        load.reload();
       },
       (e) => {
         setBusy(false);
@@ -78,12 +78,14 @@ export function Jira() {
   const chosen = view?.backend.chosen;
   return (
     <GroupCard title="Jira" description="How KAgent reads your worklogs. It only reads: nothing here writes to Jira. The credential is kept in the keyring for this address and is never shown.">
-      <Row label="State">
-        <span data-testid="jira-card-state">
-          {view ? `${STATE[view.state] ?? view.state}${chosen ? ` (backend: ${chosen})` : ""}` : "..."}
-        </span>
-      </Row>
-      {view && <p className="hint" data-testid="jira-card-why">{view.backend.why}</p>}
+      <CardState load={load}>
+        <Row label="State">
+          <span data-testid="jira-card-state">
+            {view ? `${STATE[view.state] ?? view.state}${chosen ? ` (backend: ${chosen})` : ""}` : "..."}
+          </span>
+        </Row>
+        {view && <p className="hint" data-testid="jira-card-why">{view.backend.why}</p>}
+      </CardState>
       <Row label="Backend" hint="Auto takes the first that is available: an MCP server, then acli, then KAgent's own client.">
         <Select aria-label="Jira backend" value={backend} onChange={(e) => setBackend(e.target.value)}>
           <option value="auto">Auto</option>
@@ -113,7 +115,7 @@ export function Jira() {
         <Toggle title="Jira on my network" checked={local} onChange={setLocal} />
       </Row>
       <div className="row">
-        <button className="primary" disabled={!dirty || busy} onClick={() => void save("tracker", { jira: { backend, kind, address: address.trim(), email: email.trim(), mcpServer: mcp.trim(), allowLocal: local } }).then(load)}>
+        <button className="primary" disabled={!dirty || busy} onClick={() => void save("tracker", { jira: { backend, kind, address: address.trim(), email: email.trim(), mcpServer: mcp.trim(), allowLocal: local } }).then(load.reload)}>
           Save Jira settings
         </button>
       </div>

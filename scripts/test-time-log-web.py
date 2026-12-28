@@ -272,7 +272,7 @@ async def card(env, results, theme):
     reset_state()
     lib.STUB["settings"]["tracker"] = {"enabled": True, "jira": {"logging": False, "dayCapMin": 960}, "worklog": {"reviewAt": "16:00"}}
     await env.size(1200, 820)
-    await env.open(theme, hash="&view=settings&section=time-tracker")
+    await env.open(theme, hash="&view=settings&section=tracker-jira")
     await page.until(f"!!{q('logging-switch')}", "the Logging to Jira card")
     results[f"{t}: the card shows the switch off"] = await page.js(f"!{q('logging-switch')}.querySelector('input').checked")
     await page.js(f"{q('logging-switch')}.querySelector('input').click()")

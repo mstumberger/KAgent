@@ -13,7 +13,7 @@ import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
 import footprint_web_mock  # answers /api/footprint/growth for the card of Overview
-from tracker_web_lib import CHIP, HASH, LABEL, POP, STATE, button, emit, open_page, route, view
+from tracker_web_lib import CHIP, HASH, HOURS, LABEL, POP, STATE, button, emit, open_page, route, view
 from tracker_k2_web import breaks_checks, evidence_checks, k2_checks
 
 
@@ -116,6 +116,8 @@ async def page_checks(env, results, theme):
     await emit(page, {"type": "trackerChanged"})
 
     # Work hours.
+    await open_page(env, theme, 1200, 820, hash=HOURS, settings={"enabled": True})
+    await page.until("!!document.querySelector('textarea[name=excludeTitles]')", "the hours page")
     await page.js("document.querySelector('input[aria-label=\"Work ends\"]').focus()")
     for expr, ok in (("17:30", True), ("07:00", False)):
         await page.js(f"(() => {{ const i = document.querySelector('input[aria-label=\"Work ends\"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '{expr}'); i.dispatchEvent(new Event('input', {{bubbles: true}})); }})()")
@@ -136,6 +138,7 @@ async def page_checks(env, results, theme):
     results[f"{t}: the shipped exclusions are listed for the owner to edit"] = "keepassxc" in await page.js("document.querySelector('textarea[name=excludeApps]').value") and "incognito" in await page.js("document.querySelector('textarea[name=excludeTitles]').value")
 
     # Today.
+    await open_page(env, theme, 1200, 820, hash=HASH, settings={"enabled": True})
     await page.until("!!document.querySelector('.trk-block')", "today")
     heads = await page.js("[...document.querySelectorAll('.trk-head')].map(b => b.innerText.replace(/\\s+/g, ' '))")
     results[f"{t}: Today lists the blocks with their time, duration, project and branch"] = len(heads) == 2 and "40 min" in heads[0] and "kagent on KA-31-tracker" in heads[0] and "10 min" in heads[1] and "outside work" in heads[1]

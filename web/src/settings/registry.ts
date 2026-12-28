@@ -24,6 +24,10 @@ import Projects from "./sections/Projects";
 import Watchers from "./sections/Watchers";
 import NetworkSection from "./sections/Network";
 import TimeTracker from "./sections/TimeTracker";
+import TrackerHours from "./sections/TrackerHours";
+import TrackerBreaks from "./sections/TrackerBreaks";
+import TrackerEvidence from "./sections/TrackerEvidence";
+import TrackerJira from "./sections/TrackerJira";
 import MarketsSection from "./sections/Markets";
 import WebSection from "./sections/Web";
 import Skills from "./sections/Skills";
@@ -430,10 +434,51 @@ export const SECTIONS: Section[] = [
     id: "time-tracker",
     title: "Time tracker",
     group: "Work",
+    parent: "time-tracker",
     description: "Optional: record which window you work in, only on this machine, inside your work hours.",
-    keywords: ["time", "tracking", "worklog", "hours", "timesheet", "work folders", "breaks", "idle", "privacy"],
+    keywords: ["time", "tracking", "worklog", "timesheet", "privacy", "today", "keep days", "retention", "delete"],
     icon: "calendar",
     component: TimeTracker,
+  },
+  {
+    id: "tracker-hours",
+    title: "Work hours",
+    group: "Work",
+    parent: "time-tracker",
+    description: "When time is recorded, and which folders and applications count as work.",
+    keywords: ["work days", "hours", "work folders", "included applications", "exclusions", "excluded titles"],
+    icon: "calendar",
+    component: TrackerHours,
+  },
+  {
+    id: "tracker-breaks",
+    title: "Tickets and breaks",
+    group: "Work",
+    parent: "time-tracker",
+    description: "The ticket the time goes to, when KAgent asks to switch, and break reminders.",
+    keywords: ["current ticket", "switching", "breaks", "stretch", "eyes", "lunch", "end of day"],
+    icon: "calendar",
+    component: TrackerBreaks,
+  },
+  {
+    id: "tracker-evidence",
+    title: "Evidence",
+    group: "Work",
+    parent: "time-tracker",
+    description: "What other tools on this machine kept about the day, read only when you switch a source on.",
+    keywords: ["evidence", "git", "shell history", "browser history", "agent sessions", "huddles", "microphone"],
+    icon: "calendar",
+    component: TrackerEvidence,
+  },
+  {
+    id: "tracker-jira",
+    title: "Jira",
+    group: "Work",
+    parent: "time-tracker",
+    description: "Read worklogs from Jira, and log or mirror by your own click.",
+    keywords: ["jira", "acli", "API token", "work log files", "logging", "mirror"],
+    icon: "calendar",
+    component: TrackerJira,
   },
   {
     id: "calendar",

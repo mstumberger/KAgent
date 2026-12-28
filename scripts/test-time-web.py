@@ -240,7 +240,7 @@ async def card_checks(env, results, theme):
     STATE.update(cred=False, address="", last=None)
     lib.STUB["settings"]["tracker"] = {"enabled": True}
     await env.size(1200, 820)
-    await env.open(theme, hash="&view=settings&section=time-tracker")
+    await env.open(theme, hash="&view=settings&section=tracker-jira")
     await page.until("!!document.querySelector('[data-testid=jira-card-state]')", "the Jira card")
     await asyncio.sleep(0.4)
     results[f"{t}: the card says no backend is connected and why"] = await page.js("document.querySelector('[data-testid=jira-card-state]').innerText.includes('No backend is connected') && document.querySelector('[data-testid=jira-card-why]').innerText.includes('none is available')")
