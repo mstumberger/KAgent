@@ -67,6 +67,8 @@ async def checks(env, results, theme):
     await page.until("!!document.querySelector('.tg-status')", "the page")
     text = await page.js("document.querySelector('.tg-status').innerText")
     results[f"{t}: unpaired: waiting for pairing, no owner line, no stranger so far"] = "Waiting for pairing" in text and await page.js("!document.querySelector('[data-fact=owner]')") and "No messages from strangers so far." in text
+    note = await page.js("document.querySelector('.ui-note').textContent")
+    results[f"{t}: the page with the pairing warns who can talk to KAgent there"] = all(w in note for w in ("Only your own Telegram account", "Allow Groups", "Inline Mode"))
     no_unpair = await page.js("![...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Unpair')")
     await goto(page, "telegram-notices")
     results[f"{t}: unpaired: no Unpair button, the morning report cannot be switched"] = no_unpair and await page.js(f"{toggle('Morning report')}.disabled")

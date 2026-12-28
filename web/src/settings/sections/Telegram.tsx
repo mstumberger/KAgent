@@ -4,6 +4,7 @@
 // is one.
 import { useState, type FormEvent } from "react";
 import type { SectionProps } from "../registry";
+import { WARNING } from "../telegram/warning";
 import { Badge, Field, GroupCard, Row, SectionPage, Toggle, type BadgeTone } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
 import CardState from "../form/CardState";
@@ -168,6 +169,7 @@ export default function TelegramSection({ title, description }: SectionProps) {
             </button>
           </div>
         </form>
+        <p className="hint ui-note">{WARNING}</p>
       </GroupCard>
     </SectionPage>
   );

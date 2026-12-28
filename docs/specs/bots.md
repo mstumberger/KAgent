@@ -234,7 +234,7 @@ Three pages: **Telegram** (the status card, the token, the pairing), **What is s
 - Toggles: run progress, push alerts, the morning report (the calendar's `report.telegram`), forward approvals and
   its delay, allow root actions, and "Tell me about a card nobody answered" with its minutes (section 4.1; the minutes field is disabled while it is off).
 - "Send test message".
-- A line about remote control: "Whoever can write in this Telegram chat can ask KAgent
+- A line about remote control, on Telegram and on What is sent: "Whoever can write in this Telegram chat can ask KAgent
   to do things. Approvals follow the permission mode."
 - The page handles `telegramStatus` itself and reads the status again. No Telegram icon
   exists in `Icon.tsx`: the menu item uses `talk`.

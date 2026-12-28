@@ -1,5 +1,6 @@
 // Telegram -> What is sent (bots.md section 7): run progress, alerts, the morning report, approvals and the unanswered line.
 import type { SectionProps } from "../registry";
+import { WARNING } from "../telegram/warning";
 import { Field, GroupCard, Row, SectionPage, Toggle } from "../ui";
 import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
@@ -9,8 +10,6 @@ import "../telegram/telegram.css";
 
 const DEFAULT_DELAY = 20;
 const DEFAULT_UNANSWERED = 15;
-/** The line about remote control (bots.md section 7). */
-const WARNING = "Only your own Telegram account, in its private chat with the bot, can talk to KAgent: a message from anyone else, a group or a channel gets no answer. What you write there can ask KAgent to do things; anything that always asks, or can destroy something, asks again in the chat. In @BotFather turn off Allow Groups and Inline Mode for this bot.";
 
 export default function TelegramNotices({ title, description }: SectionProps) {
   const { save: saveSection } = useSettingPatch();
