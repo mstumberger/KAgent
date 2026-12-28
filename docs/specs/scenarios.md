@@ -2662,3 +2662,193 @@ Automatic (scripted model, temporary folders):
 
 The owner's: with some open alerts, type or say "ack all alerts", "acknowledge the systemd ones", "dismiss the cups alert". A card lists the
 alerts; after Allow once they are gone from Alerts and back under "show acknowledged".
+
+## S-remote-02 to S-remote-26 Remote access (`remote.md`, `remote-app.md`; security work)
+
+One section per ticket. Daemon and Gateway tests run on loopback under `KAGENT_HOME` with certificates and P-256 keys made in the test; the app's tests run on the JVM
+against a fake gateway. No test uses the network, a phone, root, Firebase, a microphone or the owner's daemon. "Refused" means: the named status and code, and nothing changed.
+
+### S-remote-02 The Gateway key in the daemon (`remote.md` sections 3, 6, 13)
+
+1. **[auto]** Issue from the window: the file is 0600 in a 0700 folder, `gateway-key.json` holds a hash only, the key is in no answer, event, log or audit line. Without KAgent's `Origin`: 403 `not_the_window`. A second issue makes the first key 401.
+2. **[auto]** A request with the key and an active device reaches `GET /api/state`; a `POST` writes one audit line `request` with the device and the route's pattern. No device header, two of them or an unknown one: 403 `unknown_device`; revoked: `device_revoked`; mode `off`: `remote_off`; a wrong key: 401.
+3. **[auto]** `route_walk_tests.rs`: every route and method has a class; one without fails the test and is refused at run time. Every row of the refused table of section 6.4 answers 403 `machine_only`; every row of 9.2 B answers 403 `step_up_required` and leaves its store byte-identical.
+4. **[auto]** `PUT /api/settings` with `remote` is 400 for the owner and 403 for the key; the owner's token with an `X-KAgent-Device` header is an ordinary window request.
+5. **[auto]** The `settings` tool refuses `remote`; `read_file` refuses the credential files; `write_file`, `edit_file` and a `shell` command that names them, the unit or `kagent-gateway` are destructive in `trusted` and `full` and take no allow-list entry; the `systemd` tool refuses the unit; no tool of the registry reaches `/api/remote`.
+6. **[auto]** Revoke of the key: every remote request is 401, remote sockets close, a turn started by a device is stopped, the window's turn goes on, the devices stay listed.
+7. **[auto]** With remote access off no new file is made, no port is opened and the existing route tests pass unchanged.
+
+### S-remote-03 The Gateway starts in a mode (sections 4, 5, 14)
+
+1. **[auto]** The table of section 4.3, every cell, with and without the acknowledgement; also `::ffff:192.168.1.5` (private), `::ffff:8.8.8.8` (global), a zone, `fec0::1`; the daemon and the Gateway give the same sentence.
+2. **[auto]** The program itself, once for each status of section 4.4 that a test can make: the exact status and sentence, and no port was open at any time. An acknowledgement with a changed letter or a space at the end is 18.
+3. **[auto]** Loopback is taken only under `KAGENT_HOME`; without it the check says 14. In `lan` a source outside the private ranges is closed before TLS and counted.
+4. **[auto]** Mode `public`: the warning is in the log and the audit log at the first and at the second start.
+5. **[auto]** The certificate is made once and kept; under 30 days left it is renewed with the same key and fingerprint. The owner's files: each refusal of section 5.2 (status 20). TLS 1.2 and plain HTTP get no HTTP answer.
+6. **[auto]** `GET /gateway/health` is `{"ok":true}` and has no version header; without a client certificate it is never reached.
+7. **[auto]** No daemon: 26 with no listener opened. The daemon stops while the Gateway runs: all connections and listeners close within 10 s and come back with it.
+8. **[auto]** `scripts/test-install.sh`: the program and the unit are placed, the unit is disabled and not started; an update leaves a stopped one stopped; `--uninstall` removes both and leaves the config files.
+
+### S-remote-04 Pair a phone (section 7)
+
+1. **[auto]** The whole exchange with a test client: the device is in the list with name and paired at, the certificate is for its key, the code is used up, the listener is closed, a connection with the certificate is let in.
+2. **[auto]** The payload is at most 512 bytes with the longest names, and the QR code decodes to it. No code, log line or audit line holds the pairing code.
+3. **[auto]** After 120 s, after one use and after a new code the old one is `no_code`. The pairing port is closed before a code is made and after it ends.
+4. **[auto]** 5 wrong proofs: the fifth is `locked`, the listener closes, the right code no longer works, waiting does not open it, a new code does. Another Paired device's requests go on all the while.
+5. **[auto]** A Gateway that swaps the Step-up key, the device key, the name or the fingerprint in the request: the proof fails. A wrong signature is `wrong_key`; a point off the curve 400; a known key 409; an 11th phone 409.
+6. **[auto]** The Gateway key, an agent token and a request without the window's `Origin` cannot make a code. While one is in force `screen` refuses and `input` does not touch KAgent's window.
+7. **[auto]** A device that is never seen is gone after 10 minutes. A pairing raises the notice and the audit line `paired`.
+8. **[auto UI]** `scripts/test-remote-web.py` (mocked API): the page Remote access with mode, address, warning and acknowledgement, the QR code with its countdown, the list with last seen, Revoke, the last refusal's sentence; dark and light.
+
+### S-remote-05 Pass-through (sections 5.4, 6.6, 8)
+
+1. **[auto]** Through a real Gateway to a throwaway daemon: `GET /api/state` has the same body as directly; a message streams over `/ws` opened with a socket ticket; `/live` opens; a picture of 20 MB goes up; a range request gets 206.
+2. **[auto]** No client certificate, one of another authority, a self-signed one with the right name, an expired one, a listed name with another key, a revoked one: the handshake fails and a counter in the router shows that no route ran. A second connection is a full handshake (no resumption).
+3. **[auto]** Forged `X-KAgent-Device`, `X-KAgent-Remote-Session`, `Authorization`, `Host`, `Cookie`, `X-Forwarded-For`: the daemon sees the Gateway's own values only. An `Origin`: 403.
+4. **[auto]** `/`, `/index.html`, `/api/agent/status`, `/api/capture`, `/api/gateway/control`, `/api/ticket/redeem`: 404 at the Gateway. `/api/../x`, `/api/%2e%2e/x`, `//api`, a backslash, `%00`, two `Content-Length`: 400.
+5. **[auto]** A socket ticket of device A does not open a socket for device B, nor for the window; the window's does not open one through the Gateway; a used one is 401.
+6. **[auto]** Every limit of section 8.3, one step under it and one over it.
+7. **[auto]** With a test clock: 5 bad handshakes shut a source out for 10 s, then doubling; a source a Paired device came from is only slowed, and the device still gets in.
+8. **[auto]** With a test clock: the 3rd failure in a row of a device waits 2 s, the 10th unpairs it with cause `failures`; an accepted Step-up starts the count again, an ordinary request does not; another device is untouched.
+9. **[auto]** The Gateway's log and the audit log after all of the above hold no key, ticket, query or body; the crate has no use of `Command` (a source test).
+
+### S-remote-06 Revoke (section 10)
+
+1. **[auto]** With two devices with open `/ws` and `/live`: revoke A; within a second its sockets are closed (4003), its connections are gone, its next handshake fails and a direct request with its id is `device_revoked`. B notices nothing.
+2. **[auto]** A turn, its subagent, a background wake-up and a workflow run started by A stop with the sentence of section 10.2; a turn of the window into which A wrote goes on; A's queued message is gone.
+3. **[auto]** From a Remote session: revoke of another device and of itself (the answer arrives) work without a Step-up; every other write under `/api/remote` that belongs to the window is `machine_only`.
+4. **[auto]** The Gateway does not confirm: the control connection is closed and nobody is let in. The daemon restarts right after the first step: the device stays revoked.
+5. **[auto]** The audit log has `revoked` with its cause and the counts for the window, a device and `failures`.
+
+### S-remote-07 The app pairs and connects (`remote-app.md` sections 1 to 3)
+
+1. **[auto]** `scripts/gate.sh --only android` builds, lints and tests without a device or network; without an SDK it says "skipped".
+2. **[auto]** The statement, proof and signatures equal the daemon's test vectors (one shared file of vectors, read by the Rust and the Kotlin tests).
+3. **[auto]** Each row of the table of section 3.1 gives its own sentence; another fingerprint sends no byte of HTTP.
+4. **[auto]** The keys are asked for with the parameters of `remote.md` 9.5 and refused when they are not in hardware (a fake keystore); the manifest has no backup, no exported component but the launcher, no link filter.
+5. **[auto]** After pairing and a session the app's storage holds the pairing and the settings only (a test lists the files); "Remove this phone" empties it.
+6. **[owner]** Pair a real phone; lock it: the Remote session closes within 5 s.
+
+### S-remote-08 Conversations and chat
+
+1. **[auto]** List, open, new, rename, delete, send, stop; streamed text, tool steps and reasoning from recorded events, in the order the web UI shows them.
+2. **[auto]** The connection breaks in the middle of a turn, and the app is ended and started: the running turn is shown where it is, no message is sent twice.
+3. **[auto]** Markdown fixtures (lists, tables, code, a link with `javascript:`) are drawn natively; only `http` and `https` can be opened.
+4. **[auto]** Every row of `remote-app.md` section 5 has an entry in the frame.
+5. **[auto]** End to end: the app's client through a real Gateway to a throwaway daemon on test ports with a scripted model.
+
+### S-remote-09 Approvals with Step-up (`remote.md` section 9)
+
+1. **[auto]** An ordinary card, `deny`, a plan, a question and a spend card are answered without a Step-up; the same cards from the window behave as before, root and destructive included (the existing broker tests pass unchanged).
+2. **[auto]** From a device, for a card that is privileged, one with `rootAction`, a destructive one, and `allowAlways` on an ordinary one: 403 `step_up_required`, the card still waits, nothing ran. With a right signature: allowed, once.
+3. **[auto]** One test for each refusal of section 9.4: another device's challenge, a replay, 61 s, another request id, another decision, another method, target or body, a card whose content changed, a signature by the device key instead of the Step-up key, a revoked device, a card answered meanwhile. Each uses the challenge up.
+4. **[auto]** `PermissionBroker::resolve` called with a remote origin and no proof returns false for such a card, whatever the route did. A spoken yes over a remote `/live` too, in `full`.
+5. **[auto]** Class B: `PUT /api/settings` with `permissionMode`, a hook, an allow-list entry, a provider key: signed over the exact bytes; one changed byte is `step_up_mismatch`. `PUT /api/settings` with only unprotected keys needs none.
+6. **[auto]** The app: a statement that differs from its own, or `content` that does not hash to the digest, stops with its sentence and signs nothing; the sheet is drawn from `content`; a cancelled prompt sends nothing.
+7. **[auto]** The audit lines: `approval` with `remote` and `stepUp: true`; `stepUp` given and refused with its code; no nonce, no signature.
+8. **[owner]** On a real phone: a package update asks for the fingerprint, the device PIN works too, and the window can still answer the same card alone.
+
+### S-remote-10 Alerts and notices
+
+The five common checks of every view ticket ("the view checks"), used by 10, 12 to 20, 21 and 22:
+
+1. **[auto]** Everything the web view shows and does is there with the same words; the ticket's test holds the list of its actions with the web file each comes from.
+2. **[auto]** Only routes of `api.md` are called, and none that answers `machine_only`; the fake gateway fails on an unknown one.
+3. **[auto]** Loading, empty, error and "connection lost"; after the app was ended it opens in the same place.
+4. **[auto]** The storage test of S-remote-07 item 5 passes after the view was used.
+5. **[auto]** No network in the tests, and the `android` gate step passes.
+
+For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a containment; a notice of severity `error` stays until it is closed.
+
+### S-remote-11 Push (`remote-app.md` section 4)
+
+1. **[auto]** Against a stand-in of Firebase: the body is byte for byte that of section 4.1 for an approval, an alert, a finished long turn and a waiting run.
+2. **[auto]** The rules of section 4.3 with a test clock: a card answered within 5 s, an `info` alert, a turn shorter than `longTurnSec`, a device with an open `/ws`: nothing is sent; at most one in 10 s; an unregistered address is dropped.
+3. **[auto]** The credential is stored through `secrets.rs`, is in no answer, log or audit line, and a file with another `token_uri` is still used only with the fixed host. Without a credential nothing is sent and the app shows its sentence.
+4. **[auto]** The app, locked: no connection, one notification "KAgent needs you". Unlocked: one per item, the public version is the same general text; each opens its item; an answered one says so; an id with a slash is refused.
+5. **[auto]** After a revoke the push address is gone.
+6. **[owner]** A real Firebase project and a real phone, locked and unlocked.
+
+### S-remote-12 The rest of the chat
+
+1. **[auto]** The view checks, for images, artifacts, the model chooser, the usage and context rings, the spend card, fork and edit, todo and plan, subagents with steering, media jobs.
+2. **[auto]** Widgets (section 5.3): a fragment that tries `fetch`, an image, a form, a link, `window.open` and a call into the app makes no request and reaches nothing; an endless page does not grow past 480 dp.
+
+### S-remote-13 Tickets
+
+1. **[auto]** The view checks: list, board, detail, desk, proposals, review, the Jira mirror.
+2. **[auto]** A create or update in Jira from the app shows the same confirmation as the window and is accepted by the daemon for a remote origin (no `not_the_window`), with the device in the audit log.
+
+### S-remote-14 Runs and workflows
+
+1. **[auto]** The view checks: overview, plan, findings, checks, changes, budget, questions, compare.
+2. **[auto]** Approving a run's check commands needs a Step-up; pause, continue and stop do not.
+
+### S-remote-15 Tasks and changes
+
+1. **[auto]** The view checks: tasks with their runs and templates; changes with the diff view and comments.
+2. **[auto]** Creating and changing a task need a Step-up; "Run now" does not. An undo of a root change raises its card, and that card needs one.
+
+### S-remote-16 Time
+
+1. **[auto]** The view checks: day, month, review, the Jira day, the tracker chip with pause and resume.
+2. **[auto]** Logging a day shows the confirmation with the rows; a second tap logs nothing twice.
+
+### S-remote-17 Network guard and security
+
+1. **[auto]** The view checks: devices, connections, rates, blocks, lists, names, capture; ports, sentinel, containment.
+2. **[auto]** A block, quarantine, lockdown and pause need a Step-up. Router text with markup and control characters is shown as text.
+
+### S-remote-18 System, health, disk, footprint
+
+1. **[auto]** The view checks, with the tabs of the web UI.
+2. **[auto]** Removing a cleanup group needs a Step-up; "Open" says "opens on the machine".
+
+### S-remote-19 Markets
+
+1. **[auto]** The view checks: watchlist, holdings, events, rules, backtest.
+
+### S-remote-20 Settings: models
+
+1. **[auto]** The view checks for `models`, `local-models`, `usage`.
+2. **[auto]** A provider key, a route, a spend cap and the models folder need a Step-up; one Save is one request and one prompt. A typed key is in no saved state and no log.
+
+### S-remote-21 Settings: agents
+
+1. **[auto]** The view checks for the pages of its row in `remote-app.md` section 5.2.
+2. **[auto]** A hook, an MCP server, an allow-list entry, a subagent and a coder profile need a Step-up; a memory and a skill switched on or off do not. A new MCP sign-in shows "at the machine only" and calls nothing.
+
+### S-remote-22 Settings: the rest
+
+1. **[auto]** The view checks for the pages of its two rows in section 5.2.
+2. **[auto]** Remote access in the app: the Paired devices with Revoke, "this phone" marked, everything else read-only with "at the machine only"; the only write it can send is the revoke.
+3. **[auto]** The extension's pairing and the calendar's Connect show "at the machine only".
+
+### S-remote-23 Voice
+
+1. **[auto]** A remote `/live` with `voice.audio = daemon`: the daemon starts no recorder and no player (the fake programs are not run); `/api/voice/start` from a device is `machine_only`; a second voice session is "busy".
+2. **[auto]** Live and pipeline voice with fake audio in the app: the indicator is there while the microphone is open, one tap closes it at once, nothing is written to storage.
+3. **[auto]** In the background without a call no recording; with a call the notification with Stop; when the phone locks the call ends.
+4. **[auto]** "Restart nginx" and "yes" spoken from a device, in `full`: the card waits, nothing runs without the Step-up.
+5. **[owner]** Real audio on a real phone.
+
+### S-remote-24 The APK from the Gateway (`remote-app.md` section 6)
+
+1. **[auto]** `install.sh --with-apk` refuses a file of another commit; a changed byte after the install makes `apk: null`; a stranger does not reach `/gateway/apk`.
+2. **[auto]** The app refuses a wrong hash, another package name, another signing certificate and a version that is not newer, each with its sentence, and deletes the file.
+3. **[auto]** An app below `minApp` gets 426 on every route but `/gateway/*` and the revoke.
+4. **[auto]** No key store, password or signing setting with a value is in the repository (a source test).
+5. **[owner]** Sign a release, install it, update it from the Gateway.
+
+### S-remote-25 User documentation
+
+1. **[auto]** A test reads `docs/REMOTE.md` and `deploy/examples/`: every setting name, default, port and the acknowledgement sentence equal the code's; addresses are of the documentation ranges only; diagrams are Mermaid.
+2. **[auto]** The warning is a GitHub alert block with every statement of `remote.md` section 4.5; the TLS-terminating proxy is named as not supported, with the reason.
+3. **[auto]** `scripts/gate.sh --only whats-new` passes with the entry of the feature.
+
+### S-remote-26 Before first use
+
+1. **[auto]** A test compares `web/src/nav.ts` and `web/src/settings/registry.ts` with the app's list of views: none is missing but the Overlay.
+2. **[auto]** The whole gate passes, with the release build and the Android step.
+3. A security review walks section 2 of `remote.md` line by line against the code; each finding is fixed or listed for the owner.
+4. **[owner]** The list of `remote.md` section 15.3 and `remote-app.md` section 7.

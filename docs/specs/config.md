@@ -250,7 +250,11 @@ them, they are in the message line.
  "data": {"callId": "...", "tool": "sysctl", "input": {...redacted}, "status": "ok", "summary": "...", "durationMs": 42, "outputSha256": "..."},
  "prev": "<hash of seq 11>", "hash": "<sha256 hex>"}
 ```
-- `kind`: `toolCall | approval | change | undo | alert | containment | start | stop | hook | telegram | agent | worklog`.
+- `kind`: `toolCall | approval | change | undo | alert | containment | start | stop | hook | telegram | agent | worklog | remote`.
+- A `remote` record (v0.0.4, `remote.md` section 13), session `owner`: `{event, device?: {id, name}, ...}` for the Gateway key, a pairing, a refused
+  handshake count, a Remote session, a remote request that changes something, a Step-up given or refused, a revoke, a start of a mode (`public: true`: the
+  warning was logged). A `toolCall`, `change`, `undo` or `approval` record with a Paired device behind it also has `remote: {device, name, remoteSession}`, an
+  `approval` then `stepUp: true|false`. Never a key, code, signature, push address, query or body.
 - A `worklog` record (v0.0.3, `time-tracker.md` section 13.8), session `owner`: `{via: "owner window", action, issue, date, start, seconds,
   worklogId, result, commentChars}`; never the comment's text, never the credential.
 - A `telegram` record (v0.0.3, bots.md section 10) is `{event: stranger | paired | pairing refused | approval, ...}` with the sender's id, the chat
@@ -1028,3 +1032,24 @@ The section is typed (`deny_unknown_fields`) and PROTECTED: `selfQueue` is in `P
 Typed (`deny_unknown_fields`) and PROTECTED (`home` is in `PROTECTED_KEYS` of the `settings` tool). The token is not here: it is the secret slot
 `home-assistant` / `token` (the keyring, or `<config>/home-assistant.secret` 0600 under a test's `KAGENT_HOME`), kept as `<origin>\n<token>` and sent
 only to that origin; the file is in the token guard's credentials list.
+
+## 35. settings.remote and its files (v0.0.4, `remote.md` sections 3, 5, 6 and 7)
+
+```json
+{"mode": "off", "address": "", "port": 7443, "advertise": "", "pairingAddress": "", "pairingPort": 7444, "publicAcknowledgement": "",
+ "certFile": "", "keyFile": "", "push": {"enabled": false, "projectId": "", "applicationId": "", "apiKey": "", "senderId": "", "longTurnSec": 60}}
+```
+
+Typed (`deny_unknown_fields`) and PROTECTED: `remote` is in `PROTECTED_KEYS` of the `settings` tool. Stricter than the other protected sections: `PUT /api/settings` refuses the
+key for everybody; only `PUT /api/remote/settings` from the owner's window writes it, never a Remote session. The rule of each key: `remote.md` section 3.1. Limits are constants, not keys.
+
+| File | What |
+|---|---|
+| `<config>/gateway/` (0700) | the Gateway's own: `tls.key`, `tls.crt`, `device-ca.key`, `device-ca.crt`, `gateway-key.secret` (each 0600) |
+| `<config>/gateway-key.json` (0600) | `{hash, issuedAt}`: the SHA-256 of the Gateway key |
+| `<config>/remote-devices.json` (0600) | `{schemaVersion, machine, devices: [{id, name, tlsKey, stepUpKey, pairedAt, lastSeen, failures, push?}], revoked: [{id, name, at, cause}]}` |
+| the Firebase credential | Secret Service (`app=kagent, kind=remote-push, id=fcm`), file fallback `<config>/remote-push.secret` (0600) |
+| `~/.config/systemd/user/kagent-gateway.service` | the Gateway's unit, disabled until the owner turns a mode on |
+
+All of them are written atomically and never through a link. The first four rows are on the token guard's credential list, the unit is a protected file. A damaged file is moved to `.damaged` and
+means no key, or nobody paired. The pairing code, Step-up challenges and attention items are in memory only.
