@@ -106,8 +106,10 @@ impl Tickets {
 }
 
 /// Only KAgent's own window: a Paired device is refused whatever it has signed, and a program that holds the token sends no `Origin`.
+/// (A browser writes `Origin` itself; it is not a proof of the owner, his token is.)
 pub fn may_move(remote: bool, headers: &HeaderMap) -> Result<(), HttpError> {
-    if remote || !crate::tracker::worklog::log_http::from_the_window(headers, crate::paths::port()) {
+    let origin = headers.get(axum::http::header::ORIGIN).and_then(|v| v.to_str().ok());
+    if remote || origin.is_none() || !crate::socket_ticket::origin_allowed(origin, crate::paths::port()) {
         return Err(HttpError(StatusCode::FORBIDDEN, "not_the_window", "a ticket is moved to a project from KAgent's own window only".into()));
     }
     Ok(())
