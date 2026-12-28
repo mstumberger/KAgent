@@ -253,7 +253,7 @@ async fn tesseract_alone_cannot_read_a_pdf_and_says_what_to_install() {
     let only_tess = rig(false, true, Engine::Auto).await;
     let f = only_tess.file("r.pdf", &stub());
     let out = only_tess.run(json!({"image": {"file": f}})).await;
-    assert!(out.content.contains("Documents need OCRia-nano-1: Tesseract here reads images only. Install OCRia in Settings -> Local models"), "{}", out.content);
+    assert!(out.content.contains("Documents need OCRia-nano-1: Tesseract here reads images only. Install OCRia in Settings -> Models -> Text from images"), "{}", out.content);
     let none = rig(false, false, Engine::Auto).await;
     let f = none.file("r.pdf", &stub());
     assert!(none.run(json!({"image": {"file": f}})).await.content.contains(NONE_INSTALLED));

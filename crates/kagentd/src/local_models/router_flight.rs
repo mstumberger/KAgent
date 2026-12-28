@@ -58,7 +58,7 @@ impl LocalModels {
         if self.router.st.lock().unwrap().rows.iter().any(|r| r.id == model) {
             return Ok(());
         }
-        Err(format!("{model} is not a model of KAgent's router: only files of the models folder are served (Settings -> Local models)"))
+        Err(format!("{model} is not a model of KAgent's router: only files of the models folder are served (Settings -> Models -> Local models)"))
     }
 
     /// The models folder is not ready: KAgent's own router (its child, by its pid; never another llama-server, never the owner's

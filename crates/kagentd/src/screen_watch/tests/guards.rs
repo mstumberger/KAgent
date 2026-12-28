@@ -209,7 +209,7 @@ async fn it_is_refused_when_switched_off_without_a_model_or_on_kagent_itself() {
     assert!(r.sw.start(args("g")).await.unwrap_err().contains("Settings -> Desktop and apps"));
     r.fake.cfg.lock().unwrap().enabled = true;
     r.fake.no_model.store(true, Ordering::SeqCst);
-    assert_eq!(r.sw.start(args("g")).await.unwrap_err(), "Screen watch needs a local vision model: Settings -> Local models recommends gemma3:4b for this machine.");
+    assert_eq!(r.sw.start(args("g")).await.unwrap_err(), "Screen watch needs a local vision model: Settings -> Models -> Download models recommends gemma3:4b for this machine.");
     r.fake.no_model.store(false, Ordering::SeqCst);
     r.fake.own_window.store(true, Ordering::SeqCst);
     assert!(r.sw.start(args("g")).await.unwrap_err().contains("KAgent itself"));

@@ -337,7 +337,7 @@ version made stays as the owner's and is not touched).
   lookup; when none is found, or the one found is refused, the router starts without its own scope (what it already did when
   `systemd-run` is not installed) and the refusal is logged. No program on the start path is found through `xdg::which`.
 - Not installed: `runtimes.llamaServer` says "llama.cpp's
-  llama-server is not installed. Press Set up llama.cpp on the Local models page, or install it from your distribution or build it from
+  llama-server is not installed. Press Set up llama.cpp in Settings -> Models -> llama.cpp, or install it from your distribution or build it from
   github.com/ggml-org/llama.cpp, then press Refresh. KAgent installs nothing of the system.", no router starts, a request to the provider `local` fails with that sentence, and nothing else changes.
 - Every option is **probed** against `llama-server --help` of the installed binary (`llama_args::probe`): the first of its documented
   names that the help shows is the one used. Router options: `--models-preset`, `--host`, `--port`, `--api-key-file` are required (without
@@ -645,7 +645,7 @@ not say whether one router serves both).
   The presets writer of 13.2 still refuses a value with a hostile character on its own (the check is not relied on alone). An Ollama entry
   that carries `needs` or `flags` fails the same way.
 - A llama entry is never "Recommended" (section 2's rule is for Ollama's pulls) and is never pulled: `POST /api/local-models/pull` with its
-  id is 400 "<name> is installed with Install on the Local models page (from the Hub), not through Ollama".
+  id is 400 "<name> is installed with Install on the Download models page (from the Hub), not through Ollama".
 
 ### 13B.2 Installed
 
@@ -875,7 +875,7 @@ provider, pull, register, keeper or adapter is removed here. **The removal of th
 - KAgent's models folder is listed **per model file**, not per top-level folder: every `.gguf` that is not a projector, to the library's
   depth (3), never through a link. A single file is one item (id `models:own:<path relative to models.dir>`, so a file at the top keeps the id it had), moved to the trash; its
   folder must be inside `models.dir` (resolved, no link on the way). A split model is ONE item named by its first shard with the size of
-  all its shards, `listOnly` with "a model of N parts: remove it on the Local models page (Remove), which removes every part". A top-level
+  all its shards, `listOnly` with "a model of N parts: remove it on the Download models page (Remove), which removes every part". A top-level
   entry of `models.dir` with no model file inside is one item as before (`models:own:<name>`).
 - **Leftovers**: a projector (`mmproj`) in a folder that holds no model file, and a later shard (`-0000k-of-0000n`, k above 1) whose
   first shard is gone, are one item each (id `models:own:<path>`, kind "KAgent's own download, left over (no model uses it)"), moved to
@@ -1358,7 +1358,7 @@ test of the full window. Fixtures are "from the diagnosis of 2026-12-23, not rec
 ## 13F. Set up llama.cpp (v0.0.3): KAgent fetches the official build
 
 Plan: `plans/plan-llama-local-setup.md` (local). Facts: `plans/facts-llama-releases.md` (the release API of 2026-12-23, the release
-workflow at tag b13435, GitHub's and NVIDIA's documentation). The owner presses **Set up llama.cpp** in Settings -> Local models and
+workflow at tag b13435, GitHub's and NVIDIA's documentation). The owner presses **Set up llama.cpp** in Settings -> Models -> llama.cpp and
 KAgent fetches the official prebuilt `llama-server` of ggml-org/llama.cpp for this machine's graphics cards, checks it against the
 digest GitHub publishes, unpacks it inside its own folder and proves it runs, so local models work with nothing installed by hand.
 This is security work: a download, an archive from the network and a program KAgent then runs. Everything the release API, the

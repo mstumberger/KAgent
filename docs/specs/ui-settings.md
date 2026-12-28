@@ -381,7 +381,7 @@ as text in a `<pre>` (never HTML; no image is loaded; a link in it is listed as 
 
 A card on Desktop and apps, after "Project folders" (`settings/screen-watch/Card.tsx`, imported by `sections/Desktop.tsx`). Rows: "Allow
 screen watch" (`screenWatch.enabled`), "Model" (from `GET /api/screen-watch/model`: the model id in mono and where it runs, or the
-refusal in red with a button "Open Local models"), "Default length" (a select, 5 minutes to 2 hours), "Look every" (a select, 5 to
+refusal in red with a button "Open Download models"), "Default length" (a select, 5 minutes to 2 hours), "Look every" (a select, 5 to
 60 seconds), "Confirm a hit with the cloud model" (`cloudConfirm`, with the words "one frame goes to your cloud vision model") and
 "Also tell me on Telegram". Each control saves on change with `PUT /api/settings {"screenWatch": {...}}`; a missing field reads as its
 default. The chip is `components/WatchChip.tsx` (`watch.css`): see `screen-watch.md` section 4. Verified by

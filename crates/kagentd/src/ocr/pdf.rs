@@ -112,9 +112,9 @@ impl Ocr {
     fn documents_need(&self) -> Option<OcrError> {
         use super::settings::Engine;
         let setting = self.engine_setting();
-        let install = "Install OCRia in Settings -> Local models -> Text from images (OCR).";
+        let install = "Install OCRia in Settings -> Models -> Text from images.";
         if setting == Engine::Tesseract {
-            return Some(OcrError::NotInstalled("Documents need OCRia-nano-1, and ocr.engine is set to Tesseract, which reads images only here: pick auto or ocria in Settings -> Local models -> Text from images (OCR).".into()));
+            return Some(OcrError::NotInstalled("Documents need OCRia-nano-1, and ocr.engine is set to Tesseract, which reads images only here: pick auto or ocria in Settings -> Models -> Text from images.".into()));
         }
         if self.ocria_installed() {
             return None;

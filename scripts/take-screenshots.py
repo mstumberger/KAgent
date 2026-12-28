@@ -226,7 +226,7 @@ async def main():
 
         await view("settings-models", "Anthropic", hash="&view=settings&section=models", ready=".settings", after=no_sidebar, **SETTINGS)
         await view("settings-calendar", "Public holidays", hash="&view=settings&section=calendar", ready=".settings", h=1100, after=no_sidebar, **SETTINGS)
-        await view("settings-local-models", "RTX 3060", hash="&view=settings&section=local-models", ready=".lm-row", local=local_view(), after=no_sidebar, **SETTINGS)
+        await view("settings-local-models", "RTX 3060", hash="&view=settings&section=local-models", ready=".ui-status-card", local=local_view(), after=no_sidebar, **SETTINGS)
         async def open_ticket():
             await page.until("!!document.querySelector('.tk-item[data-key=WE-7]')", "the ticket row")
             await page.js("document.querySelector('.tk-item[data-key=WE-7]').click()")

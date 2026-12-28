@@ -111,7 +111,7 @@ pub fn gated_words(repo: &str, token_set: bool) -> String {
     if token_set {
         format!("the Hub refused the token for {repo}: accept the dataset's terms on the site with that account")
     } else {
-        format!("{repo} is gated or private: accept its terms on {} in your browser, then paste a Hugging Face token in Settings -> Local models", dataset_url(repo))
+        format!("{repo} is gated or private: accept its terms on {} in your browser, then paste a Hugging Face token in Settings -> Models -> Download models", dataset_url(repo))
     }
 }
 

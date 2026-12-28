@@ -57,10 +57,10 @@ export default function ScreenWatchCard() {
                 className="link"
                 onClick={() => {
                   showView("settings");
-                  setSection("local-models");
+                  setSection("model-downloads");
                 }}
               >
-                Open Local models
+                Open Download models
               </button>
             </span>
           )}

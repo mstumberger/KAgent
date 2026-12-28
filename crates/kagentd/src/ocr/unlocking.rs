@@ -49,7 +49,7 @@ impl Ocr {
             Ok(_) => Unlocked::Failed(OcrError::Failed("the document could not be opened with the password (no copy was written)".into())),
             Err(RunError::Exit(Some(WRONG), _)) => Unlocked::Wrong,
             Err(RunError::Exit(Some(DAMAGED), _)) => Unlocked::Failed(OcrError::Failed("the PDF is damaged and could not be opened with the password".into())),
-            Err(RunError::Exit(Some(LIBRARY), _)) => Unlocked::Failed(OcrError::NotInstalled("the PDF library of OCRia (libpdfium.so beside lit) could not be used: install OCRia again in Settings -> Local models".into())),
+            Err(RunError::Exit(Some(LIBRARY), _)) => Unlocked::Failed(OcrError::NotInstalled("the PDF library of OCRia (libpdfium.so beside lit) could not be used: install OCRia again in Settings -> Models -> Text from images".into())),
             // Only the code: what the helper said is not passed on.
             Err(RunError::Exit(code, _)) => Unlocked::Failed(OcrError::Failed(format!("the document could not be opened with the password (exit {})", code.map_or("?".into(), |c| c.to_string())))),
             Err(e) => Unlocked::Failed(OcrError::Failed(format!("the document could not be opened with the password ({e})"))),

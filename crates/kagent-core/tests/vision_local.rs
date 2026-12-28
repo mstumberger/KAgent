@@ -190,7 +190,7 @@ async fn text_only_says_when_nothing_could_be_read_and_still_sends_no_pixels() {
         let (requests, systems) = (r.model.requests.lock().unwrap().clone(), r.model.systems.lock().unwrap().clone());
         let (pixels, text) = walk(&requests, &systems);
         assert_eq!(pixels, 0);
-        assert!(text.contains("[image 1: no text could be read locally; pictures are not uploaded (Settings -> Local models -> OCR)]"), "{text}");
+        assert!(text.contains("[image 1: no text could be read locally; pictures are not uploaded (Settings -> Models -> Text from images)]"), "{text}");
         assert_eq!(r.model.model_refs.lock().unwrap().len(), 1, "only the Brain was asked");
     }
 }

@@ -234,7 +234,7 @@ pub(super) async fn run(media: &Arc<Media>, input: Input, ctx: &ToolContext, mod
         Ok(f) => f,
         Err(e) => {
             ticket.release();
-            return ToolOutput::not_done(&format!("{e:#}"), "try again, or ask the owner to look at Settings -> Local models");
+            return ToolOutput::not_done(&format!("{e:#}"), "try again, or ask the owner to look at Settings -> Models -> Local models");
         }
     };
     let base = api_base(&r.provider.api, ApiType::OpenaiChatCompletions);

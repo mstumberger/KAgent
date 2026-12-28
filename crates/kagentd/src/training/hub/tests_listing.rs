@@ -261,7 +261,7 @@ fn a_refusal_of_the_hub_is_said_in_kagents_words() {
     assert_eq!(Error::of_hub("a/b", HubError::NotFound), Error::Missing("the Hub has no dataset a/b, or it is private (the Hub answers the same for both)".into()));
     assert_eq!(
         Error::of_hub("a/b", HubError::Unauthorized { token_set: false }).to_string(),
-        "a/b is gated or private: accept its terms on https://huggingface.co/datasets/a/b in your browser, then paste a Hugging Face token in Settings -> Local models"
+        "a/b is gated or private: accept its terms on https://huggingface.co/datasets/a/b in your browser, then paste a Hugging Face token in Settings -> Models -> Download models"
     );
     assert_eq!(Error::of_hub("a/b", HubError::Unauthorized { token_set: true }).to_string(), "the Hub refused the token for a/b: accept the dataset's terms on the site with that account");
     match Error::of_hub("a/b", HubError::Limited { bucket: Some("api".into()), wait_s: Some(120) }) {

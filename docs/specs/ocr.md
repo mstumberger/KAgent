@@ -257,7 +257,7 @@ hold two process wrappers and a parser, and the agent loop in `kagent-core` reac
   result looks Slovenian AND Tesseract with `slv` data is available, read again with Tesseract (`slv+eng`, `--psm 6`) and return that, with
   `engine: "tesseract"` and the note "read again with Tesseract because the text looks Slovenian". If only one engine is installed, that one is
   used (and a Slovenian text read by OCRia alone is returned as it is). None installed: the error "No OCR engine is installed: install one in
-  Settings -> Local models -> Text from images (OCR)."
+  Settings -> Models -> Text from images."
 - **The second read keeps the better reading** (`ocr/second_read.rs`, `choose(first, again)`): Tesseract's page is returned unless it looks worse,
   by these rules in this order: (1) its text has no alphabetic character: OCRia's is kept ("Tesseract read no text"); (2) its non-whitespace
   characters are under half of OCRia's (`2 * again < first`; exactly half is not under): kept ("Tesseract read less than half of it"); (3) it is
@@ -342,7 +342,7 @@ changes what the Brain sees). The setting is read on every turn.
 - `textFirst`: an image whose OCR result has 5 or more lines is sent as `[image 1, text read locally by <engine>: <fenced text>]`, plus the
   pixels when the Brain reads images; with fewer lines today's path runs unchanged (Brain, vision model, refusal).
 - `textOnly`: the text is sent and the pixels NEVER leave: not to the Brain, not to `visionModel`. An image with no readable text is replaced by
-  `[image 1: no text could be read locally; pictures are not uploaded (Settings -> Local models -> OCR)]`. A turn with images is no longer
+  `[image 1: no text could be read locally; pictures are not uploaded (Settings -> Models -> Text from images)]`. A turn with images is no longer
   refused for a Brain that cannot read images. A test walks every provider request body of a turn under `textOnly`.
 - The text is stored with the image (`description`, `readBy: "local:<engine>"`), so it is read once; the message shows "read locally" and the
   text on click. The text is data: it sits behind the same `[untrusted: ...]` fence as web pages.
@@ -465,7 +465,7 @@ takes an artifact of the conversation whose type is `application/pdf` (artifacts
 - **The answer says how many pages the document has and which were read**: the line after the fence is `read by OCRia-nano-1 in 2340 ms: pages 1-5 of 12` (the pages
   actually read, as ranges).
 - Only OCRia reads a PDF. With only Tesseract installed (or `ocr.engine: tesseract`) the call is `not done`: "Documents need OCRia-nano-1: Tesseract here reads images only.
-  Install OCRia in Settings -> Local models -> Text from images (OCR)". No engine at all: the usual `NONE_INSTALLED`. **The Slovenian second read of section 10.2 does not
+  Install OCRia in Settings -> Models -> Text from images". No engine at all: the usual `NONE_INSTALLED`. **The Slovenian second read of section 10.2 does not
   apply to a PDF** (Tesseract has no PDF path here and nothing renders a page to an image). The note is per page and only for OCR: a page counts as
   read by OCR when any of its `lit` items has `font_name` "OCR", or when none has a font name (recorded in `lit` 2.21.4, not documented: the
   text layer gives "Helvetica" and the like). When the text of the OCR pages looks Slovenian the answer says "(pages 2 and 5 were read by OCR and

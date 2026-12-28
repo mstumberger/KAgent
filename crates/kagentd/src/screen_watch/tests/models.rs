@@ -20,7 +20,7 @@ fn vision_setting(r: &crate::local_models::tests::Rig, model_ref: &str) {
 async fn without_a_local_vision_model_the_refusal_names_the_page_and_the_recommendation() {
     let r = rig(gpu(12288, 10000), 64000).await;
     let e = local_model(&r.providers, &r.settings, &r.lm).await.unwrap_err();
-    assert!(e.starts_with("Screen watch needs a local vision model: Settings -> Local models recommends ") && e.ends_with(" for this machine."), "{e}");
+    assert!(e.starts_with("Screen watch needs a local vision model: Settings -> Models -> Download models recommends ") && e.ends_with(" for this machine."), "{e}");
     // A chat model installed is not a vision model.
     r.ollama.install("qwen2.5:7b-instruct", 4000 * MB);
     assert!(local_model(&r.providers, &r.settings, &r.lm).await.is_err());
@@ -30,7 +30,7 @@ async fn without_a_local_vision_model_the_refusal_names_the_page_and_the_recomme
 async fn without_a_gpu_that_fits_anything_the_refusal_still_says_where_to_look() {
     let r = rig(gpu(1024, 1000), 2000).await;
     let e = local_model(&r.providers, &r.settings, &r.lm).await.unwrap_err();
-    assert!(e.starts_with("Screen watch needs a local vision model: Settings -> Local models"), "{e}");
+    assert!(e.starts_with("Screen watch needs a local vision model: Settings -> Models -> Download models"), "{e}");
 }
 
 #[tokio::test]

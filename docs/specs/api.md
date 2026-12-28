@@ -597,7 +597,7 @@ Spec: `screen-watch.md`. Same transport, auth and error shape as section 3.
 |---|---|---|
 | GET `/api/screen-watch` | | The running watch (`screen-watch.md` section 1, plus `minutes`, `paused`, and `reason` once it failed), or `null` |
 | DELETE `/api/screen-watch` | | 200 the watch as it ended (`state: "stopped"`); 404 "no screen watch is running" |
-| GET `/api/screen-watch/model` | | `{model, server, refusal}`: the local vision model a watch would use and where it runs, or `model: null` and the refusal that names Settings -> Local models (the card of the settings page reads it) |
+| GET `/api/screen-watch/model` | | `{model, server, refusal}`: the local vision model a watch would use and where it runs, or `model: null` and the refusal that names Settings -> Models -> Download models (the card of the settings page reads it) |
 
 ```json
 {"type":"screenWatchChanged","watch":{"id":"w_1a2b","state":"watching","looks":42,"lastNote":"still compiling (312/480)"}}

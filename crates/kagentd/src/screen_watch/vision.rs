@@ -69,8 +69,8 @@ pub async fn local_model(providers: &ProviderStore, settings: &std::sync::RwLock
         return Ok(LocalModel { id, base: kagent_providers::router::UNREACHED.into(), api: Api::KagentRouter { model_ref } });
     }
     Err(match recommended {
-        Some(id) => format!("Screen watch needs a local vision model: Settings -> Local models recommends {id} for this machine."),
-        None => "Screen watch needs a local vision model: Settings -> Local models lists what this machine can run.".into(),
+        Some(id) => format!("Screen watch needs a local vision model: Settings -> Models -> Download models recommends {id} for this machine."),
+        None => "Screen watch needs a local vision model: Settings -> Models -> Download models lists what this machine can run.".into(),
     })
 }
 

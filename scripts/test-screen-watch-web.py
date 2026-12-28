@@ -193,14 +193,14 @@ async def main():
         # ---- no local model: the refusal, and the way to the page
         for theme in ("dark", "light"):
             await show(theme, "nomodel", hash="&view=settings&section=desktop", ready=".ui-card",
-                       watch_model={"model": None, "server": None, "refusal": "Screen watch needs a local vision model: Settings -> Local models recommends gemma3:4b for this machine."})
+                       watch_model={"model": None, "server": None, "refusal": "Screen watch needs a local vision model: Settings -> Models -> Download models recommends gemma3:4b for this machine."})
             await page.until("document.querySelector('.sw-model').dataset.state === 'none'", "the refusal")
-            results[f"{theme}: without a local model the card says what is missing and where to get it"] = await page.js("document.querySelector('.sw-model').textContent.includes('recommends gemma3:4b') && [...document.querySelectorAll('.sw-model button')].some(b => b.textContent === 'Open Local models')")
+            results[f"{theme}: without a local model the card says what is missing and where to get it"] = await page.js("document.querySelector('.sw-model').textContent.includes('recommends gemma3:4b') && [...document.querySelectorAll('.sw-model button')].some(b => b.textContent === 'Open Download models')")
             await page.js("document.querySelector('.sw-model').scrollIntoView({block: 'center'})")
             await page.shot(f"nomodel-{theme}")
-        await page.js("[...document.querySelectorAll('.sw-model button')].find(b => b.textContent === 'Open Local models').click()")
-        await page.until("document.querySelector('.settings') && document.querySelector('.settings').dataset.section === 'local-models'", "the Local models page")
-        results["Open Local models goes to Settings -> Local models"] = await page.js("document.querySelector('.settings').dataset.section === 'local-models'")
+        await page.js("[...document.querySelectorAll('.sw-model button')].find(b => b.textContent === 'Open Download models').click()")
+        await page.until("document.querySelector('.settings') && document.querySelector('.settings').dataset.section === 'model-downloads'", "the Download models page")
+        results["Open Download models goes to Settings -> Models -> Download models"] = await page.js("document.querySelector('.settings').dataset.section === 'model-downloads'")
 
         results["no console errors"] = not page.errors
         if page.errors:

@@ -7,6 +7,7 @@ import asyncio, json, sys, tempfile
 import picker_web_lib
 from picker_web_lib import MODELS, Env, calls, dd_set, held, hold, model, release, report
 from library_web_lib import FITS, build, open_menu, close_menu, rec
+import local_setup_web_lib  # its import registers the mocked routes of the Set up llama.cpp card
 
 SHOTS = tempfile.gettempdir() + "/kagent-settings-local-shots"
 PAGES = ["local-models", "llama-cpp", "ollama", "model-downloads", "ocr"]

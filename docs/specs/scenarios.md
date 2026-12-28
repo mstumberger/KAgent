@@ -758,8 +758,8 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 3. **[auto]** `look` (`look/tests.rs`): the 1.5 % edge, the limit of 6, a forced look, the JPEG of at most 1024; the prompt; the JSON
    reply with a fence, words around it, strings and percents; every malformed reply is unreadable; a missing confidence needs the
    second look; a note is 12 words.
-4. **[auto]** The model and "local" (`tests/models.rs`, `vision/tests.rs`, `local_models/vision.rs`): the refusal names Settings -> Local
-   models and the recommendation; an installed vision model of the list is used; the `visionModel` setting wins when its provider is
+4. **[auto]** The model and "local" (`tests/models.rs`, `vision/tests.rs`, `local_models/vision.rs`): the refusal names Settings -> Models ->
+   Download models and the recommendation; an installed vision model of the list is used; the `visionModel` setting wins when its provider is
    local and is never used when it is a cloud one; Ollama at a public address is not local; the address table of `is_local_url`.
 5. **[auto]** Telling (`tell/tests.rs`, `tests/telling.rs`, `say.rs`): a hit is a session message `via: "watch"` and a desktop notification;
    spoken as `[SAY]` (without the goal) when a live session is open and then no notification; Telegram with or without the voice; the
@@ -804,7 +804,7 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    progress from the event, Cancel, a waiting and a failed row with Retry, "Use for vision" and "Use as fallback" (the saved
    keys), Remove with its confirmation, the 4 GB, no-card and no-Ollama states; dark and light at 1200x820 and 700x500;
    screenshots in `/tmp/kagent-s47-shots/`.
-6. The owner: open Settings -> Local models; with a card that has room, press Download on Gemma 3 4B and watch the bar; when it
+6. The owner: open Settings -> Models -> Download models; with a card that has room, press Download on Gemma 3 4B and watch the bar; when it
    is done press "Use for vision"; ask for a look at a screenshot in a chat.
 
 ## S-loop The agent loop (agent-loop.md)
@@ -1205,7 +1205,7 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 5. **[auto]** `scripts/test-ocr-web.py`, dark and light: every state of the card (licence and the checkbox that gates Install, downloading, installing, failed, installed), Tesseract and its language data, the two selects and what they save,
    Try it, the `ocrChanged` event, 700x500, and the "read locally" label on a message.
 6. **[auto, gated]** `KAGENT_IT_OCR=1 cargo test -p kagentd real_engines`: the real `lit` and Tesseract from `~/.cache/kagent-ocr-bench` on two images of `scripts/ocr-bench/`, compared with `expected/`.
-7. The owner (not verified by the stage agent: no real download, no real daemon): switch on OCR in Settings -> Local models, read the licence, tick the box and press Install; see the progress and the size; press Try it with a screenshot;
+7. The owner (not verified by the stage agent: no real download, no real daemon): switch on OCR in Settings -> Models -> Text from images, read the licence, tick the box and press Install; see the progress and the size; press Try it with a screenshot;
    set "Text first", paste a screenshot of a terminal and ask what it says; set "Text only" and check that a cloud Brain gets the text of the image and no picture.
 8. **[auto]** O3 (`ocr/tests_screen.rs`, `screen/find/tests.rs`, `screen_watch/tests/text.rs`, `hub/hosts.rs`, `ocr/tests_install.rs`): `read_text` of the screen is fenced and leaves no file; a locked screen and an open card of the same session (not another's) are refused and no engine runs; an injection text is behind the fence;
    it asks like `screen` with a cloud or unknown Brain and not with a local one; `find` gives boxes in screen coordinates (a window at 300,200, the scale of `lit` points, the order, the cap of 5, an unknown origin gives none) and never clicks; the classifier on every form and on picture goals, a bad regular expression refuses the start;

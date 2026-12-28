@@ -96,7 +96,7 @@ impl LocalModels {
         let read = self.settings.read().unwrap().section::<super::settings::ModelsSection>("models");
         read.map_err(|e| {
             let path = super::settings::ModelsSection::default().resolve(self.home().as_deref());
-            Unavailable { path, why: Why::Unsafe(format!("the setting models does not read ({e}): fix it in Settings -> Local models")) }
+            Unavailable { path, why: Why::Unsafe(format!("the setting models does not read ({e}): fix it in Settings -> Models -> Local models")) }
         })
     }
 }
