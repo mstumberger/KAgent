@@ -7,6 +7,7 @@ use tokio::sync::broadcast;
 use kagent_core::agent::Agent;
 use kagent_core::protocol::AgentEvent;
 
+use crate::remote;
 use crate::{agent_api, allow_list, appwin, audio, bots, browser, calendar, capture, code_graph, coders, footprint_growth, home, hooks, import};
 use crate::{listen_start, live, local_models, markets, mcp_client, media, memory, net, notify, ocr, projects, readiness, review, routes};
 use crate::{runs, screen_watch, self_queue, sentinel, settings, skills, skills_sources, socket_ticket, speech, subagents, tasks, tickets};
@@ -115,6 +116,8 @@ pub struct AppState {
     pub import_jobs: import::http::Jobs,
     /// The allow list of commands of the shell tool (allow-list.md): behind `/api/allow-list`, the owner's only.
     pub allow_list: Arc<allow_list::AllowStore>,
+    /// Remote access (remote.md): the Gateway key, the Paired devices, the door for a phone. Off until the owner turns it on.
+    pub remote: Arc<remote::Remote>,
     /// The projects the owner added (sidebar.md section 12): behind `/api/projects`.
     pub projects: Arc<projects::Registry>,
 }

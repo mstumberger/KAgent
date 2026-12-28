@@ -178,6 +178,8 @@ pub enum AgentEvent {
     ExtensionChanged,
     /// An agent token was made, changed or revoked, or a proposal of an outside agent changed (agent-integration.md): a window reads `GET /api/agent-tokens` again.
     AgentsChanged,
+    /// The Gateway key was made or ended, or something else of remote access changed (remote.md): a window reads `GET /api/remote` again.
+    RemoteChanged,
     /// The time tracker started, stopped, paused or lost its session, or its current ticket or question changed (time-tracker.md): a window reads `GET /api/tracker` again.
     TrackerChanged,
     /// A PDF needs its password (ocr.md section 12.10): the window shows a card in the conversation (`state` `asked`) where the owner

@@ -1,0 +1,28 @@
+# remote.md section 9.2 B: rows that looked harmless once (stepUp), and what stays open because it reads, narrows, ends or runs nothing (pass).
+# Read by tests_routes.rs: a row whose class changes fails there. One row: class, method, route under /api.
+stepUp POST /runs/{id}/pushes/{task}
+stepUp POST /runs/{id}/pulls/{task}
+stepUp POST /tickets/{key}/jira/create
+stepUp POST /tickets/{key}/jira/update
+stepUp POST /time/day/{date}/log
+stepUp POST /coders/test
+stepUp POST /coders/terminal
+stepUp POST /skills/sources
+stepUp POST /skills/sources/{id}/sync
+stepUp POST /skills/import
+stepUp POST /import/commands
+stepUp POST /training/runs/{id}/resume
+stepUp DELETE /training/runs/{id}
+stepUp POST /tickets/{key}/desk/start
+stepUp POST /desk/resume
+pass GET /desk/queue
+pass POST /desk/pause
+pass GET /skills/sources
+pass GET /import/commands
+pass GET /training/runs/{id}
+pass DELETE /skills/sources/{id}
+pass DELETE /extension/keys/{id}
+pass DELETE /training/env/setup
+pass POST /mcp/servers/{name}/oauth/cancel
+pass POST /allow-list/check
+pass POST /import/instructions

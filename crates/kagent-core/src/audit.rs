@@ -1,6 +1,8 @@
 //! Hash-chained audit log (config.md section 6): every tool call, approval and
 //! change leaves a record; each line hashes the previous one.
 
+pub mod remote;
+
 use std::io::Write;
 use std::path::Path;
 use std::sync::Mutex;
@@ -28,6 +30,8 @@ pub enum AuditKind {
     Agent,
     /// A write to the owner's Jira worklogs by his click on the Time view (time-tracker.md section 13.8). Never the comment's text.
     Worklog,
+    /// Remote access: its key, its devices and their requests (remote.md section 13). Never a key, a hash, a code, a query or a body.
+    Remote,
 }
 
 impl AuditKind {
@@ -37,6 +41,7 @@ impl AuditKind {
             Self::Telegram => "telegram",
             Self::Agent => "agent",
             Self::Worklog => "worklog",
+            Self::Remote => "remote",
             Self::ToolCall => "toolCall",
             Self::Approval => "approval",
             Self::Change => "change",
@@ -172,6 +177,7 @@ impl AuditLog {
     }
 
     pub fn append(&self, kind: AuditKind, session_id: &str, data: Value) -> anyhow::Result<String> {
+        let data = remote::stamp(kind, data);
         let mut tail = self.tail.lock().unwrap();
         let limit = self.rotate_at.load(std::sync::atomic::Ordering::Relaxed);
         if limit > 0 && tail.size >= limit {

@@ -40,6 +40,7 @@ mod routes;
 mod tasks;
 mod task_api;
 mod recording_api;
+mod remote;
 mod replay_cli;
 #[cfg(test)]
 mod replay_tests;

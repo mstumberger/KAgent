@@ -1,0 +1,98 @@
+//! The class of a route for a phone (remote.md section 6.4): looked up from the route the router matched and the method, never from the
+//! text of the address. What is in no table is refused.
+
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
+use serde_json::Value;
+
+/// The table of the routes that pass or need a Step-up.
+static ROUTES: &str = include_str!("routes.txt");
+
+/// `(path under /api, methods that pass, methods that need a Step-up)` of every line; a line of another shape decides nothing, so its
+/// route is refused.
+pub(super) fn rows() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+    ROUTES.lines().filter(|l| l.starts_with('/')).filter_map(|l| {
+        let mut parts = l.split('|').map(str::trim);
+        let row = (parts.next()?, parts.next()?, parts.next()?);
+        parts.next().is_none().then_some(row)
+    })
+}
+
+/// What the daemon does with a remote request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Class {
+    Pass,
+    /// Runs only with a Step-up (section 9).
+    StepUp,
+    /// Done at the machine only; the words say what it is.
+    Refused(&'static str),
+    /// `PUT /api/settings`: `of_settings` reads the body.
+    Settings,
+}
+
+const REMOTE_ITSELF: &str = "remote access is changed in Settings -> Remote access";
+/// Why a route that is in no table is refused.
+const UNDECIDED: &str = "this route is not open to a phone";
+
+/// `(path under /api, methods, what it is)`.
+pub(super) const REFUSED: &[(&str, &str, &str)] = &[
+    ("/ui/report", "POST", "the window's own answers"),
+    ("/ui/window", "POST", "the window's own answers"),
+    ("/ui/window-host", "GET", "the window's own answers"),
+    ("/ui/window-host/apply", "POST", "the window's own answers"),
+    ("/ui/frame", "POST", "the window's own answers"),
+    ("/ui/ready", "POST", "the window's own answers"),
+    ("/ui/ticket", "POST", "a ticket that opens a window"),
+    ("/ui/snapshot/{id}", "POST", "the window's own answers"),
+    ("/voice/start", "POST", "the desktop's own microphone"),
+    ("/voice/mute", "POST", "the desktop's own microphone"),
+    ("/voice/listen-start", "POST", "the desktop's own microphone"),
+    ("/voice/listen-marker", "POST", "the desktop's own microphone"),
+    ("/calendar/connect", "POST", "a sign-in that comes back to this machine"),
+    ("/mcp/servers/{name}/oauth/start", "POST", "a sign-in that comes back to this machine"),
+    ("/mcp/servers/{name}/oauth/client", "POST", "a sign-in that comes back to this machine"),
+    ("/mcp/servers/{name}/oauth/wait", "POST", "a sign-in that comes back to this machine"),
+    ("/extension/pairing-code", "POST", "pairing of the browser extension"),
+    ("/remote/key", "POST DELETE", REMOTE_ITSELF),
+];
+
+static CLASSES: LazyLock<HashMap<(&'static str, &'static str), Class>> = LazyLock::new(|| {
+    let mut all = HashMap::from([(("/settings", "PUT"), Class::Settings)]);
+    for (path, pass, step_up) in rows() {
+        all.extend(pass.split_whitespace().map(|m| ((path, m), Class::Pass)));
+        all.extend(step_up.split_whitespace().map(|m| ((path, m), Class::StepUp)));
+    }
+    // Last, so a route that is by mistake in both tables is refused.
+    for (path, methods, what) in REFUSED {
+        all.extend(methods.split_whitespace().map(|m| ((*path, m), Class::Refused(what))));
+    }
+    all
+});
+
+/// The decided class of a matched route (`/api/tasks/{id}`); `None` when nobody decided.
+pub fn decided(method: &str, route: &str) -> Option<Class> {
+    let method = if method == "HEAD" { "GET" } else { method };
+    CLASSES.get(&(route.strip_prefix("/api")?, method)).copied()
+}
+
+/// The class a request gets: a route nobody decided about is refused.
+pub fn of(method: &str, route: &str) -> Class {
+    decided(method, route).unwrap_or(Class::Refused(UNDECIDED))
+}
+
+/// The class of `PUT /api/settings` with this body. The body is read with the parser of the handler, so both see the same keys.
+pub fn of_settings(body: &[u8]) -> Class {
+    // Not JSON: the handler answers 400 and changes nothing.
+    let Ok(patch) = serde_json::from_slice::<Value>(body) else { return Class::Pass };
+    let Value::Object(keys) = &patch else { return Class::StepUp };
+    if keys.contains_key("remote") {
+        return Class::Refused(REMOTE_ITSELF);
+    }
+    let protected = crate::settings_tool::keys::leaves(&patch).iter().any(|leaf| crate::settings_tool::keys::touches_protected(leaf));
+    if protected {
+        Class::StepUp
+    } else {
+        Class::Pass
+    }
+}

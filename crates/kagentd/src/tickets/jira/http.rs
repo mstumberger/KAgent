@@ -7,7 +7,8 @@ use std::sync::Arc;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::{Extension, Json};
+use kagent_core::audit::remote::RemoteOrigin;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -33,7 +34,8 @@ pub(super) fn status_of(e: MirrorError) -> HttpError {
 }
 
 /// The request came from KAgent's own page: a browser writes `Origin` itself and a page's script cannot change it (the check of the log
-/// route, time-tracker.md section 13.3 step 1). Not a proof of the owner: his token is.
+/// route, time-tracker.md section 13.3 step 1). Not a proof of the owner: his token is. A Paired device does what the window can (remote.md
+/// section 6.2): the bearer check made its origin, and the callers ask for that first.
 fn from_the_window(headers: &HeaderMap) -> bool {
     let origin = headers.get(axum::http::header::ORIGIN).and_then(|v| v.to_str().ok());
     origin.is_some() && crate::socket_ticket::origin_allowed(origin, crate::paths::port())
@@ -66,8 +68,8 @@ pub async fn remote(State(st): State<Arc<AppState>>, Path(key): Path<String>) ->
 }
 
 /// `POST /api/tickets/:key/jira/create`: the owner's Confirm.
-pub async fn create(State(st): State<Arc<AppState>>, Path(key): Path<String>, headers: HeaderMap, Json(v): Json<Value>) -> ApiResult<Response> {
-    if !from_the_window(&headers) {
+pub async fn create(State(st): State<Arc<AppState>>, Path(key): Path<String>, remote: Option<Extension<RemoteOrigin>>, headers: HeaderMap, Json(v): Json<Value>) -> ApiResult<Response> {
+    if remote.is_none() && !from_the_window(&headers) {
         return Err(HttpError(StatusCode::FORBIDDEN, "not_the_window", "a ticket is mirrored to Jira from KAgent's own window only".into()));
     }
     if !st.settings.read().unwrap().jira_mirror().enabled {
@@ -79,8 +81,8 @@ pub async fn create(State(st): State<Arc<AppState>>, Path(key): Path<String>, he
 }
 
 /// `POST /api/tickets/:key/jira/update`: the owner's Confirm after he read the difference.
-pub async fn update(State(st): State<Arc<AppState>>, Path(key): Path<String>, headers: HeaderMap, Json(v): Json<Value>) -> ApiResult<Response> {
-    if !from_the_window(&headers) {
+pub async fn update(State(st): State<Arc<AppState>>, Path(key): Path<String>, remote: Option<Extension<RemoteOrigin>>, headers: HeaderMap, Json(v): Json<Value>) -> ApiResult<Response> {
+    if remote.is_none() && !from_the_window(&headers) {
         return Err(HttpError(StatusCode::FORBIDDEN, "not_the_window", "a ticket is mirrored to Jira from KAgent's own window only".into()));
     }
     if !st.settings.read().unwrap().jira_mirror().enabled {

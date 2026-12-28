@@ -143,9 +143,10 @@ impl Agent {
             click_only: false,
         };
         let request_id = request.request_id.clone();
-        let (decision, via) = self.broker.request_via(request, cancel).await;
+        let (decision, via, by) = self.broker.request_answered(request, cancel).await;
         if let Some(audit) = &self.audit {
-            let data = json!({"requestId": request_id, "tool": SPEND_TOOL, "summary": SPEND_SUMMARY, "model": model, "tokens": tokens, "estimateMicro": estimate, "currency": currency, "decision": decision.label(), "via": via.label()});
+            let mut data = json!({"requestId": request_id, "tool": SPEND_TOOL, "summary": SPEND_SUMMARY, "model": model, "tokens": tokens, "estimateMicro": estimate, "currency": currency, "decision": decision.label(), "via": via.label()});
+            crate::audit::remote::answered(&mut data, by);
             if let Err(e) = audit.append(crate::audit::AuditKind::Approval, session_id, data) {
                 tracing::warn!("audit append failed: {e:#}");
             }

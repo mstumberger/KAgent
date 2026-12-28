@@ -172,6 +172,9 @@ enum Leaves {
 fn values(text: &str, which: Leaves) -> Vec<String> {
     let text = text.trim();
     let mut out = Vec::new();
+    if text.contains("-----BEGIN ") {
+        return private_keys(text);
+    }
     match serde_json::from_str::<Value>(text) {
         Ok(v @ (Value::Object(_) | Value::Array(_))) => leaves(&v, which == Leaves::All, which, &mut out),
         // An address and the secret for it, a line each (`jira.secret`; `user@host:secret` for some).
@@ -183,6 +186,12 @@ fn values(text: &str, which: Leaves) -> Vec<String> {
         _ => {}
     }
     out
+}
+
+/// The private keys of a PEM text, without the lines that name them: those stand in every such file, and a certificate is public.
+fn private_keys(text: &str) -> Vec<String> {
+    let blocks = text.split("-----BEGIN ").skip(1).filter_map(|b| b.split_once("-----"));
+    blocks.filter(|(label, _)| label.ends_with("PRIVATE KEY")).filter_map(|(_, rest)| rest.split("-----END").next()).map(|body| body.trim().to_string()).filter(|b| !b.is_empty()).collect()
 }
 
 /// Whether a field of this name holds a secret (the list of token-guard.md section 3).
@@ -267,7 +276,7 @@ fn of_file(path: &Path, what: &str) -> Vec<Secret> {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let which = match name {
         // Records, not secrets: the files are refused, their words are not hidden everywhere.
-        "projects.json" => return Vec::new(),
+        "projects.json" | "remote-devices.json" => return Vec::new(),
         n if n.starts_with("tracker.sqlite") => return Vec::new(),
         n if n.ends_with(".json") || n == "mcp-oauth.secret" => Leaves::Named,
         _ => Leaves::All,

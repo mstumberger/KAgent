@@ -328,3 +328,41 @@ async fn a_go_that_waits_ends_when_the_ticket_is_put_away() {
     assert_eq!(engine.list(None).len(), 1, "nothing was built after the first");
     std::fs::write(r.out("release"), "").unwrap();
 }
+
+fn phone() -> Option<kagent_core::audit::remote::RemoteOrigin> {
+    Some(kagent_core::audit::remote::RemoteOrigin { device: "d_1".into(), name: "Pixel".into(), remote_session: Some("rs_1".into()) })
+}
+
+/// remote.md section 9.2: Start needs a Step-up from a phone, so neither its drag nor its new ticket may leave a record; nor may it say
+/// that a page's text is the owner's.
+#[tokio::test]
+async fn a_move_from_a_phone_leaves_no_record_and_does_not_take_the_mark_away() {
+    use crate::tickets::http::{change, create};
+    let r = queue_rig().await;
+    let t = backlog(&r, "one", Priority::Medium);
+    kagent_core::audit::remote::scope(phone(), async {
+        assert_eq!(change(&r.tickets, &t.key, &json!({"state": "todo"})).unwrap().state, State::Todo, "the ticket itself moves");
+        assert!(items(&r).is_empty(), "nothing waits to start");
+        create(&r.tickets, &json!({"title": "two", "kind": "project", "project": r.project, "doneWhen": ["tests pass"], "state": "todo"})).await.unwrap();
+        assert!(items(&r).is_empty());
+        assert!(change(&r.tickets, &t.key, &json!({"textIsMine": true})).is_err());
+    })
+    .await;
+    // The same move in the window starts it.
+    drag(&r, &t.key, "backlog");
+    drag(&r, &t.key, "todo");
+    assert_eq!(items(&r).len(), 1);
+}
+
+#[tokio::test]
+async fn a_go_from_a_phone_does_not_wait_for_a_free_run() {
+    let (r, engine) = super::tests_go::build_rig_engine().await;
+    r.desk.open_queue(KEY.to_vec());
+    let t = r.create(Kind::Project, None);
+    let hash = r.phase(&t.key, Phase::Planned).await.plan_hash.unwrap();
+    engine.set_config(EngineConfig { max_runs: 0, ..engine.config() });
+    let said = kagent_core::audit::remote::scope(phone(), r.desk.go(&t.key, &hash, Caller::OwnerWindow)).await;
+    assert!(matches!(said.unwrap_err(), super::DeskError::Conflict(_)));
+    assert!(!r.desk.view(&t.key).unwrap().go_waits);
+    assert!(r.desk.go(&t.key, &hash, Caller::OwnerWindow).await.unwrap().go_waits, "in the window it waits");
+}

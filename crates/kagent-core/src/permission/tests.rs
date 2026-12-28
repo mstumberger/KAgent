@@ -250,3 +250,47 @@ fn a_folder_the_owner_approves_in_the_card_asks_in_every_mode_even_with_a_rule()
     let e = PermissionEngine::new(PermissionMode::Full, vec![AllowRule { tool: "coder_run".into(), prefix: "coder_run".into() }]);
     assert!(matches!(e.evaluate("s", "coder_run", &outside), Decision::Ask { .. }));
 }
+
+/// remote.md section 9.2 A: from a phone the broker itself refuses a card that needs a Step-up, whatever handler asks; the window's own
+/// answers do not change, and the record names the device that answered.
+#[tokio::test]
+async fn a_phone_cannot_allow_a_dangerous_card() {
+    use crate::audit::remote::{scope, RemoteOrigin};
+    use crate::permission::{ApprovalDecision as D, ApprovalKind, ApprovalRequest, ApprovalVia, PermissionBroker};
+    let phone = || Some(RemoteOrigin { device: "d_1a2b3c4d".into(), name: "Pixel".into(), remote_session: None });
+    let card = |id: &str| ApprovalRequest {
+        request_id: id.into(), session_id: "s".into(), call_id: "c".into(), tool: "shell".into(), kind: ApprovalKind::Tool, input: Value::Null, summary: String::new(), reason: String::new(),
+        risk: Risk::High, privileged: false, destructive: false, can_remember: true, rule_key: String::new(), preview: None, agent: None, root_action: false, voice_ok: false, click_only: false,
+    };
+    let broker = PermissionBroker::new(broadcast::channel(16).0, Duration::from_secs(5));
+    let up = |request: ApprovalRequest| {
+        let b = broker.clone();
+        tokio::spawn(async move { b.request_answered(request, &CancellationToken::new()).await })
+    };
+    let shown = || async {
+        while broker.pending().is_empty() {
+            tokio::task::yield_now().await;
+        }
+    };
+    let from_phone = |id: &'static str, d: D| scope(phone(), async { (broker.step_up_needed(id, &d), broker.resolve(id, d, ApprovalVia::Click)) });
+    let answer = || D::Answer { answer: Value::Null };
+    for dangerous in [ApprovalRequest { privileged: true, ..card("r") }, ApprovalRequest { destructive: true, ..card("r") }, ApprovalRequest { root_action: true, ..card("r") }] {
+        let wait = up(dangerous);
+        shown().await;
+        for d in [D::AllowOnce, D::AllowSession, D::AllowAlways, answer()] {
+            assert_eq!(from_phone("r", d.clone()).await, (true, false), "{d:?}: an answer allows a tool call too");
+        }
+        assert_eq!(broker.pending().len(), 1, "it still waits");
+        assert_eq!(from_phone("r", D::Deny { reason: None }).await, (false, true), "a no needs nothing");
+        assert_eq!(wait.await.unwrap(), (D::Deny { reason: None }, ApprovalVia::Click, phone()));
+    }
+    let wait = up(card("r"));
+    shown().await;
+    assert_eq!(from_phone("r", D::AllowAlways).await, (true, false), "a rule for ever needs one on any card");
+    assert_eq!(from_phone("r", D::AllowOnce).await, (false, true));
+    assert_eq!(wait.await.unwrap().2, phone());
+    let wait = up(ApprovalRequest { destructive: true, ..card("r") });
+    shown().await;
+    assert!(broker.resolve("r", D::AllowAlways, ApprovalVia::Click), "the window's own click");
+    assert_eq!(wait.await.unwrap().2, None);
+}

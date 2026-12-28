@@ -1,0 +1,395 @@
+# What a phone may do with every route (docs/specs/remote.md sections 6.4 and 9.2). One route per line:
+#   path under /api | methods that pass | methods that need a Step-up
+# The routes a phone never gets are in class.rs. A route in neither is refused, and the walk (tests_routes.rs) fails for it.
+# PUT /settings is not here: its class depends on the body (class::of_settings).
+# A data file: it names routes and calls nothing, so the source tests that look for callers of a module do not count it.
+/state | GET |
+/providers/templates | GET |
+/providers | GET | POST
+/providers/order | PUT |
+/providers/{id} |  | PUT DELETE
+/providers/{id}/credentials | GET | POST
+/providers/{id}/credentials/{name} |  | DELETE
+/providers/{id}/fetch-models | POST |
+/providers/{id}/test | POST |
+/models | GET |
+/tools | GET |
+/ui/tools/{name}/call | POST |
+/sessions | GET POST |
+/sessions/{id} | GET DELETE |
+/sessions/{id}/messages | POST |
+/sessions/{id}/images | POST |
+/sessions/{id}/images/{image_id} | GET |
+/sessions/{id}/artifacts | POST |
+/sessions/{id}/artifacts/{artifact_id} | GET |
+/sessions/{id}/artifacts/{artifact_id}/meta | GET |
+/sessions/{id}/artifacts/{artifact_id}/telegram | POST |
+/sessions/{id}/cancel | POST |
+/sessions/{id}/retry | POST |
+/sessions/{id}/compact | POST |
+/sessions/{id}/todo | PUT |
+/sessions/{id}/task | GET |
+/sessions/{id}/context | GET |
+/sessions/{id}/recording | GET PUT |
+/sessions/{id}/background | GET |
+/background/{task_id}/output | GET |
+/background/{task_id}/stop | POST |
+/sessions/{id}/plan | POST |
+/sessions/{id}/model | PUT |
+/sessions/{id}/project | PUT |
+/sessions/{id}/pin | PUT |
+/sessions/{id}/title | PUT |
+/sessions/{id}/archive | PUT |
+/sessions/{id}/fork | POST |
+/sessions/{id}/images-notice | PUT |
+/projects | GET POST |
+/projects/{name} | DELETE PATCH |
+/project-rules/view | GET |
+/approvals/{id} | POST |
+/stop-all | POST |
+/package/stop | POST |
+/root | GET |
+/netguard/capture | GET | POST
+/system | GET |
+/doctor | GET |
+/audit | GET |
+/audit/verify | GET |
+/alerts | GET |
+/alerts/{id}/ack | POST |
+/alerts/{id}/investigate | POST |
+/net | GET |
+/net/router |  | PUT
+/net/devices | GET |
+/net/top | GET |
+/net/unblock |  | POST
+/disk | GET |
+/disk/scan | GET POST DELETE |
+/disk/open | POST |
+/disk/model-dupes | GET POST DELETE |
+/disk/cleanup | GET |
+/disk/cleanup/{group} | GET |
+/disk/cleanup/{group}/list | POST DELETE |
+/disk/cleanup/{group}/remove |  | POST
+/footprint | GET |
+/footprint/unit | GET | POST
+/footprint/growth | GET |
+/footprint/sweep | POST |
+/health | GET |
+/health/scan | POST |
+/health/weekly | GET | PUT
+/health/weekly/run | POST |
+/health/open | POST |
+/sentinel | GET |
+/sentinel/honeytokens |  | POST
+/sentinel/rebaseline |  | POST
+/changes | GET |
+/changes/{id}/undo | POST |
+/changes/{id}/diff | GET |
+/changes/{id}/comments | POST |
+/diff | POST |
+/tasks | GET | POST
+/tasks/{id} |  | PUT DELETE
+/tasks/{id}/run | POST |
+/tasks/{id}/runs | GET |
+/tasks/{id}/cancel | POST |
+/tasks/templates | GET |
+/tasks/templates/{id} |  | POST
+/tasks/preview | GET |
+/media/budget | GET |
+/media/jobs | GET |
+/media/jobs/{id} | GET |
+/media/jobs/{id}/cancel | POST |
+/media/jobs/{id}/retry | POST |
+/media/recipes | GET POST |
+/media/recipes/{name} | PUT DELETE |
+/media/recipes/{name}/render | POST |
+/skills | GET POST |
+/skills/rescan | POST |
+/skills/{name} | GET PUT DELETE |
+/skills/{name}/enabled | PUT |
+/skills/{name}/project | DELETE |
+/skills/import-sources | GET |
+/skills/import |  | POST
+/skills/sources | GET | POST
+/skills/sources/{id} | DELETE |
+/skills/sources/{id}/sync |  | POST
+/memory | GET POST |
+/memory/search | GET |
+/memory/embedding | GET |
+/memory/{name} | PUT DELETE |
+/memory/{name}/forget | POST |
+/voice/levels | GET |
+/voice/demo | POST |
+/voice/stop | POST |
+/voice/state | GET |
+/voice/devices | GET |
+/voice/providers | GET |
+/voice/providers/{id}/key |  | PUT DELETE
+/voice/test/stt | POST |
+/voice/test/tts | POST |
+/voice/local | GET |
+/voice/local/{engine}/install |  | POST
+/voice/local/{engine}/{choice} |  | DELETE
+/browser/status | GET |
+/browser/attach/connect | POST |
+/browser/attach/disconnect | POST |
+/telegram | GET | PUT
+/telegram/token |  | POST DELETE
+/telegram/pairing-code |  | POST
+/telegram/pairing |  | DELETE
+/telegram/test | POST |
+/usage | GET |
+/whats-new | GET |
+/usage/report | GET |
+/usage/spend | GET |
+/usage/refresh | POST |
+/routes | GET |
+/routes/log | GET |
+/workflows | GET | POST
+/workflows/{name} | GET | PUT DELETE
+/workflows/{name}/duplicate |  | POST
+/workflows/{name}/schedule | GET | PUT DELETE
+/runs | GET POST |
+/runs/{id} | GET |
+/runs/{id}/rerun | POST |
+/runs/{id}/pins | GET |
+/runs/{id}/stop | POST |
+/runs/{id}/pause | POST |
+/runs/{id}/continue | POST |
+/runs/{id}/plan | POST |
+/runs/{id}/tasks/{task}/decision | POST |
+/runs/{id}/tasks/{task}/comments | POST |
+/runs/{id}/worktrees/cleanup | POST |
+/runs/{id}/tasks/{task}/continue | POST |
+/runs/{id}/tasks/{task}/retry | POST |
+/runs/{id}/tasks/{task}/assign | POST |
+/runs/{id}/tasks/{task}/findings/{finding}/reopen | POST |
+/runs/{id}/tasks/{task}/budget | POST |
+/runs/{id}/tasks/{task}/model | POST |
+/runs/{id}/tasks/{task}/diff | GET |
+/runs/{id}/questions/{qid}/answer | POST |
+/runs/{id}/checks/approve |  | POST
+/runs/{id}/pushes/{task} |  | POST
+/runs/{id}/pulls/{task} |  | POST
+/runs/{id}/pulls/{task}/watch | POST DELETE |
+/runs/{id}/pulls/{task}/watch/check | POST |
+/readiness | GET |
+/runs/{id}/pushes/{task}/reopen | POST |
+/compare | GET POST |
+/compare/estimate | POST |
+/compare/{id} | GET DELETE |
+/compare/{id}/stop | POST |
+/compare/{id}/continue | POST |
+/compare/{id}/checks/approve |  | POST
+/compare/{id}/keep | POST |
+/compare/{id}/cleanup | POST |
+/scorecard | GET |
+/scorecard/reset | POST |
+/checks/approvals | GET |
+/checks/approvals/{id} |  | DELETE
+/checks/sandbox | GET | PUT
+/tickets | GET POST |
+/tickets/check | POST |
+/tickets/signals | GET |
+/tickets/signals/set-aside | POST |
+/tickets/proposals | POST |
+/tickets/{key} | PUT DELETE |
+/tickets/{key}/related | GET |
+/tickets/{key}/comments | POST |
+/tickets/{key}/align | POST |
+/tickets/{key}/jira | GET |
+/tickets/{key}/jira/remote | GET |
+/tickets/{key}/jira/create |  | POST
+/tickets/{key}/jira/update |  | POST
+/tickets/{key}/desk | GET |
+/tickets/{key}/desk/plan | POST |
+/tickets/{key}/desk/go | POST |
+/tickets/{key}/desk/changes | POST |
+/tickets/{key}/desk/drop | POST |
+/tickets/{key}/desk/build | POST |
+/tickets/{key}/desk/start |  | POST
+/desk/queue | GET |
+/desk/pause | POST |
+/desk/resume |  | POST
+/self-queue | GET |
+/review | GET |
+/review/start | POST |
+/review/findings/{id}/accept | POST |
+/review/findings/{id}/drop | POST |
+/review/findings/{id}/join | POST |
+/training | GET |
+/training/teacher | GET |
+/training/estimate | POST |
+/training/code/preview | POST |
+/training/datasets | GET POST |
+/training/datasets/{id} | DELETE |
+/training/hub/preview | POST |
+/training/hub/preview/rows | POST |
+/training/hub/datasets | GET POST |
+/training/hub/datasets/{key} |  | DELETE
+/training/hub/datasets/{key}/cancel | POST |
+/training/hub/datasets/{key}/prepare | POST |
+/training/env/setup | DELETE | POST
+/training/runs |  | POST
+/training/runs/{id} | GET | DELETE
+/training/runs/{id}/use |  | POST
+/training/runs/{id}/pause | POST |
+/training/runs/{id}/resume |  | POST
+/training/runs/{id}/cancel | POST |
+/local-models | GET |
+/local-models/hub/search | GET |
+/local-models/hub/repo | GET |
+/local-models/hub/token | GET | PUT DELETE
+/local-models/picks | GET POST PUT DELETE |
+/local-models/picks/seed | POST |
+/local-models/folder | GET | POST
+/local-models/folder/repin |  | POST
+/local-models/folder/move | GET | POST
+/local-models/folder/move/status | GET |
+/local-models/folder/move/cancel | POST |
+/local-models/library | GET |
+/local-models/library/add | POST DELETE |
+/local-models/library/ollama | POST DELETE |
+/local-models/router | GET |
+/local-models/router/load | POST |
+/local-models/router/unload | POST |
+/local-models/library/measure | POST |
+/local-models/library/file |  | DELETE
+/local-models/catalog |  | DELETE
+/local-models/downloads | GET POST |
+/local-models/downloads/{id} | DELETE |
+/local-models/downloads/{id}/pause | POST |
+/local-models/downloads/{id}/resume | POST |
+/local-models/pull | POST |
+/local-models/pull/{id} | DELETE |
+/local-models/migrate | GET | POST
+/local-models/migrate/runs | GET |
+/local-models/migrate/{id} | GET |
+/local-models/migrate/{id}/cancel | POST |
+/local-models/migrate/{id}/continue |  | POST
+/local-models/migrate/{id}/undo |  | POST
+/local-models/migrate/{id}/backup |  | DELETE
+/local-models/runtime | GET | DELETE
+/local-models/runtime/setup | GET | POST
+/local-models/runtime/rollback |  | POST
+/local-models/{id} |  | DELETE
+/ocr | GET |
+/ocr/licence | GET |
+/ocr/install |  | POST
+/ocr/read | POST |
+/ocr/{what} |  | DELETE
+/document-password/{id} | POST |
+/screen-watch | GET DELETE |
+/screen-watch/model | GET |
+/tracker | GET |
+/tracker/pause | POST |
+/tracker/resume | POST |
+/tracker/today | GET |
+/tracker/current | PUT |
+/tracker/reminder | POST |
+/tracker/answer | POST |
+/tracker/ticket/{key} | GET |
+/tracker/record-now | POST |
+/tracker/forget | POST |
+/tracker/activities | DELETE |
+/tracker/activities/{id} | DELETE |
+/time/evidence | GET DELETE |
+/time/evidence/collect | POST |
+/time/day | GET PUT |
+/time/day/{date}/log |  | POST
+/time/review/confirm | POST |
+/time/month | GET |
+/time/jira | GET |
+/time/jira/credential |  | PUT DELETE
+/time/jira/test | POST |
+/time/jira/issue | GET |
+/time/jira/search | GET |
+/time/jira/worklogs | GET |
+/home-assistant | GET |
+/home-assistant/token |  | PUT DELETE
+/home-assistant/test | POST |
+/markets | GET |
+/markets/watchlist | GET PUT |
+/markets/events | GET |
+/markets/events/{id}/mute | POST |
+/markets/feeds/test | POST |
+/markets/stocks-key |  | PUT DELETE
+/markets/refresh | POST |
+/markets/holdings | GET POST |
+/markets/holdings/lots/{id} | PUT DELETE |
+/markets/holdings/{ticker} | DELETE |
+/markets/holdings/{ticker}/stop | PUT |
+/markets/rules | GET POST |
+/markets/rules/backtest | POST |
+/markets/rules/{id} | PUT DELETE |
+/markets/rules/{id}/enabled | PUT |
+/calendar | GET |
+/calendar/client |  | PUT
+/calendar/disconnect |  | POST
+/calendar/maps-key |  | PUT
+/calendar/maps-test | POST |
+/calendar/report | POST |
+/web/reader | GET |
+/web/reader/open | POST |
+/web/reader/sites/{host} | DELETE |
+/web/reader/profile | DELETE |
+/web/brave-key | GET | PUT DELETE
+/import/scan | GET |
+/import/jobs | POST |
+/import/jobs/{id} | GET |
+/import/commands | GET | POST
+/import/instructions | GET POST |
+/import/mcp | GET | POST
+/mcp | GET |
+/code-graph | GET |
+/mcp/servers |  | POST
+/mcp/servers/{name} |  | PUT DELETE
+/mcp/servers/{name}/restart | POST |
+/mcp/servers/{name}/tools/{tool} |  | PUT
+/mcp/servers/{name}/tools |  | POST
+/mcp/test |  | POST
+/mcp/paste |  | POST
+/mcp/servers/{name}/oauth/cancel | POST |
+/mcp/servers/{name}/oauth/logout |  | POST
+/coders | GET |
+/coders/test |  | POST
+/coders/sessions | GET |
+/coders/terminal |  | POST
+/coders/{id}/review | GET |
+/coders/{name} |  | PUT DELETE
+/agents | GET |
+/agents/{id}/message | POST |
+/agents/{name} |  | PUT DELETE
+/sessions/{id}/subagents/{child}/stop | POST |
+/sessions/{id}/subagents | GET |
+/sessions/{id}/subagents/{child} | GET |
+/hooks | GET | POST
+/hooks/{id} |  | PUT DELETE
+/hooks/{id}/test |  | POST
+/widgets/{session}/{id} | GET |
+/extension | GET |
+/extension/keys/{id} | DELETE |
+/socket-ticket | POST |
+/agent-tokens | GET | POST
+/agent-tokens/{id} |  | PUT DELETE
+/agent-tokens/{id}/unlock |  | POST
+/allow-list | GET | POST
+/allow-list/check | POST |
+/allow-list/{id} |  | PUT DELETE
+/netguard | GET |
+/netguard/devices | GET |
+/netguard/connections | GET |
+/netguard/rates | GET |
+/netguard/names | GET |
+/netguard/blocks | GET | POST
+/netguard/lists | GET |
+/netguard/dns | GET |
+/netguard/blocks/{id} |  | DELETE
+/netguard/quarantine |  | POST
+/netguard/lists/{kind} |  | POST DELETE PUT
+/netguard/devices/{mac}/name | PUT |
+/netguard/pause |  | POST DELETE
+/netguard/alerts/{id}/targets | GET |
+/netguard/setup | GET |
+/netguard/lockdown | GET | POST DELETE
+/netguard/dns/session | GET | POST DELETE

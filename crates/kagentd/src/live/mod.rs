@@ -40,7 +40,7 @@ use std::time::Duration;
 
 use axum::extract::ws::{Message as WsMsg, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use futures::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::sync::mpsc;
@@ -63,6 +63,12 @@ pub async fn ws_live(
     Query(params): Query<HashMap<String, String>>,
     ws: WebSocketUpgrade,
 ) -> Response {
+    // No voice from a phone yet: a spoken yes can allow a card that needs a Step-up (remote.md section 9.4).
+    match st.remote.authenticate_socket(&headers, "/live") {
+        Ok(None) => {}
+        Ok(Some(_)) => return crate::remote::door::step_up_required().into_response(),
+        Err(refused) => return refused.into_response(),
+    }
     // A ticket of `POST /api/socket-ticket` for this session, and the daemon's own Origin (token-guard.md section 4.2).
     let session = params.get("session").cloned().filter(|s| !s.is_empty());
     let purpose = crate::socket_ticket::Purpose::Live(session.clone());

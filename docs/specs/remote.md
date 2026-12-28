@@ -98,7 +98,7 @@ own `Origin` (`from_the_window`, as the Jira log route; else 403 `not_the_window
 | `/api/agent/*`, MCP, Telegram, tasks, workflows, subagents | no route and no tool touches it; a test walks the registry as `agent_api/allow.rs` does |
 | `read_file`, `search_files` | `<config>/gateway/`, `<config>/gateway-key.json` and `<config>/remote-devices.json` join the credentials of `hooks/protect.rs` (refused in every mode) |
 | `write_file`, `edit_file` | the same files, and `~/.config/systemd/user/kagent-gateway.service` with its `.d` folder, are protected files: destructive, a card every time |
-| `shell` | a command that names one of these files, the program `kagent-gateway` or its unit is marked destructive (a card in every mode, never remembered, no allow-list entry). A command that names port 7443, 7444 or the ports now set counts as `own_api` does for 7878 |
+| `shell`, `terminal`, `input` | a command that reads or names one of these files is refused in every mode, as `<config>/token` is (`token-guard.md` section 2), and so is a call to port 7443, 7444 or the ports now set, on this machine or any private address, as one to 7878 is. A command that names the program `kagent-gateway` or its unit is marked destructive (a card in every mode, never remembered, no allow-list entry) |
 | `systemd` tool on `kagent-gateway.service` | refused: "remote access is the owner's, in Settings -> Remote access" |
 | `input`, `message`, `terminal` | do not click or type into KAgent's window (`time-tracker.md` 13.7.1). While a pairing code is in force the daemon counts it as an open confirmation there |
 | `screen`, screen watch, "look at my screen" | refused while a pairing code is in force: "a pairing code is on the screen" |
@@ -237,7 +237,7 @@ With TLS 1.3 the phone may learn of the refusal at its first read: the app treat
   `<config>/gateway-key.json` (0600: `{hash, issuedAt}`). The key is in no answer: this file is the one place it exists. It is a file and not the keyring because the Gateway starts from systemd, possibly before a keyring is unlocked; `<config>/token` is kept the same way.
 - Issue while one exists replaces it; the old one stops at once, with the effects of a revoke. With a `mode` other than `off` the daemon then restarts the unit, which systemd left stopped after status 22 or 24.
 - **Revoke**: `DELETE /api/remote/key` (the window only): one click cuts all remote access. In order: the hash is deleted, every remote request is 401, every remote socket is closed, the control connection is closed (the Gateway ends with 24), the work every device started is stopped (section 10.2), the `.secret` file is deleted. The Paired devices stay listed and work again after a new key.
-- A damaged `gateway-key.json` is moved to `.damaged` and there is no key.
+- A damaged `gateway-key.json` is moved to `.damaged` and there is no key. An issue that fails half way leaves no key at all; `<config>/gateway` must be a real folder, never a link.
 
 ### 6.2 How the daemon recognises it
 
@@ -252,7 +252,7 @@ In `bearer_auth` (`server/door.rs`), after the owner's token did not match: a va
 | the device is not in the list | 403 `unknown_device` |
 | otherwise | the request goes on with the **remote origin** `RemoteOrigin {device, name, remoteSession}` in its extensions |
 
-- `X-KAgent-Device: d_<8 hex>` and `X-KAgent-Remote-Session: rs_<8 hex>` are set by the Gateway from the client certificate and its own count. The daemon trusts them **because of the key**, for everything but a Step-up. With any other credential both headers are ignored.
+- `X-KAgent-Device: d_<8 hex>` and `X-KAgent-Remote-Session: rs_<8 hex>` are set by the Gateway from the client certificate and its own count. The daemon trusts them **because of the key**, for everything but a Step-up. With any other credential both headers are ignored. A Remote session header that is missing, malformed or there twice counts as none (`null`): it names, it permits nothing.
 - The Host check stays first and unchanged. A request with the Gateway key and an `Origin` header is 403 `forbidden` (the app is no browser).
 - `from_the_window` (the routes that answer `not_the_window` today) is also true for a remote origin: a Remote session can do what the window can (its own routes of 3.2 and 6.4 excepted).
 - The name `Origin::is_remote()` of `permission/origin.rs` means voice and Telegram and is **not** this. A turn from the app keeps the permission origin `Chat` (or `Voice`): the same questions are asked as in the window.
@@ -279,8 +279,8 @@ A router file of its own; it takes the Gateway key and nothing else (the owner's
 
 ### 6.4 What a Gateway key is refused
 
-One table in the daemon (`remote/routes.rs`) gives every route and method one class: **pass**, **stepUp** (section 9.2) or **refused**. The class is looked up from the route the router **matched** (axum's `MatchedPath`), never from the text of the address.
-`route_walk_tests.rs` fails for a route with no class, and at run time a route with no class is refused.
+One table in the daemon (`remote/routes.txt`) gives every route and method one class: **pass**, **stepUp** (section 9.2) or **refused**. The class is looked up from the route the router **matched** (axum's `MatchedPath`), never from the text of the address.
+The walk of the routes (`remote/tests_routes.rs`, over the table of `route_walk_tests.rs`) fails for a route with no class, and at run time a route with no class is refused. An address that matches no route is 404.
 
 Refused, always **403 `machine_only`** with the message `at the machine only: <what>`:
 
@@ -299,7 +299,7 @@ Refused by their own doors with 401, and never forwarded: `/api/agent/*`, `/api/
 
 Every other group of `api.md` was looked at and passes or needs a Step-up: state, sessions, messages, images, artifacts, approvals, models, tools, `POST /api/ui/tools/:name/call` (it asks through the permission engine and its card needs the
 Step-up), changes, alerts, tickets, desk, review, runs, compare, tasks, time and Jira, tracker, markets, training, media, memory, skills, projects, usage, health, disk, system, network, what's new. A route that opens something on the machine's screen (`/api/disk/open`,
-`/api/health/open`, `/api/web/reader/open`, `/api/coders/terminal`, `/api/browser/attach/*`) passes; the app says "opens on the machine".
+`/api/health/open`, `/api/web/reader/open`, `/api/browser/attach/*`) passes; the app says "opens on the machine". `/api/coders/terminal` starts a coding agent there and needs the Step-up.
 
 ### 6.5 The routes of `/api/remote`
 
@@ -310,6 +310,8 @@ Bodies and errors in `api.md` section 34. `GET /api/remote` is for the window an
 1. The app asks `POST /api/socket-ticket` (it passes). The daemon binds the ticket to the **device** besides its socket and session.
 2. The app opens `/ws?ticket=` or `/live?ticket=&session=` at the Gateway, which forwards the upgrade with the Gateway key and the device headers.
 3. The daemon's gate: with a Gateway key the ticket must be bound to that device; without one it must be bound to none. Else 401, and the ticket is used up. A stale `?token=` socket is never accepted with a Gateway key: 401.
+
+**Until the Step-up exists** (section 9.4) `/live` is 403 `step_up_required` for a remote origin, whatever its ticket: a spoken yes can allow a card of 9.2 A.
 
 The daemon keeps for every open remote socket which device it belongs to, so it can close it itself (section 10).
 
@@ -451,21 +453,26 @@ In every mode, `lan` too. It never makes a card where the window has none, and i
 | `destructive` | `safety::destructive_reason` (`tools.md` section 16, `allow-list.md` section 4 class F), KAgent's own files and credentials (`token-guard.md` section 2, `hooks.md` section 5) |
 | any card, with the decision `allowAlways` | it writes a rule or an entry of the allow list: `rules` is a protected key, `allow-list.json` a protected file |
 
-`deny` never needs one. A plan, a question (`answer`) and a spend card do not.
+`deny` never needs one. A plan, a question (`answer`) and a spend card do not. An `answer` on a card of the table does: the loop takes an answer to a tool call as an allow.
+The broker checks this itself (`PermissionBroker::resolve`), so no other handler goes around it.
 
-**B. A request that changes a protected setting or its like, without a card.** Today the window saves these directly, so the approval is the owner's own click; from the phone that click is signed. The table `remote/routes.rs` has them as class `stepUp` (every method but `GET` unless said):
+**B. A request that changes a protected setting or its like, without a card.** Today the window saves these directly, so the approval is the owner's own click; from the phone that click is signed. The table `remote/routes.txt` has them as class `stepUp` (every method but `GET` unless said):
 
 | Group | Routes under `/api` |
 |---|---|
 | protected keys | `PUT /settings` when a leaf of the body is protected, or stands above a protected key (`settings_tool/keys.rs` `is_protected`), whatever its value; `PUT /health/weekly` |
-| what the agent may do | `/allow-list`, `/allow-list/:id`; `/hooks`, `/hooks/:id`, `/hooks/:id/test`; `/agents/:name`; `/coders/:name`; `/agent-tokens`, `/agent-tokens/:id`, `/agent-tokens/:id/unlock`; `/workflows`, `/workflows/:name`, `/workflows/:name/duplicate`, `/workflows/:name/schedule`; `/tasks`, `/tasks/:id`, `/tasks/templates/:id` (what runs unattended) |
+| what the agent may do | `/allow-list`, `/allow-list/:id`; `/hooks`, `/hooks/:id`, `/hooks/:id/test`; `/agents/:name`; `/coders/:name`; `/agent-tokens`, `/agent-tokens/:id`, `/agent-tokens/:id/unlock`; `/workflows`, `/workflows/:name`, `/workflows/:name/duplicate`, `/workflows/:name/schedule`; `/tasks`, `/tasks/:id`, `/tasks/templates/:id` (what runs unattended); `/skills/sources`, `/skills/sources/:id/sync`, `/skills/import`, `/import/commands` (instructions for the agent that others wrote) |
+| unattended work of the desk (`factory.md` section 12) | `/tickets/:key/desk/start`, `/desk/resume`: plans start by themselves after it, and Resume ends the pause of the kill switch. So a move to `todo` from a phone leaves no record in the queue and starts nothing, and `textIsMine` from a phone is refused |
 | programs and where text goes | `/mcp/servers`, `/mcp/servers/:name`, `/mcp/servers/:name/tools`, `/mcp/servers/:name/tools/:tool`, `/mcp/servers/:name/oauth/logout`, `/mcp/paste`, `/mcp/test`, `/import/mcp`; `POST /providers`, `/providers/:id`; `/providers/:id/credentials`, `/providers/:id/credentials/:name` |
-| commands to run | `/runs/:id/checks/approve`, `/compare/:id/checks/approve`, `/checks/approvals/:id`, `/checks/sandbox`; `POST /training/runs`, `/training/runs/:id/use`, `POST /training/env/setup` |
+| what leaves the machine in the owner's name | `/runs/:id/pushes/:task`, `/runs/:id/pulls/:task` (code to a git host); `/tickets/:key/jira/create`, `/tickets/:key/jira/update`, `/time/day/:date/log` (Jira) |
+| commands to run | `/runs/:id/checks/approve`, `/compare/:id/checks/approve`, `/checks/approvals/:id`, `/checks/sandbox`; `POST /training/runs`, `/training/runs/:id/resume` (it takes a new budget), `/training/runs/:id/use`, `POST /training/env/setup`; `/coders/test`, `/coders/terminal` (each starts a coding agent's program) |
 | secrets and other doors | `/telegram`, `/telegram/token`, `/telegram/pairing-code`, `/telegram/pairing`; `/calendar/client`, `/calendar/disconnect`, `/calendar/maps-key`; `/web/brave-key`; `/voice/providers/:id/key`; `/markets/stocks-key`; `/local-models/hub/token`; `/home-assistant/token`; `/time/jira/credential` |
 | the network and the watchers | `/net/router`, `/net/unblock`; `/netguard/blocks`, `/netguard/blocks/:id`, `/netguard/quarantine`, `/netguard/lockdown`, `/netguard/pause`, `/netguard/lists/:kind`, `/netguard/dns/session`, `/netguard/capture`; `/sentinel/honeytokens`, `/sentinel/rebaseline` |
-| files and programs on the machine | `/disk/cleanup/:group/remove`; `DELETE /local-models/:id`, `/local-models/catalog`, `/local-models/library/file`; `/local-models/folder`, `/local-models/folder/repin`, `/local-models/folder/move`; `/local-models/migrate`, `/local-models/migrate/:id/continue`, `/undo`, `/backup`; `/local-models/runtime`, `/local-models/runtime/setup`, `/local-models/runtime/rollback`; `/ocr/install`, `/voice/local/:engine/install`; `DELETE /training/hub/datasets/:key`; `/footprint/unit` |
+| files and programs on the machine | `/disk/cleanup/:group/remove`; `DELETE /local-models/:id`, `/local-models/catalog`, `/local-models/library/file`; `/local-models/folder`, `/local-models/folder/repin`, `/local-models/folder/move`; `/local-models/migrate`, `/local-models/migrate/:id/continue`, `/undo`, `/backup`; `/local-models/runtime`, `/local-models/runtime/setup`, `/local-models/runtime/rollback`; `/ocr/install`, `DELETE /ocr/:what`; `/voice/local/:engine/install`, `DELETE /voice/local/:engine/:choice`; `DELETE /training/hub/datasets/:key`, `DELETE /training/runs/:id`; `/footprint/unit` |
 
-Not in it, though a protected file is behind them, because they are the owner's content and give nobody a permission: conversations, memory, projects, the order of providers, stopping or running once what exists already. A new route gets its class when it is written (6.4).
+Not in it, though a protected file is behind them, because they are the owner's content and give nobody a permission: conversations, memory, projects, a skill the owner writes or switches, the order of providers, stopping or running once what exists already.
+Not in it either: what only narrows or ends something (`/desk/pause`, `DELETE /extension/keys/:id`, `DELETE /training/env/setup`, `/mcp/servers/:name/oauth/cancel`, `DELETE /web/reader/profile`), what runs nothing (`/allow-list/check`), a name (`/netguard/devices/:mac/name`),
+instruction files that wait for the owner's review (`/import/instructions`), and models, which are data: their download, their place in the library and in Ollama (`/local-models/downloads`, `/pull`, `/library/add`, `/library/ollama`). A new route gets its class when it is written (6.4).
 
 ### 9.3 The challenge
 
@@ -543,6 +550,7 @@ New: a turn knows the device that started it. `startedBy: {device, name, remoteS
 - **Started by a device**: a turn begun by its message, retry, investigate, comment or voice; what that turn starts in turn (subagents, background commands, the turn a finished background command wakes); a workflow run, comparison, desk plan or build, session review, training run or task run it started by hand; a tool call through `/api/ui/tools/:name/call`.
 - **Not**: a turn others started, also when the device wrote into it, answered its card or steered it. A message of the device that still waits in a queue is taken out.
 - Stopping a turn is `Agent::stop_by_owner` (the Stop button); runs, training and task runs get their own stop. What is stopped is told: `lastTurn` `cancelled` with the error "the phone that started this was revoked".
+- A Go of a device at `workflows.maxRuns` does not wait for a free run (`factory.md` section 12.7): the queue would start the build later, with no device behind it. It is refused with the engine's words.
 - What the device **left behind** (a task, a hook, a rule) is not undone: each needed a Step-up and has its audit line. The answer of a revoke at the window links to these lines.
 
 ## 11. Push
@@ -569,12 +577,13 @@ One new `kind`, `remote` (`config.md` section 6), session `owner`. `data` has `e
 | `refusedHandshakes` | `count`, `sources`, `since` | at most one line a minute, never one per try |
 | `sessionOpened`, `sessionClosed` | `device`, `remoteSession`; on close `requests`, `seconds` | 8.1 |
 | `request` | `device`, `remoteSession`, `method`, `route` (the pattern, `/api/tasks/:id`), `status` | each remote request that is not a `GET`; reads are only counted |
-| `refused` | `device`, `route`, `code` | `machine_only`, `device_revoked`, `unknown_device` |
+| `refused` | `device`, `route`, `code`; `method` for `machine_only` | `machine_only` (instead of a `request` line), `device_revoked`, `unknown_device` (`device` is `null` for a header that is no device id: its text is not written down) |
+| `refused` | `code`, `count` | `gateway_key_refused`, `remote_off`, `forbidden` (no device is known): at most one line a minute per code, `count` says how many it stands for |
 | `stepUp` | `device`, `given: bool`, `code?`, `subject` (request id, or method and pattern), `digest` | each check of 9.4 |
 | `revoked` | `device`, `cause`, `stoppedTurns`, `stoppedRuns` | 10 |
 | `pushAddress`, `pushFailed` | `device`; `status` | `remote-app.md` 4 |
 
-Records that exist gain, only when a device is behind them: `toolCall`, `change` and `undo`: `remote: {device, name, remoteSession}` beside their `origin`; `approval`: the same and `stepUp: true|false`, with `via` still `click` (or `voice`).
+Records that exist gain, only when a device is behind them: `toolCall`, `change`, `undo` and `worklog`: `remote: {device, name, remoteSession}` beside their `origin`; `approval`: the same and `stepUp: true|false`, with `via` still `click` (or `voice`).
 
 ```json
 {"seq": 812, "ts": "2027-01-10T19:02:11.004Z", "kind": "approval", "sessionId": "s1",

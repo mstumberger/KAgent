@@ -67,6 +67,13 @@ pub fn protected_unit(unit: &str) -> bool {
         || u.starts_with("kagent")
 }
 
+/// The Gateway's unit: every action on it is refused, a look too (remote.md section 3.3).
+fn gateway_refusal(unit: Option<&str>) -> Option<String> {
+    use crate::agent::hooks::protect::gateway;
+    let unit = unit?.trim();
+    (unit == gateway::PROGRAM || unit == gateway::UNIT).then(|| "remote access is the owner's, in Settings -> Remote access".to_string())
+}
+
 const CONTROL_ACTIONS: [&str; 6] = ["start", "stop", "restart", "reload", "enable", "disable"];
 
 #[async_trait]
@@ -96,8 +103,15 @@ impl Tool for Systemd {
         }
         a
     }
+    /// Before a card: what is refused anyway asks nothing.
+    async fn precheck(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {
+        gateway_refusal(input.get("unit").and_then(Value::as_str))
+    }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let args: SystemdArgs = parse(input)?;
+        if let Some(why) = gateway_refusal(args.unit.as_deref()) {
+            return Ok(ToolOutput::error(why));
+        }
         let user = args.scope.as_deref() == Some("user");
         match args.action.as_deref() {
             Some("status") => {

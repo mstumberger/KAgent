@@ -10,7 +10,7 @@ mod pattern;
 mod whole;
 
 pub(super) use pattern::{braces, covers, patterns};
-use pattern::{ends_as, tail, unresolved, ANY, GLOB};
+use pattern::{covers_credential, ends_as, tail, unresolved, ANY, GLOB};
 
 /// Programs that show names, sizes or their own words, never what is in a file.
 const NAMES_ONLY: &[&str] = &["ls", "stat", "test", "[", "[[", "du", "basename", "dirname", "realpath", "readlink", "tree", "exa", "eza", "cd", "pushd", "mkdir", "echo", "printf", "find", "notify-send"];
@@ -266,10 +266,10 @@ fn names(text: &str, bases: &[PathBuf], list: &[Credential]) -> Option<Credentia
         }
         bases.iter().find_map(|b| {
             if t.contains(GLOB) || b.to_string_lossy().contains(GLOB) {
-                return patterns(t, b).iter().find_map(|p| list.iter().find(|c| covers(p, &c.path)).cloned());
+                return patterns(t, b).iter().find_map(|p| list.iter().find(|c| covers_credential(p, c)).cloned());
             }
             let at = forms(t, b);
-            list.iter().find(|c| at.contains(&c.path)).cloned().or_else(|| at.iter().any(|p| super::is_waiting(p)).then(|| Credential::capture(&at[0])))
+            list.iter().find(|c| at.iter().any(|p| c.holds(p))).cloned().or_else(|| at.iter().any(|p| super::is_waiting(p)).then(|| Credential::capture(&at[0])))
         })
     })
 }

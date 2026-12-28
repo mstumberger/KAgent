@@ -9,6 +9,7 @@ use serde_json::Value;
 use tokio::sync::{broadcast, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use crate::audit::remote::{self, RemoteOrigin};
 use crate::protocol::AgentEvent;
 use crate::tool::Risk;
 
@@ -139,7 +140,20 @@ impl ApprovalVia {
     }
 }
 
-type Pending = HashMap<String, (ApprovalRequest, oneshot::Sender<(ApprovalDecision, ApprovalVia)>, std::time::Instant)>;
+/// The answer of a card: the decision, how it came, and the Paired device it came from (`None`: the machine itself).
+pub type Answered = (ApprovalDecision, ApprovalVia, Option<RemoteOrigin>);
+
+type Pending = HashMap<String, (ApprovalRequest, oneshot::Sender<Answered>, std::time::Instant)>;
+
+/// Whether `decision` on this card, sent from a Paired device, needs a Step-up (remote.md section 9.2 A). An `answer` allows a tool
+/// call as `allowOnce` does (`agent/calls.rs`), so it is judged by the card too.
+pub fn needs_step_up(request: &ApprovalRequest, decision: &ApprovalDecision) -> bool {
+    match decision {
+        ApprovalDecision::Deny { .. } => false,
+        ApprovalDecision::AllowAlways => true,
+        ApprovalDecision::AllowOnce | ApprovalDecision::AllowSession | ApprovalDecision::Answer { .. } => request.privileged || request.root_action || request.destructive,
+    }
+}
 
 /// Holds pending approvals. The UI answers through `resolve`; a cancelled turn or a
 /// timeout resolves the wait as a denial so the loop can always finish.
@@ -172,21 +186,32 @@ impl PermissionBroker {
 
     /// `request`, and how the card was answered.
     pub async fn request_via(&self, request: ApprovalRequest, cancel: &CancellationToken) -> (ApprovalDecision, ApprovalVia) {
+        let (decision, via, _) = self.request_answered(request, cancel).await;
+        (decision, via)
+    }
+
+    /// `request_via`, and the Paired device that answered (for the audit record).
+    pub async fn request_answered(&self, request: ApprovalRequest, cancel: &CancellationToken) -> Answered {
         let (tx, rx) = oneshot::channel();
         let id = request.request_id.clone();
         self.pending.lock().unwrap().insert(id.clone(), (request.clone(), tx, std::time::Instant::now()));
         let _ = self.events.send(AgentEvent::ApprovalRequested(request));
-        let (decision, via) = tokio::select! {
-            r = rx => r.unwrap_or((ApprovalDecision::Deny { reason: Some("approval channel closed".into()) }, ApprovalVia::Cancel)),
-            _ = cancel.cancelled() => (ApprovalDecision::Deny { reason: Some("turn cancelled".into()) }, ApprovalVia::Cancel),
-            _ = tokio::time::sleep(self.timeout) => (ApprovalDecision::Deny { reason: Some("approval timed out".into()) }, ApprovalVia::Timeout),
+        let (decision, via, by) = tokio::select! {
+            r = rx => r.unwrap_or((ApprovalDecision::Deny { reason: Some("approval channel closed".into()) }, ApprovalVia::Cancel, None)),
+            _ = cancel.cancelled() => (ApprovalDecision::Deny { reason: Some("turn cancelled".into()) }, ApprovalVia::Cancel, None),
+            _ = tokio::time::sleep(self.timeout) => (ApprovalDecision::Deny { reason: Some("approval timed out".into()) }, ApprovalVia::Timeout, None),
         };
         self.pending.lock().unwrap().remove(&id);
         let _ = self.events.send(AgentEvent::ApprovalResolved {
             request_id: id,
             decision: decision.label().into(),
         });
-        (decision, via)
+        (decision, via, by)
+    }
+
+    /// Whether this answer from a Paired device needs a Step-up; false for a card that is not waiting.
+    pub fn step_up_needed(&self, request_id: &str, decision: &ApprovalDecision) -> bool {
+        self.pending.lock().unwrap().get(request_id).is_some_and(|(r, _, _)| needs_step_up(r, decision))
     }
 
     /// Answer a card, saying how (`via`). Returns false when the request is unknown
@@ -209,7 +234,12 @@ impl PermissionBroker {
     }
 
     fn resolve_with(&self, request_id: &str, decision: ApprovalDecision, via: ApprovalVia, full_voice: bool, asked_end: Option<std::time::Instant>) -> bool {
+        let by = remote::current();
         let mut pending = self.pending.lock().unwrap();
+        // Refused here and not only in the route, so no handler can allow such a card for a phone (remote.md section 9.4).
+        if by.is_some() && pending.get(request_id).is_some_and(|(r, _, _)| needs_step_up(r, &decision)) {
+            return false;
+        }
         // A root action is allowed only by the owner's click, or by his voice where the card says so (priv-ops.md section 8).
         if let Some((request, _, at)) = pending.get(request_id) {
             let age = root::window_age(*at, asked_end, std::time::Instant::now());
@@ -218,7 +248,7 @@ impl PermissionBroker {
             }
         }
         match pending.remove(request_id) {
-            Some((_, tx, _)) => tx.send((decision, via)).is_ok(),
+            Some((_, tx, _)) => tx.send((decision, via, by)).is_ok(),
             None => false,
         }
     }

@@ -171,9 +171,10 @@ impl Asker for Card {
             click_only: false,
         };
         let (request_id, summary) = (request.request_id.clone(), request.summary.clone());
-        let (decision, via) = agent.broker().request_via(request, cancel).await;
+        let (decision, via, by) = agent.broker().request_answered(request, cancel).await;
         if let Some(audit) = agent.audit() {
-            let data = json!({"requestId": request_id, "tool": CODE_GRAPH_GROUP, "summary": summary, "folder": folder, "decision": decision.label(), "via": via.label()});
+            let mut data = json!({"requestId": request_id, "tool": CODE_GRAPH_GROUP, "summary": summary, "folder": folder, "decision": decision.label(), "via": via.label()});
+            kagent_core::audit::remote::answered(&mut data, by);
             if let Err(e) = audit.append(kagent_core::audit::AuditKind::Approval, session_id, data) {
                 tracing::warn!("audit append failed: {e:#}");
             }

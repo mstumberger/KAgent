@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::Json;
+use axum::{Extension, Json};
+use kagent_core::audit::remote::RemoteOrigin;
 use serde_json::Value;
 
 use super::http::jira_error;
@@ -34,8 +35,9 @@ pub fn status_of(e: LogError) -> HttpError {
 }
 
 /// The owner's click: log, update or delete the confirmed rows of one day.
-pub async fn post(State(st): State<Arc<AppState>>, Path(date): Path<String>, headers: HeaderMap, Json(body): Json<LogRequest>) -> ApiResult<Json<Value>> {
-    if !from_the_window(&headers, crate::paths::port()) {
+pub async fn post(State(st): State<Arc<AppState>>, Path(date): Path<String>, remote: Option<Extension<RemoteOrigin>>, headers: HeaderMap, Json(body): Json<LogRequest>) -> ApiResult<Json<Value>> {
+    // A Paired device does what the window can (remote.md section 6.2): the bearer check made this origin.
+    if remote.is_none() && !from_the_window(&headers, crate::paths::port()) {
         return Err(HttpError(StatusCode::FORBIDDEN, "not_the_window", "worklogs are logged from KAgent's own window only".into()));
     }
     st.tracker.time_log(&date, body, Some(st.audit.as_ref())).await.map(Json).map_err(status_of)

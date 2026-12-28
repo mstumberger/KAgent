@@ -11,7 +11,8 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::{Extension, Json};
+use kagent_core::audit::remote::RemoteOrigin;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -35,42 +36,62 @@ pub enum Purpose {
     Live(Option<String>),
 }
 
+struct Open {
+    value: String,
+    purpose: Purpose,
+    /// The Paired device that asked for it (remote.md section 6.6); `None`: the machine itself.
+    device: Option<String>,
+    until: Instant,
+}
+
 /// The tickets that are still good.
 #[derive(Default)]
 pub struct SocketTickets {
-    open: Mutex<VecDeque<(String, Purpose, Instant)>>,
+    open: Mutex<VecDeque<Open>>,
 }
 
 impl SocketTickets {
     /// A new ticket for `purpose`: 64 hex characters from the system's randomness.
+    #[cfg(test)]
     pub fn issue(&self, purpose: Purpose, now: Instant) -> String {
+        self.issue_to(purpose, None, now)
+    }
+
+    /// A new ticket for `purpose` that only `device` may use.
+    pub fn issue_to(&self, purpose: Purpose, device: Option<String>, now: Instant) -> String {
         let value = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
         let mut open = self.open.lock().unwrap();
-        open.retain(|(_, _, until)| now < *until);
+        open.retain(|o| now < o.until);
         while open.len() >= MAX {
             open.pop_front();
         }
-        open.push_back((value.clone(), purpose, now + TTL));
+        open.push_back(Open { value: value.clone(), purpose, device, until: now + TTL });
         value
     }
 
     /// True once for a ticket made by `issue` for this `purpose` while it is good. A ticket that matches is used up whatever it
     /// was made for (shown on the other socket or with another session, it is refused and gone); a used, old, unknown or malformed
     /// value is false and uses up nothing else.
+    #[cfg(test)]
     pub fn redeem(&self, presented: &str, purpose: &Purpose, now: Instant) -> bool {
+        self.redeem_by(presented, purpose, None, now)
+    }
+
+    /// `redeem` by `device`: a ticket made for another device, or for the machine itself, is refused and used up too.
+    pub fn redeem_by(&self, presented: &str, purpose: &Purpose, device: Option<&str>, now: Instant) -> bool {
         let mut open = self.open.lock().unwrap();
-        open.retain(|(_, _, until)| now < *until);
+        open.retain(|o| now < o.until);
         if presented.len() != 64 || !presented.bytes().all(|b| b.is_ascii_hexdigit()) {
             return false;
         }
         let mut found = None;
-        for (i, (v, _, _)) in open.iter().enumerate() {
-            if token_eq(presented, v) {
+        for (i, o) in open.iter().enumerate() {
+            if token_eq(presented, &o.value) {
                 found = Some(i);
             }
         }
         match found.and_then(|i| open.remove(i)) {
-            Some((_, made_for, _)) => made_for == *purpose,
+            Some(o) => o.purpose == *purpose && o.device.as_deref() == device,
             None => false,
         }
     }
@@ -78,7 +99,7 @@ impl SocketTickets {
     /// How many tickets are still good (tests).
     #[cfg(test)]
     pub fn len(&self, now: Instant) -> usize {
-        self.open.lock().unwrap().iter().filter(|(_, _, until)| now < *until).count()
+        self.open.lock().unwrap().iter().filter(|o| now < o.until).count()
     }
 }
 
@@ -103,18 +124,23 @@ pub enum Gate {
 /// The check of both sockets: the `Origin` first (a foreign page uses no ticket up), then the ticket. The token of an old page is not
 /// compared: it gives no answer about the token.
 pub fn gate(tickets: &SocketTickets, headers: &HeaderMap, query: &HashMap<String, String>, purpose: &Purpose, port: u16, now: Instant) -> Gate {
+    gate_for(tickets, headers, query, purpose, None, port, now)
+}
+
+/// `gate` for the Paired device whose request the Gateway passed on; it is never told to reload an old page.
+pub fn gate_for(tickets: &SocketTickets, headers: &HeaderMap, query: &HashMap<String, String>, purpose: &Purpose, device: Option<&str>, port: u16, now: Instant) -> Gate {
     let origin = headers.get(axum::http::header::ORIGIN).map(|v| v.to_str().unwrap_or("?"));
     if !origin_allowed(origin, port) {
         tracing::warn!("socket refused: another origin");
         return Gate::Forbidden;
     }
     match query.get("ticket") {
-        Some(t) if tickets.redeem(t, purpose, now) => Gate::Open,
+        Some(t) if tickets.redeem_by(t, purpose, device, now) => Gate::Open,
         Some(_) => {
             tracing::info!("socket refused: the ticket is used, expired, unknown or for something else");
             Gate::Refused
         }
-        None if query.contains_key("token") => {
+        None if device.is_none() && query.contains_key("token") => {
             tracing::info!("a socket came with the token in its address (an old page): told to reload");
             Gate::OldPage
         }
@@ -149,12 +175,18 @@ struct Ask {
 }
 
 /// `POST /api/socket-ticket {socket: "events"|"live", session?}` (bearer, like every `/api` route) -> `{ticket, expiresInSecs}`.
-pub async fn issue_route(State(st): State<Arc<crate::AppState>>, Json(body): Json<Value>) -> ApiResult<Json<Value>> {
-    Ok(Json(issue_for(&st.socket_tickets, body, Instant::now())?))
+pub async fn issue_route(State(st): State<Arc<crate::AppState>>, remote: Option<Extension<RemoteOrigin>>, Json(body): Json<Value>) -> ApiResult<Json<Value>> {
+    Ok(Json(issue_for_device(&st.socket_tickets, body, remote.map(|Extension(r)| r.device), Instant::now())?))
 }
 
 /// The body of the route, checked, and the ticket.
+#[cfg(test)]
 pub fn issue_for(tickets: &SocketTickets, body: Value, now: Instant) -> ApiResult<Value> {
+    issue_for_device(tickets, body, None, now)
+}
+
+/// The body of the route, checked, and the ticket, bound to the Paired device that asked.
+pub fn issue_for_device(tickets: &SocketTickets, body: Value, device: Option<String>, now: Instant) -> ApiResult<Value> {
     let ask: Ask = serde_json::from_value(body).map_err(|e| bad_request(format!("a socket ticket is {{socket: \"events\"|\"live\", session?}}: {e}")))?;
     let session = ask.session.filter(|s| !s.is_empty());
     let purpose = match (ask.socket.as_str(), session) {
@@ -163,7 +195,7 @@ pub fn issue_for(tickets: &SocketTickets, body: Value, now: Instant) -> ApiResul
         ("live", s) => Purpose::Live(s),
         _ => return Err(bad_request("socket is \"events\" or \"live\"")),
     };
-    Ok(json!({"ticket": tickets.issue(purpose, now), "expiresInSecs": TTL.as_secs()}))
+    Ok(json!({"ticket": tickets.issue_to(purpose, device, now), "expiresInSecs": TTL.as_secs()}))
 }
 
 #[cfg(test)]

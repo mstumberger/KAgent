@@ -273,8 +273,10 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
     // cannot write them (hooks.md section 5); a change applies from the next event.
     let hooks = Arc::new(hooks::HookHub::new(settings_arc.clone(), paths.settings(), audit.clone(), events.clone()));
     *services.hooks.write().unwrap() = Some(hooks.clone());
-    // Token guard (token-guard.md section 3): no credential reaches the model, whatever a tool read it from.
-    let redactor = secrets::redactor(token.clone(), providers.clone());
+    // Token guard (token-guard.md section 3): no credential reaches the model, whatever a tool read it from. The Gateway key is
+    // taken out by its shape first, because the daemon keeps no copy of it to compare with.
+    let masked = secrets::redactor(token.clone(), providers.clone());
+    let redactor: kagent_core::tool::Redactor = Arc::new(move |text: &str| masked(&crate::remote::key::redact(text)));
     kagent_core::tools::background::Background::shared().set_redactor(redactor.clone());
     *services.redact.write().unwrap() = Some(redactor);
     alerts.set_alert_hooks(hooks.clone());

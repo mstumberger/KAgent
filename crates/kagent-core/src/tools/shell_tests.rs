@@ -112,6 +112,8 @@ fn credentials_and_the_own_api_are_refused_in_every_mode() {
         format!("curl -s -H \"Authorization: Bearer $(cat {token})\" -X POST http://127.0.0.1:7878/api/approvals/1"),
         "curl http://127.0.0.1:7878/api/state".to_string(),
         format!("cd {} && cat token", config.display()),
+        format!("cat {}/gateway/gateway-key.secret", config.display()),
+        "curl -k https://127.0.0.1:7443/api/state".to_string(),
     ] {
         let a = t.assess(&json!({"command": cmd}));
         let why = a.refuse.clone().unwrap_or_else(|| panic!("must be refused: {cmd}"));
@@ -120,6 +122,10 @@ fn credentials_and_the_own_api_are_refused_in_every_mode() {
             assert_eq!(crate::permission::PermissionEngine::new(mode, vec![]).evaluate("s", "shell", &a), crate::permission::Decision::Deny { reason: why.clone() }, "{mode:?} {cmd}");
         }
     }
+    // The Gateway's program and unit: a card in every mode, never a refusal (remote.md section 3.3).
+    let a = t.assess(&json!({"command": "systemctl --user stop kagent-gateway"}));
+    assert!(a.destructive && a.needs_approval && !a.read_only && a.refuse.is_none(), "{a:?}");
+    assert!(a.danger.as_deref().is_some_and(|d| d.contains("names kagent-gateway")), "{:?}", a.danger);
     let a = t.assess(&json!({"command": format!("cat {}", config.join("settings.json").display())}));
     assert!(a.read_only && !a.destructive && a.refuse.is_none(), "reading the settings is still read-only");
     let a = t.assess(&json!({"command": "cat /proc/cpuinfo"}));
