@@ -262,6 +262,8 @@ fn human_size(n: u64) -> String {
 
 pub struct SearchFiles {
     contract: ToolContract,
+    /// The folder a search from above leaves out: where the exports of runs are written (`doors::data::EXPORTS`).
+    exports: std::path::PathBuf,
 }
 
 impl SearchFiles {
@@ -278,8 +280,21 @@ impl SearchFiles {
                 }}),
             )
             .timeout(30_000, 120_000),
+            exports: expand(crate::doors::data::EXPORTS).into(),
         }
     }
+
+    #[cfg(test)]
+    fn leaving_out(exports: &std::path::Path) -> Self {
+        Self { exports: exports.to_path_buf(), ..Self::new() }
+    }
+}
+
+/// How the rows of a search of `path` begin that come from `exports`, when that folder is under it.
+fn rows_under(path: &str, exports: &std::path::Path) -> Option<String> {
+    let (top, inner) = (std::fs::canonicalize(path).ok()?, std::fs::canonicalize(exports).ok()?);
+    let rest = inner.strip_prefix(&top).ok().filter(|r| !r.as_os_str().is_empty())?;
+    Some(format!("{}/", std::path::Path::new(path).join(rest).display()))
 }
 
 impl Default for SearchFiles {
@@ -321,11 +336,19 @@ impl Tool for SearchFiles {
             return Ok(ToolOutput::error("pattern must be plain ASCII"));
         }
         let max = args.max_results.unwrap_or(100).clamp(1, 200);
+        // The exports under the searched folder are left out (routes.md 12.12.4).
+        let skip = rows_under(&path, &self.exports);
         let r = if super::exec::which("rg") {
             let mut argv = vec!["rg".to_string(), "-n".into(), "--no-heading".into(), "-m".into(), "5".into()];
             if let Some(g) = &args.glob {
                 argv.push("-g".into());
                 argv.push(g.clone());
+            }
+            // After the model's own glob, so that one cannot bring the folder back.
+            if skip.is_some() {
+                let last: std::path::PathBuf = self.exports.components().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect();
+                argv.push("-g".into());
+                argv.push(format!("!**/{}/**", last.display()));
             }
             argv.push("--".into());
             argv.push(pattern.to_string());
@@ -352,6 +375,10 @@ impl Tool for SearchFiles {
             r.stderr = r.stderr.replace(&target, &path);
         }
         drop(opened);
+        // What holds for grep too: its `--exclude-dir` takes only a bare folder name.
+        if let Some(skip) = &skip {
+            r.stdout = r.stdout.split_inclusive('\n').filter(|l| !l.starts_with(skip.as_str())).collect();
+        }
         Ok(search_output(pattern, &path, &r, max))
     }
 }

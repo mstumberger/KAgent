@@ -59,3 +59,24 @@ fn search_rows_from_a_credential_file_are_recognised() {
     assert!(!credential_line("/etc/hostname:1:box"));
     assert!(!credential_line(&format!("{}/skills/x/SKILL.md:1:token", config.display())));
 }
+
+/// routes.md 12.12.4: a search from above runs and shows nothing of the exports, whatever glob the model gives.
+#[tokio::test]
+async fn a_search_from_above_leaves_the_exports_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let exports = dir.path().join("Documents/KAgent/runs");
+    std::fs::create_dir_all(&exports).unwrap();
+    std::fs::create_dir_all(dir.path().join("src/runs")).unwrap();
+    std::fs::write(exports.join("run_x.txt"), "needle in the export\n").unwrap();
+    std::fs::write(dir.path().join("src/runs/a.txt"), "needle in the project\n").unwrap();
+    let tool = SearchFiles::leaving_out(&exports);
+    let ctx = ToolContext::standalone(std::time::Duration::from_secs(20), 4_000);
+    for glob in [None, Some("*.txt")] {
+        let mut input = json!({"pattern": "needle", "path": dir.path().display().to_string()});
+        if let Some(glob) = glob {
+            input["glob"] = json!(glob);
+        }
+        let out = tool.call(input, ctx.clone()).await.unwrap();
+        assert!(!out.is_error && out.content.contains("needle in the project") && !out.content.contains("in the export"), "{}", out.content);
+    }
+}

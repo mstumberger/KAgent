@@ -148,7 +148,14 @@ fn the_exports_of_runs_are_kagents_data_too() {
     std::fs::create_dir_all(&exports).unwrap();
     assert!(no(&remote, &file, false).is_some() && no(&local, &file, false).is_none(), "as <data>/runs");
     assert!(no(&remote, &exports.display().to_string(), false).is_some(), "the folder itself");
-    assert!(no(&remote, &home, true).is_some() && no(&remote, &home, false).is_none(), "a search goes in, a list does not");
+    assert!(no(&remote, &home, true).is_none() && no(&remote, &home, false).is_none(), "a search from above runs: it leaves the folder out");
+    assert!(no(&remote, &exports.join("deeper").display().to_string(), true).is_some(), "a search in the folder");
+    // A boxed worker's search without a path, and a relative one, read its own folder.
+    let worktree = r.home.join("app/.kagent/worktrees/w1");
+    for input in [serde_json::json!({"pattern": "x"}), serde_json::json!({"pattern": "x", "path": "."})] {
+        let paths = super::data::paths_of("search_files", &input, Some(&worktree));
+        assert!(paths.len() == 1 && std::path::Path::new(&paths[0]).starts_with(&worktree), "{paths:?}");
+    }
     // The folder a tool call is checked against is the one the export writes to.
     let real = crate::tools::files::expand("~/Documents/KAgent/runs/run_x.tar.gz");
     assert!(super::data::refusal(&r.rules, Some(&remote), &r.dirs, &real, false, true).is_some());

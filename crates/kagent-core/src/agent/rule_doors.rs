@@ -84,7 +84,8 @@ impl Agent {
         let scope = if unscoped { None } else { rules.scope_of(session_id) };
         let search = call.name == "search_files";
         let rg = search && crate::tools::exec::which("rg");
-        for path in doors::data::paths_of(&call.name, &call.input) {
+        let own = self.worker_box(session_id).map(|b| b.root);
+        for path in doors::data::paths_of(&call.name, &call.input, own.as_deref()) {
             if let Some(why) = doors::data::refusal(&rules, scope.as_ref(), &dirs, &path, search, rg) {
                 return DoorGate::Refuse(why);
             }
