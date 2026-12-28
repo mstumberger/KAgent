@@ -44,6 +44,13 @@ export interface GatewayState {
   fingerprint: string | null;
 }
 
+/** The answer of a revoke of one device: what of its work was stopped. */
+export interface Revoked {
+  revoked: string;
+  stoppedTurns: number;
+  stoppedRuns: number;
+}
+
 /** `RemoteView`. */
 export interface RemoteView {
   settings: RemoteSettings;
@@ -73,6 +80,7 @@ export const remoteApi = {
   save: (patch: Partial<RemoteSettings>) => api.put<RemoteView>("/api/remote/settings", patch),
   issueKey: () => api.post<RemoteView>("/api/remote/key"),
   revokeKey: () => api.del<unknown>("/api/remote/key"),
+  revokeDevice: (id: string) => api.del<Revoked>(`/api/remote/devices/${encodeURIComponent(id)}`),
   async pairingCode(): Promise<PairingCode> {
     const { qr, expiresAt } = await api.post<PairingCode>("/api/remote/pairing-code");
     return { qr, expiresAt };

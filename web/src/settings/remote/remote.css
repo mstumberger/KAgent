@@ -80,10 +80,19 @@
 
 .remote-devices li {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 8px 0;
   border-top: 1px solid var(--rim);
+}
+
+.remote-device-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .remote-device-name {
