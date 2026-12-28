@@ -100,7 +100,7 @@ function TriggerRow({ trigger: t, busy, list, act, onEdit, onDelete }: RowProps)
                   {moment(r.at)}: {r.state === "refused" ? `refused, ${r.reason ?? "no reason"}` : "KAgent stopped before its run started"}
                 </span>
                 <EventText event={r.event} />
-                <button type="button" disabled={busy} onClick={() => void act(() => triggersApi.startNow(t.id, r.hash), "Run started")}>
+                <button type="button" disabled={busy || !t.enabled} title={t.enabled ? undefined : "The trigger is off: switch it on first"} onClick={() => void act(() => triggersApi.startNow(t.id, r.hash), "Run started")}>
                   Start now
                 </button>
               </li>

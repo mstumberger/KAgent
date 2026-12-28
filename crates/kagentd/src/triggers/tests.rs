@@ -36,10 +36,22 @@ fn seen(hash: &str) -> Approval {
     Approval { hash: hash.into(), parts: [("workflow/plan-only".to_string(), hash.to_string())].into(), shown: hash.into() }
 }
 
+type Hook = Mutex<Option<Box<dyn FnOnce() + Send>>>;
+
+fn play(hook: &Hook) {
+    let what = hook.lock().unwrap().take();
+    if let Some(what) = what {
+        what();
+    }
+}
+
 /// The engine: it counts starts and looks at the disk at the moment of each.
 struct Fake {
     now_is: Mutex<Result<Approval, String>>,
     mode: Mutex<PermissionMode>,
+    /// Done once when the approval is looked at, and once inside a start: what happens in the middle of something.
+    at_look: Hook,
+    at_start: Hook,
     refuse: Mutex<Option<String>>,
     /// The process dies in the middle of the start: it never answers. `made`: whether the run was on the disk already.
     dies: Mutex<Option<bool>>,
@@ -58,6 +70,7 @@ struct Fake {
 #[async_trait]
 impl RunStarter for Fake {
     fn approval(&self, _workflow: &str, _project: &str) -> Result<Approval, String> {
+        play(&self.at_look);
         self.now_is.lock().unwrap().clone()
     }
 
@@ -72,6 +85,7 @@ impl RunStarter for Fake {
             self.claimed_first.store(false, Ordering::SeqCst);
         }
         self.asked.lock().unwrap().push((event.clone(), depth));
+        play(&self.at_start);
         if let Some(why) = self.refuse.lock().unwrap().clone() {
             return Err(why);
         }
@@ -121,6 +135,8 @@ impl Rig {
         let fake = Fake {
             now_is: Mutex::new(Ok(seen(HASH))),
             mode: Default::default(),
+            at_look: Default::default(),
+            at_start: Default::default(),
             refuse: Default::default(),
             dies: Default::default(),
             long: Default::default(),

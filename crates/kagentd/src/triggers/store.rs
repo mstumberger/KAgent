@@ -132,14 +132,22 @@ impl TriggerStore {
         })
     }
 
-    pub fn replace(&self, trigger: Trigger) -> Result<(), TriggerError> {
-        let trigger = self.signed(trigger)?;
+    /// Change trigger `id` as it is at this moment and sign it: what another save did meanwhile stands. The old one and the new one.
+    pub fn update(&self, id: &str, f: impl FnOnce(&Trigger) -> Result<Trigger, TriggerError>) -> Result<(Trigger, Trigger), TriggerError> {
         self.change(|all| {
-            free(all, &trigger)?;
-            let at = all.iter().position(|t| t.id == trigger.id).ok_or_else(|| TriggerError::NotFound(format!("no trigger '{}'", trigger.id)))?;
-            all[at] = trigger;
-            Ok(())
+            let at = all.iter().position(|t| t.id == id).ok_or_else(|| TriggerError::NotFound(format!("no trigger '{id}'")))?;
+            let old = all[at].clone();
+            let new = self.signed(Trigger { id: old.id.clone(), ..f(&old)? })?;
+            free(all, &new)?;
+            all[at] = new.clone();
+            Ok((old, new))
         })
+    }
+
+    #[cfg(test)]
+    pub fn replace(&self, trigger: Trigger) -> Result<(), TriggerError> {
+        let id = trigger.id.clone();
+        self.update(&id, |_| Ok(trigger)).map(|_| ())
     }
 
     pub fn remove(&self, id: &str) -> Result<(), TriggerError> {

@@ -2,6 +2,7 @@
 //! `claim` is the only way to a start. A file that exists and cannot be read, or whose signature does not hold, counts as a claim: nothing
 //! starts.
 
+use std::fs::File;
 use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -83,6 +84,19 @@ fn make_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)
 }
 
+/// The entries of a folder are on the disk.
+fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    File::open(dir)?.sync_all()
+}
+
+/// Make the file, exclusively, and fill it. One that could not be filled is taken away again: else its event was used up and started nothing.
+pub(super) fn create(path: &Path, fill: impl FnOnce(&mut File) -> std::io::Result<()>) -> std::io::Result<()> {
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+    fill(&mut file).inspect_err(|_| {
+        let _ = std::fs::remove_file(path);
+    })
+}
+
 impl Receipts {
     /// `<data>/triggers/receipts`.
     pub fn new(dir: PathBuf, seal: Seal) -> Self {
@@ -123,16 +137,21 @@ impl Receipts {
         let text = self.text(trigger, &receipt)?;
         let path = self.path(trigger, &receipt.hash());
         let folder = self.dir.join(trigger);
-        make_dir(&folder)?;
-        let mut file = match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
-            Ok(f) => f,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(self.found(trigger, event).unwrap_or(Claim::Duplicate(None))),
-            Err(e) => return Err(e),
-        };
-        file.write_all(&text)?;
-        file.sync_all()?;
-        std::fs::File::open(&folder)?.sync_all()?;
-        Ok(Claim::Mine(Box::new(receipt)))
+        if !folder.is_dir() {
+            make_dir(&folder)?;
+            // The new folder itself has to be there after a crash.
+            [Some(self.dir.as_path()), self.dir.parent()].into_iter().flatten().try_for_each(sync_dir)?;
+        }
+        let made = create(&path, |file| {
+            file.write_all(&text)?;
+            file.sync_all()?;
+            sync_dir(&folder)
+        });
+        match made {
+            Ok(()) => Ok(Claim::Mine(Box::new(receipt))),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(self.found(trigger, event).unwrap_or(Claim::Duplicate(None))),
+            Err(e) => Err(e),
+        }
     }
 
     /// Write what became of a claimed receipt.

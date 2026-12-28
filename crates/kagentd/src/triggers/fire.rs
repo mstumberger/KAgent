@@ -28,6 +28,9 @@ pub(super) struct Poll {
     pub problem: Option<String>,
 }
 
+const CHAIN: &str = "it comes from a chain of 3 runs that triggers started, or from a run KAgent no longer has: the chain ends here";
+const _: () = assert!(MAX_DEPTH == 3);
+
 pub type Clock = Arc<dyn Fn() -> DateTime<Local> + Send + Sync>;
 
 /// A run a trigger started, as the engine has it.
@@ -194,19 +197,19 @@ impl Triggers {
             return Some(self.not(&t, Word::Filtered, why, key(), None));
         }
         if cause >= MAX_DEPTH {
-            return Some(self.not(&t, Word::ChainLimit, format!("it comes from a chain of {MAX_DEPTH} runs that triggers started, or from a run KAgent no longer has: the chain ends here"), key(), None));
+            return Some(self.not(&t, Word::ChainLimit, CHAIN, key(), None));
         }
-        if let Some(found) = self.receipts.found(id, event) {
-            return Some(self.seen_before(&t, event, found));
+        if let Some(before) = self.existing(&t, event) {
+            return Some(before);
         }
-        if let Err(no) = self.approved(&t, event) {
-            return Some(no);
+        if let Err((word, why)) = self.still_approved(&t) {
+            return Some(self.not(&t, word, why, key(), None));
         }
         let (running, run, last) = self.last(id);
         let now = self.now();
         let due = Due { slot: now, on_time: Duration::MAX, times: 1 };
         match decide(now, &due, running.as_deref(), last.as_ref(), &t.policy.schedule(), false) {
-            Tick::Start { .. } => Some(self.start(&t, event, cause + 1).await),
+            Tick::Start { .. } => Some(self.start(&t, event, cause + 1, false).await),
             Tick::Skip(word, why) => Some(self.not(&t, word, why, key(), run)),
             Tick::Queue(_) if self.states.get(id).queued.is_some() => Some(self.not(&t, Word::Overlap, "one event is already waiting for the last run to end", key(), run)),
             Tick::Queue(why) => {
@@ -232,21 +235,41 @@ impl Triggers {
         if decide(self.now(), &due, running.as_deref(), last.as_ref(), &t.policy.schedule(), true) == Tick::Wait {
             return None;
         }
-        self.states.change(id, |s| s.queued = None);
         // The file is in the owner's data folder, but nothing starts from a record that another program wrote or that does not pass today.
-        if !kept.holds(id, &self.seal) {
-            return Some(self.not(&t, Word::InvalidEvent, "the kept event does not carry KAgent's signature", None, None));
+        let no = if !kept.holds(id, &self.seal) {
+            Some(self.not(&t, Word::InvalidEvent, "the kept event does not carry KAgent's signature", None, None))
+        } else if let Err((word, why)) = self.passes(&t, &kept.event, kept.depth) {
+            let key = (word != Word::InvalidEvent).then(|| kept.event.key());
+            Some(self.not(&t, word, why, key, None))
+        } else {
+            self.existing(&t, &kept.event)
+        };
+        match no {
+            Some(no) => {
+                self.states.change(id, |s| s.queued = None);
+                Some(no)
+            }
+            None => Some(self.start(&t, &kept.event, kept.depth, true).await),
         }
-        if let Err(why) = kept.event.check() {
-            return Some(self.not(&t, Word::InvalidEvent, why, None, None));
+    }
+
+    /// The tests of an event that is started later than it came: they may say something else by now.
+    fn passes(&self, t: &Trigger, event: &Event, depth: u32) -> Result<(), (Word, String)> {
+        event.check().map_err(|why| (Word::InvalidEvent, why))?;
+        filter::matches(&t.source, event).map_err(|why| (Word::Filtered, why))?;
+        if depth > MAX_DEPTH {
+            return Err((Word::ChainLimit, CHAIN.into()));
         }
-        if let Err(why) = filter::matches(&t.source, &kept.event) {
-            return Some(self.not(&t, Word::Filtered, why, Some(kept.event.key()), None));
+        self.still_approved(t)
+    }
+
+    /// What is there for the event already: a receipt, or a run whose receipt is gone.
+    fn existing(&self, t: &Trigger, event: &Event) -> Option<Fired> {
+        if let Some(found) = self.receipts.found(&t.id, event) {
+            return Some(self.seen_before(t, event, found));
         }
-        if let Err(no) = self.approved(&t, &kept.event) {
-            return Some(no);
-        }
-        Some(self.start(&t, &kept.event, kept.depth).await)
+        let run = self.starter.runs(&t.id).into_iter().find(|r| r.key == event.key())?;
+        Some(self.not(t, Word::Duplicate, "a run of this event is there already", Some(event.key()), Some(run.id)))
     }
 
     fn seen_before(&self, t: &Trigger, event: &Event, found: Claim) -> Fired {
@@ -270,10 +293,6 @@ impl Triggers {
         }
     }
 
-    fn approved(&self, t: &Trigger, event: &Event) -> Result<(), Fired> {
-        self.still_approved(t).map_err(|(word, why)| self.not(t, word, why, Some(event.key()), None))
-    }
-
     /// What of the trigger still goes (in words, and its id), and its last run.
     fn last(&self, id: &str) -> (Option<String>, Option<String>, Option<Last>) {
         let runs = self.starter.runs(id);
@@ -282,14 +301,25 @@ impl Triggers {
         (going.as_ref().map(|id| format!("{id} of this trigger is still going")), going, last)
     }
 
-    /// The end of the way: the limit of the day, the claim, then the start.
-    async fn start(&self, t: &Trigger, event: &Event, depth: u32) -> Fired {
+    /// The end of the way: the limit of the day, the claim, then the start. `kept`: the event is the kept one, let go when its receipt is on
+    /// the disk and not before.
+    async fn start(&self, t: &Trigger, event: &Event, depth: u32, kept: bool) -> Fired {
+        let let_go = || {
+            if kept {
+                self.states.change(&t.id, |s| s.queued = None);
+            }
+        };
         let now = self.now();
         let key = event.key();
         if self.receipts.today(&t.id, now) >= t.policy.max_per_day as usize {
+            let_go();
             return self.not(t, Word::DailyLimit, format!("{} runs were started today, the most this trigger may", t.policy.max_per_day), Some(key), None);
         }
-        match self.receipts.claim(&t.id, event, depth, now) {
+        let claim = self.receipts.claim(&t.id, event, depth, now);
+        if claim.is_ok() {
+            let_go();
+        }
+        match claim {
             Ok(Claim::Mine(receipt)) => match self.run(t, *receipt).await {
                 Ok(run) => Fired::Run(run),
                 Err(why) => self.not(t, Word::Refused, why, Some(key), None),
@@ -313,7 +343,7 @@ impl Triggers {
         out
     }
 
-    /// The owner's Start now of a receipt that started nothing (triggers.md section 4, rule 6): past the policy, never past the hash.
+    /// The owner's Start now of a receipt that started nothing (triggers.md section 4, rule 6): past the policy, past nothing else.
     pub async fn start_now(&self, id: &str, hash: &str) -> Result<String, TriggerError> {
         let _one = self.one.lock().await;
         let t = self.store.get(id)?;
@@ -328,7 +358,10 @@ impl Triggers {
             self.mark(id, &mut receipt, ReceiptState::Started, Some(run.id.clone()), None);
             return Ok(run.id);
         }
-        self.still_approved(&t).map_err(|(_, why)| TriggerError::Conflict(why))?;
+        if !t.enabled {
+            return Err(TriggerError::Conflict("the trigger is off: switch it on first".into()));
+        }
+        self.passes(&t, &receipt.event, receipt.depth).map_err(|(_, why)| TriggerError::Conflict(why))?;
         // On the disk as claimed before the start, as for an event: a crash now leaves it for the owner again.
         (receipt.state, receipt.reason) = (ReceiptState::Claimed, None);
         self.receipts.save(id, &receipt).map_err(|e| TriggerError::Failed(format!("the receipt could not be written, so nothing was started: {e}")))?;

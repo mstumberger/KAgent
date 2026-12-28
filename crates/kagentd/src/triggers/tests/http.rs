@@ -35,3 +35,24 @@ async fn the_owner_approves_the_hash_that_was_shown_and_a_new_trigger_is_off() {
     t.delete(&made.id).unwrap();
     assert!(t.receipts.list(&made.id).is_empty() && t.log.list(&made.id).is_empty() && t.store.list().is_empty());
 }
+
+/// The owner switches a trigger off while another save of it is on its way.
+#[tokio::test]
+async fn a_save_in_flight_does_not_undo_a_switch_off() {
+    let rig = Rig::new();
+    let t = rig.boot();
+    let id = rig.on(&t, trigger(github()));
+    let (other, name) = (t.clone(), id.clone());
+    *rig.fake.at_look.lock().unwrap() = Some(Box::new(move || {
+        other.store.replace(Trigger { enabled: false, ..other.store.get(&name).unwrap() }).unwrap();
+    }));
+    let saved = t.update(&id, &json!({"goal": "Look again.", "definitionHash": HASH})).await.unwrap();
+    assert_eq!((saved.enabled, saved.goal.as_str()), (false, "Look again."));
+    assert!(!t.store.get(&id).unwrap().enabled);
+    // Another workflow was saved meanwhile: what was approved is not what would stand there.
+    let (other, name) = (t.clone(), id.clone());
+    *rig.fake.at_look.lock().unwrap() = Some(Box::new(move || {
+        other.store.replace(Trigger { workflow: "review-only".into(), ..other.store.get(&name).unwrap() }).unwrap();
+    }));
+    assert_eq!(status(t.update(&id, &json!({"definitionHash": HASH})).await.unwrap_err()), StatusCode::CONFLICT);
+}

@@ -1,5 +1,5 @@
 use super::*;
-use crate::triggers::claim::{Claim, ReceiptState, Receipts, KEEP_DAYS};
+use crate::triggers::claim::{create, Claim, ReceiptState, Receipts, KEEP_DAYS};
 
 #[test]
 fn one_claim_of_an_event_is_ever_made() {
@@ -32,4 +32,17 @@ fn receipts_are_kept_ninety_days() {
     assert_eq!((KEEP_DAYS, receipts.trim(now)), (90, 1));
     let left: Vec<String> = receipts.list("trg_1").into_iter().map(|r| r.key).collect();
     assert_eq!(left, [pr('b').key()]);
+}
+
+/// A full disk: the file was made and could not be filled.
+#[test]
+fn a_receipt_that_could_not_be_filled_is_taken_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("r.json");
+    let full = || std::io::Error::from(std::io::ErrorKind::StorageFull);
+    let e = create(&path, |f| std::io::Write::write_all(f, b"{").and(Err(full()))).unwrap_err();
+    assert!(e.kind() == std::io::ErrorKind::StorageFull && !path.exists(), "the event can come again");
+    create(&path, |f| std::io::Write::write_all(f, b"{}")).unwrap();
+    let e = create(&path, |_| panic!("one that exists is not opened")).unwrap_err();
+    assert!(e.kind() == std::io::ErrorKind::AlreadyExists && std::fs::read(&path).unwrap() == b"{}", "and it stands");
 }

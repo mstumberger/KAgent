@@ -82,41 +82,51 @@ impl Triggers {
         Ok(made)
     }
 
-    /// Change what the body names. The approval stays unless the body carries `definitionHash`: a switch never renews it.
+    /// Change what the body names. The approval stays unless the body carries `definitionHash`: a switch never renews it. The change is made on
+    /// the trigger as the store has it then, so a save that took long undoes nothing that was saved meanwhile, a switch-off above all.
     pub async fn update(&self, id: &str, value: &Value) -> Result<Trigger, HttpError> {
         let b: Patch = body(value)?;
-        let old = self.store.get(id)?;
-        // What is in the file is not what the owner wrote: they read the whole form and save it, the switch alone signs nothing.
+        let seen = self.store.get(id)?;
+        let project = match &b.project {
+            Some(p) => Some(crate::project_api::check(p.trim()).await?.to_string_lossy().to_string()),
+            None => None,
+        };
+        let approval = match &b.definition_hash {
+            Some(hash) => {
+                let (workflow, project) = (b.workflow.clone().unwrap_or(seen.workflow), project.clone().unwrap_or(seen.project));
+                Some((self.approve(&workflow, &project, hash)?, workflow, project))
+            }
+            None => None,
+        };
+        // What is in the file may not be what the owner wrote: they read the whole form and save it, the switch alone signs nothing.
         let whole = b.name.is_some() && b.workflow.is_some() && b.definition_hash.is_some() && b.project.is_some() && b.goal.is_some() && b.source.is_some() && b.policy.is_some();
-        if let Some(why) = old.problem.as_ref().filter(|_| !whole) {
-            return Err(TriggerError::Conflict(format!("this trigger cannot be changed in part: {why}")).into());
-        }
-        let workflow = b.workflow.unwrap_or_else(|| old.workflow.clone());
-        let project = match b.project {
-            Some(p) => crate::project_api::check(p.trim()).await?.to_string_lossy().to_string(),
-            None => old.project.clone(),
-        };
-        let (Approval { hash: definition_hash, parts: approved, .. }, permission_mode) = match b.definition_hash {
-            Some(hash) => self.approve(&workflow, &project, &hash)?,
-            None if workflow != old.workflow || project != old.project => return Err(bad_request("definitionHash: another workflow or project has to be approved: send the hash of what you read")),
-            None => (Approval { hash: old.definition_hash.clone(), parts: old.approved.clone(), ..Default::default() }, old.permission_mode),
-        };
-        let new = Trigger {
-            id: old.id.clone(),
-            name: b.name.unwrap_or_else(|| old.name.clone()),
-            enabled: b.enabled.unwrap_or(old.enabled),
-            workflow,
-            definition_hash,
-            approved,
-            permission_mode,
-            project,
-            goal: b.goal.map_or_else(|| old.goal.clone(), |g| g.trim().to_string()),
-            source: b.source.unwrap_or_else(|| old.source.clone()),
-            policy: b.policy.unwrap_or(old.policy),
-            mac: String::new(),
-            problem: None,
-        };
-        self.store.replace(new.clone())?;
+        let (old, new) = self.store.update(id, |old| {
+            if let Some(why) = old.problem.as_ref().filter(|_| !whole) {
+                return Err(TriggerError::Conflict(format!("this trigger cannot be changed in part: {why}")));
+            }
+            let (workflow, project) = (b.workflow.unwrap_or_else(|| old.workflow.clone()), project.unwrap_or_else(|| old.project.clone()));
+            let (definition_hash, approved, permission_mode) = match approval {
+                Some((_, w, p)) if w != workflow || p != project => return Err(TriggerError::Conflict("the trigger was changed meanwhile: read it again, then save".into())),
+                Some(((now, mode), ..)) => (now.hash, now.parts, mode),
+                None if workflow != old.workflow || project != old.project => return Err(TriggerError::Invalid("definitionHash: another workflow or project has to be approved: send the hash of what you read".into())),
+                None => (old.definition_hash.clone(), old.approved.clone(), old.permission_mode),
+            };
+            Ok(Trigger {
+                id: old.id.clone(),
+                name: b.name.unwrap_or_else(|| old.name.clone()),
+                enabled: b.enabled.unwrap_or(old.enabled),
+                workflow,
+                definition_hash,
+                approved,
+                permission_mode,
+                project,
+                goal: b.goal.map_or_else(|| old.goal.clone(), |g| g.trim().to_string()),
+                source: b.source.unwrap_or_else(|| old.source.clone()),
+                policy: b.policy.unwrap_or(old.policy),
+                mac: String::new(),
+                problem: None,
+            })
+        })?;
         // What happened while it was off, or before it asked for this, is not replayed (triggers.md sections 5 and 7).
         let anew = new.source != old.source || new.enabled != old.enabled;
         let drop_kept = anew || new.workflow != old.workflow || new.policy.overlap != Overlap::QueueOne;

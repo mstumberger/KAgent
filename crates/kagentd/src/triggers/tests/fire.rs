@@ -260,3 +260,67 @@ async fn a_trigger_that_is_off_or_deleted_does_nothing() {
     assert_eq!(t.handle(&id, &pr('a'), 0).await, None);
     assert_eq!(rig.fake.starts(), 0);
 }
+
+/// Start now is past the policy and past nothing else.
+#[tokio::test]
+async fn start_now_tests_the_switch_the_filters_and_the_depth() {
+    let rig = Rig::new();
+    let t = rig.boot();
+    let id = rig.on(&t, trigger(github()));
+    let now = *rig.now.lock().unwrap();
+    let hash_of = |event: &Event, depth: u32| {
+        t.receipts.claim(&id, event, depth, now).unwrap();
+        kagent_core::workflow::event::sha256_hex(event.key().as_bytes())
+    };
+    let (good, deep) = (hash_of(&pr('a'), 3), hash_of(&pr('b'), 4));
+    let fork = hash_of(&changed(&pr('c'), "fork", true.into()), 1);
+    let conflict = async |hash: &str, words: &str| {
+        let e = t.start_now(&id, hash).await.unwrap_err();
+        assert!(matches!(&e, TriggerError::Conflict(why) if why.contains(words)), "{words}: {e:?}");
+    };
+    conflict(&deep, "the chain ends here").await;
+    conflict(&fork, "from a fork").await;
+    t.update(&id, &serde_json::json!({"enabled": false})).await.unwrap();
+    conflict(&good, "the trigger is off").await;
+    let mut source = serde_json::to_value(github()).unwrap();
+    source["labels"] = serde_json::json!(["agent"]);
+    t.update(&id, &serde_json::json!({"enabled": true, "source": source})).await.unwrap();
+    conflict(&good, "it has none of the labels").await;
+    assert_eq!(rig.fake.starts(), 0);
+    t.update(&id, &serde_json::json!({"source": github()})).await.unwrap();
+    t.start_now(&id, &good).await.unwrap();
+    assert_eq!(rig.fake.asked.lock().unwrap()[0].1, 3, "with the depth of the receipt");
+}
+
+#[tokio::test]
+async fn a_kept_event_is_let_go_only_when_its_receipt_is_on_the_disk() {
+    let rig = Rig::new();
+    rig.fake.long.store(true, Ordering::SeqCst);
+    let t = rig.boot();
+    let mut queue = trigger(github());
+    queue.policy.overlap = Overlap::QueueOne;
+    let id = rig.on(&t, queue);
+    t.handle(&id, &pr('a'), 0).await;
+    t.handle(&id, &pr('b'), 0).await;
+    rig.fake.end_all();
+    let (folder, aside) = (rig.dir.path().join("data/receipts").join(&id), rig.dir.path().join("aside"));
+    std::fs::rename(&folder, &aside).unwrap();
+    std::fs::write(&folder, "a file where the folder should be").unwrap();
+    assert_eq!(t.retry_kept(&id).await, Some(Fired::Not(Word::Refused)));
+    assert!(t.states.get(&id).queued.is_some() && rig.fake.starts() == 1, "it waits for a disk that can be written");
+    std::fs::remove_file(&folder).unwrap();
+    std::fs::rename(&aside, &folder).unwrap();
+    assert!(matches!(t.retry_kept(&id).await, Some(Fired::Run(_))));
+    assert_eq!((t.retry_kept(&id).await, rig.fake.starts()), (None, 2));
+}
+
+#[tokio::test]
+async fn a_run_whose_receipt_is_gone_is_not_started_again() {
+    let rig = Rig::new();
+    let t = rig.boot();
+    let id = rig.on(&t, trigger(github()));
+    let Some(Fired::Run(run)) = t.handle(&id, &pr('a'), 0).await else { panic!("the first") };
+    std::fs::remove_dir_all(rig.dir.path().join("data/receipts")).unwrap();
+    assert_eq!(t.handle(&id, &pr('a'), 0).await, Some(Fired::Not(Word::Duplicate)));
+    assert_eq!((rig.fake.starts(), t.log.list(&id)[0].run.as_ref()), (1, Some(&run)));
+}
