@@ -34,7 +34,7 @@ impl Engine {
     }
 
     /// The owner protects more paths of a run that has not ended (section 31.1). They are added with their base, in one step, to the run
-    /// and to every task that has started; there is no way to take one away.
+    /// and to every task that has one; a folder that cannot be read adds nothing. There is no way to take one away.
     pub async fn protect_add(&self, id: &str, patterns: &[String]) -> Result<Run, EngineError> {
         if patterns.is_empty() {
             return Err(EngineError::Invalid(format!("protect: 1 to {} patterns", protect::MAX_STEP)));
@@ -42,7 +42,8 @@ impl Engine {
         if let Some(why) = protect::list_problem(patterns) {
             return Err(EngineError::Invalid(why));
         }
-        let _one = self.protect_lock.lock().await;
+        let cell = self.cell(id)?;
+        let _one = cell.protect.lock().await;
         let run = self.get(id).ok_or_else(|| EngineError::NotFound(format!("no run '{id}'")))?;
         let ended = |r: &Run| EngineError::Conflict(format!("the run is {}: a protection is added while a run goes", r.state.word()));
         if run.state.is_final() {
@@ -58,16 +59,23 @@ impl Engine {
             return Ok(run);
         }
         readable(&run.project, &protect::patterns(&all)).await?;
-        let mut fresh: Vec<(String, Snapshot)> = Vec::new();
-        for t in run.tasks.iter().filter(|t| t.round > 0 && t.worktree.is_some() && !matches!(t.state, TaskState::Done | TaskState::Dropped)) {
-            // A task's folder that cannot be read does not hold up the owner's protection: without its base the round is not accepted.
-            if let Ok(s) = read(Self::task_folder(&run, t), added.clone()).await {
-                fresh.push((t.id.clone(), s));
-            }
+        // A task without a base has not started: its first round takes the whole of it, the new patterns too.
+        let both = |dir: String| async { Ok::<_, String>((read(dir.clone(), old.clone()).await?, read(dir, added.clone()).await?)) };
+        let mut fresh: Vec<(String, Snapshot, Snapshot)> = Vec::new();
+        for t in run.tasks.iter().filter(|t| t.protect_base.is_some() && !matches!(t.state, TaskState::Done | TaskState::Dropped)) {
+            let dir = Self::task_folder(&run, t);
+            let (now, s) = match both(dir).await {
+                Ok(read) => read,
+                // A task that ended does not hold up the owner. Its base says that nothing is known, which no folder equals: a Retry of it is
+                // accepted by the owner only.
+                Err(_) if t.state.is_final() => (Snapshot::default(), Snapshot { entries: added.iter().map(|p| (p.clone(), "not read".to_string())).collect() }),
+                Err(why) => return Err(EngineError::Conflict(format!("protect: the folder of task {} could not be read, so nothing was added: {}. Drop the task or repair its folder, then add it again", t.id, super::attempts::clean(&why)))),
+            };
+            fresh.push((t.id.clone(), now, s));
         }
         // The project's folder: the base every task without a worktree shares.
         let shared = match run.protect_base {
-            Some(_) => Some(readable(&run.project, &added).await?),
+            Some(_) => Some(both(run.project.clone()).await.map_err(|why| EngineError::Invalid(format!("protect: {why}")))?),
             None => None,
         };
         let applied = self.modify(id, |r| {
@@ -77,11 +85,11 @@ impl Engine {
             }
             r.protected = all;
             if let (Some(base), Some(s)) = (r.protect_base.as_mut(), shared) {
-                grow(base, &old, s);
+                grow(base, &old, &s.0, s.1);
             }
-            for (task, s) in fresh {
-                if let Some(t) = r.task_mut(&task) {
-                    grow(t.protect_base.get_or_insert_with(Snapshot::default), &old, s);
+            for (task, now, s) in fresh {
+                if let Some(base) = r.task_mut(&task).and_then(|t| t.protect_base.as_mut()) {
+                    grow(base, &old, &now, s);
                 }
             }
             true
@@ -91,13 +99,15 @@ impl Engine {
     }
 
     /// Before the task's first implementer round: the base of a task with a worktree, which keeps the one it has. A task in the project's
-    /// folder never gets one of its own: what a failed task left there must not become the next one's normal.
+    /// folder never gets one of its own: what a failed task left there must not become the next one's normal. The base is written also when
+    /// nothing is protected yet (empty): it says that the task has started.
     pub(super) async fn protect_round_start(&self, run_id: &str, task_id: &str) -> Result<(), Stop> {
-        let _one = self.protect_lock.lock().await;
+        let cell = self.cell(run_id).map_err(|_| Stop::Interrupted)?;
+        let _one = cell.protect.lock().await;
         let run = self.get(run_id).ok_or(Stop::Interrupted)?;
         let task = run.task(task_id).ok_or(Stop::Interrupted)?;
         let known = if task.worktree.is_some() { &task.protect_base } else { &run.protect_base };
-        if run.protected.is_empty() || known.is_some() {
+        if known.is_some() {
             return Ok(());
         }
         let base = read(Self::task_folder(&run, task), protect::patterns(&run.protected)).await.map_err(not_read)?;
@@ -110,7 +120,8 @@ impl Engine {
 
     /// What the task changed of the protected paths since its base: in its folder and, with a worktree, in its commits.
     pub(super) async fn protect_look(&self, run_id: &str, task_id: &str) -> Result<Touched, String> {
-        let _one = self.protect_lock.lock().await;
+        let cell = self.cell(run_id).map_err(|e| e.to_string())?;
+        let _one = cell.protect.lock().await;
         let run = self.get(run_id).ok_or("the run is gone")?;
         if run.protected.is_empty() {
             return Ok(Touched::default());
@@ -129,7 +140,8 @@ impl Engine {
 
     /// The same of the task's commits only: right after KAgent's commit of the round.
     pub(super) async fn protect_committed(&self, run_id: &str, task_id: &str) -> Result<Touched, String> {
-        let _one = self.protect_lock.lock().await;
+        let cell = self.cell(run_id).map_err(|e| e.to_string())?;
+        let _one = cell.protect.lock().await;
         let run = self.get(run_id).ok_or("the run is gone")?;
         let task = run.task(task_id).ok_or("the task is gone")?;
         match &task.protect_base {

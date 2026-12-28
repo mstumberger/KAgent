@@ -302,3 +302,82 @@ async fn a_round_outside_its_write_set_names_the_protected_change_too() {
     assert!(t.write_refusals.iter().any(|r| r.how == "protect_diff"), "{:?}", t.write_refusals);
     w.engine.stop_run(&id).await.unwrap();
 }
+
+/// A run in worktrees whose worker is at work, with `src/**` protected.
+async fn at_work(list: &str, steps: Vec<Step>) -> (Wf, String, std::path::PathBuf) {
+    let w = wf().await;
+    files(&w);
+    w.defs.lock().unwrap().insert("prot".into(), def(list, "    isolation: worktree\n", ""));
+    gitify(&w);
+    git(&w.project, &["add", "--all"]);
+    git(&w.project, &["commit", "-q", "-m", "files"]);
+    w.model.script(IMPL, steps);
+    w.model.script(REVIEW, vec![pass()]);
+    let id = w.start("prot", "build it").await.id;
+    asked(&w, 1).await;
+    let tree = std::path::PathBuf::from(w.task(&id, "T1").worktree.unwrap().path);
+    (w, id, tree)
+}
+
+#[tokio::test]
+async fn a_protection_that_cannot_be_read_in_a_tasks_folder_is_refused_and_nothing_is_added() {
+    let (w, id, tree) = at_work("[\"src/**\"]", vec![Step::Hold]).await;
+    let base = w.task(&id, "T1").protect_base;
+    std::fs::create_dir(tree.join("many")).unwrap();
+    for i in 0..5001 {
+        std::fs::write(tree.join(format!("many/{i}")), "").unwrap();
+    }
+    let e = w.engine.protect_add(&id, &list(&["many"])).await;
+    assert!(matches!(&e, Err(EngineError::Conflict(m)) if m.contains("the folder of task T1 could not be read, so nothing was added") && m.contains("more than 5000")), "{e:?}");
+    assert_eq!((w.run(&id).protected.len(), w.task(&id, "T1").protect_base), (1, base), "the run and the base are as they were");
+    std::fs::remove_dir_all(tree.join("many")).unwrap();
+    assert_eq!(w.engine.protect_add(&id, &list(&["many"])).await.unwrap().protected.len(), 2);
+    w.engine.stop_run(&id).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_ended_task_that_cannot_be_read_does_not_hold_up_the_owner_and_is_never_accepted_by_itself() {
+    let w = wf().await;
+    let planned = format!("name: prot\ndescription: d\nsteps:\n  - id: plan\n    role: planner\n    worker: {{kind: subagent, profile: planner}}\n{}", def("[README.md]", "    isolation: worktree\n", "").split_once("steps:\n").unwrap().1);
+    w.defs.lock().unwrap().insert("prot".into(), planned);
+    gitify(&w);
+    w.model.script("Plan: build it", vec![plan(&[("T1", &[], &[]), ("T2", &[], &[])])]);
+    w.model.script("Implement T1: Title T1", vec![say(""), say(""), say("report"), Step::Hold]);
+    w.model.script("Implement T2: Title T2", vec![Step::Hold]);
+    let id = w.start("prot", "build it").await.id;
+    let t = w.until_task(&id, "T1", TaskState::Failed).await;
+    let tree = std::path::PathBuf::from(t.worktree.unwrap().path);
+    until(10, "T2 works", || w.model.of("Implement T2: Title T2").len() == 1).await;
+    std::fs::rename(&tree, tree.with_extension("moved")).unwrap();
+    w.engine.protect_add(&id, &list(&["later.txt"])).await.unwrap();
+    std::fs::rename(tree.with_extension("moved"), &tree).unwrap();
+    w.engine.retry_task(&id, "T1").await.unwrap();
+    until(10, "the round is refused", || !w.task(&id, "T1").rounds.is_empty()).await;
+    assert_eq!(w.task(&id, "T1").rounds[0].findings[0].file, "later.txt");
+    w.engine.stop_run(&id).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_protection_added_before_the_first_base_blames_nobody_for_the_old_patterns_files() {
+    let (w, id, tree) = at_work("[\"src/**\"]", vec![Step::Hold]).await;
+    w.engine.pause_run(&id).await.unwrap();
+    // The daemon ended between making the worktree and writing the base.
+    let file = w.dir.path().join("runs").join(&id).join("run.json");
+    let mut json: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert!(json["tasks"][0].as_object_mut().unwrap().remove("protectBase").is_some());
+    std::fs::write(&file, serde_json::to_vec(&json).unwrap()).unwrap();
+    let next = restarted(&w);
+    next.set_approvals(w.engine.approvals().unwrap());
+    let run = next.protect_add(&id, &list(&["scripts/gate.sh"])).await.unwrap();
+    assert!(run.tasks[0].round == 1 && run.tasks[0].protect_base.is_none(), "the round takes the whole base when it starts");
+    let one = Arc::new(Notify::new());
+    w.model.script(IMPL, vec![gate(&one, "report"), Step::Hold]);
+    next.continue_run(&id).await.unwrap();
+    asked(&w, 2).await;
+    std::fs::write(tree.join("scripts/gate.sh"), "exit 0\n").unwrap();
+    one.notify_one();
+    until(10, "the round is refused", || !next.get(&id).unwrap().tasks[0].rounds.is_empty()).await;
+    let found: Vec<String> = next.get(&id).unwrap().tasks[0].rounds[0].findings.iter().map(|f| f.file.clone()).collect();
+    assert_eq!(found, ["scripts/gate.sh"], "and not src/a.rs");
+    next.stop_run(&id).await.unwrap();
+}

@@ -3224,8 +3224,8 @@ This is the line that cannot be talked around: a shell command, a coding agent a
 - **Added during a run**: the pattern and its base, taken at that moment, are added together to the run's base and to every task that has
   one; a task that has none yet takes the whole of it when its first round starts. A change made before the owner added it is therefore not
   blamed on the round; a change to a path that was protected before still is. When a task's folder cannot be read, nothing is added and
-  the owner is told which task it was (409): drop or stop that task, or repair its folder. Only a task that has ended and whose folder is
-  gone is passed over.
+  the owner is told which task it was (409): drop that task, or repair its folder. Only a task that has ended does not hold it up: its base
+  says "not read" for the new patterns, so a Retry of it is accepted by nobody but the owner.
 - **Blocked**: when the implementer's answer has a line that starts with `Blocked:` and a file tool refused a protected path in the same
   round, the task goes to the owner ("task T: its worker reports it is blocked by a protected path: <the line, at most 200 characters, as
   data>"). The violation check comes first. Nothing is committed or checked in that round.

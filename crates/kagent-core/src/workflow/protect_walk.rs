@@ -2,7 +2,7 @@
 //! hash. It does not use git, never follows a link out of the folder, never blocks on a FIFO, and what it cannot read is an error, never
 //! "unchanged". Pure functions over a folder; they do disk work, so the engine calls them on a blocking thread.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{File, Metadata, OpenOptions};
 use std::io::{ErrorKind, Read};
 use std::os::unix::ffi::OsStrExt;
@@ -40,11 +40,12 @@ pub fn changed(old: &Snapshot, new: &Snapshot) -> Vec<String> {
     names.into_iter().filter(|p| what(old, p) != what(new, p)).cloned().collect()
 }
 
-/// `base` with what `fresh` (a snapshot of added patterns) knows and it does not. A file that the `old` patterns covered already and that
-/// is not in `base` came during the round: it stays out, so it is still a violation.
-pub fn grow(base: &mut Snapshot, old: &[String], fresh: Snapshot) {
+/// `base` with what `fresh` (a snapshot of added patterns) knows and it does not. What the `old` patterns covered already (`now`: their
+/// snapshot at the same moment, which names the links they pass through too) and is not in `base` came during the round: it stays out, so
+/// it is still a violation.
+pub fn grow(base: &mut Snapshot, old: &[String], now: &Snapshot, fresh: Snapshot) {
     for (path, what) in fresh.entries {
-        if what == "folder" || !writeset::matches_any(old, &path) {
+        if what == "folder" || !(writeset::matches_any(old, &path) || now.entries.contains_key(&path)) {
             base.entries.entry(path).or_insert(what);
         }
     }
@@ -95,6 +96,9 @@ struct Walk {
     /// Collect what a sandbox binds read-only, in place of hashes: a protected folder is one entry and is not read.
     binds: Option<BTreeSet<PathBuf>>,
     seen: usize,
+    probed: usize,
+    /// Whether something protected lies in a folder entered at these positions: each asked once.
+    holds: HashMap<((u64, u64), Vec<u128>), bool>,
     bytes: u64,
     /// The folders being read now with the positions they were entered at: the same pair again is a loop of links.
     open: Vec<((u64, u64), Vec<u128>)>,
@@ -243,11 +247,59 @@ impl Walk {
         Ok(())
     }
 
+    /// Whether a protected name lies in the folder `dir` when it is entered at the positions `at`. No file is read and no link followed: one
+    /// that leads on to a folder counts as if there were.
+    fn holds(&mut self, dir: &Path, at: &[u128], depth: usize) -> Result<bool, String> {
+        let meta = match std::fs::symlink_metadata(dir) {
+            Ok(m) => m,
+            Err(e) if nothing(&e) => return Ok(false),
+            Err(e) => return Err(self.unread(dir, &e)),
+        };
+        let here = ((meta.dev(), meta.ino()), at.to_vec());
+        if let Some(known) = self.holds.get(&here) {
+            return Ok(*known);
+        }
+        if depth >= MAX_DEPTH {
+            return Err(format!("the folders of the project are more than {MAX_DEPTH} deep"));
+        }
+        let read = match std::fs::read_dir(dir).and_then(Iterator::collect::<Result<Vec<_>, _>>) {
+            Ok(r) => r,
+            Err(e) if nothing(&e) => return Ok(false),
+            Err(e) => return Err(self.unread(dir, &e)),
+        };
+        let mut found = false;
+        for entry in read {
+            self.probed += 1;
+            if self.probed > MAX_SEEN {
+                return Err(format!("the patterns make KAgent look at more than {MAX_SEEN} names behind links: narrow them"));
+            }
+            let name = entry.file_name();
+            if dir == self.root && RESERVED.iter().any(|r| name == *r) {
+                continue;
+            }
+            let next = self.step(at, &name.to_string_lossy());
+            if next.iter().all(|a| *a == 0) {
+                continue;
+            }
+            let path = dir.join(&name);
+            let kind = entry.file_type().map_err(|e| self.unread(&path, &e))?;
+            found = self.covered(&next) || if kind.is_symlink() { path.is_dir() } else { kind.is_dir() && self.holds(&path, &next, depth + 1)? };
+            if found {
+                break;
+            }
+        }
+        self.holds.insert(here, found);
+        Ok(found)
+    }
+
     /// A symlink on a protected path. It is recorded by its text and, when it leads to a file inside the folder, by that file; a folder it
-    /// leads to inside the folder is read under the link's name, unless the walk covers the same there under the folder's own name.
+    /// leads to inside the folder is read under the link's name, unless the walk covers the same there under the folder's own name. A link
+    /// that is not protected itself is recorded when a protected name can be reached through it: pointing it elsewhere changes that name.
     fn link(&mut self, path: &Path, known: String, at: &[u128]) -> Result<(), String> {
         let text = std::fs::read_link(path).map_err(|e| self.unread(path, &e))?;
-        let target = match std::fs::canonicalize(path) {
+        let real = std::fs::canonicalize(path);
+        let leads_on = real.as_ref().is_ok_and(|t| t.is_dir());
+        let target = match real {
             Ok(t) => t.strip_prefix(&self.root).ok().map(Path::to_path_buf).filter(|r| !r.components().next().is_some_and(|c| RESERVED.iter().any(|x| c.as_os_str() == *x))),
             Err(e) if nothing(&e) => None,
             Err(e) => return Err(self.unread(path, &e)),
@@ -258,7 +310,14 @@ impl Walk {
         }
         let beyond = at.iter().zip(&own).any(|(a, o)| a & !o != 0);
         if !beyond && !self.covered(at) {
-            return Ok(());
+            let through = match &target {
+                Some(rel) => leads_on && self.binds.is_none() && self.holds(&self.root.join(rel), at, 0)?,
+                // Out of the folder: what is there is not read, so the link itself is what is kept.
+                None => leads_on,
+            };
+            if !through {
+                return Ok(());
+            }
         }
         if self.binds.is_some() {
             // A link cannot be a mount point: what it leads to inside the folder is bound.
@@ -331,7 +390,7 @@ fn walked(dir: &Path, patterns: &[String], binds: Option<BTreeSet<PathBuf>>) -> 
         return Err("a pattern is empty or has too many components".into());
     }
     let start: Vec<u128> = patterns.iter().map(Pattern::start).collect();
-    let mut walk = Walk { root: root.clone(), patterns, out: Snapshot::default(), binds, seen: 0, bytes: 0, open: Vec::new() };
+    let mut walk = Walk { root: root.clone(), patterns, out: Snapshot::default(), binds, seen: 0, probed: 0, holds: HashMap::new(), bytes: 0, open: Vec::new() };
     walk.folder(&root, "", &start)?;
     Ok(walk)
 }

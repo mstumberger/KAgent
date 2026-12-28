@@ -57,6 +57,8 @@ pub(super) struct Cell {
     pub wake: Notify,
     pub cancel: Mutex<CancellationToken>,
     pub driving: AtomicBool,
+    /// One look at the protected paths of the run at a time: a pattern is added with its base, or not yet (workflows.md section 31.3).
+    pub protect: tokio::sync::Mutex<()>,
 }
 
 #[derive(Debug, Clone)]
@@ -130,8 +132,6 @@ pub struct Engine {
     pub(super) content: Mutex<Option<Arc<crate::content_rule::ContentRules>>>,
     /// One join into a run's branch at a time (workflows.md section 26.5).
     pub(super) join_lock: tokio::sync::Mutex<()>,
-    /// One look at the protected paths of a run at a time: a pattern is added with its base, or not yet (workflows.md section 31.3).
-    pub(super) protect_lock: tokio::sync::Mutex<()>,
     /// One push at a time (workflows.md section 30.8).
     pub(super) push_lock: tokio::sync::Mutex<()>,
     /// The own-window guard's source of this engine's waiting push and pull request cards (`push_run.rs`).
@@ -151,7 +151,6 @@ impl Engine {
             compare_lock: tokio::sync::Mutex::new(()),
             content: Mutex::new(None),
             join_lock: tokio::sync::Mutex::new(()),
-            protect_lock: tokio::sync::Mutex::new(()),
             push_lock: tokio::sync::Mutex::new(()),
             waiting_guard: {
                 let me = me.clone();
@@ -300,7 +299,7 @@ impl Engine {
     }
 
     fn insert_cell(&self, run: Run) -> Arc<Cell> {
-        let cell = Arc::new(Cell { run: Mutex::new(run.clone()), wake: Notify::new(), cancel: Mutex::new(CancellationToken::new()), driving: AtomicBool::new(false) });
+        let cell = Arc::new(Cell { run: Mutex::new(run.clone()), wake: Notify::new(), cancel: Mutex::new(CancellationToken::new()), driving: AtomicBool::new(false), protect: tokio::sync::Mutex::new(()) });
         self.cells.lock().unwrap().insert(run.id.clone(), cell.clone());
         cell
     }

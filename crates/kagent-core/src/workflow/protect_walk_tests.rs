@@ -152,7 +152,8 @@ fn an_added_pattern_brings_its_own_base_and_hides_no_violation() {
     std::fs::write(root.join("keep/planted"), "x").unwrap();
     std::fs::write(root.join("new/b"), "changed before").unwrap();
     let added = list(&["keep/planted", "new"]);
-    grow(&mut base, &old, snapshot(&root, &added).unwrap());
+    let now = snapshot(&root, &old).unwrap();
+    grow(&mut base, &old, &now, snapshot(&root, &added).unwrap());
     let all: Vec<String> = [old, added].concat();
     assert_eq!(changed(&base, &snapshot(&root, &all).unwrap()), ["keep/planted"], "still a violation; the earlier change of new/b is not");
     std::fs::write(root.join("new/b"), "changed after").unwrap();
@@ -175,4 +176,51 @@ fn the_binds_are_the_protected_paths_that_exist_and_a_folder_is_one() {
     }
     assert!(binds(&root, &list(&["real/*.txt"])).unwrap_err().contains("more than 500 read-only binds"));
     assert_eq!(of(&["real"]), ["real"]);
+}
+
+#[test]
+fn a_link_that_leads_to_something_protected_is_kept_by_where_it_points() {
+    let (dir, root) = folder(&["a/gate.sh", "b/gate.sh", "c/none.txt"]);
+    std::fs::create_dir_all(dir.path().join("away/deep")).unwrap();
+    std::fs::write(dir.path().join("away/gate.sh"), "away").unwrap();
+    let point = |name: &str, to: &str| {
+        let _ = std::fs::remove_file(root.join(name));
+        symlink(to, root.join(name)).unwrap();
+    };
+    point("current", "a");
+    point("out", "../away");
+    // Not a way to anything protected: a link to a file, to a folder without one, and one that leads nowhere.
+    point("tool", "a/gate.sh");
+    point("plain", "c");
+    point("nowhere", "gone");
+    let p = list(&["**/gate.sh"]);
+    let base = snapshot(&root, &p).unwrap();
+    assert_eq!(base.entries.keys().map(String::as_str).collect::<Vec<_>>(), ["a/gate.sh", "b/gate.sh", "current", "out"]);
+    let now = || changed(&base, &snapshot(&root, &p).unwrap());
+    // Both folders are covered, and not one file changed: the protected name `current/gate.sh` is another file now.
+    point("current", "b");
+    assert_eq!(now(), ["current"]);
+    point("current", "a");
+    point("out", "../away/deep");
+    assert_eq!(now(), ["out"]);
+    point("out", "../away");
+    point("plain", "b");
+    point("more", "../away");
+    assert_eq!(now(), ["more", "plain"], "a new way to a protected name");
+    point("plain", "c");
+    std::fs::remove_file(root.join("more")).unwrap();
+    assert!(now().is_empty());
+}
+
+#[test]
+fn a_link_made_during_the_round_is_not_excused_by_an_added_pattern() {
+    let (_d, root) = folder(&["a/gate.sh", "b/gate.sh"]);
+    let old = list(&["**/gate.sh"]);
+    let mut base = snapshot(&root, &old).unwrap();
+    symlink("a", root.join("sneaky")).unwrap();
+    let added = list(&["*/gate.sh"]);
+    let now = snapshot(&root, &old).unwrap();
+    grow(&mut base, &old, &now, snapshot(&root, &added).unwrap());
+    let all: Vec<String> = [old, added].concat();
+    assert!(changed(&base, &snapshot(&root, &all).unwrap()).contains(&"sneaky".to_string()));
 }
