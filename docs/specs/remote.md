@@ -318,6 +318,21 @@ Step-up), changes, alerts, tickets, desk, review, runs, compare, tasks, time and
 
 Bodies and errors in `api.md` section 34. `GET /api/remote` is for the window and the app alike; it never holds a key, a code, a credential or a push address.
 
+**Suggested addresses.** The view the window gets also holds `candidates`: this machine's addresses that a mode would accept, so the owner need not look one up.
+
+| Field | Meaning |
+|---|---|
+| `address` | the IP address, without a zone |
+| `interface` | the interface that holds it |
+| `kind` | `vpn`: the interface is `wg*`, `tailscale*` or `tun*`, or the address is carrier-shared; else `lan`: a private address; else `other` |
+| `preferred` | for `lan`: the private address on the interface of the default route with the lowest metric (IPv4 first); without one, that of the only `lan` interface. For `vpn`: that of the only `vpn` interface. At most one of each kind, never `other` |
+| `modes` | the modes whose check of section 4 takes the address (`lan`, `vpn`, `public`); made with that check, never empty |
+
+- Only interfaces that are up. Never listed: `lo`, loopback addresses, and the bridges and virtual interfaces of containers and virtual machines (`docker*`, `br-*`, `virbr*`, `lxcbr*`, `lxdbr*`, `incusbr*`, `veth*`, `podman*`, `cni*`, `flannel*`, `cali*`, `vnet*`, `vmnet*`, `vboxnet*`).
+- Read with `getifaddrs` and `/proc/net/route` (`platform.md` section 5); no program is started. A read that fails gives no suggestion.
+- A suggestion changes nothing: the save and its checks are those of sections 3.2 and 4, nothing is stored or started by reading the view.
+- A request of a Paired device (the Gateway key) gets the view **without** `candidates`: the phone learns nothing about the machine's networks that it did not know. An agent token is refused the route (section 3.3).
+
 `GET /api/remote/devices` answers the `devices` of that view alone. `connected` is an open Remote session (8.1); `thisDevice` is true for the phone that asks.
 
 `gateway.state`: `off` (the mode); `running` (the control connection stands); `refused` (the settings or the missing key refuse a start, systemd could not do it, or the Gateway ended with a status: `status` and `sentence` say which);
