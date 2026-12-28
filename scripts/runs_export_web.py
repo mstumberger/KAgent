@@ -40,7 +40,7 @@ async def export_checks(env, results, theme, cfg):
     await page.js("document.querySelector('[data-testid=run-export-button]').click()")
     await page.until("!!document.querySelector('[data-testid=run-export-done]')", "the path")
     said = await page.js(TXT("[data-testid=run-export-done]"))
-    results[f"{t}: Export posts to the export route and the card says the path, the files, the size and the removed secrets"] = "POST /api/runs/run_pppp1/export" in calls() and said == f"Written to {WRITTEN} (9 files, 20 KB). What looks like a secret was removed. Your memory, the conversation's digest, and the system text around each worker's own instructions are left out. KAgent's file tools treat the folder as its own data; a command in the shell can still read it."
+    results[f"{t}: Export posts to the export route and the card says the path, the files, the size and the removed secrets"] = "POST /api/runs/run_pppp1/export" in calls() and said == f"Written to {WRITTEN} (9 files, 20 KB). What looks like a secret was removed. Your memory, the conversation's digest, and the system text around each worker's own instructions are left out. A bare login or name inside tool output can stay. KAgent's file tools treat the folder as its own data; a command in the shell can still read it."
     FAIL["on"] = True
     await page.js("document.querySelector('[data-testid=run-export-button]').click()")
     await page.until("document.body.innerText.includes('the disk is full')", "the refusal")

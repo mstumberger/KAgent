@@ -1,6 +1,7 @@
 //! The export of a run (workflows.md section 33) on a run folder and sessions in a temporary folder: what is in the archive, what the
 //! manifest says, and that no secret is in any byte of it.
 
+mod identity;
 mod left_out;
 mod skipped;
 mod wiring;
@@ -57,7 +58,7 @@ impl Rig {
 
     async fn build(&self) -> Vec<(CleanPath, Scrubbed)> {
         let redact: Redactor = Arc::new(|t: &str| t.replace(TOKEN, "<redacted>"));
-        let sources = Sources { run_dir: &self.run_dir(), sessions: &self.sessions, redact: Some(redact), secrets: vec![], now: chrono::Utc::now() };
+        let sources = Sources { run_dir: &self.run_dir(), sessions: &self.sessions, redact: Some(redact), secrets: vec![], identity: Default::default(), now: chrono::Utc::now() };
         build(&self.run, sources).await.unwrap()
     }
 

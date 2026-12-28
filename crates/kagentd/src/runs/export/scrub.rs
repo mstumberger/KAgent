@@ -9,6 +9,7 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
 use super::forms::{self, Named};
+use super::identity::Identity;
 use crate::runs::http::Redactor;
 
 /// The bytes of a file that passed the scrub.
@@ -85,12 +86,18 @@ pub struct Scrubber {
     redact: Option<Redactor>,
     /// Values that are removed wherever they stand (the key that signs the pins).
     exact: Vec<String>,
+    identity: Identity,
     removed: bool,
 }
 
 impl Scrubber {
     pub fn new(redact: Option<Redactor>, exact: Vec<String>) -> Self {
-        Self { redact, exact: exact.into_iter().filter(|s| s.len() >= 8).collect(), removed: false }
+        Self { redact, exact: exact.into_iter().filter(|s| s.len() >= 8).collect(), removed: false, identity: Identity::default() }
+    }
+
+    pub fn with_identity(mut self, identity: Identity) -> Self {
+        self.identity = identity;
+        self
     }
 
     /// Everything known by its value or by the daemon, before the patterns.
@@ -102,7 +109,7 @@ impl Scrubber {
         for secret in &self.exact {
             out = out.replace(secret.as_str(), REMOVED);
         }
-        forms::without(&out)
+        forms::without(&self.identity.without(&out))
     }
 
     fn string(&mut self, text: &str) -> String {

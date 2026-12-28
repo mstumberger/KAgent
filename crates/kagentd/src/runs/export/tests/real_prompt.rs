@@ -95,7 +95,7 @@ async fn a_workers_identity_memory_and_project_notes_reach_neither_the_disk_nor_
     }
     let run = engine.get(&run.id).unwrap();
     let store = agent.store();
-    let sources = Sources { run_dir: &engine.run_folder(&run.id), sessions: store, redact: None, secrets: vec![], now: chrono::Utc::now() };
+    let sources = Sources { run_dir: &engine.run_folder(&run.id), sessions: store, redact: None, secrets: vec![], identity: Default::default(), now: chrono::Utc::now() };
     let entries = build(&run, sources).await.unwrap();
     let raw = String::from_utf8_lossy(&super::super::tar::tests::gunzip(&super::super::tar::pack(&entries, 0).unwrap())).into_owned();
     for words in PLANTED.into_iter().filter(|w| !["kgt-planted-Zq9", "Project: /"].contains(w)) {

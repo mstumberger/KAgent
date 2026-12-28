@@ -4,6 +4,7 @@
 mod collect;
 mod forms;
 pub mod http;
+mod identity;
 pub(super) mod left_out;
 mod scrub;
 mod tar;
@@ -77,13 +78,14 @@ pub struct Sources<'a> {
     pub redact: Option<Redactor>,
     /// Values removed wherever they stand (the key that signs the pins).
     pub secrets: Vec<String>,
+    pub identity: identity::Identity,
     pub now: DateTime<Utc>,
 }
 
 /// The files of the archive, each under the run's folder, the manifest first.
 pub async fn build(run: &Run, sources: Sources<'_>) -> std::io::Result<Vec<(CleanPath, Scrubbed)>> {
     let collected = collect::collect(run, sources.run_dir, sources.sessions).await;
-    let mut scrubber = Scrubber::new(sources.redact, sources.secrets);
+    let mut scrubber = Scrubber::new(sources.redact, sources.secrets).with_identity(sources.identity);
     let top = scrubber.folder(&run.id);
     let mut taken = BTreeSet::from([Scrubber::manifest_path()]);
     let (mut files, mut entries, mut scrubbed) = (Vec::new(), Vec::new(), 0);

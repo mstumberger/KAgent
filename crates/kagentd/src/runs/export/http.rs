@@ -64,7 +64,9 @@ pub async fn post(State(st): State<Arc<AppState>>, UrlPath(id): UrlPath<String>)
     let now = Utc::now();
     let redact = st.services.redact.read().unwrap().clone();
     let (secrets, redact) = guards(&Paths::resolve().config, run.pins.is_some(), redact).map_err(failed)?;
-    let sources = Sources { run_dir: &st.runs.engine.run_folder(&run.id), sessions: st.agent.store(), redact: Some(redact), secrets, now };
+    let project = std::path::PathBuf::from(&run.project);
+    let identity = tokio::task::spawn_blocking(move || super::identity::Identity::read(&project)).await.map_err(failed)?;
+    let sources = Sources { run_dir: &st.runs.engine.run_folder(&run.id), sessions: st.agent.store(), redact: Some(redact), secrets, identity, now };
     let entries = build(&run, sources).await.map_err(failed)?;
     let run_id = run.id.clone();
     let (path, files, bytes) = tokio::task::spawn_blocking(move || archive(&home, &run_id, now, entries)).await.map_err(failed)?.map_err(failed)?;

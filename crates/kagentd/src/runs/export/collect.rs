@@ -117,6 +117,11 @@ fn skipped(rows: &mut Vec<Note>, role: &'static str, name: &str, why: &str) {
 
 /// What is the engine's or a device's and not the run's record: each task's `baseline` and the name of the paired device.
 fn without_private(record: &mut Value) {
+    if let Some(url) = record.pointer_mut("/pushAddress/url") {
+        if let Some(account_less) = url.as_str().map(super::identity::without_account) {
+            *url = Value::String(account_less);
+        }
+    }
     if let Some(tasks) = record.get_mut("tasks").and_then(Value::as_array_mut) {
         tasks.iter_mut().filter_map(Value::as_object_mut).for_each(|t| {
             t.remove("baseline");
