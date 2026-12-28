@@ -77,11 +77,10 @@ async fn the_first_reading_only_records_and_then_each_change_is_one_event() {
         "github:me/app#7:review_submitted:PRR_new".to_string(),
         format!("github:me/app#9:pr_opened:{}", commit('c')),
     ]);
-    let asked = h.rig.fake.asked.lock().unwrap();
-    let Event::Github { author, .. } = &asked[2].0 else { panic!() };
+    let review = h.rig.fake.asked.lock().unwrap()[2].0.clone();
+    let Event::Github { author, .. } = &review else { panic!() };
     assert_eq!(author, "reviewer", "who made the event");
     // The daemon again: the same reading is nothing new.
-    drop(asked);
     let starts = h.rig.fake.starts();
     let again = h.rig.boot();
     again.poll(&h.github).await;
