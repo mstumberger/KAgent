@@ -1,5 +1,6 @@
 //! WebSocket `/ws?ticket=`: streams AgentEvents to UI clients. The ticket comes from `POST /api/socket-ticket` (token-guard.md section 4.2).
 
+use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -33,28 +34,26 @@ pub async fn ws_handler(
     if gate == Gate::OldPage {
         return socket_ticket::tell_old_page(ws, serde_json::to_value(kagent_core::protocol::AgentEvent::notice("error", socket_ticket::OLD_PAGE)).unwrap_or_default());
     }
-    let cut = phone.map(|_| cut);
-    ws.on_upgrade(move |socket| client_loop(st, socket, cut))
+    let out = phone.map(|p| st.remote.clone().until_out(p.device, cut));
+    ws.on_upgrade(move |socket| client_loop(st, socket, out))
 }
 
 /// The close code of a socket whose Paired device may not be here any more (remote.md section 10.1).
 const REVOKED_CLOSE: u16 = 4003;
 
-/// Ends when the Gateway key a remote socket came with ends; never for a socket of the machine itself.
-async fn cut_off(cut: Option<tokio::sync::watch::Receiver<()>>) {
-    match cut {
-        Some(mut cut) => {
-            let _ = cut.changed().await;
-        }
+/// Ends when the device of a remote socket may not be here any more; never for a socket of the machine itself.
+async fn cut_off(out: Option<impl Future<Output = ()>>) {
+    match out {
+        Some(out) => out.await,
         None => std::future::pending().await,
     }
 }
 
-async fn client_loop(st: Arc<AppState>, mut socket: WebSocket, cut: Option<tokio::sync::watch::Receiver<()>>) {
+async fn client_loop(st: Arc<AppState>, mut socket: WebSocket, out: Option<impl Future<Output = ()>>) {
     // Around the whole loop: a phone that reads nothing (a send that waits) is cut off too.
     tokio::select! {
         _ = stream_events(&st, &mut socket) => return,
-        _ = cut_off(cut) => {}
+        _ = cut_off(out) => {}
     }
     let close = Message::Close(Some(CloseFrame { code: REVOKED_CLOSE, reason: "revoked".into() }));
     let _ = tokio::time::timeout(Duration::from_secs(1), socket.send(close)).await;

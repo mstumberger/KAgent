@@ -4,6 +4,9 @@
 use axum::extract::Request;
 use kagent_core::audit::remote::RemoteOrigin;
 
+/// Where a request carries its Step-up.
+pub const HEADER: &str = "x-kagent-step-up";
+
 /// A Step-up that was checked for exactly this request. No value of it can be made yet.
 pub enum StepUpProof {}
 

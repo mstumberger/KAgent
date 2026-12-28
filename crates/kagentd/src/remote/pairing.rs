@@ -11,7 +11,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use kagent_core::protocol::AgentEvent;
 use kagent_core::remote::pair::{PairRequest, Paired, CODE_SECS, NAME_CHARS};
 use kagent_core::remote::wire::ToGateway;
-use kagent_core::remote::{one_line, Refusal};
+use kagent_core::remote::{one_line, Listen, Refusal};
 use rand::RngCore;
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
@@ -85,8 +85,13 @@ fn host_name() -> String {
     std::fs::read_to_string("/proc/sys/kernel/hostname").map(|h| one_line(h.trim())).unwrap_or_default()
 }
 
-/// The text of the QR code (section 7.1). The machine's name is only shown: it is cut until the text fits.
-fn payload(mut fields: Value, name: &str) -> String {
+/// What the QR code says (section 7.1), but the machine's name.
+pub(super) fn fields(listen: &Listen, address: IpAddr, fingerprint: &str, code: &str, machine: &str, ends: i64) -> Value {
+    json!({"k": "kagent-pair", "v": 1, "h": listen.advertise, "p": listen.port, "ph": address, "pp": listen.pairing_port, "f": fingerprint, "c": code, "m": machine, "t": ends})
+}
+
+/// The text of the QR code. The machine's name is only shown: it is cut until the text fits.
+pub(super) fn payload(mut fields: Value, name: &str) -> String {
     let mut name: Vec<char> = name.chars().take(NAME_CHARS).collect();
     loop {
         fields["n"] = json!(name.iter().collect::<String>());
@@ -122,8 +127,7 @@ impl Remote {
             format!("the pairing listener cannot open: {why}")
         })?;
         let text = new_code();
-        let fields = json!({"k": "kagent-pair", "v": 1, "h": listen.advertise, "p": listen.port, "ph": address, "pp": listen.pairing_port,
-            "f": gateway.hello.fingerprint, "c": text, "m": machine, "t": expires_at.timestamp()});
+        let fields = fields(&listen, address, &gateway.hello.fingerprint, &text, &machine, expires_at.timestamp());
         let made = Made { payload: payload(fields, &host_name()), expires_at };
         {
             let mut state = self.pairing.state.lock().unwrap();

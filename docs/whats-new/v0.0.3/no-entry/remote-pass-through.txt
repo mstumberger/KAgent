@@ -1,0 +1,1 @@
+The Gateway now passes a paired phone's requests on to KAgent, but there is no app yet that sends any, so nothing a user sees changes.

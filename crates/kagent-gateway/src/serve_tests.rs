@@ -79,7 +79,7 @@ async fn the_health_answer_says_ok_and_nothing_else() {
     for word in ["kagent", env!("CARGO_PKG_VERSION"), "server", "hyper", "lan"] {
         assert!(!lower.contains(word), "{word}: {text}");
     }
-    for request in ["GET / HTTP/1.1", "GET /api/state HTTP/1.1", "POST /gateway/health HTTP/1.1", "GET /gateway/health/ HTTP/1.1", "GET /gateway/version HTTP/1.1"] {
+    for request in ["GET / HTTP/1.1", "GET /api/agent HTTP/1.1", "POST /gateway/health HTTP/1.1", "GET /gateway/health/ HTTP/1.1", "GET /gateway/version HTTP/1.1"] {
         let text = ask(r.port, client(&r.pin, Some(&phone), &TLS13), &format!("{request}\r\nHost: x\r\nConnection: close\r\n\r\n")).await;
         assert!(text.starts_with("HTTP/1.1 404 ") && text.contains("not_found") && !text.to_lowercase().contains("kagent"), "{request}: {text}");
     }
@@ -89,6 +89,7 @@ async fn the_health_answer_says_ok_and_nothing_else() {
 async fn nobody_but_an_allowed_phone_gets_an_answer() {
     let phone = Phone::new();
     let r = up(&phone).await;
+    assert_ne!(ask(r.port, client(&r.pin, Some(&phone), &TLS13), HEALTH).await, "", "a source a Paired device came from is not shut out by what follows");
     counted(&r.counts, 1).await; // `up` itself knocked once, with no hello
     assert_eq!(ask(r.port, client(&r.pin, None, &TLS13), HEALTH).await, "", "no certificate");
     assert_eq!(ask(r.port, client(&r.pin, Some(&Phone::new()), &TLS13), HEALTH).await, "", "a stranger's certificate");
@@ -108,10 +109,13 @@ async fn a_verifier_that_makes_the_certificate_optional_still_opens_nothing() {
 
 #[tokio::test]
 async fn bytes_that_are_no_tls_hello_get_no_reply_at_all() {
-    let r = up(&Phone::new()).await;
+    let phone = Phone::new();
+    let r = up(&phone).await;
+    assert_ne!(ask(r.port, client(&r.pin, Some(&phone), &TLS13), HEALTH).await, "", "so that no wait answers for the check below");
     for bytes in [HEALTH.as_bytes(), b"SSH-2.0-x\r\n", &[0u8; 64], &[22, 3, 1, 0, 5, 2, 0, 0, 0, 0], &[21, 3, 3, 0, 2, 1, 0]] {
         assert_eq!(raw(r.port, bytes).await, b"", "{bytes:?}");
     }
+    counted(&r.counts, 6).await;
 }
 
 #[tokio::test]
@@ -128,7 +132,7 @@ async fn a_source_the_mode_does_not_take_is_closed_before_tls_and_counted() {
         let counts = Arc::<Counts>::default();
         let (stop, lost) = tokio::sync::oneshot::channel();
         let (_list, devices) = tokio::sync::watch::channel(Default::default());
-        let hall = Hall { sources, ..Arc::into_inner(Hall::new(&ready, door.clone(), counts.clone(), devices, Sessions::new(tokio::sync::mpsc::unbounded_channel().0, LINGER))).unwrap() };
+        let hall = Hall { sources, ..Arc::into_inner(Hall::new(&ready, door.clone(), counts.clone(), devices, Sessions::new(tokio::sync::mpsc::unbounded_channel().0, LINGER), DAEMON_PORT)).unwrap() };
         let task = tokio::spawn(serve(listener, Arc::new(hall), lost));
         let got = ask(port, client(&ready.identity.fingerprint, Some(&phone), &TLS13), HEALTH).await;
         assert_eq!(!got.is_empty(), answered, "{mode} home={home}");

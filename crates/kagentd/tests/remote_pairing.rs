@@ -28,6 +28,8 @@ use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
 
 mod common;
+/// What the phone does once it is paired: the same rig.
+mod remote_pass;
 
 fn spare_port() -> u16 {
     TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port()

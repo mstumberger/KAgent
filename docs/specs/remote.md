@@ -328,6 +328,7 @@ only: the sentence is made of it and of the settings now in force, and for 20 an
 
 1. The app asks `POST /api/socket-ticket` (it passes). The daemon binds the ticket to the **device** besides its socket and session.
 2. The app opens `/ws?ticket=` or `/live?ticket=&session=` at the Gateway, which forwards the upgrade with the Gateway key and the device headers.
+   From the daemon's 101 on the bytes go both ways as they are, pings too: the Gateway only measures the phone's frames (8.3). The socket ends at once with either side, with the device's place in the list and with the control connection.
 3. The daemon's gate: with a Gateway key the ticket must be bound to that device; without one it must be bound to none. Else 401, and the ticket is used up. A stale `?token=` socket is never accepted with a Gateway key: 401.
 
 **Until the Step-up exists** (section 9.4) `/live` is 403 `step_up_required` for a remote origin, whatever its ticket: a spoken yes can allow a card of 9.2 A.
@@ -425,35 +426,38 @@ The Gateway opens one (`rs_<8 hex>`) at the first accepted connection of a devic
 
 HTTP/1.1 and WebSocket only. `api.md` is the contract: status, headers and body of the daemon's answer reach the phone unchanged and streamed (never collected in memory), except as below.
 
-- **Paths**: `/api/...`, `/ws` and `/live` are forwarded, byte for byte as they came. The Gateway answers `/gateway/health` (`{"ok": true}` and nothing else), `/gateway/version` and `/gateway/apk` (`remote-app.md` section 6) itself. Everything else is 404 `not_found`, `/` too: the web UI is never served. 404 also for `/api/agent`, `/api/capture`, `/api/gateway`, `/api/ticket`, `/api/calendar/oauth` and anything under them. 400 `invalid_input` for a target that is not origin form, a decoded `.` or `..` part, `//`, a backslash, or a control character (raw or encoded). These lists are a second wall: the daemon's class (6.4) decides.
-- **Request headers forwarded**: `Accept`, `Accept-Language`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `Range`, `If-Range`, `If-None-Match`, `If-Modified-Since`, `X-KAgent-Step-Up`, and for the two sockets the upgrade headers. Everything else is dropped.
+- **Paths**: `/api/...`, `/ws` and `/live` are forwarded, byte for byte as they came. The Gateway answers `/gateway/health` (`{"ok": true}` and nothing else), `/gateway/version` and `/gateway/apk` (`remote-app.md` section 6) itself. Everything else is 404 `not_found`, `/` too: the web UI is never served. 404 also for `/api/agent`, `/api/capture`, `/api/gateway`, `/api/ticket`, `/api/calendar/oauth` and anything under them. 400 `invalid_input`, and the connection closes, for a target that is not origin form, a decoded `.` or `..` part, `//`, a backslash (raw or encoded), a percent sign without two hex digits, a control character (raw anywhere, encoded in the path: a query may hold `%0A`), a `#`, or any other byte that is not printable ASCII. The path is decoded once, as the daemon does it, and an encoded slash counts as a slash in these checks and in the 404 list (`/api/agent%2Fstatus`); elsewhere it stays part of an id. These lists are a second wall: the daemon's class (6.4) decides.
+- **The head is judged as raw bytes**, before the HTTP library reads it, because the library is kinder than this page: HTTP/1.1 only, lines end with `\r\n` and nothing else, no continued line, one body length. Anything else is 400 and the connection closes. A request that was sent before the one before it was answered (pipelining) is 400 too.
+- **Request headers forwarded**: `Accept`, `Accept-Language`, `Content-Type`, `Content-Length`, `Transfer-Encoding`, `Range`, `If-Range`, `If-None-Match`, `If-Modified-Since`, `X-KAgent-Step-Up`, and for the two sockets `Sec-WebSocket-Key`, `-Version` and `-Protocol`, with `Connection: Upgrade` and `Upgrade: websocket` of the Gateway's own. `Sec-WebSocket-Extensions` is not forwarded: the size of a packed frame says nothing of its message. Everything else is dropped, `Expect`, the trailers of a body and `X-Forwarded-*` too. Of the answer only the headers of the connection itself are changed (`Connection`, `Keep-Alive`, `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`).
 - **Set by the Gateway**: `Host: 127.0.0.1:<port>`, `Authorization: Bearer <Gateway key>`, `X-KAgent-Device`, `X-KAgent-Remote-Session`. What the phone sent under these names is dropped first: a device cannot name another device.
-- **Refused**: a request with an `Origin` header (403 `forbidden`), with both `Content-Length` and `Transfer-Encoding` or a repeated `Content-Length` (400 and the connection closes).
-- A daemon that does not answer: 503 `daemon_unreachable`. A 401 `gateway_key_refused` from the daemon becomes 503 `gateway_key_refused`. No answer within 15 minutes: 504 `timeout`.
+- **Refused**: a request with an `Origin` header (403 `forbidden`), with both `Content-Length` and `Transfer-Encoding` or a repeated `Content-Length`, equal or not, or a `Transfer-Encoding` other than `chunked` (400 and the connection closes).
+- A daemon that does not answer: 503 `daemon_unreachable`. A 401 `gateway_key_refused` from the daemon becomes 503 `gateway_key_refused`; every other 401 passes. One connection to the daemon for each request, closed with it: a phone that goes away ends its request. No answer within 15 minutes: 504 `timeout`.
 - **Never forwarded and never logged**: the Gateway key, a client certificate, a socket ticket, a query string, a body. The Gateway logs a line per Remote session, not per request. It starts no program, so nothing from the phone can reach a command line.
 
 ### 8.3 Limits at the Gateway
 
 | Limit | Value | Past it |
 |---|---|---|
-| handshakes in progress, all sources | 64; 10 s each | the connection is closed |
-| connections per device | 16 | the oldest idle one is closed |
-| request line and headers | 8 KB and 16 KB; 10 s to arrive | 431, 408 |
-| body | 2 MiB (as the daemon's); 41 MiB on `POST /api/sessions/:id/images`, `/api/sessions/:id/artifacts` and `/api/ocr/read` | 413 `too_large` |
-| requests per device | 20 a second, 100 at once in a burst; 32 running | 429 `rate_limited` with `Retry-After` |
-| sockets per device | 4 on `/ws`, 1 on `/live` | 429 |
-| a message on a socket, from the phone | 1 MiB | the socket is closed (1009) |
+| handshakes in progress, all sources | 64; 10 s each. Of them at most 8 for one source that no Paired device came from in the last 24 h, and 48 for all such sources together: 16 places are left for the phones' own addresses | the connection is closed |
+| connections per device | 16 | the one that rests longest is closed; when all carry a request or a socket, the new one |
+| request line and headers | 8 KB and 16 KB, 100 headers; 10 s to arrive, from the first byte | 431 `too_large`, 408 `timeout`; the connection closes |
+| body | 2 MiB; on `POST` 9 MiB for `/api/sessions/:id/images`, 21 MiB for `/api/ocr/read`, 41 MiB for `/api/sessions/:id/artifacts` (each as the daemon's own) | 413 `too_large`: by its `Content-Length` before the daemon is asked, else where it passes the limit, and the daemon never gets the end |
+| a body of which nothing arrives, an answer of which the phone takes nothing | 120 s | 408 `timeout`; closed |
+| requests per device, all its connections together | 20 a second, 100 at once in a burst, those the Gateway answers itself too; 32 running | 429 `rate_limited` with `Retry-After: 1` |
+| sockets per device | 4 on `/ws`, 1 on `/live`, apart from the 32 | 429 `rate_limited` with `Retry-After: 1` |
+| a message on a socket, from the phone | 1 MiB, its fragments together | the socket is closed (1009); no byte of the content past the limit reaches the daemon |
 | an idle connection | 120 s (a socket: the daemon's ping) | closed |
 
 ### 8.4 Failures and growing waits
 
-**Per source address, in the Gateway** (memory only; IPv6 by /64; at most 4096 sources, the quietest dropped first). A failure is a handshake refused by 5.4, a connection that is no TLS or a source the mode does not take.
+**Per source address, in the Gateway** (memory only; IPv6 by /64; at most 4096 sources, the quietest dropped first). A failure is a handshake refused by 5.4, one that did not end in its 10 s, or a connection that is no TLS. A source the mode does not take is closed each time and only counted for the audit log, as is a connection closed because of a wait or a full house: neither makes a wait longer.
 
 - 5 failures within a minute: new connections from that source are closed before TLS for 10 s; each further failure after that doubles it, up to 1 hour. An hour without a failure clears the count.
 - **A source from which a Paired device was let in during the last 24 hours is never shut out**: it is held to 10 handshakes a second instead. Behind a relay or a router every phone and every stranger has the same address, and a stranger must not be able to lock the owner out.
 - Open connections are never touched by this count.
+- When the 4096 places are full, a source a Paired device came from is dropped after all others.
 
-**Per Paired device, in the daemon** (`failures`, stored). A failure is: a Step-up answered `step_up_unknown`, `step_up_mismatch` or `step_up_bad_signature` (9.4), or a request answered `machine_only`. An expired challenge, a missing one, a fingerprint the phone refused and an ordinary 4xx do not count.
+**Per Paired device, in the daemon** (`failures` and `failedAt`, stored). A failure is: a Step-up answered `step_up_unknown`, `step_up_mismatch` or `step_up_bad_signature` (9.4), or a request answered `machine_only`. An expired challenge, a missing one, a fingerprint the phone refused and an ordinary 4xx do not count.
 
 - "In a row" ends with a Step-up that was accepted, or after 24 hours without a failure. Ordinary requests do not end it (else a thief could reset it at will).
 - From the 3rd on, Step-up challenges and requests that carry one answer 429 `slow_down` with `Retry-After`: 2 s, doubled each time, at most 5 minutes.
@@ -656,6 +660,7 @@ A web page through the Gateway, accounts, passwords, TOTP, cookies and a 12-hour
 - A program that runs as the owner can read `<config>/token` and act as the window, pairing included (`token-guard.md` section 5). The desktop notification of 7.3 is what shows it.
 - A compromised Gateway reads and sends what the phones can. It cannot give a Step-up.
 - Firebase learns that and when a phone was woken, never why.
+- Behind a relay or a router that hides the source, phones and strangers share one address and so the 10 handshakes a second and the 64 places of 8.3 and 8.4: a flood there makes a phone try again, and connections that are open go on. Nothing shuts it out for longer than the flood lasts.
 
 ### 15.3 Only the owner can verify
 

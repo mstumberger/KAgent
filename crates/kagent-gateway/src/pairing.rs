@@ -8,7 +8,7 @@ use std::time::Duration;
 use chrono::{DateTime, Utc};
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::{Bytes, Incoming};
-use hyper::header::{HeaderValue, CONTENT_TYPE};
+use hyper::header::CONTENT_TYPE;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
@@ -22,6 +22,7 @@ use tokio::sync::{mpsc, watch, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::{sleep, sleep_until, timeout, Instant};
 
+use crate::answer::{answer, refuse};
 use crate::authority::{as_pem, Authority};
 use crate::control::{Control, GatewayKey};
 use crate::serve::{bind, handshake, PATIENCE};
@@ -190,15 +191,4 @@ impl Desk {
         tracing::info!("a phone was paired: {}", paired.device_id);
         Some(answer(StatusCode::OK, &body))
     }
-}
-
-fn answer(status: StatusCode, body: &Value) -> Response<Full<Bytes>> {
-    let mut r = Response::new(Full::new(Bytes::from(body.to_string())));
-    *r.status_mut() = status;
-    r.headers_mut().insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    r
-}
-
-fn refuse(status: StatusCode, code: &str, message: &str) -> Response<Full<Bytes>> {
-    answer(status, &json!({"error": {"code": code, "message": message}}))
 }

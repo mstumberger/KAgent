@@ -11,6 +11,11 @@ use rand::RngCore;
 use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::{sleep_until, Instant};
 
+use crate::quota::Quota;
+
+/// The open connections of one device. One more takes the place of the one that rests longest.
+pub const CONNECTIONS: usize = 16;
+
 /// A Remote session outlives its last connection by this.
 pub const LINGER: Duration = Duration::from_secs(60);
 
@@ -31,38 +36,78 @@ struct Open {
 struct Session {
     id: String,
     requests: u64,
-    /// The open connections; dropping a sender closes its connection.
-    connections: HashMap<u64, oneshot::Sender<()>>,
+    connections: HashMap<u64, Connection>,
+    quota: Arc<Quota>,
     /// When it ends, while no connection is open.
     ends: Option<Instant>,
+}
+
+struct Connection {
+    /// Dropped: the connection closes.
+    _close: oneshot::Sender<()>,
+    /// Since when it carries no request; `None` while it does.
+    rests: Option<Instant>,
 }
 
 /// One connection of a device, for as long as this is held.
 pub struct Seat {
     sessions: Arc<Sessions>,
     device: String,
+    session: String,
+    quota: Arc<Quota>,
     number: u64,
     /// Ends when the daemon wants the device out.
     pub gone: oneshot::Receiver<()>,
 }
 
-/// Counts the requests of a connection into its session.
-pub struct Counter {
+/// The device behind a connection, and what the connection does now.
+pub struct Presence {
     sessions: Arc<Sessions>,
     device: String,
+    session: String,
+    quota: Arc<Quota>,
+    number: u64,
 }
 
-impl Counter {
-    pub fn one(&self) {
-        if let Some(s) = self.sessions.open.lock().unwrap().sessions.get_mut(&self.device) {
-            s.requests += 1;
+impl Presence {
+    pub fn device(&self) -> &str {
+        &self.device
+    }
+
+    /// The id of its Remote session.
+    pub fn session(&self) -> &str {
+        &self.session
+    }
+
+    /// What the device may use, all its connections together.
+    pub fn quota(&self) -> &Quota {
+        &self.quota
+    }
+
+    /// A request begins.
+    pub fn asks(&self) {
+        self.is(None, 1);
+    }
+
+    /// Its answer is over.
+    pub fn rests(&self) {
+        self.is(Some(Instant::now()), 0);
+    }
+
+    fn is(&self, rests: Option<Instant>, requests: u64) {
+        let mut open = self.sessions.open.lock().unwrap();
+        let Some(s) = open.sessions.get_mut(&self.device) else { return };
+        // The number is given once: a session that came after a drop does not have it.
+        if let Some(c) = s.connections.get_mut(&self.number) {
+            c.rests = rests;
+            s.requests += requests;
         }
     }
 }
 
 impl Seat {
-    pub fn counter(&self) -> Counter {
-        Counter { sessions: self.sessions.clone(), device: self.device.clone() }
+    pub fn presence(&self) -> Presence {
+        Presence { sessions: self.sessions.clone(), device: self.device.clone(), session: self.session.clone(), quota: self.quota.clone(), number: self.number }
     }
 }
 
@@ -90,24 +135,32 @@ impl Sessions {
     }
 
     fn tell(&self, device: &str, s: &Session, state: SessionState) {
+        if state == SessionState::Closed {
+            // The one line of a Remote session (section 8.2): no request is ever written.
+            tracing::info!("Remote session {} of {device} is over: {} requests", s.id, s.requests);
+        }
         // A daemon that is gone hears nothing: every connection ends with it.
         let _ = self.say.send(ToDaemon::RemoteSession { device: device.into(), id: s.id.clone(), state, requests: s.requests, at: Utc::now() });
     }
 
-    /// A connection of `device` was let in.
-    pub fn enter(self: &Arc<Self>, device: &str) -> Seat {
-        let (close, gone) = oneshot::channel();
+    /// A connection of `device` was let in. `None`: it has as many as it may, and none of them rests.
+    pub fn enter(self: &Arc<Self>, device: &str) -> Option<Seat> {
+        let (_close, gone) = oneshot::channel();
         let mut open = self.open.lock().unwrap();
         open.next += 1;
         let number = open.next;
         let s = open.sessions.entry(device.to_string()).or_insert_with(|| {
-            let s = Session { id: new_id(), requests: 0, connections: HashMap::new(), ends: None };
+            let s = Session { id: new_id(), requests: 0, connections: HashMap::new(), quota: Quota::new(), ends: None };
             self.tell(device, &s, SessionState::Opened);
             s
         });
-        s.connections.insert(number, close);
+        if s.connections.len() >= CONNECTIONS {
+            let oldest = s.connections.iter().filter_map(|(n, c)| c.rests.map(|at| (at, *n))).min()?.1;
+            s.connections.remove(&oldest);
+        }
+        s.connections.insert(number, Connection { _close, rests: Some(Instant::now()) });
         s.ends = None;
-        Seat { sessions: self.clone(), device: device.into(), number, gone }
+        Some(Seat { sessions: self.clone(), device: device.into(), session: s.id.clone(), quota: s.quota.clone(), number, gone })
     }
 
     /// Close every connection of `device` and its session now; how many connections there were.
@@ -164,21 +217,21 @@ mod tests {
             let s = sessions.clone();
             async move { s.tend().await }
         });
-        let first = sessions.enter(PHONE);
+        let first = sessions.enter(PHONE).unwrap();
         let (_, id, state, _) = next(&mut said).unwrap();
         assert!(state == SessionState::Opened && kagent_core::remote::wire::is_short_id(&id, "rs_"));
-        let second = sessions.enter(PHONE);
-        first.counter().one();
-        second.counter().one();
+        let second = sessions.enter(PHONE).unwrap();
+        first.presence().asks();
+        second.presence().asks();
         drop((first, second));
         tokio::time::sleep(LINGER - Duration::from_secs(1)).await;
-        let third = sessions.enter(PHONE);
+        let third = sessions.enter(PHONE).unwrap();
         tokio::time::sleep(LINGER * 2).await;
         assert_eq!(next(&mut said), None, "a connection within the minute keeps it");
         drop(third);
         tokio::time::sleep(LINGER + Duration::from_secs(1)).await;
         assert_eq!(next(&mut said), Some((PHONE.into(), id.clone(), SessionState::Closed, 2)));
-        let _again = sessions.enter(PHONE);
+        let _again = sessions.enter(PHONE).unwrap();
         assert_ne!(next(&mut said).unwrap().1, id);
         tending.abort();
     }
@@ -187,16 +240,41 @@ mod tests {
     async fn a_dropped_device_loses_every_connection_and_nobody_else_does() {
         let (say, mut said) = mpsc::unbounded_channel();
         let sessions = Sessions::new(say, LINGER);
-        let (mut a, mut b, mut other) = (sessions.enter(PHONE), sessions.enter(PHONE), sessions.enter("d_00000002"));
+        let (mut a, mut b, mut other) = (sessions.enter(PHONE).unwrap(), sessions.enter(PHONE).unwrap(), sessions.enter("d_00000002").unwrap());
         assert_eq!((sessions.drop_device(PHONE), sessions.drop_device(PHONE)), (2, 0));
         assert!((&mut a.gone).await.is_err() && (&mut b.gone).await.is_err());
         assert!(other.gone.try_recv().is_err_and(|e| e == oneshot::error::TryRecvError::Empty));
         let states: Vec<_> = std::iter::from_fn(|| next(&mut said)).map(|(d, _, s, _)| (d, s)).collect();
         assert_eq!(states.last().unwrap(), &(PHONE.to_string(), SessionState::Closed));
         // The old connections end after the device is in again: the new session keeps its own.
-        let mut new = sessions.enter(PHONE);
+        let mut new = sessions.enter(PHONE).unwrap();
         drop((a, b));
         assert!(new.gone.try_recv().is_err_and(|e| e == oneshot::error::TryRecvError::Empty));
         assert!(sessions.open.lock().unwrap().sessions[PHONE].ends.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_seventeenth_connection_takes_the_place_of_the_one_that_rests_longest() {
+        let sessions = Sessions::new(mpsc::unbounded_channel().0, LINGER);
+        let mut seats = Vec::new();
+        for _ in 0..CONNECTIONS {
+            seats.push(sessions.enter(PHONE).unwrap());
+            tokio::time::advance(Duration::from_secs(1)).await;
+        }
+        let is_open = |s: &mut Seat| s.gone.try_recv().is_err_and(|e| e == oneshot::error::TryRecvError::Empty);
+        assert!(seats.iter_mut().all(is_open), "sixteen stay");
+        // The first is busy, the second has just answered: the third rests longest.
+        seats[0].presence().asks();
+        seats[1].presence().asks();
+        seats[1].presence().rests();
+        let more = sessions.enter(PHONE).unwrap();
+        let open: Vec<bool> = seats.iter_mut().map(is_open).collect();
+        assert_eq!((open[2], open.iter().filter(|o| **o).count()), (false, CONNECTIONS - 1));
+        seats.push(more);
+        for s in &seats {
+            s.presence().asks();
+        }
+        assert!(sessions.enter(PHONE).is_none(), "no request is cut for a new connection");
+        assert!(sessions.enter("d_00000002").is_some(), "another device has its own");
     }
 }

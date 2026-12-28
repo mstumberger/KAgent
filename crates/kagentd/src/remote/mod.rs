@@ -6,6 +6,7 @@ pub mod class;
 pub mod control;
 pub mod devices;
 pub mod door;
+pub mod failures;
 pub mod gateway;
 pub mod http;
 pub mod key;
@@ -25,11 +26,15 @@ mod tests_control;
 #[cfg(test)]
 mod tests_door;
 #[cfg(test)]
+mod tests_failures;
+#[cfg(test)]
 mod tests_pairing;
 #[cfg(test)]
 mod tests_routes;
 #[cfg(test)]
 mod tests_sessions;
+#[cfg(test)]
+mod tests_vectors;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -72,6 +77,8 @@ pub struct Remote {
     events: broadcast::Sender<AgentEvent>,
     /// Changes when the Gateway key ends or the Gateway must run with other settings: every open remote socket and the control connection close.
     cut: watch::Sender<()>,
+    /// Changes when a device was taken off the list: its sockets close.
+    left: watch::Sender<()>,
     /// Per event and code: when its last line was written, and how many came since.
     quiet: Mutex<HashMap<Quiet, (Instant, u64)>>,
 }
@@ -120,6 +127,7 @@ impl Remote {
             audit,
             events,
             cut: watch::Sender::new(()),
+            left: watch::Sender::new(()),
             quiet: Default::default(),
         };
         remote.after_settings();

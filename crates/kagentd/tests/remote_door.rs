@@ -21,6 +21,8 @@ mod common;
 const PHONE: &str = "d_1a2b3c4d";
 const OTHER: &str = "d_5e6f7a8b";
 const OLD: &str = "d_00000001";
+/// Ten refusals in a row unpair a device (section 8.4), so the rows that count are asked by several.
+const ASKERS: [&str; 4] = ["d_000000a1", "d_000000a2", "d_000000a3", "d_000000a4"];
 
 struct Daemon {
     child: Child,
@@ -76,7 +78,9 @@ async fn start(files: &[(&str, Value)]) -> Daemon {
 
 async fn start_with_remote() -> Daemon {
     let device = |id: &str, name: &str| json!({"id": id, "name": name, "tlsKey": "t", "stepUpKey": "s", "pairedAt": "2026-12-27T10:00:00Z", "lastSeen": "2026-12-27T10:00:00Z"});
-    let devices = json!({"schemaVersion": 1, "machine": "desk", "devices": [device(PHONE, "Pixel"), device(OTHER, "Tablet")], "revoked": [{"id": OLD, "name": "Old", "at": "2026-12-27T10:00:00Z", "cause": "window"}]});
+    let mut paired = vec![device(PHONE, "Pixel"), device(OTHER, "Tablet")];
+    paired.extend(ASKERS.map(|id| device(id, "Asker")));
+    let devices = json!({"schemaVersion": 1, "machine": "desk", "devices": paired, "revoked": [{"id": OLD, "name": "Old", "at": "2026-12-27T10:00:00Z", "cause": "window"}]});
     start(&[("settings.json", json!({"remote": {"mode": "lan", "address": "192.168.1.5"}})), ("remote-devices.json", devices)]).await
 }
 
@@ -102,7 +106,11 @@ impl Daemon {
     }
 
     async fn phone(&self, key: &str, method: Method, path: &str, body: Value) -> (u16, String) {
-        let (status, out) = self.send(method, path, &[("authorization", &format!("Bearer {key}")), ("x-kagent-device", PHONE)], body).await;
+        self.device(PHONE, key, method, path, body).await
+    }
+
+    async fn device(&self, id: &str, key: &str, method: Method, path: &str, body: Value) -> (u16, String) {
+        let (status, out) = self.send(method, path, &[("authorization", &format!("Bearer {key}")), ("x-kagent-device", id)], body).await;
         (status, out["error"]["code"].as_str().unwrap_or("").to_string())
     }
 
@@ -207,7 +215,8 @@ async fn every_refused_row_is_refused_and_changes_nothing() {
     let mut asked = 0;
     for (path, methods, _) in rows(include_str!("../src/remote/class.rs")) {
         for m in methods.split_whitespace() {
-            assert_eq!(d.phone(&key, m.parse().unwrap(), &address(&path), json!({})).await, (403, "machine_only".into()), "{m} {path}");
+            let asker = ASKERS[asked / 9];
+            assert_eq!(d.device(asker, &key, m.parse().unwrap(), &address(&path), json!({})).await, (403, "machine_only".into()), "{m} {path}");
             asked += 1;
         }
     }
@@ -224,8 +233,20 @@ async fn every_refused_row_is_refused_and_changes_nothing() {
     assert_eq!(d.phone(&key, Method::PUT, "/api/settings", json!({"hooks": []})).await, (403, "step_up_required".into()));
     let after = d.config_files();
     assert_eq!(before.keys().collect::<Vec<_>>(), after.keys().collect::<Vec<_>>());
+    // Of the list of devices the counts of their failures change, and nothing else.
+    let without_counts = |bytes: &[u8]| {
+        let mut list: Value = serde_json::from_slice(bytes).unwrap();
+        for d in list["devices"].as_array_mut().unwrap() {
+            d.as_object_mut().unwrap().retain(|k, _| k != "failures" && k != "failedAt");
+        }
+        list
+    };
     for (file, bytes) in &before {
-        assert!(after[file] == *bytes, "{file} changed");
+        if file.ends_with("/remote-devices.json") {
+            assert_eq!(without_counts(bytes), without_counts(&after[file]));
+        } else {
+            assert!(after[file] == *bytes, "{file} changed");
+        }
     }
 }
 

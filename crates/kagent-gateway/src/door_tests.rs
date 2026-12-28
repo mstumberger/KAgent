@@ -24,8 +24,10 @@ use crate::identity::{look, params, DEVICE_CA};
 use crate::serve::{Gateway, Timing};
 use crate::test_rig::{ask, client, free_port, until_port, Daemon, Phone, Rig, DAEMON_PORT};
 
-const ID: &str = "d_1a2b3c4d";
-const OTHER: &str = "d_00000002";
+type Stream = tokio_rustls::client::TlsStream<TcpStream>;
+
+pub const ID: &str = "d_1a2b3c4d";
+pub const OTHER: &str = "d_00000002";
 const HEALTH: &str = "GET /gateway/health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
 
 /// A device authority of its own, in a folder that is gone when this returns.
@@ -39,7 +41,7 @@ fn public(key: &KeyPair) -> String {
     URL_SAFE_NO_PAD.encode(key.subject_public_key_info())
 }
 
-fn list(devices: &[(&str, &str)], revoked: &[&str]) -> DeviceList {
+pub fn list(devices: &[(&str, &str)], revoked: &[&str]) -> DeviceList {
     DeviceList { devices: devices.iter().map(|(id, key)| DeviceKey { id: id.to_string(), tls_key: key.to_string() }).collect(), revoked: revoked.iter().map(|r| r.to_string()).collect() }
 }
 
@@ -104,10 +106,10 @@ fn a_certificate_for_another_use_or_with_two_names_is_no_phones() {
     assert!(!lets_in(make(|p| p.distinguished_name.push(rcgen::DnType::OrganizationName, "x"))));
 }
 
-struct Running {
-    port: u16,
+pub struct Running {
+    pub port: u16,
     pin: String,
-    daemon: Arc<Daemon>,
+    pub daemon: Arc<Daemon>,
     authority: Arc<Authority>,
     task: JoinHandle<Refusal>,
     _rig: Rig,
@@ -120,12 +122,17 @@ impl Drop for Running {
 }
 
 async fn up() -> Running {
+    up_before(DAEMON_PORT).await
+}
+
+/// A Gateway that forwards to `daemon_port`.
+pub async fn up_before(daemon_port: u16) -> Running {
     let port = free_port();
     let rig = Rig::new(json!({"mode": "lan", "address": "127.0.0.1", "port": port}));
     let ready = rig.prepare().unwrap();
     let (pin, authority, daemon) = (ready.identity.fingerprint.clone(), ready.authority.clone(), Daemon::standing());
     let door = Arc::new(Paired::new(&authority.cert).unwrap());
-    let g = Gateway { ready, daemon_port: DAEMON_PORT, control: daemon.clone(), door, timing: Timing::default(), counts: Arc::default() };
+    let g = Gateway { ready, daemon_port, control: daemon.clone(), door, timing: Timing::default(), counts: Arc::default() };
     let r = Running { port, pin, daemon, authority, task: tokio::spawn(async move { g.run().await }), _rig: rig };
     until_port(r.port, true).await;
     r
@@ -133,7 +140,7 @@ async fn up() -> Running {
 
 impl Running {
     /// A phone with this Gateway's certificate, and its public key.
-    fn phone(&self, id: &str) -> (Phone, String) {
+    pub fn phone(&self, id: &str) -> (Phone, String) {
         let mut info = String::new();
         let phone = Phone::with(|key| {
             info = public(key);
@@ -146,11 +153,15 @@ impl Running {
         ask(self.port, client(&self.pin, Some(phone), &TLS13), HEALTH).await.contains(r#"{"ok":true}"#)
     }
 
-    /// A connection that stays open after its first answer.
-    async fn stay(&self, phone: &Phone) -> tokio_rustls::client::TlsStream<TcpStream> {
+    pub async fn open(&self, phone: &Phone) -> Stream {
         let tcp = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port)).await.unwrap();
         let config = client(&self.pin, Some(phone), &TLS13);
-        let mut tls = tokio_rustls::TlsConnector::from(Arc::new(config)).connect(ServerName::try_from("gateway.test").unwrap(), tcp).await.unwrap();
+        tokio_rustls::TlsConnector::from(Arc::new(config)).connect(ServerName::try_from("gateway.test").unwrap(), tcp).await.unwrap()
+    }
+
+    /// A connection that stays open after its first answer.
+    async fn stay(&self, phone: &Phone) -> Stream {
+        let mut tls = self.open(phone).await;
         tls.write_all(b"GET /gateway/health HTTP/1.1\r\nHost: x\r\n\r\n").await.unwrap();
         let mut seen = Vec::new();
         while !seen.ends_with(br#"{"ok":true}"#) {
@@ -163,7 +174,7 @@ impl Running {
     }
 }
 
-async fn closes(tls: &mut tokio_rustls::client::TlsStream<TcpStream>) -> bool {
+pub async fn closes(tls: &mut Stream) -> bool {
     let end = tokio::time::timeout(Duration::from_secs(5), tls.read(&mut [0u8; 64])).await;
     matches!(end, Ok(Ok(0) | Err(_)))
 }

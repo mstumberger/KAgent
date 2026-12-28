@@ -9,6 +9,7 @@ use axum::extract::{MatchedPath, Request};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use chrono::Utc;
 use kagent_core::audit::remote::{scope, RemoteOrigin};
 use kagent_core::remote::wire::{is_device_id, is_short_id};
 use serde_json::{json, Value};
@@ -172,9 +173,16 @@ pub async fn admit(remote: Option<&Arc<Remote>>, req: Request, next: Next) -> Re
     };
     if let Class::Refused(what) = class {
         remote.note_class_refusal(&origin, &method, &route, "machine_only");
+        remote.device_failed(&origin, Utc::now());
         return forbidden("machine_only", format!("at the machine only: {what}")).into_response();
     }
-    if class == Class::StepUp && step_up::proof(&origin, &req).is_none() {
+    if let Some(seconds) = req.headers().get(step_up::HEADER).and_then(|_| remote.slowed(&origin.device, Utc::now())) {
+        remote.note_request(&origin, &method, &route, StatusCode::TOO_MANY_REQUESTS);
+        return slow_down(seconds);
+    }
+    if step_up::proof(&origin, &req).is_some() {
+        remote.step_up_accepted(&origin.device);
+    } else if class == Class::StepUp {
         remote.note_request(&origin, &method, &route, StatusCode::FORBIDDEN);
         return step_up_required().into_response();
     }
@@ -182,6 +190,12 @@ pub async fn admit(remote: Option<&Arc<Remote>>, req: Request, next: Next) -> Re
     let res = scope(Some(origin.clone()), next.run(req)).await;
     remote.note_request(&origin, &method, &route, res.status());
     res
+}
+
+/// Too many failures in a row: a Step-up waits (section 8.4).
+fn slow_down(seconds: u64) -> Response {
+    let error = HttpError(StatusCode::TOO_MANY_REQUESTS, "slow_down", format!("too many refused requests: try again in {seconds} s"));
+    ([(header::RETRY_AFTER, seconds.to_string())], error).into_response()
 }
 
 pub fn step_up_required() -> HttpError {

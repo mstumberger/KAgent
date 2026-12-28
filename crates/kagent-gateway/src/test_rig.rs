@@ -301,3 +301,85 @@ pub async fn until_port(port: u16, open: bool) {
     }
     panic!("port {port}: open={open} never came");
 }
+
+/// A stand-in for the daemon's API: one request on each connection, whose bytes are kept as they came.
+pub struct Backend {
+    pub port: u16,
+    seen: Arc<Mutex<Vec<String>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Backend {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Whether these bytes are a request with its whole body.
+fn is_whole(text: &str) -> bool {
+    let Some((head, body)) = text.split_once("\r\n\r\n") else { return false };
+    let head = head.to_lowercase();
+    match head.lines().find_map(|l| l.strip_prefix("content-length: ")) {
+        Some(n) => body.len() >= n.parse().unwrap(),
+        None => !head.contains("transfer-encoding: chunked") || body.ends_with("0\r\n\r\n"),
+    }
+}
+
+impl Backend {
+    /// `answer` gets the connection when the request is whole, or when it ended before that.
+    pub async fn new<F: std::future::Future<Output = ()> + Send + 'static>(answer: impl Fn(String, TcpStream) -> F + Send + Sync + 'static) -> Self {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let seen = Arc::<Mutex<Vec<String>>>::default();
+        let (kept, answer) = (seen.clone(), Arc::new(answer));
+        let task = tokio::spawn(async move {
+            let mut open = tokio::task::JoinSet::new();
+            loop {
+                let (mut tcp, _) = listener.accept().await.unwrap();
+                let (kept, answer) = (kept.clone(), answer.clone());
+                open.spawn(async move {
+                    let (mut all, mut buf) = (Vec::new(), vec![0u8; 64 * 1024]);
+                    while !is_whole(&String::from_utf8_lossy(&all)) {
+                        match tcp.read(&mut buf).await {
+                            Ok(n) if n > 0 => all.extend_from_slice(&buf[..n]),
+                            _ => break,
+                        }
+                    }
+                    let text = String::from_utf8_lossy(&all).into_owned();
+                    kept.lock().unwrap().push(text.clone());
+                    answer(text, tcp).await;
+                });
+            }
+        });
+        Self { port, seen, task }
+    }
+
+    /// Answers every request with these bytes and closes.
+    pub async fn saying(answer: &'static str) -> Self {
+        Self::new(move |_, mut tcp| async move {
+            // A Gateway that went away meanwhile needs no answer.
+            let _ = tcp.write_all(answer.as_bytes()).await;
+        })
+        .await
+    }
+
+    pub fn seen(&self) -> Vec<String> {
+        self.seen.lock().unwrap().clone()
+    }
+}
+
+/// Read from `io` until `is` holds of all that came; what came.
+pub async fn read_until(io: &mut (impl AsyncReadExt + Unpin), is: impl Fn(&str) -> bool) -> String {
+    let mut all = Vec::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        let text = String::from_utf8_lossy(&all).into_owned();
+        if is(&text) {
+            return text;
+        }
+        match io.read(&mut buf).await {
+            Ok(n) if n > 0 => all.extend_from_slice(&buf[..n]),
+            _ => panic!("closed after {text:?}"),
+        }
+    }
+}

@@ -1047,7 +1047,7 @@ key for everybody; only `PUT /api/remote/settings` from the owner's window write
 |---|---|
 | `<config>/gateway/` (0700) | the Gateway's own: `tls.key`, `tls.crt`, `device-ca.key`, `device-ca.crt`, `gateway-key.secret` (each 0600) |
 | `<config>/gateway-key.json` (0600) | `{hash, issuedAt}`: the SHA-256 of the Gateway key |
-| `<config>/remote-devices.json` (0600) | `{schemaVersion, machine, devices: [{id, name, tlsKey, stepUpKey, pairedAt, lastSeen, failures, push?}], revoked: [{id, name, at, cause}]}` |
+| `<config>/remote-devices.json` (0600) | `{schemaVersion, machine, devices: [{id, name, tlsKey, stepUpKey, pairedAt, lastSeen, failures, failedAt?, push?}], revoked: [{id, name, at, cause}]}` |
 | the Firebase credential | Secret Service (`app=kagent, kind=remote-push, id=fcm`), file fallback `<config>/remote-push.secret` (0600) |
 | `~/.config/systemd/user/kagent-gateway.service` | the Gateway's unit, disabled until the owner turns a mode on |
 
