@@ -283,3 +283,25 @@ fn a_recorder_and_kagents_bus_ask_in_every_mode_and_only_where_the_owner_is() {
         assert!(!a.owner_only, "{ok}: {a:?}");
     }
 }
+
+/// A cluster command (kubernetes.md section 8): every time, in every mode, by the shell and typed, and only where the owner is.
+#[test]
+fn a_cluster_command_asks_in_every_mode_and_never_runs_unattended() {
+    for cmd in ["kubectl get pods", "env kubectl delete ns shop", "sh -c \"helm uninstall web\"", "/usr/local/bin/k3s kubectl get pods", "k9s"] {
+        asks(cmd, "a cluster command: asks every time. The kube tool reads clusters without asking");
+        assert!(Shell::new().assess(&json!({"command": cmd})).attended_only, "{cmd}");
+        let mut t = crate::tool::CallAssessment::from_contract(Shell::new().contract(), String::new(), String::new());
+        super::typed::check(&mut t, "?terminal:kube-test", cmd, true);
+        assert!(t.full_asks && t.attended_only, "typed: {cmd}: {t:?}");
+        assert!(super::shell_ask::card_asks_every_time("shell", &json!({"command": cmd})), "not answered from Telegram: {cmd}");
+    }
+    // As root it keeps the root reason, and is held to the owner's presence all the same.
+    for input in [json!({"command": "sudo kubectl get pods"}), json!({"command": "kubectl get pods", "sudo": true})] {
+        let a = Shell::new().assess(&input);
+        assert!(a.privileged && a.full_asks && a.attended_only, "{input}: {a:?}");
+    }
+    for cmd in ["echo kubectl", "ls"] {
+        let a = Shell::new().assess(&json!({"command": cmd}));
+        assert!(!a.full_asks && !a.attended_only, "{cmd}: {a:?}");
+    }
+}

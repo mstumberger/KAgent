@@ -1,6 +1,7 @@
 //! What a command line asks every time, in every mode (tools.md section 5, #309; security work): an install (`platform::installs`) or
 //! a search of the whole disk (`safety::wide_search`). The shell tool and text typed into a terminal (`terminal` send) use the same
-//! check, so the terminal is not a way round it (security review 1 of #309).
+//! check, so the terminal is not a way round it (security review 1 of #309). A cluster command too (`safety::cluster`, kubernetes.md
+//! section 8), which also never runs where nobody watches.
 
 /// The shell's assessment `a` of `command` run in `cwd`: an install or a whole-disk search (the working folder counts) asks in every
 /// mode, `full` included, before any allow-list entry or remembered rule. A root line already asks every time with its own reason.
@@ -16,6 +17,18 @@ pub fn apply(a: &mut crate::tool::CallAssessment, command: &str, cwd: Option<&st
             a.owner_only = true;
         }
     }
+    if crate::safety::cluster::reason(command, shell_cwd(cwd).as_deref()).is_some() {
+        only_attended(a);
+    }
+}
+
+/// A cluster command is asked in every mode and refused in a task, a workflow, a trigger and a subagent, also as root (whose card keeps
+/// its own reason).
+pub fn only_attended(a: &mut crate::tool::CallAssessment) {
+    a.full_asks = true;
+    a.attended_only = true;
+    a.read_only = false;
+    a.needs_approval = true;
 }
 
 /// The reason on the card of a line whose shell runs text from its input that cannot be read first (`curl x | sh`).
@@ -28,6 +41,7 @@ pub fn asks_every_time(command: &str, cwd: Option<&str>, project: Option<&str>) 
         .or_else(|| crate::safety::wide_search::reason_in(command, cwd))
         .or_else(|| crate::safety::programs(command).iter().any(|p| p.unread_input).then(|| UNREAD_INPUT.to_string()))
         .or_else(|| crate::safety::talk::mic_reason(command))
+        .or_else(|| crate::safety::cluster::reason(command, cwd))
 }
 
 /// The shell's working folder for a call: its `cwd`, or the conversation's folder, where a call without one runs (tools.md section 5).

@@ -1,4 +1,4 @@
-//! What is never allow-listable (allow-list.md section 4): the programs of classes A to D2 and I by name, the options of
+//! What is never allow-listable (allow-list.md section 4): the programs of classes A to D2, I and L by name, the options of
 //! class E, and the sensitive places of class G. Checked when an entry is added, loaded and matched.
 
 use std::path::{Path, PathBuf};
@@ -80,6 +80,8 @@ pub fn program_refusal(base: &str) -> Option<String> {
         "runs the code of the working folder, which the agent can write (class D2)"
     } else if CAPTURE.contains(&base) || family(CAPTURE_FAMILIES) {
         "captures traffic or changes the firewall (class I)"
+    } else if crate::safety::cluster::is_program(base) {
+        "reaches a cluster: one line can change it or print its Secrets; the kube tool reads without asking (class L)"
     } else {
         return None;
     };
@@ -93,7 +95,7 @@ pub fn file_refusal(real: &Path) -> Option<String> {
     if let Some(why) = real.file_name().and_then(|n| program_refusal(n.to_str()?)) {
         return Some(format!("{}: {why}", real.display()));
     }
-    let lists: [(&[&str], &str); 7] = [
+    let lists: [(&[&str], &str); 8] = [
         (ROOT, "class A"),
         (SHELLS, "class B"),
         (INTERPRETERS, "class C"),
@@ -101,6 +103,7 @@ pub fn file_refusal(real: &Path) -> Option<String> {
         (BUILDERS, "class D2"),
         (DESTRUCTIVE, "class F: destructive asks every time"),
         (CAPTURE, "class I: capture and firewall programs"),
+        (crate::safety::cluster::PROGRAMS, "class L: cluster programs"),
     ];
     for (names, class) in lists {
         for name in names {

@@ -123,3 +123,17 @@ async fn the_marker_is_in_no_audit_line_and_in_no_conversation() {
         assert!(!std::fs::read_to_string(e.path()).unwrap_or_default().contains(MARKER));
     }
 }
+
+/// Section 8, with Kubernetes switched off: nobody is asked in a task or a subagent, the line is refused; in a chat it waits for a card.
+#[tokio::test]
+async fn a_raw_cluster_command_is_refused_unattended_also_while_it_is_off() {
+    let w = world(false, PermissionMode::Full).await;
+    // No such program: were the guard gone, the line would end with an error of the shell, never at a cluster.
+    let line = json!({"command": "/nonexistent-kagent-folder/kubectl get pods"});
+    for source in [CallSource::Task, CallSource::Subagent] {
+        let (status, text) = CALL_SOURCE.scope(source, w.tool("shell", "turn", line.clone())).await;
+        assert!(status == ToolCallStatus::Denied && text.contains("a cluster command"), "{source:?}: {text}");
+    }
+    let (status, text) = w.tool("shell", "turn", line).await;
+    assert!(status != ToolCallStatus::Ok && !text.contains("exit code"), "nobody answered the card, so nothing ran: {text}");
+}

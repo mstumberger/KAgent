@@ -119,6 +119,9 @@ pub fn check(a: &mut crate::tool::CallAssessment, key: &str, text: &str, enter: 
         if readings.iter().any(|line| crate::safety::talk::mic_reason(line).is_some()) {
             a.owner_only = true;
         }
+        if readings.iter().any(|line| crate::safety::cluster::reason(line, None).is_some()) {
+            super::shell_ask::only_attended(a);
+        }
     }
     // Refused in every mode, as from the shell (token-guard.md section 2).
     a.refuse = refusal(key, text, enter);

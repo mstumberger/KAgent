@@ -13,6 +13,7 @@ mod programs;
 mod root;
 mod scan;
 mod wrappers;
+pub mod cluster;
 pub mod desk_input;
 pub mod loss;
 pub(crate) mod shape;
