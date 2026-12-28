@@ -2,6 +2,7 @@
 //! the manifest lists every one with its size and hash. `tar.rs` packs them, `http.rs` is the owner's route.
 
 mod collect;
+mod forms;
 pub mod http;
 mod left_out;
 mod scrub;

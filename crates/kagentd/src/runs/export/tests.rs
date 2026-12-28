@@ -2,6 +2,7 @@
 //! manifest says, and that no secret is in any byte of it.
 
 mod left_out;
+mod written_forms;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

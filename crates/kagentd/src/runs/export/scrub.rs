@@ -3,11 +3,12 @@
 
 use std::collections::BTreeSet;
 
-use kagent_core::secrets::{find_secret, scrub, REMOVED};
+use kagent_core::secrets::{scrub, REMOVED};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
+use super::forms::{self, Named};
 use crate::runs::http::Redactor;
 
 /// The bytes of a file that passed the scrub.
@@ -94,7 +95,7 @@ impl Scrubber {
         for secret in &self.exact {
             out = out.replace(secret.as_str(), REMOVED);
         }
-        out
+        forms::without(&out)
     }
 
     fn string(&mut self, text: &str) -> String {
@@ -138,7 +139,7 @@ impl Scrubber {
                     .map(|(k, v)| {
                         let v = match &v {
                             Value::String(s) if short_id(&k, s).is_some() => Value::String(short_id(&k, s).unwrap_or_default()),
-                            Value::String(s) if find_secret(&format!("{k}: {s}")) == Some("a password or token with its value") && find_secret(s).is_none() => {
+                            Value::String(s) if !s.is_empty() && forms::named(&k) != Named::Plain => {
                                 self.removed = true;
                                 Value::String(REMOVED.into())
                             }
