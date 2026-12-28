@@ -75,7 +75,7 @@ Tool `screen_watch` (group `desktop`):
 - No local vision model: `start` is refused with "Screen watch needs a local vision
   model: Settings -> Models -> Download models recommends <id> for this machine."
 - Settings section `screenWatch`: `{enabled: true, cloudConfirm: false, telegram: false,
-  defaultMinutes: 20, everySec: 10}` on the Desktop and apps page (a card "Screen
+  defaultMinutes: 20, everySec: 10}` on the page Desktop -> Screen watch (a card "Screen
   watch"), with the model it uses named there. `cloudConfirm` is a protected key of the
   `settings` tool (it lets frames leave the machine).
 - API: `GET /api/screen-watch` (the watch or null), `DELETE /api/screen-watch` (stop).

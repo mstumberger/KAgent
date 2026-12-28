@@ -219,13 +219,16 @@ api.md section 6. `telegramStatus` is emitted on every change of the polling sta
 
 ## 7. UI: Settings -> Telegram (group "Connections")
 
+Three pages: **Telegram** (the status card, the token, the pairing), **What is sent** (`telegram-notices`, the toggles) and **Voice notes**
+(`telegram-voice`, the Voice card). Without a token or a paired chat the last two say so with a link to the first; controls that are off stay off.
+
 - Status card: off; not configured; waiting for pairing (with the bot username);
   connected (chat id, since when); error.
 - Token field (paste, Save), "Show pairing code" (the code and its expiry), Unpair.
 - The owner: first name and id, the chat, since when.
 - Strangers: "N messages from strangers ignored", "last attempt <time>" (section 10).
 - The Voice card (T2): which speech-to-text and text-to-speech provider will be used, each with a link to the Speech card (Settings ->
-  Voice), or "No speech-to-text provider set: voice notes are not read" and "No text-to-speech provider set: answers stay text";
+  Voice -> Speech), or "No speech-to-text provider set: voice notes are not read" and "No text-to-speech provider set: answers stay text";
   "Send my answers as voice notes" with `when I speak` (default), `always`, `never`; the limits (20 MB, 5 minutes) and the formats taken; one
   line of privacy: the audio of a clip goes to the speech-to-text provider, an answer's text to the text-to-speech provider.
 - Toggles: run progress, push alerts, the morning report (the calendar's `report.telegram`), forward approvals and

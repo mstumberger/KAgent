@@ -119,7 +119,7 @@ Every answered request is one request of the provider `voice:<id>` and the model
 no tokens. A failed request is not counted. `GET /api/usage` has `speech: [{id, name, today, month, models}]`; the Speech card shows
 "N requests today". These providers are not in the model providers' list: they have no limits and no tightest-limit bar.
 
-## 8. The page: Settings -> Voice, card "Speech" (`web/src/settings/sections/Speech.tsx`)
+## 8. The page: Settings -> Voice -> Speech, card "Speech" (`web/src/settings/sections/Speech.tsx`)
 
 - A line of privacy at the top: "With a hosted provider, what you say goes to that provider. A local server keeps it on your
   machine or your network." and, for Gemini Live, nothing changes.

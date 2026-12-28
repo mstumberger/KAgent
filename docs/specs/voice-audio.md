@@ -219,7 +219,7 @@ Event: `{"type": "voiceFrame", "sessionId", "frame": {...}}` on `/ws`.
 ## 7. Settings (config.md section 11)
 
 `voice.audio` `page` (default) | `daemon`; `voice.micDevice`, `voice.speakerDevice` (a node name, `""` = the default); `voice.echoCancel`
-(default true). All protected. Wired: the session start reads all four; the Settings -> Voice card writes them; the tray reads
+(default true). All protected. Wired: the session start reads all four; the card of Settings -> Voice -> Audio writes them; the tray reads
 `voice.audio`; listen on start reads it.
 
 ## 8. The page

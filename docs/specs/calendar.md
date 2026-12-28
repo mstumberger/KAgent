@@ -31,7 +31,7 @@ KAgent talks to Google's APIs directly with the owner's own OAuth client.
   notice; nothing is deleted.
 - Disconnect: revokes the token at Google, deletes it locally, keeps the settings.
 
-## 2. Settings (`calendar` section; the page is Settings -> Calendar)
+## 2. Settings (`calendar` section; the pages are Settings -> Calendar, Places and travel, Morning report)
 
 ```json
 "calendar": {

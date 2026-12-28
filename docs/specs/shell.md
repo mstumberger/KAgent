@@ -822,7 +822,7 @@ yet (flicker on his graphics card, three monitors, echo); he switches it on hims
 
 - **Where the program is found.** `kagent-window` next to `kagentd`, else on the `PATH`, else `~/.local/bin/kagent-window` (where
   `scripts/desktop-integrate.sh` links it: a user service often has no `~/.local/bin` on its `PATH`).
-- **The choice** in Settings -> Desktop and apps, card "Window": "Brave (as today)" and "KAgent's own window". It reads
+- **The choice** in Settings -> Desktop -> Window, card "Window program": "Brave (as today)" and "KAgent's own window". It reads
   `GET /api/ui/window-host` -> `{setting, installed, using, fellBack, build, notKnown}`: `setting` is the key, `installed` whether the
   program is found, `using` what hosts the window now (`browser`, `tauri` or `none` when it is closed), `fellBack` whether the way back
   below is in force, `build` the exact command, `notKnown` what has not been tried on his screen. When the program is not installed
