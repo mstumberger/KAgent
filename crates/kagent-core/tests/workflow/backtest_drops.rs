@@ -74,6 +74,9 @@ fn again(w: &Wf) -> Arc<Engine> {
     engine
 }
 
+/// One hand's edit of a run file.
+type Change = Box<dyn Fn(&mut Value)>;
+
 #[tokio::test]
 async fn a_source_whose_definition_goal_base_or_signature_changed_is_unavailable() {
     let w = repo().await;
@@ -82,7 +85,7 @@ async fn a_source_whose_definition_goal_base_or_signature_changed_is_unavailable
     let file = w.dir.path().join(format!("runs/{id}/run.json"));
     let before = std::fs::read(&file).unwrap();
     let other = "0".repeat(40);
-    let changes: [(&str, Box<dyn Fn(&mut Value)>); 4] = [
+    let changes: [(&str, Change); 4] = [
         ("definition", Box::new(|v| v["definition"]["description"] = json!("another"))),
         ("goal", Box::new(|v| v["goal"] = json!("another goal"))),
         ("base", Box::new(move |v| v["base"]["sha"] = json!(other))),
