@@ -11,6 +11,8 @@ export interface Parent {
 }
 
 export const PARENTS: Parent[] = [
+  { id: "general", title: "General", group: "General", icon: "sliders" },
+  { id: "desktop", title: "Desktop", group: "General", icon: "monitor" },
   { id: "about", title: "About", group: "General", icon: "info" },
   { id: "models", title: "Models", group: "Models and voice", icon: "box" },
   { id: "projects", title: "Projects", group: "Work", icon: "folder" },

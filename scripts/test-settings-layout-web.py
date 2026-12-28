@@ -266,9 +266,9 @@ async def footprint_card(env, results, theme):
     """The card of ui-settings.md 14b: the same ranges as the daemon, Save off while one is wrong, one patch with the changed keys."""
     page = env.page
     await env.size(360, 640)
-    await open_(env, theme, hash="&view=settings&section=desktop")
+    await open_(env, theme, hash="&view=settings&section=footprint")
     await page.until("!!document.querySelector('input[aria-label=\"Logs may take (MB)\"]')", "the footprint card")
-    save = "[...document.querySelectorAll('.ui-card')].find(c => c.querySelector('h3')?.textContent === 'Footprint and window').querySelector('button.primary')"
+    save = "[...document.querySelectorAll('.ui-card')].find(c => c.querySelector('h3')?.textContent === 'What is kept').querySelector('button.primary')"
     results[f"{theme}: footprint card: Save is off until something changes"] = await page.js(f"{save}.disabled")
     await page.js(f"{SET_NUM}('Logs may take (MB)', '4')")
     await page.settle(0.2)
@@ -307,9 +307,9 @@ async def window_card(env, results, theme):
     """shell.md 10.14: the choice, the sentence and the exact command when the program is not installed, what is not known, Switch now."""
     page = env.page
     await env.size(900, 700)
-    await open_(env, theme, hash="&view=settings&section=desktop")
+    await open_(env, theme, hash="&view=settings&section=window")
     await page.until("!!document.querySelector('[data-testid=window-not-installed]')", "the window card")
-    card = "[...document.querySelectorAll('.ui-card')].find(c => c.querySelector('h3')?.textContent === 'Window')"
+    card = "[...document.querySelectorAll('.ui-card')].find(c => c.querySelector('h3')?.textContent === 'Window program')"
     trigger = f"{card}.querySelector('button.dd-trigger')"
     results[f"{theme}: window card: the choice shown is the default, Brave"] = await page.js(f"{trigger}.textContent.trim() === 'Brave (as today)'")
     await dd_open(page, 'button[aria-label="Window host"]')
@@ -329,7 +329,7 @@ async def window_card(env, results, theme):
     await page.settle(0.5)
     results[f"{theme}: window card: Switch now asks the daemon and says what happened"] = "POST /api/ui/window-host/apply" in lib.CALLS and await page.js(f"{card}.textContent.includes('opened again')")
     HOST["fellBack"] = True
-    await open_(env, theme, hash="&view=settings&section=desktop")
+    await open_(env, theme, hash="&view=settings&section=window")
     await page.until("!!document.querySelector('[data-testid=window-fell-back]')", "the way-back warning")
     results[f"{theme}: window card: opened again, the choice shown is the saved one"] = await page.js(f"{trigger}.textContent.trim() === \"KAgent's own window\"")
     results[f"{theme}: window card: the way back is said, and the choice is kept"] = await page.js("document.querySelector('[data-testid=window-fell-back]').textContent.includes('stopped twice')")

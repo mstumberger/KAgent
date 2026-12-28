@@ -4,6 +4,10 @@
 import type { ComponentType } from "react";
 import { nameSections } from "../router/route";
 import General from "./sections/General";
+import RootAccess from "./sections/RootAccess";
+import WindowHost from "./sections/WindowHost";
+import ScreenWatch from "./sections/ScreenWatch";
+import Footprint from "./sections/Footprint";
 import Appearance from "./sections/Appearance";
 import ProvidersSection from "./sections/models/ProvidersSection";
 import ModelSettingsSection from "./sections/models/ModelSettingsSection";
@@ -72,10 +76,21 @@ export const SECTIONS: Section[] = [
     id: "general",
     title: "General",
     group: "General",
-    description: "Who KAgent is to you, how it starts, and how it may act as root.",
-    keywords: ["persona", "name", "language", "startup", "greeting", "widget", "root helper", "privilege", "sudo", "root shell", "system update", "upgrade"],
+    parent: "general",
+    description: "Who KAgent is to you and how it starts.",
+    keywords: ["persona", "name", "language", "startup", "greeting", "widget"],
     icon: "sliders",
     component: General,
+  },
+  {
+    id: "root",
+    title: "Root access",
+    group: "General",
+    parent: "general",
+    description: "The root helper, and what may run as root.",
+    keywords: ["root helper", "privilege", "sudo", "pkexec", "root shell", "system update", "upgrade"],
+    icon: "shield",
+    component: RootAccess,
   },
   {
     id: "appearance",
@@ -90,10 +105,41 @@ export const SECTIONS: Section[] = [
     id: "desktop",
     title: "Desktop and apps",
     group: "General",
+    parent: "desktop",
     description: "The editor that opens your code, and the folders that hold your projects.",
     keywords: ["editor", "VS Code", "projects", "folders", "apps"],
     icon: "monitor",
     component: Desktop,
+  },
+  {
+    id: "window",
+    title: "Window",
+    group: "General",
+    parent: "desktop",
+    description: "The program that shows KAgent's own window.",
+    keywords: ["window", "Brave", "Tauri", "widget"],
+    icon: "monitor",
+    component: WindowHost,
+  },
+  {
+    id: "screen-watch",
+    title: "Screen watch",
+    group: "General",
+    parent: "desktop",
+    description: "Whether KAgent may watch your screen when asked, and which local model looks.",
+    keywords: ["screen", "watch", "vision", "monitor", "cloud", "telegram"],
+    icon: "monitor",
+    component: ScreenWatch,
+  },
+  {
+    id: "footprint",
+    title: "Storage and power",
+    group: "General",
+    parent: "desktop",
+    description: "What KAgent keeps on this machine and how its own window behaves when hidden. The defaults suit most machines.",
+    keywords: ["footprint", "memory", "logs", "cache", "clean up", "screenshots", "battery", "hidden window", "keep alive", "audit"],
+    icon: "box",
+    component: Footprint,
   },
   {
     id: "about",

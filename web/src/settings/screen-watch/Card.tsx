@@ -1,4 +1,4 @@
-// The card "Screen watch" of Desktop and apps (screen-watch.md section 4): whether KAgent may watch the
+// The card "Screen watch" of Desktop -> Screen watch (screen-watch.md section 4): whether KAgent may watch the
 // screen when asked, which local model looks, and what it may do with what it sees.
 import { useEffect, useState } from "react";
 import { api } from "../../api";

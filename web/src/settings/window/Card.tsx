@@ -1,12 +1,14 @@
-// The card "Window" of Desktop and apps (shell.md section 10.14): which program shows KAgent's window, Brave (as today) or KAgent's own
+// The card "Window program" of Desktop -> Window (shell.md section 10.14): which program shows KAgent's window, Brave (as today) or KAgent's own
 // window (`kagent-window`). The daemon says whether the program is installed and how to build it; a change applies at the next
 // opening, or at once with "Switch now". The key is a protected setting: the agent cannot change it.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api } from "../../api";
 import { GroupCard, Row } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
 import { useStore } from "../../store";
 import Select from "../Select";
+import CardState from "../form/CardState";
+import { useLoad } from "../useLoad";
 
 interface HostStatus {
   setting: "browser" | "tauri";
@@ -21,26 +23,17 @@ export default function WindowCard() {
   const settings = useStore().state?.settings;
   const chosen = settings?.footprint?.windowHost ?? "browser";
   const { save } = useSettingPatch();
-  const [status, setStatus] = useState<HostStatus | null>(null);
+  const load = useLoad(() => api.get<HostStatus>("/api/ui/window-host"), [chosen]);
+  const status = load.data;
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    let live = true;
-    void api
-      .get<HostStatus>("/api/ui/window-host")
-      .then((s) => live && setStatus(s))
-      .catch(() => live && setStatus(null));
-    return () => {
-      live = false;
-    };
-  }, [chosen]);
 
   const switchNow = async () => {
     setBusy(true);
     setNote("");
     try {
       const r = await api.post<{ reopened: boolean; status: HostStatus }>("/api/ui/window-host/apply");
-      setStatus(r.status);
+      load.reload();
       setNote(r.reopened ? "The window opened again with the new choice." : "No window was open: the choice applies the next time it opens.");
     } catch (e) {
       setNote(`Could not switch: ${e instanceof Error ? e.message : String(e)}`);
@@ -50,13 +43,14 @@ export default function WindowCard() {
   };
 
   return (
-    <GroupCard title="Window" description="The program that shows KAgent's own window (the widget and the main window). Your conversation stays: it lives in KAgent, and the window picks it up again.">
+    <GroupCard title="Window program" description="The program that shows KAgent's own window (the widget and the main window). Your conversation stays: it lives in KAgent, and the window picks it up again.">
       <Row label="Window" hint="Applies the next time the window opens, or at once with the button below.">
         <Select aria-label="Window host" value={chosen} disabled={!settings} onChange={(e) => void save("footprint", { windowHost: e.target.value })}>
           <option value="browser">Brave (as today)</option>
           <option value="tauri">KAgent&apos;s own window</option>
         </Select>
       </Row>
+      <CardState load={load}>{null}</CardState>
       {status && !status.installed && (
         <p className="hint" role="note" data-testid="window-not-installed">
           KAgent&apos;s own window is not installed on this machine, so the Brave window opens whatever you choose. To build and install it (it needs the GTK and WebKitGTK development packages), run in the KAgent folder:{" "}

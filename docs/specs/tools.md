@@ -302,7 +302,7 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   no setting for it, and the old `allowRootShell` setting never existed in the code).
   The daemon asks the helper's `info` whether the gate is on; off, missing or old helper:
   refused before any card, naming `package update|upgrade|install|remove`, `systemd`,
-  `sysctl`, `kernel_module` and Settings -> General -> Root. On: a root action
+  `sysctl`, `kernel_module` and Settings -> General -> Root access. On: a root action
   (`priv-ops.md` section 8): a card with the exact command in every mode, a spoken
   confirmation instead only in `full` by voice for a sayable command, never remembered,
   refused from Telegram, tasks, workflows, subagents and outside agents. Limits: the

@@ -65,7 +65,7 @@ pub fn older_helper_sentence() -> String {
     let cmds = super::privinfo::owner_commands(&super::privinfo::source_dir());
     let lines: Vec<&str> = cmds["reinstall"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     format!(
-        "not done: the installed root helper is older than this KAgent and cannot capture (it has no net_capture). The owner reinstalls it himself with these commands (Settings -> General -> Root shows the same; KAgent never runs them):\n{}\nTell him that in one sentence; do not call it again and do not ask him to confirm it again: confirming cannot help.",
+        "not done: the installed root helper is older than this KAgent and cannot capture (it has no net_capture). The owner reinstalls it himself with these commands (Settings -> General -> Root access shows the same; KAgent never runs them):\n{}\nTell him that in one sentence; do not call it again and do not ask him to confirm it again: confirming cannot help.",
         lines.join("\n")
     )
 }

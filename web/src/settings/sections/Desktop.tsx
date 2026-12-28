@@ -4,9 +4,7 @@ import type { SectionProps } from "../registry";
 import { Field, GroupCard, Row, SectionPage } from "../ui";
 import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
-import ScreenWatchCard from "../screen-watch/Card";
-import FootprintCard from "../footprint/Card";
-import WindowCard from "../window/Card";
+import LinkRow from "../parts/LinkRow";
 import Select from "../Select";
 
 const EDITORS: [string, string][] = [
@@ -57,13 +55,8 @@ export default function Desktop({ title, description }: SectionProps) {
             Save folders
           </button>
         </div>
+        <LinkRow text="Add, hide and review single projects in" linkLabel="Projects" section="projects" />
       </GroupCard>
-
-      <WindowCard />
-
-      <ScreenWatchCard />
-
-      <FootprintCard />
     </SectionPage>
   );
 }

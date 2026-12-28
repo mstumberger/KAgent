@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Root actions in the window (priv-ops.md sections 6 to 8, api.md section 29): Settings -> General -> Root (the helper as installed,
+"""Root actions in the window (priv-ops.md sections 6 to 8, api.md section 29): Settings -> General -> Root access (the helper as installed,
 older than KAgent, the root shell's switch and the printed commands), the card of an upgrade with the simulation and the card of a
 destructive root shell command (never "Always", a spoken yes does not answer it), and the progress of an upgrade in the chat (Stop only
 while downloading, "cannot be stopped safely" while installing, the package manager's text shown as text). Dark and light at 1200x820
@@ -10,7 +10,7 @@ import asyncio, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
 
-GENERAL = "&view=settings&section=general"
+GENERAL = "&view=settings&section=root"
 OLDER = {"helper": "installed", "privilege": "sudo", "info": None, "expectedApi": 2, "daemonVersion": "0.0.3", "older": True, "rootShell": "off", "note": ""}
 ON = {"helper": "installed", "privilege": "sudo", "info": {"api": 2, "version": "0.0.3", "ops": ["shell_root", "package_update", "package_upgrade", "package_stop", "info"], "rootShell": True},
       "expectedApi": 2, "daemonVersion": "0.0.3", "older": False, "rootShell": "on", "note": ""}

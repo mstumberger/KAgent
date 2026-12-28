@@ -4,7 +4,7 @@
 The mock and the page driver are picker_web_lib.py (its screen watch routes answer the watch, its model line, and Stop).
 Checks: the chip appears when the daemon says a watch runs (at load and from the event), counts down, its popover shows the goal,
 the last note and the looks and Stop ends it; it cannot be hidden (every view, no close button, the daemon's word only); the
-widget shows it too; the card on the Desktop and apps page names the model, saves each setting and says what is missing. Dark and
+widget shows it too; the card of Desktop -> Screen watch names the model, saves each setting and says what is missing. Dark and
 light at 1200x820 and 340x460; screenshots go to /tmp/kagent-s48-shots/. Run from the repo root after a build of the current tree
 (KAGENT_DIST=<dir> names a build elsewhere, so the owner's web/dist is left alone)."""
 import tempfile
@@ -157,14 +157,14 @@ async def main():
             await page.click(f"{CHIP} button")
             results[f"{theme}/picture: a picture watch does not say it reads the text"] = "reads the text" not in await page.js(f"document.querySelector('{POP}').textContent")
 
-        # ---- the card on Desktop and apps
+        # ---- the card of Desktop -> Screen watch
         for theme in ("dark", "light"):
             for (w, h) in ((1200, 820), (340, 460)):
-                await show(theme, "card", w=w, h=h, hash="&view=settings&section=desktop", ready=".ui-card")
+                await show(theme, "card", w=w, h=h, hash="&view=settings&section=screen-watch", ready=".ui-card")
                 t = f"{theme}/{w}x{h}"
                 await page.until("[...document.querySelectorAll('.ui-card-head h3')].some(h => h.textContent === 'Screen watch')", "the card")
                 await page.until("document.querySelector('.sw-model').dataset.state !== 'loading'", "the model line")
-                results[f"{t}: the card Screen watch is on Desktop and apps"] = await page.js("document.querySelector('.settings').dataset.section === 'desktop' && [...document.querySelectorAll('.ui-card-head h3')].some(h => h.textContent === 'Screen watch')")
+                results[f"{t}: the card Screen watch is on its page"] = await page.js("document.querySelector('.settings').dataset.section === 'screen-watch' && [...document.querySelectorAll('.ui-card-head h3')].some(h => h.textContent === 'Screen watch')")
                 results[f"{t}: it names the model it uses"] = await page.js("document.querySelector('.sw-model').textContent.includes('gemma3:4b')")
                 results[f"{t}: defaults show: allowed, 20 minutes, 10 seconds, cloud and Telegram off"] = await page.js("""(() => { const q = (l) => document.querySelector(`[aria-label="${l}"]`); return q('Allow screen watch').checked && !q('Confirm a hit with the cloud model').checked && !q('Also tell me on Telegram').checked && q('Default length').value === '20' && q('Look every').value === '10'; })()""")
                 results[f"{t}: the card has no horizontal scroll"] = await page.js("document.documentElement.scrollWidth <= window.innerWidth + 1 && document.querySelector('.ui-section-scroll').scrollWidth <= document.querySelector('.ui-section-scroll').clientWidth + 1")
@@ -172,7 +172,7 @@ async def main():
                 await asyncio.sleep(0.2)
                 await page.shot(f"card-{theme}-{w}x{h}")
 
-        await show("dark", "save", hash="&view=settings&section=desktop", ready=".ui-card")
+        await show("dark", "save", hash="&view=settings&section=screen-watch", ready=".ui-card")
         await page.until("document.querySelector('.sw-model').dataset.state !== 'loading'", "the model line")
         await page.js("document.querySelector('[aria-label=\"Confirm a hit with the cloud model\"]').click()")
         await page.until("document.querySelector('[aria-label=\"Confirm a hit with the cloud model\"]').checked", "cloud confirm on")
@@ -192,7 +192,7 @@ async def main():
 
         # ---- no local model: the refusal, and the way to the page
         for theme in ("dark", "light"):
-            await show(theme, "nomodel", hash="&view=settings&section=desktop", ready=".ui-card",
+            await show(theme, "nomodel", hash="&view=settings&section=screen-watch", ready=".ui-card",
                        watch_model={"model": None, "server": None, "refusal": "Screen watch needs a local vision model: Settings -> Models -> Download models recommends gemma3:4b for this machine."})
             await page.until("document.querySelector('.sw-model').dataset.state === 'none'", "the refusal")
             results[f"{theme}: without a local model the card says what is missing and where to get it"] = await page.js("document.querySelector('.sw-model').textContent.includes('recommends gemma3:4b') && [...document.querySelectorAll('.sw-model button')].some(b => b.textContent === 'Open Download models')")

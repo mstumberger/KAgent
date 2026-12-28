@@ -308,7 +308,7 @@ impl Tool for Shell {
         }
         // No card for a dead end (priv-ops.md section 7): the helper says whether the owner switched the root shell on.
         match super::privinfo::helper_state(ctx).await {
-            s if s.older() => Some(super::privinfo::root_shell_refusal("the installed root helper is older than this KAgent and has no root shell switch the daemon can read: the owner reinstalls it (Settings -> General -> Root)")),
+            s if s.older() => Some(super::privinfo::root_shell_refusal("the installed root helper is older than this KAgent and has no root shell switch the daemon can read: the owner reinstalls it (Settings -> General -> Root access)")),
             s => match s.root_shell() {
                 Some(true) => None,
                 Some(false) => Some(super::privinfo::root_shell_refusal("the root shell is off")),

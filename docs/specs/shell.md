@@ -834,7 +834,7 @@ yet (flicker on his graphics card, three monitors, echo); he switches it on hims
 - **The way back that always works.** When the host ends twice in a row, each time within 30 seconds of being started (a crash at
   start, a missing library, a window that cannot be made), and not because the daemon asked it to quit, the daemon opens the Brave
   window instead, in the mode that was wanted, says so ONCE in a toast ("KAgent's own window stopped twice at start: the Brave window
-  is open instead. Settings -> Desktop and apps -> Window.") and ONE log line, and leaves the setting as it is. While it is in force
+  is open instead. Settings -> Desktop -> Window.") and ONE log line, and leaves the setting as it is. While it is in force
   every window opens in Brave. It ends when the daemon restarts, when the owner changes the setting or when he presses "Switch now".
   A host that was started and could not even be executed counts as an end. An end after more than 30 seconds, or one the daemon asked
   for, starts the count again.

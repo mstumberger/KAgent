@@ -112,7 +112,7 @@ pub fn owner_commands(repo: &str) -> Value {
 
 /// The sentence of a refused root shell call (priv-ops.md section 7): the typed tools, and where to switch it on.
 pub fn root_shell_refusal(why: &str) -> String {
-    format!("not executed: {why}. Use a typed tool instead: package (update, upgrade, install, remove), systemd, sysctl, kernel_module. The owner can switch the root shell on in Settings -> General -> Root, which prints the command he runs as root; KAgent never runs it.")
+    format!("not executed: {why}. Use a typed tool instead: package (update, upgrade, install, remove), systemd, sysctl, kernel_module. The owner can switch the root shell on in Settings -> General -> Root access, which prints the command he runs as root; KAgent never runs it.")
 }
 
 #[cfg(test)]

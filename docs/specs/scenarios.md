@@ -1402,7 +1402,7 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 21. **[real, a virtual display only]** T4, the switch race: `python3 scripts/test-window-x11.py` (39 checks) now also does 48 switches, 36 of them 100 to 200 ms after
     each other (`scripts/window_rapid_lib.py`): the host of T3 gave 7 bad frames in 276 (and 2 in 285 in the calm switches); the fix gave 0 in five of six runs.
 22. The owner, with the program built (`docs/WINDOW.md`): `scripts/desktop-integrate.sh` (the menu entry "KAgent window" appears), choose "KAgent's own window" in
-    Settings -> Desktop and apps -> Window, press Switch now; then the checklist of `docs/WINDOW.md` section 4. Kill the program twice at once
+    Settings -> Desktop -> Window, press Switch now; then the checklist of `docs/WINDOW.md` section 4. Kill the program twice at once
     (`pkill kagent-window` right after each start): the Brave window opens, one toast, the choice stays. The Plasma widget's Open (needs a Plasma session: not run
     by the builder) shows the window.
 
@@ -1835,7 +1835,7 @@ Automated: `scripts/test-settings-layout-web.py` (107 checks: the card's Save, t
 (the planner parks, wakes at the reset, Continue, Stop, the fourth limit, a restart, a late wake), `--test workflow usage` (requests outside the loop count),
 `--test compaction`, `--test titles`, `--test vision` (the tap hears the summary, the title and the description).
 The owner's:
-1. Settings -> Desktop and apps -> Footprint and window: change "Close a hidden window after" to 30 and Save; hide the window: it closes after 30 seconds. Put 5000 in "Logs may take": the card refuses it.
+1. Settings -> Desktop -> Storage and power: change "Close a hidden window after" to 30 and Save; hide the window: it closes after 30 seconds. Put 5000 in "Logs may take": the card refuses it.
 2. Start a workflow run while the model's usage limit is reached: the board shows the run parked with the reset time; after the reset (or Continue) it plans and goes on.
 3. After a long worker session that compacted its history, the run's request count on the board includes the summary request.
 

@@ -1,0 +1,1 @@
+Part of the entry about settings with sub-pages: General, Desktop, Voice, Telegram and Calendar are split into sub-pages.

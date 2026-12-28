@@ -206,7 +206,7 @@ async fn the_defaults_come_from_the_settings() {
 async fn it_is_refused_when_switched_off_without_a_model_or_on_kagent_itself() {
     let r = rig();
     r.fake.cfg.lock().unwrap().enabled = false;
-    assert!(r.sw.start(args("g")).await.unwrap_err().contains("Settings -> Desktop and apps"));
+    assert!(r.sw.start(args("g")).await.unwrap_err().contains("Settings -> Desktop -> Screen watch"));
     r.fake.cfg.lock().unwrap().enabled = true;
     r.fake.no_model.store(true, Ordering::SeqCst);
     assert_eq!(r.sw.start(args("g")).await.unwrap_err(), "Screen watch needs a local vision model: Settings -> Models -> Download models recommends gemma3:4b for this machine.");

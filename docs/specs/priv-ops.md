@@ -283,7 +283,7 @@ would show a password window) and keeps the answer for 30 seconds.
 The `package` tool's `update` and `upgrade` need API 2. With an older helper they are
 refused before any card or spoken question (the tool's `precheck`, as the root shell in
 section 7), nothing is sent to the helper, and the answer says: the helper is older than
-this KAgent, the owner reinstalls it (Settings -> General -> Root, section 6.8) or runs the
+this KAgent, the owner reinstalls it (Settings -> General -> Root access, section 6.8) or runs the
 package manager in a terminal himself, and the model does not call it again or ask the
 owner to confirm it. Without the question (`pkexec`), the helper's own `invalid_input`
 "unknown variant `package_...`" is turned into the same sentence. Reason: on 2026-12-06 a
@@ -304,7 +304,7 @@ git -C <tree> log -1 --format=%H -- crates/kagent-priv
 cargo build --release -p kagent-priv
 sudo install -o root -g root -m 0755 target/release/kagent-priv /usr/local/libexec/kagent-priv
 ```
-`kagentd sudoers` and Settings -> General -> Root print the same lines.
+`kagentd sudoers` and Settings -> General -> Root access print the same lines.
 
 ### 6.9 After an upgrade
 
@@ -323,7 +323,7 @@ says how many updates still wait, and whether a reboot is needed.
 - The daemon learns the gate's state from `info` (6.7). Off, missing or old helper: the
   call is refused BEFORE any card, with the alternatives (`package
   update|upgrade|install|remove`, `systemd`, `sysctl`, `kernel_module`) and where to switch
-  it on (Settings -> General -> Root, which prints the command). A helper that refuses
+  it on (Settings -> General -> Root access, which prints the command). A helper that refuses
   `shell_root` after a card (the file was removed in between) is reported the same way.
 - The owner switches it on and off as root, in a terminal (KAgent prints these, never
   runs them):
