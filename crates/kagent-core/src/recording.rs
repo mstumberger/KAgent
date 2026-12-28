@@ -212,7 +212,8 @@ impl Recorder {
     }
 }
 
-pub(crate) fn scrub_value(v: &mut Value) {
+/// `secrets::scrub` over every string of a JSON value (recordings here, the export of a run in the daemon).
+pub fn scrub_value(v: &mut Value) {
     match v {
         Value::String(s) => *s = crate::secrets::scrub(s),
         Value::Array(a) => a.iter_mut().for_each(scrub_value),
