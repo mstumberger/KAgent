@@ -4670,6 +4670,11 @@ Spec: `specs/voice-audio.md`. Security and privacy work: the daemon opens the ow
   the hotkey typed as separate `input` calls; a hostile program in a root-owned folder.
 - **Not verified after the review**: `scripts/window_switch_lib.py` (a real desktop, syntax only); `notify-send -A` and the notification following
   the window on a real desktop; `loginctl` on a real session (the under-systemd case); `platform::trusted` on a NixOS-like layout (refused plainly)
+- KB1 (2026-12-28, Kubernetes, read only; `docs/specs/kubernetes.md`): no YAML parser was added: kubectl itself reads the kubeconfig (`config view
+  --output=json`, no `--raw`) and KAgent keeps only names and whether `exec` or `auth-provider` is set. The child's environment is cleared, so a cluster behind
+  `HTTPS_PROXY` needs `proxy-url` in its kubeconfig. The `kubectl` ENTRY is started, not its target (k3s' link). `command` and `args` of a container are
+  not shown at all. In the credential boundary a folder of credentials counts one name deeper and is not met by a name built whole at run time: with
+  `~/.kube` on the list, plain work in the home folder was refused otherwise. The live model's refusal is `voice_work::NOT_LIVE_TOOLS`.
 
 ### 2026-12-28 - Settings with sub-pages (`specs/ui-settings.md` sections 3, 4 and 22)
 
