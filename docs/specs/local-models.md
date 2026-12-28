@@ -88,7 +88,9 @@ the page shows that sentence instead of Download. A model Ollama ALREADY has kee
   /api/delete`), refused with 409 while a setting names it.
 - No Ollama provider yet: the first pull adds it from its template (`models.md`).
 
-## 4. The page (Settings -> Local models; `ui-settings.md`: under Models, after Providers)
+## 4. The page (Settings -> Models -> Local models and its neighbours; `ui-settings.md` section 30)
+
+The cards below stand on five pages (Local models, llama.cpp, Ollama, Download models, Text from images). The groups per job are one list, "Recommended", on Download models.
 
 1. Machine card: the GPU and a VRAM bar (used by others, free), RAM, Ollama's state and
    version. No GPU: "No graphics card found: models run on the processor and are slow."
@@ -723,7 +725,7 @@ not say whether one router serves both).
 
 ### 13B.5 The page
 
-- A card **"Models for llama.cpp"** below the Library, shown whether or not Ollama runs; llama entries are not in the Ollama job groups.
+- The llama entries are rows of **"Recommended"** on Download models (runtime llama.cpp), shown whether or not Ollama runs.
   Each row: the name, the id in mono, the size, "needs 2 x 12 GB" and the placement on this machine (`allCards`: "Split across 2 cards ..."),
   the note, and one of:
   - **Install** (a `POST /api/local-models/downloads {repo, file}`), disabled with the reason when the placement is `tooBig` ("This machine

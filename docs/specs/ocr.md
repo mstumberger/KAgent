@@ -302,7 +302,7 @@ removes the model folder and the install fails with the file named. The licence 
 The OCRia weights and their charset files are never bundled, embedded in the source or the binary, or put in a fixture (section 1,
 "Licensed Code"). The fixtures hold only what `lit` and Tesseract printed for the invented test images.
 
-### 10.4 Getting it (Settings -> Local models, card "Text from images (OCR)")
+### 10.4 Getting it (Settings -> Models -> Text from images, card "Text from images (OCR)")
 
 Two rows, and no download until the owner clicks.
 
