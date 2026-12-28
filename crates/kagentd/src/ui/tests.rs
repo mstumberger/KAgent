@@ -108,3 +108,16 @@ async fn show_says_the_page_was_shown_and_nothing_changed() {
     let theme = tool.call(json!({"action": "theme", "value": "dark"}), ToolContext::standalone(Duration::from_secs(2), 8_000)).await.unwrap();
     assert_eq!(theme.content, "theme dark sent to the open UI");
 }
+
+/// The window's list of settings pages (web/src/settings/registry.ts) and the ids `show` may open are one list in two places
+/// (ui-settings.md section 3): a page missing here is dropped by `ui show`.
+#[test]
+fn the_window_and_the_daemon_have_the_same_settings_pages() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web/src/settings/registry.ts");
+    let registry = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    // A page's id stands on its own line, four spaces in.
+    let window: Vec<&str> = registry.lines().filter_map(|l| l.strip_prefix("    id: \"")?.strip_suffix("\",")).collect();
+    let pages: std::collections::BTreeSet<&str> = window.iter().copied().collect();
+    assert_eq!(pages.len(), window.len(), "an id stands twice in the registry");
+    assert_eq!(pages, SECTIONS.into_iter().collect::<std::collections::BTreeSet<&str>>());
+}
