@@ -185,3 +185,50 @@ input.pv-title-input:focus {
 .pv-mark { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; }
 .pv-mark.ok { background: var(--ok); }
 .pv-mark.bad { background: var(--signal); }
+/* A model's row is one line: the name alone shrinks and is cut with "..." (its title has the whole id). Its basis of 60px, not its own
+   length, decides where the line ends, so a long name never wraps a row; badges that cannot fit beside 60px of name wrap, not overflow. */
+.pv-model {
+  flex-wrap: wrap;
+}
+
+.pv-model > * {
+  flex: none;
+  white-space: nowrap;
+}
+
+.pv-model > .pv-model-id {
+  flex: 100 1 60px;
+  min-width: 0;
+  max-width: max-content;
+}
+
+.pv-model > .spacer {
+  flex: 1 0 0;
+}
+
+.pv-model-list {
+  container: pv-rows / inline-size;
+}
+
+/* A narrow list: the price is left to the model's dialog. */
+@container pv-rows (width < 520px) {
+  .pv-price {
+    display: none;
+  }
+}
+
+/* A phone: tighter, and the context size is left to the dialog too. */
+@container pv-rows (width < 340px) {
+  .pv-model {
+    gap: 4px;
+    padding-inline: 0;
+  }
+
+  .pv-model > .pv-mini {
+    padding-inline: 5px;
+  }
+
+  .pv-ctx {
+    display: none;
+  }
+}

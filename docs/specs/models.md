@@ -497,7 +497,7 @@ for the owner's Go subscription. Their model rules (typed limits) go: limits com
 - **Free models.** OpenCode's documentation says its free-tier chat models answer only from within OpenCode's own client, and other
   clients get HTTP 403 even with a key. KAgent does not pose as that client: it sends no header, user agent or other
   identification of another product, ever. A model with both prices 0 is `free` and, on this provider, `gated`. A gated model is
-  shown with the `free` badge and "free only inside OpenCode", and is not selectable (`usable` is none, `unusable` says
+  shown with the `free` badge and a lock that says why (in the provider card the badge "OpenCode only"), and is not selectable (`usable` is none, `unusable` says
   "free only inside OpenCode") unless its `freeAnswered` is `true`. "Test" on a gated model sends one real request with the owner's
   key: 200 sets `freeAnswered: true` (remembered for that model, so it becomes selectable); 403 sets `false` and the result says
   "free only inside OpenCode (HTTP 403)"; the key is never blamed. At a turn, a 403 of a gated model is reported the same way

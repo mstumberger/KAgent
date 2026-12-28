@@ -378,6 +378,9 @@ limits: one `PUT /api/settings {"usage": ...}`). A local provider shows "no limi
 `scripts/test-chooser-web.py` (112 checks) and `scripts/test-usage-web.py` (105 checks); screenshots in
 `/tmp/kagent-v003-chooser-shots/`.
 
+A model's row on the Models page is one line: the name alone shrinks, cut with "..." (its title has the whole id). A list under 520 px hides the price,
+under 340 px also the context size (both stand in the edit dialog); only badges that cannot fit beside 60 px of name wrap.
+
 ## 16. The shell: the address and the layout rules (v0.0.3)
 
 Spec: `shell.md`. What this document says about the screen changes in three places:

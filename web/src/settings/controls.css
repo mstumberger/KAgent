@@ -330,15 +330,6 @@
   white-space: nowrap;
 }
 
-.pv-model {
-  flex-wrap: wrap;
-}
-
-.pv-model-id {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 /* The "Models n of m enabled" title keeps one line; the filter takes the rest. */
 .pv-models-head h4 {
   flex: 0 0 auto;

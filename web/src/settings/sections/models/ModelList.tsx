@@ -103,7 +103,9 @@ export default function ModelList({
               <span className="pv-model-id" title={m.id}>
                 {bareId(m.id)}
               </span>
-              <Badge tone="neutral">{contextLabel(m.effective.contextWindow)}</Badge>
+              <span className="pv-ctx">
+                <Badge tone="neutral">{contextLabel(m.effective.contextWindow)}</Badge>
+              </span>
               {m.details?.kind === "embedding" && <Badge tone="neutral">embedding</Badge>}
               {decides(m) && (
                 <span title="Answers pick-one and yes-or-no questions. It never chats.">
@@ -120,7 +122,7 @@ export default function ModelList({
               )}
               {m.locked && (
                 <span className="pv-locked" title="OpenCode's free models answer only inside OpenCode's own client. Test calls the model once with your key: if it answers, it can be used.">
-                  free only inside OpenCode
+                  <Badge tone="neutral">OpenCode only</Badge>
                 </span>
               )}
               {!m.details?.free && m.details?.inputPrice !== undefined && m.details?.outputPrice !== undefined && (
