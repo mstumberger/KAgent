@@ -159,6 +159,7 @@ class Page:
         self.ws, self.got = ws, []
         # The playback the page reports (web/src/voice/live.ts): off unless a step turns it on.
         self.reporting, self.chunks, self.play_end, self.ended = False, 0, 0.0, []
+        self.ended_chunk = 0  # the audio messages the last reported end covered
         self.reader = asyncio.create_task(self.read())
 
     async def read(self):
@@ -181,8 +182,14 @@ class Page:
 
     async def end(self, end, n):
         if end == self.play_end and n == self.chunks:  # nothing came after it: playback is over
-            self.ended.append(time.monotonic())
             await self.ws.send(json.dumps({"type": "playback", "state": "end", "chunk": n}))
+            self.ended.append(time.monotonic())
+            self.ended_chunk = n
+
+    async def daemon_read(self):
+        """Returns once the daemon has read all that was sent before: it takes the socket in order, so its pong comes after that."""
+        async with asyncio.timeout(10):
+            await (await self.ws.ping())
 
     def count(self, kind):
         return sum(1 for g in self.got if g.get("type") == kind)
