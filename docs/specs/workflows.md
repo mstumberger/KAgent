@@ -3291,7 +3291,8 @@ worker's prompt as stored and as sent. It leaves the machine as a file, so every
 MCP tool, no schedule, no bot command. A paired phone needs a Step-up for it (`remote.md` 9.2). It writes
 `~/Documents/KAgent/runs/<run id>-<date>.tar.gz` (mode 0600) and answers `{path, files, bytes}`: the path, the number of files in the
 archive and its size. The daemon builds the path; nothing of it comes from the request. A folder that a link leads out of the home is
-refused. The archive is written to a temporary file in the same folder and renamed, so a failure leaves no partial file; a second export
+refused, and so is a run id that is not `[A-Za-z0-9_-]+` (a run record whose id differs from its folder is not loaded and is named in a
+problem line). The archive is written to a temporary file in the same folder and renamed, so a failure leaves no partial file; a second export
 of the same run on the same day replaces the first. An export changes nothing of the run.
 
 The folder is checked **before** anything is created: the deepest folder on the way that exists must really be inside the home. The export
@@ -3299,7 +3300,8 @@ fails, and writes nothing, when a protection is missing: no redactor, or a signi
 missing key file is accepted only for a run without pins.
 
 **The folder is KAgent's own data.** It is outside `<data>` and holds what `<data>/runs` holds, so the file tools give it under the same
-condition as `<data>/runs` (`routes.md` 12.12.4): only where every ruled project allows the turn. The shell stays the documented open door,
+condition as `<data>/runs` (`routes.md` 12.12.4): only where every ruled project allows the turn; a search from above runs and leaves the
+folder out. The shell stays the documented open door,
 and the card says so.
 
 A run in **any state** can be exported. One that has not ended (not `done`, `stopped` or `failed`) is **marked as partial** in the
@@ -3343,6 +3345,7 @@ cut with a note and `cut` is true.
 
 **What is never kept at rest.** Before the file is written: the daemon's redactor runs over the system text and every message, and the
 blocks of 33.4 are cut, so the owner's memory, the digest, recalled notes, the identity and the project's notes never reach this file.
+**An engine that has no redactor keeps nothing either.**
 `leftOut` says what was cut. The cut is the daemon's (it holds some of the marker words); **an engine that has none keeps nothing**. The
 `prompts/` folder of one run holds at most 16 MiB: past that no further request is kept, a marker `<session>.over` says so, and the
 manifest has a `notRecorded` row.
@@ -3360,17 +3363,33 @@ types that module makes, so a file that did not pass cannot be added:
 
 1. a PEM block is removed from its first line to its last;
 2. the daemon's redactor (the API token, the providers' keys, the Gateway key; `token-guard.md` 3) and the key that signs the pins;
-3. **the written forms** of a secret, for the export only (memory and recordings keep their rule): a name that contains `password`,
-   `passwd`, `token`, `secret` or `api_key` (any letters around it, quoted or not) followed by `:` or `=` and at least 4 characters without
-   a space; a `--...password|token|secret|api-key` flag and the word after it; `Bearer ...` and `Authorization: Basic ...`; the user and
-   password part of an address; `glpat-`, `github_pat_`, `gh?_`, `AIza...` and a `hooks.slack.com/services/` address;
+3. **the written forms** of a secret, for the export only (memory and recordings keep their rule). The names are `password`,
+   `passwd`, `passphrase`, `pwd`, `token`, `secret`, `api_key`, `private_key`, `credential`, `authorization` and `cookie`, with any letters,
+   digits, `_` or `-` before and after (`SECRET_KEY_BASE`, `DB_PASSWORD_PROD`). Removed with its name:
+   - a name and its value, with backslashes, quotes, `*`, backticks or `]` around the separator; the separator is `:`, `=`, `:=`, `==`,
+     `%3D`, `%3A` or `: type =`. A quoted value goes up to its closing quote (escaped quotes too), else it is at least 4 characters without
+     a space;
+   - the XML form `<password>...</password>`, the YAML block form (`password: |` and the deeper lines under it), the pair
+     `{"name": "DB_PASSWORD", "value": "..."}`;
+   - a `--...password|passwd|token|secret|key` flag and the word or quoted text after it;
+   - `Bearer ...`, `Authorization: <scheme> <value>`, a `Cookie:` or `Set-Cookie:` line;
+   - in an address: the user and password part (a password with a `/` too), the value of a query parameter such as `sig`, `code`, `key` or
+     `auth`, a path part or query value that looks like a key, Slack and Discord webhooks, `bot<token>` of Telegram;
+   - `glpat-`, `github_pat_`, `gh?_`, `AIza...`;
 4. every `/home/<user>` (and the daemon's own home folder) becomes `~`;
-5. `secrets::scrub`, on every JSON string and every object key too (`recording::scrub_value`).
+   **identity** is replaced by value, read at the export: the host name, git's `user.name` and `user.email` (`git config`, run without a
+   shell; none set, nothing to replace), and the login in `user@host`, `-home-<user>-`, `%2Fhome%2F<user>` and as owner and group of an
+   `ls -l` line. In the run record's `pushAddress.url` the account part is replaced. **A bare login or name inside tool output can stay**:
+   a login can be an ordinary word, so it is not replaced everywhere;
+5. `secrets::scrub`, on every JSON string and every object key too. A relative path with a file extension is judged part by part, so
+   `crates/kagentd/src/runs/export/collect.rs` stays and a path with a key-like part does not.
 
 **By structure.** A key is judged by its normalised name (lower case, `_` and `-` removed): when it contains `password`, `passwd`,
-`token`, `secret` or `apikey`, every non-empty value under it is removed, at any depth and in every element of an array under it. Under a
-name that says only `token`, numbers and booleans stay: they are counts and flags (`inputTokens`). In an array, the element after a flag
-like `--password`, `--token`, `--secret` or `--key` is removed, and `--password=value` loses its value.
+`passphrase`, `pwd`, `token`, `secret`, `apikey`, `privatekey`, `credential`, `authorization` or `cookie`, every non-empty value under it is
+removed, at any depth and in every element of an array under it. An object whose `name` or `key` is such a name loses its `value`. Numbers
+and booleans stay only under a name that contains `token` without ending in it (`inputTokens`, `tokens`); `{"token": 482913}` loses its
+number. In an array, the element after a flag like `--password`, `--passwd`, `--token`, `--secret` or `--key` is removed, and
+`--password=value` loses its value.
 
 So that commit ids and content hashes survive step 5 (it removes every run of 32 key-like characters), a value of exactly 40 or 64 hex
 digits under `commit`, `sha`, `baseSha`, `hash` or `...Hash` is cut to its first 12 **before** step 5, and only when steps 1 to 4 changed
@@ -3378,9 +3397,10 @@ nothing in it: the short id, which still says which.
 A prompt the pins withheld stays withheld: its profile's prompt is in no file, and the worker's `sent.json` has no `system`.
 
 **What is not promised.** The scrub knows patterns. A secret it does not recognise stays (the same limit as recordings), and it also removes
-harmless long words, a long relative path among them; the written forms also remove code that reads like an assignment (`token: String`).
-A file over 4 MiB is cut at that size before the scrub, so a secret that stands across the cut may keep a part. The page says "what looks
-like a secret was removed", never more.
+harmless long words; the written forms also remove code that reads like an assignment (`token: String`). A PEM block with no first line
+is removed from the start of the text to its `-----END` line. A file over 4 MiB is cut at that size before the scrub, and a stored request
+over 1 MiB was cut when it was written (33.3), so a secret that stands across a cut may keep a part. One export reads at most 64 MiB of the
+run folder; a file past that is a `notRecorded` row. The page says "what looks like a secret was removed", never more.
 
 **The owner's memory and the session digest are left out**, and so is everything in the system text that is not the worker's own. They
 are about the owner and the owner's project, not about the run, and an archive is made to be handed to someone else. They are cut when the
@@ -3415,7 +3435,7 @@ archive can leave its folder. A file of the run folder that is not a regular fil
 ### 33.6 The page
 
 On a run's Overview, a card **Export**: **Export this run**, and after it "Written to <path> (n files, m KB). What looks like a secret was
-removed. Your memory, the conversation's digest, and the system text around each worker's own instructions are left out. KAgent's file
+removed. Your memory, the conversation's digest, and the system text around each worker's own instructions are left out. A bare login or name inside tool output can stay. KAgent's file
 tools treat the folder as its own data; a command in the shell can still read it." A failure is shown with the daemon's words.
 
 ### 33.7 Not built, and not verified
