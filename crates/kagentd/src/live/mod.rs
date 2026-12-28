@@ -19,6 +19,7 @@ mod spoken;
 pub(crate) use spoken::card_sentence;
 pub mod hand_off;
 mod heard_last;
+mod line;
 mod returns;
 mod root_runs;
 mod net_voice;
@@ -132,7 +133,7 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>, phon
 
 /// One voice session of `kind`: the engines read `peer` and write their frames to `out` (the page's socket writer, or the daemon's
 /// audio, `audio/session.rs`). The session ends when `peer` says `Stop` or `Closed`, or ends.
-pub(crate) async fn run_session(st: Arc<AppState>, session: Option<String>, mut peer: Peer, out: mpsc::UnboundedSender<Value>, kind: Kind) -> anyhow::Result<()> {
+pub(crate) async fn run_session(st: Arc<AppState>, session: Option<String>, peer: Peer, out: mpsc::UnboundedSender<Value>, kind: Kind) -> anyhow::Result<()> {
     let busy = json!({"type": "status", "status": "error", "detail": "busy"});
     let session = match session {
         Some(s) => s,
@@ -174,6 +175,7 @@ pub(crate) async fn run_session(st: Arc<AppState>, session: Option<String>, mut 
         return Ok(());
     }
     let _ = out.send(json!({"type": "engine", "engine": "live"}));
+    let mut line = line::Line::new(peer);
 
     let (tool_tx, mut tool_rx) = mpsc::unbounded_channel::<Value>();
     // A hit of the screen watch is spoken into this session while it is open (screen-watch.md section 3).
@@ -251,7 +253,9 @@ pub(crate) async fn run_session(st: Arc<AppState>, session: Option<String>, mut 
                 break;
             }
         };
-        let up = match tokio::time::timeout(Duration::from_secs(10), tokio_tungstenite::connect_async(&target.url)).await {
+        // Each wait for the server watches the client too: one that is gone holds its place no longer.
+        let Some(tried) = line.during(tokio::time::timeout(Duration::from_secs(10), tokio_tungstenite::connect_async(&target.url))).await else { break };
+        let up = match tried {
             Ok(Ok((up, _))) => up,
             other => {
                 let why = match other {
@@ -260,8 +264,10 @@ pub(crate) async fn run_session(st: Arc<AppState>, session: Option<String>, mut 
                 };
                 tracing::warn!("live upstream connect failed: {}", why.replace(&target.url, "<url>"));
                 rolls += 1;
-                tokio::time::sleep(Duration::from_millis(800 * rolls as u64)).await;
-                continue;
+                match line.during(tokio::time::sleep(Duration::from_millis(800 * rolls as u64))).await {
+                    Some(()) => continue,
+                    None => break,
+                }
             }
         };
         rolls += 1;
@@ -283,8 +289,10 @@ pub(crate) async fn run_session(st: Arc<AppState>, session: Option<String>, mut 
             history: first && !routed,
             vocabulary: &vocabulary,
         });
-        if !send_up(&mut up_tx, UpMsg::Text(setup.to_string().into())).await {
-            continue;
+        match line.during(send_up(&mut up_tx, UpMsg::Text(setup.to_string().into()))).await {
+            Some(true) => {}
+            Some(false) => continue,
+            None => break,
         }
         // What follows `setupComplete` (voice.md section 4); `routed` sends neither: the brain turn has it.
         let mut opening = if routed { Vec::new() } else { context::opening(&st, &session, first, section.context).await };
@@ -321,7 +329,7 @@ pub(crate) async fn run_session(st: Arc<AppState>, session: Option<String>, mut 
                         }
                     }
                 }
-                b = peer.next() => match b {
+                b = line.next() => match b {
                     Some(PeerMsg::Audio(samples)) => {
                         st.levels.feed_pcm16(Who::User, &samples);
                         if !send_up(&mut up_tx, UpMsg::Text(protocol::audio_input(&protocol::encode_pcm16(&samples)).to_string().into())).await {

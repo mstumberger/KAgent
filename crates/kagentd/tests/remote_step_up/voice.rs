@@ -33,6 +33,19 @@ async fn verdict(ws: &mut (impl Stream<Item = Result<Message, WsError>> + Unpin)
     tokio::time::timeout(LONG, said).await.expect("the call says how it went")
 }
 
+/// The first frame of this type, or with this status.
+async fn hears(ws: &mut (impl Stream<Item = Result<Message, WsError>> + Unpin), what: (&str, &str)) {
+    let said = async {
+        loop {
+            let m = ws.next().await.expect("the socket ended").unwrap();
+            if serde_json::from_str::<Value>(m.to_text().unwrap_or("")).is_ok_and(|f| f[what.0] == what.1) {
+                return;
+            }
+        }
+    };
+    tokio::time::timeout(LONG, said).await.unwrap_or_else(|_| panic!("never {what:?}"));
+}
+
 /// The other end hangs up, and the daemon says goodbye: `true` when the session was still running (`idle` is its last word).
 async fn hang_up<S>(mut ws: S) -> bool
 where
@@ -218,4 +231,76 @@ async fn of_two_phones_that_call_at_once_one_gets_in() {
         assert_eq!(loser, busy(), "round {round}");
         assert!(hang_up(winner).await, "round {round}: nobody got in");
     }
+}
+
+/// How a client goes: it says so, it closes its socket, or its connection is just gone.
+#[derive(Debug, Clone, Copy)]
+enum Goes {
+    Stops,
+    Closes,
+    IsLost,
+}
+
+/// A client goes while the live engine has no server: the daemon's audio and another phone find the place free within 2 s.
+async fn a_client_that_goes_frees_its_place(s: &Stage, a: &Paired, b: &Paired, how: Goes, after: Duration) {
+    let mut call = a.calls(None).await;
+    hears(&mut call, ("status", "connecting")).await;
+    let start = || async { s.daemon.window(Method::POST, "/api/voice/start", json!({})).await.1["error"]["code"].as_str().unwrap_or("").to_string() };
+    assert_eq!(start().await, "busy");
+    tokio::time::sleep(after).await;
+    // Kept open where the client only says so.
+    let mut held = None;
+    match how {
+        Goes::Stops => {
+            call.send(Message::Text(json!({"type": "stop"}).to_string().into())).await.unwrap();
+            held = Some(call);
+        }
+        Goes::Closes => call.close(None).await.unwrap(),
+        Goes::IsLost => drop(call),
+    }
+    let since = std::time::Instant::now();
+    // There are no audio programs here: a start that is not busy says so.
+    while start().await != "unavailable" {
+        assert!(since.elapsed() < Duration::from_secs(2), "{how:?}: the place is still taken");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let mut next = b.calls(None).await;
+    hears(&mut next, ("type", "engine")).await;
+    assert!(hang_up(next).await, "{how:?}: the second phone was in");
+    drop(held);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_that_goes_while_the_server_is_away_frees_its_place_at_once() {
+    let _one = ONE_LIVE.lock().await;
+    let s = Stage::with_voice("live", "daemon").await;
+    let (a, b) = (Paired::new(&s).await, Paired::new(&s).await);
+    // Nobody listens: the engine waits to try again, 2.4 s from the third time on.
+    for how in [Goes::Stops, Goes::Closes, Goes::IsLost] {
+        a_client_that_goes_frees_its_place(&s, &a, &b, how, Duration::from_millis(2600)).await;
+    }
+    // A server that takes the connection and never answers: the engine is in its connect.
+    let silent = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, live_port())).await.unwrap();
+    for how in [Goes::Stops, Goes::Closes, Goes::IsLost] {
+        a_client_that_goes_frees_its_place(&s, &a, &b, how, Duration::from_millis(300)).await;
+    }
+    drop(silent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_client_that_stays_is_connected_when_the_server_is_back() {
+    let one = ONE_LIVE.lock().await;
+    let s = Stage::with_voice("live", "page").await;
+    let p = Paired::new(&s).await;
+    let mut call = p.calls(None).await;
+    // The second time: the first one failed and its wait is over.
+    hears(&mut call, ("status", "connecting")).await;
+    hears(&mut call, ("status", "connecting")).await;
+    call.send(Message::Text(json!({"type": "text", "text": "typed while it waits"}).to_string().into())).await.unwrap();
+    let model = Live::on(one).await;
+    model.hears("setup").await;
+    model.says.send(json!({"setupComplete": {}})).unwrap();
+    assert_eq!(verdict(&mut call).await, live());
+    model.hears("typed while it waits").await;
+    assert!(hang_up(call).await);
 }

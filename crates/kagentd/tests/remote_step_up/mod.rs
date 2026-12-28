@@ -273,7 +273,11 @@ impl Drop for Live {
 
 impl Live {
     async fn new() -> Self {
-        let one = ONE_LIVE.lock().await;
+        Self::on(ONE_LIVE.lock().await).await
+    }
+
+    /// The server for the test that holds the address.
+    async fn on(one: tokio::sync::MutexGuard<'static, ()>) -> Self {
         let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, live_port())).await.unwrap();
         let (says, mut script) = mpsc::unbounded_channel::<Value>();
         let heard: Arc<Mutex<Vec<String>>> = Arc::default();
