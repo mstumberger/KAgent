@@ -29,6 +29,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::common::{self, ProbeTool, Spans};
 
+#[path = "waits.rs"]
+mod waits;
+
 // ------------------------------------------------------------------ the model
 
 /// What the model does on one request of the script it was given.
@@ -180,6 +183,8 @@ pub struct Rig {
     pub events: broadcast::Receiver<AgentEvent>,
     pub session: String,
     pub spans: Arc<Mutex<Spans>>,
+    /// Notified when a call of `agent_wait` waits for a child that has not ended.
+    pub waiting: Arc<Notify>,
     /// Every event, to look back at.
     log: Arc<Mutex<Vec<AgentEvent>>>,
     _dir: tempfile::TempDir,
@@ -209,7 +214,7 @@ pub async fn rig_services(scripts: &[(&str, Vec<Step>)], mode: PermissionMode, e
     tools.register(Arc::new(ProbeTool::ro("probe_a", &spans)));
     tools.register(Arc::new(ProbeTool::ro("probe_b", &spans)));
     tools.register(Arc::new(ProbeTool::mut_("probe_c", &spans)));
-    access.register(&mut tools);
+    let waiting = waits::register(&access, &mut tools);
     for tool in extra {
         tools.register(tool);
     }
@@ -255,7 +260,7 @@ pub async fn rig_services(scripts: &[(&str, Vec<Step>)], mode: PermissionMode, e
             }
         });
     }
-    Rig { agent, model, store, access, background, events: erx, session, spans, log, _dir: dir }
+    Rig { agent, model, store, access, background, events: erx, session, spans, waiting, log, _dir: dir }
 }
 
 // ------------------------------------------------------------------ what a test reads
@@ -343,6 +348,19 @@ pub async fn wait_turns(r: &Rig, session: &str, n: usize) {
 
 pub async fn messages(r: &Rig, session: &str) -> Vec<Message> {
     r.store.load_messages(session).await.unwrap()
+}
+
+/// Wait until a message of `Via::Agent` that starts with `start` is stored in `session`, and give it. A child's event says
+/// its parent was told; the turn that stores the message runs on its own and may not have done so yet.
+pub async fn note_starting(r: &Rig, session: &str, start: &str) -> String {
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(note) = notes(r, session).await.into_iter().find(|n| n.starts_with(start)) {
+            return note;
+        }
+        assert!(Instant::now() < end, "deadline: a message starting with {start} in {session}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 /// The results of the calls of `tool`, in order.

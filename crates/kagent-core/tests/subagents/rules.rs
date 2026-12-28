@@ -104,9 +104,14 @@ async fn a_notification_wakes_a_chat_but_not_a_task_and_not_for_ever() {
 async fn a_background_task_tells_its_session_through_the_agent() {
     // `shell {background: true}` answers at once; `task_output` reads it; the end is a message like a subagent's.
     let rp = Arc::new(Notify::new());
-    let r = rig(&[("parent", vec![call("shell", json!({"command": "echo line-one; echo line-two >&2; exit 3", "background": true})), gated(&rp, "seen"), say("after")])], PermissionMode::Full).await;
+    // The command ends only when the test makes `go`: an end before the parent's second request would be read in that request.
+    let dir = tempfile::tempdir().unwrap();
+    let go = dir.path().join("go");
+    let command = format!("while [ ! -e '{}' ]; do sleep 0.02; done; echo line-one; echo line-two >&2; exit 3", go.display());
+    let r = rig(&[("parent", vec![call("shell", json!({"command": command, "background": true})), gated(&rp, "seen"), say("after")])], PermissionMode::Full).await;
     let handle = started(&r, "a background job").await;
     until(10, "the shell call answered", || r.model.of("parent").len() == 2).await;
+    std::fs::write(&go, "").unwrap();
     let started: Value = serde_json::from_str(&results(&r, &r.session, "shell").await[0].content).unwrap();
     let id = started["taskId"].as_str().unwrap().to_string();
     assert!(id.starts_with("bg_") && started["outputFile"].as_str().unwrap().ends_with(&format!("{id}.log")), "{started}");
@@ -126,6 +131,8 @@ async fn a_background_task_tells_its_session_through_the_agent() {
     rp.notify_one();
     let result = handle.wait().await;
     assert_eq!(result.status, TurnStatus::Completed, "{:?}", result.error);
+    // The message is read by the turn that runs, or starts one of its own when it comes after that turn's end.
+    until(10, "the model was told of the task's end", || r.model.of("parent").len() == 3 && started_turns(&r, &r.session) == finished(&r, &r.session)).await;
     let seen = r.model.of("parent");
     assert!(seen[2].last_user.starts_with(&format!("[Task {id} finished, exit 3]\n")) && seen[2].last_user.contains("line-one"), "{}", seen[2].last_user);
     assert_eq!(notes(&r, &r.session).await.len(), 1, "the killed task sent no message");
@@ -164,12 +171,16 @@ fn running(command: &str) -> usize {
 async fn a_child_of_a_session_with_a_choice_keeps_the_model_of_its_job() {
     // picker.md section 4.2: the child session has no choice of its own; a job that names no model works with the conversation's
     // model (context.md section 5), one that names a model keeps it.
-    let r = rig(&[("parent", vec![run_as("job-m", "small"), say("started"), run_as("job-d", "plain"), say("started"), say("after")]), ("job-m", vec![say("m done")]), ("job-d", vec![say("d done")])], PermissionMode::Ask).await;
+    // Each job holds its answer until the parent's turn that started it is over: a report that lands in that turn would be read
+    // there, the parent's script would be one request behind and `job-d` might never be started.
+    let (rm, rd) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let r = rig(&[("parent", vec![run_as("job-m", "small"), say("started"), run_as("job-d", "plain"), say("started"), say("after")]), ("job-m", vec![gated(&rm, "m done")]), ("job-d", vec![gated(&rd, "d done")])], PermissionMode::Ask).await;
     r.access.set_profiles(vec![Profile { name: "small".into(), model: "small::model".into(), ..Profile::general() }, Profile { name: "plain".into(), model: String::new(), ..Profile::general() }]);
     r.agent.set_model_choice(&r.session, Some("picked::big".into()), Some("high".into())).await.unwrap();
     turn(&r, "two jobs").await;
-    // A job's report starts a turn only when the parent is idle; one that lands in a running turn is read there. So the number of
-    // turns is not fixed: wait for what the test needs, both jobs reported, the parent's five answers given and the parent idle.
+    rm.notify_one();
+    until(10, "the first report's turn is over", || r.model.of("parent").len() == 4 && finished(&r, &r.session) == 2).await;
+    rd.notify_one();
     until(10, "both jobs done and the parent idle after its five answers", || {
         let kids = children(&r);
         kids.len() == 2 && kids.iter().all(|c| c.status == ChildStatus::Done) && r.model.of("parent").len() == 5 && started_turns(&r, &r.session) == finished(&r, &r.session)

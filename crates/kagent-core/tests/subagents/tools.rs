@@ -18,7 +18,7 @@ async fn agent_wait_and_agent_list_speak_of_the_children_of_their_session() {
     let release = Arc::new(Notify::new());
     let r = rig(&[("parent", vec![run("job-w"), call("agent_wait", json!({})), call("agent_list", json!({})), say("done"), say("after")]), ("job-w", vec![gated(&release, "waited for")])], PermissionMode::Ask).await;
     let handle = started(&r, "one job").await;
-    until(10, "the parent waits", || r.model.of("parent").len() == 2).await;
+    tokio::time::timeout(Duration::from_secs(10), r.waiting.notified()).await.expect("agent_wait waits for the running child");
     let child = children(&r).remove(0);
     release.notify_one();
     let result = handle.wait().await;
