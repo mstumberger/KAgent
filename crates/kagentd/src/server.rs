@@ -220,7 +220,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/compare/{id}/keep", post(crate::runs::compare::keep))
         .route("/compare/{id}/cleanup", post(crate::runs::compare::cleanup))
         .route("/evalsets", get(crate::runs::evalsets::get_list).post(crate::runs::evalsets::post))
-        .route("/evalsets/{name}", get(crate::runs::evalsets::get_one))
+        .route("/evalsets/{name}", get(crate::runs::evalsets::get_one).delete(crate::runs::evalsets::delete_one))
         .route("/evalsets/{name}/revisions", post(crate::runs::evalsets::post_revision))
         .route("/backtests", get(crate::runs::backtests::get_list).post(crate::runs::backtests::post))
         .route("/backtests/{id}", get(crate::runs::backtests::get_one))

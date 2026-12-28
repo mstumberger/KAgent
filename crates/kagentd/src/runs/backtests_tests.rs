@@ -25,6 +25,7 @@ async fn the_routes_check_their_bodies_and_a_refusal_makes_nothing() {
     assert_eq!(refused(evalsets::revise(e, "nope", &json!({"add": ["run_00000000"]}))).0, StatusCode::NOT_FOUND);
     assert_eq!(refused(evalsets::view(e, "nope").await).0, StatusCode::NOT_FOUND);
     assert_eq!(evalsets::list(e).unwrap(), json!({"sets": []}));
+    assert_eq!(refused(evalsets::delete(e, "nope").await).0, StatusCode::NOT_FOUND);
     let body = |budget: serde_json::Value| json!({"set": "a", "variant": {"models": {"implementer": "fake::m"}}, "budget": budget});
     let r = refused(backtests::start(e, &body(json!({}))).await);
     assert!(r.0 == StatusCode::BAD_REQUEST && r.1.contains("needs a budget"), "{}", r.1);
@@ -64,7 +65,7 @@ fn only_the_owners_routes_call_what_starts_a_backtest_or_makes_a_set() {
     rust_files(&root.join("kagentd/src"), &mut files);
     rust_files(&root.join("kagent-core/src/tools"), &mut files);
     rust_files(&root.join("kagent-core/src/agent"), &mut files);
-    let calls = [".start_backtest(", ".continue_backtest(", ".stop_backtest(", ".approve_backtest_checks(", ".create_set(", ".revise_set(", ".replay("];
+    let calls = [".start_backtest(", ".continue_backtest(", ".stop_backtest(", ".approve_backtest_checks(", ".create_set(", ".revise_set(", ".delete_set(", ".replay("];
     let callers: std::collections::BTreeSet<String> = files.iter().filter(|f| std::fs::read_to_string(f).is_ok_and(|t| calls.iter().any(|c| t.contains(c)))).map(|f| f.file_name().unwrap().to_string_lossy().to_string()).collect();
     assert_eq!(callers.into_iter().collect::<Vec<_>>(), ["backtests.rs", "evalsets.rs"]);
 }

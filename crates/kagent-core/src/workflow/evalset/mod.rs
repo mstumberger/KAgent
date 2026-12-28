@@ -1,5 +1,5 @@
 //! Evaluation sets (workflows.md section 32.1): a named list of past runs, in revisions. `<data>/evalsets/<name>/rev-<n>.json` is made once,
-//! 0600, and never rewritten; nothing removes one. Who may join is `join.rs`.
+//! 0600, and never rewritten; only the owner removes a set, with all its revisions. Who may join is `join.rs`.
 
 pub mod facts;
 mod join;
@@ -117,6 +117,25 @@ impl EvalSets {
             }
         }
         Ok(None)
+    }
+
+    /// Is there a folder for the set, readable or not?
+    pub fn exists(&self, name: &str) -> bool {
+        valid_name(name) && self.dir.join(name).is_dir()
+    }
+
+    /// Remove a set with all its revisions. The folder is first renamed to a name no set can have, so no reader sees half a set.
+    pub fn delete(&self, name: &str) -> std::io::Result<()> {
+        if !valid_name(name) {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a set name"));
+        }
+        let gone = self.dir.join(format!(".gone-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::rename(self.dir.join(name), &gone)?;
+        // The set is gone from here on; what cannot be removed now is a folder nothing reads.
+        if let Err(e) = std::fs::remove_dir_all(&gone) {
+            tracing::warn!("the folder of a deleted evaluation set could not be removed: {e}");
+        }
+        Ok(())
     }
 
     /// Make the file of a revision. It is never rewritten: a revision that exists is `AlreadyExists`.

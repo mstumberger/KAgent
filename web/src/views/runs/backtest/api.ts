@@ -42,6 +42,8 @@ export interface Backtest {
   id: string;
   set: string;
   revision: number;
+  /** The owner deleted the set after this backtest ended. */
+  setDeleted?: boolean;
   variant: Variant;
   state: "running" | "awaiting_checks" | "waiting_disk" | "halted" | "done" | "stopped";
   items: Item[];
@@ -105,6 +107,7 @@ export const backtestApi = {
   set: (name: string) => api.get<SetDetail>(`/api/evalsets/${enc(name)}`),
   createSet: (name: string, add: string[]) => api.post<SetRevision>("/api/evalsets", { name, add }),
   revise: (name: string, body: { add?: string[]; remove?: string[] }) => api.post<SetRevision>(`/api/evalsets/${enc(name)}/revisions`, body),
+  deleteSet: (name: string) => api.del<{ ok: boolean }>(`/api/evalsets/${enc(name)}`),
   list: () => api.get<{ backtests: Backtest[] }>("/api/backtests"),
   get: (id: string) => api.get<Detail>(`/api/backtests/${enc(id)}`),
   start: (body: StartBody) => api.post<Detail>("/api/backtests", body),

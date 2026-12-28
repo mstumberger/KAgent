@@ -53,6 +53,7 @@ impl Engine {
             id: format!("bt_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]),
             set: rev.name,
             revision: rev.revision,
+            set_deleted: false,
             variant: req.variant,
             budget: req.budget,
             remove_worktrees: req.remove_worktrees,
@@ -68,6 +69,10 @@ impl Engine {
         {
             let _one = self.backtest_lock.lock().await;
             self.no_other_backtest()?;
+            // Deleted while the start was being checked: nothing is made of a set that is gone.
+            if self.evalsets.get(&b.set, b.revision).map_err(EngineError::Failed)?.is_none() {
+                return Err(EngineError::NotFound(format!("the evaluation set '{}' was deleted", b.set)));
+            }
             self.save_backtest(&mut b)?;
         }
         self.advance_backtest(&b.id).await;

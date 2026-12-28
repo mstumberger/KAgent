@@ -141,6 +141,8 @@ pub struct Engine {
     pub(super) compare_store: super::compare::CompareStore,
     /// The evaluation sets (workflows.md section 32), `<data>/evalsets`.
     pub(super) evalsets: super::evalset::EvalSets,
+    /// One change of the sets at a time.
+    pub(super) sets_lock: Mutex<()>,
     /// The backtests (workflows.md section 32) and where they are kept (`<data>/backtests`); one step of them at a time.
     pub(super) backtests: Mutex<HashMap<String, super::backtest::Backtest>>,
     pub(super) backtest_store: super::backtest::BacktestStore,
@@ -175,6 +177,7 @@ impl Engine {
             compare_store: super::compare::CompareStore::new(compare_dir),
             compare_lock: tokio::sync::Mutex::new(()),
             evalsets: super::evalset::EvalSets::new(sets_dir),
+            sets_lock: Mutex::new(()),
             backtests: Mutex::new(HashMap::new()),
             backtest_store: super::backtest::BacktestStore::new(backtest_dir),
             backtest_lock: tokio::sync::Mutex::new(()),

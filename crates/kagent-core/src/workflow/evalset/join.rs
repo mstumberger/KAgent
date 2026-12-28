@@ -75,6 +75,7 @@ impl Engine {
 
     /// A new set: revision 1 with the runs of `add`.
     pub fn create_set(&self, name: &str, add: &[String], note: &str) -> Result<Revision, EngineError> {
+        let _sets = self.sets_lock.lock().unwrap();
         if !valid_name(name) {
             return Err(EngineError::Invalid("name: lower case letters, digits and hyphens, at most 64, starting with a letter or digit".into()));
         }
@@ -86,8 +87,30 @@ impl Engine {
 
     /// The next revision of a set: the latest one's runs without `remove`, then `add`.
     pub fn revise_set(&self, name: &str, add: &[String], remove: &[String], note: &str) -> Result<Revision, EngineError> {
+        // Not beside a delete: a revision written into a set that is going would bring it back.
+        let _sets = self.sets_lock.lock().unwrap();
         let last = self.evalsets.latest(name).map_err(EngineError::Failed)?.ok_or_else(|| EngineError::NotFound(format!("no evaluation set '{name}'")))?;
         self.next_revision(name, Some(last), add, remove, note)
+    }
+
+    /// Delete a set with all its revisions (the owner's click alone). Its runs are free again; the backtests of it keep what they hold and
+    /// say that their set is gone. Refused while one of them is open.
+    pub async fn delete_set(&self, name: &str) -> Result<(), EngineError> {
+        // No backtest starts meanwhile.
+        let _one = self.backtest_lock.lock().await;
+        let _sets = self.sets_lock.lock().unwrap();
+        if !self.evalsets.exists(name) {
+            return Err(EngineError::NotFound(format!("no evaluation set '{name}'")));
+        }
+        let of_set: Vec<_> = self.list_backtests().into_iter().filter(|b| b.set == name).collect();
+        if let Some(b) = of_set.iter().find(|b| b.state.is_open()) {
+            return Err(EngineError::Conflict(format!("a backtest of the set {name} is open ({}): stop it or wait for it", b.id)));
+        }
+        for mut b in of_set.into_iter().filter(|b| !b.set_deleted) {
+            b.set_deleted = true;
+            self.save_backtest(&mut b)?;
+        }
+        self.evalsets.delete(name).map_err(|e| EngineError::Failed(format!("the set cannot be deleted: {e}")))
     }
 
     fn next_revision(&self, name: &str, last: Option<Revision>, add: &[String], remove: &[String], note: &str) -> Result<Revision, EngineError> {

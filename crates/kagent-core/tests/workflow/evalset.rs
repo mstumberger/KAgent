@@ -1,7 +1,9 @@
 //! Evaluation sets (workflows.md section 32): revisions, who can join, what a set protects. Temporary repositories, the scripted model.
 
+use kagent_core::workflow::backtest::BacktestState;
 use kagent_core::workflow::{EngineError, RunState};
 
+use super::backtest_run::{disk, request, until_state};
 use super::rig::*;
 use super::worktree::{gitify, iso, REPORT};
 
@@ -93,4 +95,47 @@ async fn a_run_in_a_set_is_not_deletable() {
     // A set that cannot be read keeps every run.
     std::fs::write(w.dir.path().join("evalsets/auth-work/rev-3.json"), "{oops").unwrap();
     assert!(w.engine.deletable("run_00000000").unwrap_err().to_string().contains("is kept"));
+}
+
+#[tokio::test]
+async fn a_deleted_set_frees_its_runs_and_its_finished_backtest_says_so() {
+    let w = repo().await;
+    let id = finished(&w, "one").await;
+    w.engine.create_set("s", std::slice::from_ref(&id), "").unwrap();
+    w.engine.revise_set("s", &[], &[], "").unwrap_err();
+    disk(&w, 500);
+    w.model.script("Implement T1: Title T1", vec![say(REPORT)]);
+    w.model.script("Review T1: Title T1", vec![pass()]);
+    let b = w.engine.start_backtest(request(true)).await.unwrap();
+    until_state(&w, &b.id, BacktestState::Done).await;
+    assert!(w.engine.deletable(&id).is_err());
+    w.engine.delete_set("s").await.unwrap();
+    assert!(w.engine.evalset_names().unwrap().is_empty() && w.engine.evalset_revisions("s").unwrap().is_empty());
+    assert_eq!(std::fs::read_dir(w.dir.path().join("evalsets")).unwrap().count(), 0, "nothing of it stays on disk");
+    w.engine.deletable(&id).unwrap();
+    let kept = w.engine.backtest(&b.id).unwrap();
+    assert!(kept.set_deleted, "{kept:?}");
+    assert_eq!(w.engine.backtest_facts(&kept).lines.len(), 2, "its facts stay");
+    let read = super::restart::restarted(&w).backtest(&b.id).unwrap();
+    assert!(read.set_deleted, "written down");
+    // Another set of the same name is another set.
+    w.engine.create_set("s", std::slice::from_ref(&id), "").unwrap();
+    assert!(w.engine.backtest(&b.id).unwrap().set_deleted);
+    assert!(matches!(w.engine.delete_set("nope").await, Err(EngineError::NotFound(_))));
+    assert!(matches!(w.engine.delete_set("..").await, Err(EngineError::NotFound(_))));
+}
+
+#[tokio::test]
+async fn a_set_with_an_open_backtest_is_not_deleted() {
+    let w = repo().await;
+    let id = finished(&w, "one").await;
+    w.engine.create_set("s", std::slice::from_ref(&id), "").unwrap();
+    disk(&w, 1);
+    let b = w.engine.start_backtest(request(true)).await.unwrap();
+    assert_eq!(b.state, BacktestState::WaitingDisk);
+    let why = w.engine.delete_set("s").await.expect_err("refused").to_string();
+    assert!(why.contains(&b.id) && why.contains("is open"), "{why}");
+    assert_eq!(w.engine.evalset_revisions("s").unwrap().len(), 1);
+    w.engine.stop_backtest(&b.id).await.unwrap();
+    w.engine.delete_set("s").await.unwrap();
 }

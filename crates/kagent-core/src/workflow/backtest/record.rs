@@ -73,6 +73,9 @@ pub struct Backtest {
     pub id: String,
     pub set: String,
     pub revision: u32,
+    /// The owner deleted the set after this backtest ended; a later set of the same name is another set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub set_deleted: bool,
     pub variant: Variant,
     pub budget: Limits,
     pub remove_worktrees: bool,

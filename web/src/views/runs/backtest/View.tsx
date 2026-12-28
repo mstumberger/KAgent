@@ -54,6 +54,7 @@ export default function View({ id, onRun }: { id: string; onRun: (run: string) =
       </div>
       {error && <div className="rn-error" role="alert">{error}</div>}
       {why && <p className="rn-none" role="status">{why}</p>}
+      {b.setDeleted && <p className="rn-none" data-set-deleted>Its set was deleted. What this backtest recorded stays.</p>}
       <div className="rn-actions">
         {(b.state === "halted" || b.state === "waiting_disk") && <button type="button" className="primary" disabled={busy} onClick={() => act(() => backtestApi.resume(b.id))}>Continue</button>}
         {open && <button type="button" className="danger" disabled={busy} onClick={() => act(() => backtestApi.stop(b.id))}>Stop backtest</button>}

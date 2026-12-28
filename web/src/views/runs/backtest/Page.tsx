@@ -1,5 +1,6 @@
 // Runs -> Backtest (workflows.md section 32): the evaluation sets with their revisions, the start form, and the backtests.
 import { useCallback, useEffect, useState } from "react";
+import { Confirm } from "../../../settings/ui";
 import { useStore } from "../../../store";
 import { errorMessage } from "../api";
 import { backtestApi, STATE_WORD, type Backtest, type SetDetail, type SetRow } from "./api";
@@ -15,6 +16,7 @@ export default function BacktestPage({ titles, onRun }: { titles: Record<string,
   const [set, setSet] = useState<SetDetail | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [deleting, setDeleting] = useState(false);
   const read = useCallback(() => {
     Promise.all([backtestApi.sets(), backtestApi.list()]).then(
       ([a, b]) => (setSets(a.sets), setBacktests([...b.backtests].sort((x, y) => y.createdAt.localeCompare(x.createdAt))), setError("")),
@@ -40,6 +42,13 @@ export default function BacktestPage({ titles, onRun }: { titles: Record<string,
   const remove = (run: string) => {
     backtestApi.revise(name, { remove: [run] }).then(
       () => (show(name), read()),
+      (e) => setError(errorMessage(e)),
+    );
+  };
+  const deleteSet = () => {
+    setDeleting(false);
+    backtestApi.deleteSet(name).then(
+      () => (setName(""), setOpen(null), read()),
       (e) => setError(errorMessage(e)),
     );
   };
@@ -77,6 +86,19 @@ export default function BacktestPage({ titles, onRun }: { titles: Record<string,
               ))}
             </ul>
           </details>
+          <div className="rn-actions">
+            <button type="button" className="danger" onClick={() => setDeleting(true)}>Delete set</button>
+          </div>
+          {deleting && (
+            <Confirm
+              title={`Delete the set ${set.name}?`}
+              body="Every revision of the set goes. Its runs stay and are no longer kept for it. Finished backtests of it keep their facts and say that the set was deleted. This cannot be undone."
+              confirmLabel="Delete"
+              danger
+              onCancel={() => setDeleting(false)}
+              onConfirm={deleteSet}
+            />
+          )}
           <Start key={set.name} set={set} onStarted={(d) => { setOpen(d.backtest.id); read(); }} />
         </>
       )}

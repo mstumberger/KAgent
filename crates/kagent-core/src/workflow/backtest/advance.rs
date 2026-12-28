@@ -32,7 +32,7 @@ impl Engine {
         self.backtests.lock().unwrap().values().find(|b| b.state.is_open()).cloned()
     }
 
-    pub(super) fn save_backtest(&self, b: &mut Backtest) -> Result<(), EngineError> {
+    pub(in crate::workflow) fn save_backtest(&self, b: &mut Backtest) -> Result<(), EngineError> {
         b.updated_at = Utc::now();
         self.backtest_store.save(b).map_err(|e| EngineError::Failed(format!("the backtest cannot be saved: {e}")))?;
         self.backtests.lock().unwrap().insert(b.id.clone(), b.clone());

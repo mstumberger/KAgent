@@ -183,7 +183,7 @@
 /readiness | GET |
 /runs/{id}/pushes/{task}/reopen | POST |
 /evalsets | GET | POST
-/evalsets/{name} | GET |
+/evalsets/{name} | GET | DELETE
 /evalsets/{name}/revisions |  | POST
 /backtests | GET | POST
 /backtests/{id} | GET |

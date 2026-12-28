@@ -64,6 +64,14 @@ def route(method, path, body):
     if path.startswith("/api/evalsets") or path.startswith("/api/backtests"):
         if method == "POST":
             lib.CALLS.append(f"POST {path} {json.dumps(body)}")
+        if method == "DELETE" and path.startswith("/api/evalsets/"):
+            lib.CALLS.append(f"DELETE {path}")
+            if any(b["state"] not in ("done", "stopped") for b in backtests.values()):
+                return err(409, "conflict", "a backtest of the set health is open")
+            del sets[path.split("/")[3]]
+            for b in backtests.values():
+                b["setDeleted"] = True
+            return 200, {"ok": True}
         parts = path.split("/")[2:]
         if parts == ["evalsets"] and method == "GET":
             return 200, {"sets": [{"name": n, "revision": r[-1]["revision"], "runs": len(r[-1]["runs"]), "note": "", "createdAt": T0} for n, r in sets.items()]}
@@ -163,6 +171,22 @@ async def page_checks(env, results, theme):
     await page.js("document.querySelector('button[aria-label^=\"Remove Add the health\"]').click()")
     await page.until("document.querySelectorAll('[data-set-run]').length === 1", "a new revision")
     results[f"{t}: removing a run makes a new revision and the old one stays"] = 'POST /api/evalsets/health/revisions {"remove": ["run_one1"]}' in calls() and "Revision 1" in await page.js("document.querySelector('.bt-revisions').textContent")
+    # Delete the set: asked first; Cancel does nothing; then it is gone and the finished backtest says so.
+    delete = BUTTON(".bt-page", "Delete set")
+    await page.js(f"{delete}.click()")
+    await page.until("!!document.querySelector('.ui-confirm-backdrop')", "the question")
+    await page.shot(f"backtest-delete-{theme}")
+    await page.js(f"{BUTTON('.ui-confirm-backdrop', 'Cancel')}.click()")
+    await asyncio.sleep(0.2)
+    results[f"{t}: deleting a set asks first and Cancel sends nothing"] = not any(c.startswith("DELETE ") for c in calls()) and await page.js("!document.querySelector('.ui-confirm-backdrop')")
+    await page.js(f"{delete}.click()")
+    await page.until("!!document.querySelector('.ui-confirm-backdrop')", "the question")
+    await page.js(f"{BUTTON('.ui-confirm-backdrop', 'Delete')}.click()")
+    await page.until("!document.querySelector('[data-set=health]')", "the set is gone")
+    results[f"{t}: Delete removes the set once"] = calls().count("DELETE /api/evalsets/health") == 1
+    await page.js("document.querySelector('[data-bt=bt_00000001]').click()")
+    await page.until("!!document.querySelector('[data-set-deleted]')", "what the backtest says")
+    results[f"{t}: a backtest of a deleted set says so and keeps its facts"] = await page.js("!!document.querySelector('[data-backtest] table')")
     await env.size(700, 500)
     await page.js("window.dispatchEvent(new Event('resize'))")
     await asyncio.sleep(0.3)

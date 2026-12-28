@@ -66,6 +66,12 @@ pub fn revise(engine: &Arc<Engine>, name: &str, body: &Value) -> Result<Revision
     Ok(engine.revise_set(name, &b.add, &b.remove, &b.note)?)
 }
 
+/// The set with all its revisions (the owner's click, after the page asked).
+pub async fn delete(engine: &Arc<Engine>, name: &str) -> Result<Value, HttpError> {
+    engine.delete_set(name).await?;
+    Ok(json!({"ok": true}))
+}
+
 /// A set's revisions, about how much each replay checks out (of the latest revision's first run) and the free space there.
 pub async fn view(engine: &Arc<Engine>, name: &str) -> Result<Value, HttpError> {
     let revisions = engine.evalset_revisions(name).map_err(unreadable)?;
@@ -87,6 +93,10 @@ pub async fn get_list(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
 
 pub async fn get_one(State(st): State<Arc<AppState>>, Path(name): Path<String>) -> ApiResult<Response> {
     Ok(redacted(&st, StatusCode::OK, view(&st.runs.engine, &name).await?))
+}
+
+pub async fn delete_one(State(st): State<Arc<AppState>>, Path(name): Path<String>) -> ApiResult<Response> {
+    Ok(redacted(&st, StatusCode::OK, delete(&st.runs.engine, &name).await?))
 }
 
 pub async fn post(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
