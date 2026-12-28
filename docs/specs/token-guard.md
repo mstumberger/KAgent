@@ -34,6 +34,10 @@ Remote access (v0.0.4, `remote.md` section 3.3): the folder `<config>/gateway/` 
 `<config>/gateway-key.json`, `<config>/remote-devices.json`, `<config>/remote-push.secret` and the owner's own `keyFile`, wherever it lies. They are protected files too, and so are his `certFile` and the
 unit `kagent-gateway.service` with every drop-in folder that applies to it.
 
+Kubernetes (`kubernetes.md` section 8): the folder `~/.kube` with every file in it (sign-in tokens are cached under it), the files of the daemon's
+`KUBECONFIG`, every kubeconfig listed in `settings.kube.clusters` (also while Kubernetes is off) and `/etc/rancher/k3s/k3s.yaml`. The paths are computed, the
+files are not opened for it. So a shell command that names one (`kubectl --kubeconfig ~/.kube/config get pods`) is refused, not asked.
+
 ## 2. Commands: refused, never asked (security, the owner's rule of 2026-12-27)
 
 A command that reads a credential or calls KAgent's own API is **refused in every permission mode**, `full` included, from chat, voice,

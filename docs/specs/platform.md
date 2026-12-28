@@ -76,3 +76,10 @@ The same on every distribution and desktop; no program is started.
 - The addresses of the interfaces that are up: `getifaddrs` (the C library). The files of `/proc/net` alone cannot say which interface holds an IPv4 address: `fib_trie` has no names and `route` shows no /32 address of a VPN.
 - The interfaces that hold a default route, lowest metric first: `/proc/net/route` (destination and mask `00000000`, flag up). IPv6 default routes are not read.
 - A read that fails gives an empty list.
+
+## 6. kubectl (`kagent_core::platform::kubectl`)
+
+The same on every distribution. `find(setting)`: with an empty setting `kubectl` in the system's folders, else the absolute path of the setting; both
+through `platform::trusted` (the entry, its link target and every folder above them are root's and not writable by others). It returns the entry, not the
+target: k3s installs `/usr/local/bin/kubectl` as a link to its own program, which acts as kubectl by the name it is started with. A snap, asdf or
+`~/.local/bin` copy is refused with the reason. KAgent installs nothing.
