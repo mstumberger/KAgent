@@ -65,7 +65,7 @@ pub(super) async fn rig() -> (Arc<super::Runs>, tempfile::TempDir) {
 }
 
 /// A model that never answers until the turn is cancelled: a run that stays `planning`.
-pub(super) struct Hang;
+pub(crate) struct Hang;
 
 #[async_trait]
 impl ModelClient for Hang {
@@ -75,12 +75,12 @@ impl ModelClient for Hang {
     }
 }
 
-pub(super) async fn rig_with(model: Arc<dyn ModelClient>) -> (Arc<super::Runs>, tempfile::TempDir) {
+pub(crate) async fn rig_with(model: Arc<dyn ModelClient>) -> (Arc<super::Runs>, tempfile::TempDir) {
     rig_seeded(model, &[]).await
 }
 
 /// A rig whose runs folder already holds `seed`, as a restart finds it (`<runs>/<id>/run.json`, workflows.md section 3.5).
-pub(super) async fn rig_seeded(model: Arc<dyn ModelClient>, seed: &[Run]) -> (Arc<super::Runs>, tempfile::TempDir) {
+pub(crate) async fn rig_seeded(model: Arc<dyn ModelClient>, seed: &[Run]) -> (Arc<super::Runs>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     for run in seed {
         let at = dir.path().join("runs").join(&run.id);

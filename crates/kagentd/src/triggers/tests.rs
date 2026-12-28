@@ -16,6 +16,7 @@ mod claim;
 mod filter;
 mod fire;
 mod http;
+mod run;
 mod store;
 
 const HASH: &str = "h1";

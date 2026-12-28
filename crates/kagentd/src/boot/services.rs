@@ -163,5 +163,6 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     // Event triggers (triggers.md): off until the owner makes one and switches it on; nothing is started here.
     let starter = Arc::new(triggers::start::EngineStarter(runs.clone()));
     let triggers = Arc::new(triggers::fire::Triggers::new(&paths.config.join("triggers.json"), &paths.data.join("triggers"), starter, Arc::new(chrono::Local::now), Some(audit.clone())));
+    triggers.follow_runs(runs.engine.clone(), events.subscribe());
     Ok(Started { watch_cancel, sentinel, notifier, bots, calendar, local_models, ocr, training, hub_datasets, screen_watch, tracker, markets, readiness, triggers })
 }
