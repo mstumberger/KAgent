@@ -61,13 +61,12 @@ fn replaced(text: &str, pattern: &str, with: impl Fn(&Captures) -> String) -> St
     Regex::new(pattern).map_or_else(|_| text.to_string(), |p| p.replace_all(text, |c: &Captures| with(c)).into_owned())
 }
 
+/// Read the one hardened way (`gitsafe`, workflows.md section 29.9); a project that is gone is read from the root folder.
 fn git_config(project: &Path, scope: Option<&str>, key: &str) -> Option<String> {
-    let mut git = std::process::Command::new("git");
-    if project.is_dir() {
-        git.arg("-C").arg(project);
-    }
-    git.arg("config").args(scope).args(["--get", key]).stdin(std::process::Stdio::null());
-    let out = git.output().ok().filter(|o| o.status.success())?;
+    let dir = if project.is_dir() { project } else { Path::new("/") };
+    let args: Vec<&str> = scope.into_iter().chain(["--get", key]).collect();
+    let mut git = kagent_core::gitsafe::command(dir, "config", &args).ok()?;
+    let out = git.stdin(std::process::Stdio::null()).output().ok().filter(|o| o.status.success())?;
     Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|v| !v.is_empty())
 }
 

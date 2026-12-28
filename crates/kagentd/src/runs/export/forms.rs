@@ -66,7 +66,6 @@ fn without_blocks(text: &str) -> String {
                 }
                 continue;
             }
-            block = None;
         }
         out.push_str(line);
         block = header.captures(line).map(|c| (c[1].len(), false));
