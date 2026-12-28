@@ -348,7 +348,8 @@ projects: {"<folder>": mode}}`, default `propose`, a project's entry wins. A fol
 owner's `off` is never ignored for a trailing slash. A change is an edit of the description or `doneWhen` of a
 ticket **by the owner** (his window, his voice; a change by the agent, a run, the desk's own notes or a capture never counts) on a ticket of
 kind `project` or `self` that is ready and `todo`, `in_progress` or `in_review` (never `backlog`, a `note`, a `machine` ticket or a ticket
-with no kind: only the owner gives a kind, so a page from outside has none).
+with no kind: only the owner gives a kind, so a page from outside has none). A ticket with `outsideText` never counts either: a kind given to
+a captured page and a done-when line typed with it plan nothing (`factory.md` section 12.3).
 - `off`: nothing is proposed or started.
 - `propose`: the desk's plan is offered as a proposal (`kind: "plan"`) when its plan is stale or when the desk waits for the click because
   `desk.autoPlan` is off: "KA-14 changed after its plan: plan it again?". `accept` calls the desk's Plan (`Trigger::Click`: its cap,

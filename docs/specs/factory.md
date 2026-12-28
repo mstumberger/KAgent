@@ -1176,8 +1176,8 @@ rebuilds the running daemon.
 
 The **safety paths** (5.3's list, used for the plan and for the diff): `permission`, `agent_api/`, `priv-ops`/`priv_ops`, `protect.rs`,
 `token-guard`/`token_guard`, `coders/env.rs`, and added by this part, each with its reason: `tickets/desk/go.rs` (the go itself: who may
-start a build), `tickets/mover.rs`, `tickets/desk/auto.rs`, `tickets/desk/queue.rs` and `tickets/desk/pump.rs` (section 12: what may start a
-plan by itself), `self_queue/` (this bar), `settings_tool/keys.rs` (which settings the agent may not change), `workflow/gitrun.rs` (the git
+start a build), `tickets/mover.rs`, `tickets/desk/auto.rs`, `tickets/desk/queue.rs`, `tickets/desk/pump.rs`, `tickets/desk/why.rs` and `tickets/out_of_inbox.rs` (section 12: what may
+start a plan by itself, and whose text it is), `self_queue/` (this bar), `settings_tool/keys.rs` (which settings the agent may not change), `workflow/gitrun.rs` (the git
 calls KAgent allows).
 
 1. **In the plan** (5.3, unchanged): a plan that names one marks the ticket `security`.
@@ -1592,7 +1592,7 @@ canStart}`, so a board makes one request. It is left out when there is nothing t
 
 A ticket in `todo` that is not started always has a reason, the first that holds: the obstacles above; why the desk waits (5.1, the day's
 cap, a failed run); else "Not started: it got to To do without your move in this window (...). Click Start." (a ticket made on a phone says
-so). In `backlog` only a ticket with no kind has one ("No kind: will not start"). `canStart`: Start (12.6) would take it.
+so). In `backlog` only a ticket with no kind has one ("No kind: will not start"). `canStart`: Start (12.6) would take it: false while any of the obstacles holds, for a held record too.
 
 **No kind.** The card and the pane show "No kind: will not start" with a picker, one click each: **Work in a project** (`project`),
 **KAgent itself** (`self`, only for the project named KAgent) and **This computer** (`machine`); in the Inbox only **This computer** (the
@@ -1604,7 +1604,8 @@ opens the New ticket panel with the title filled in, the kind **Work in a projec
 finishes it. Quick add in the Inbox (and with "All projects") stays one line, makes the ticket at once and sends no kind.
 
 **The board's To do column** says, for the projects it shows: "Moving a ticket here starts its plan" where the switch is on, and a link to
-the switch where it is off.
+the switch where it is off. Whether it is on is the daemon's answer (`autoStart` of a project in `GET /api/tickets` and `GET /api/projects`):
+it matches folders by the real folder, so the window never compares paths itself.
 
 **The switch** is in Settings -> Projects -> the project (`ui-settings.md` section 24); the queue with Pause and Resume in Settings -> Coding
 agents -> Ticket plans. The pane has **Start** (12.6) and **Stop** (it stops the plan run or the build; a queued ticket goes back to the
@@ -1618,11 +1619,19 @@ other's key, and the Inbox one is closed (`dropped`). The answer is `{ticket, fr
 - **Only the owner in the window.** The request must carry KAgent's own `Origin`; a Paired device is refused (403) even with its Step-up
   (the route has the class `stepUp` in `remote/routes.txt`, and the handler refuses); an agent token is 403; there is no route of
   `/api/agent/*`, no MCP tool and no action of the `tickets` tool.
-- **The origin goes with the text.** When the Inbox ticket is the owner's own, the new ticket is created by his move (12.1: the queue where the
-  project is on, else 5.1). It is NOT his own when it carries `outsideText`, `fromPhone`, was made by a model, or a model rewrote its title or
-  description: then the new ticket keeps that (the mark, the history's `agent`), and NOTHING starts by its making: it waits for his Start (or
-  Plan, for outside text). Moving a ticket never turns outside text into an automatic start. A done-when the owner did not write stays not his.
-- `fromPhone` is set by the daemon on a ticket made or rewritten (title, description) by a Paired device; never from a body. Tickets made
-  before this have no mark.
+- **A switch that is off means off.** The move starts nothing in a project whose switch is off: the new ticket is saved and nothing else (no
+  record of the queue, no plan at creation). With the switch on, the owner's own ticket follows 12.1: the queue when it is in todo, nothing in
+  backlog. A ticket made new and ready by the New ticket form is still planned at once while `desk.autoPlan` is on (5.1, unchanged); the
+  switch's hint and the form say so.
+- **Whose text it is.** The text of the Inbox ticket is NOT the owner's when it carries `outsideText` or `fromPhone`, was made by a model, a
+  model rewrote its title or description, or the done-when lines that are copied are not his (a model or a phone wrote them). Then the new
+  ticket keeps that (the mark, the history's `agent`), and nothing starts by its making: after the move it waits for the owner's Start, or his
+  own drag into todo in the window (12.1); outside text waits for his Plan (12.3). Moving a ticket never turns such a text into an automatic
+  start. Lines typed in the move block are his and replace the copied ones; the block shows the lines it will copy. A brief names the origin of
+  a phone's or a model's text and does not call it "his words, verbatim".
+- `fromPhone` is set by the daemon on a ticket made or rewritten (title, description, done-when) by a Paired device; never from a body.
+  Tickets made before this have no mark.
+- **All or nothing.** When the Inbox ticket cannot be closed after the new one was saved, the new one is deleted and the move answers the
+  error, so a retry never makes a second copy. Notes, links and the parent are not copied; the move block says so.
 
 Tests: `desk/tests_why.rs` (the reasons and the list), `tickets/tests_move.rs` (the move, each refusal, the origin).

@@ -698,7 +698,8 @@ route but the extended `PATCH /api/projects/{name}` (and `PUT /api/settings` for
 - **Start work** (`factory.md` section 12.11): the switch "Start work when I move a ticket to todo", off by default, writing
   `desk.auto[<folder>].on` through `PUT /api/settings` (a protected key: the window is the owner). Switching it on asks first and says what it
   means: which model plans, how many plans a day, that only the PLAN starts and the build waits for Go, and that Fable may be billed as usage
-  credits.
+  credits. While it is off the hint says: "Off: moving a ticket to todo starts nothing. A new ticket that is ready is still planned at once
+  while Ticket plans -> plan at once is on." The value shown is the daemon's `autoStart` of the entry.
 - **Tickets**: "n tickets" and the link **Open tickets**, which opens the Tickets view with the project selected (`openTicketsFor`).
 - **Memory** (Part 7): the project's memory folder, the SAME tree component as Settings -> Memory (section 25), holding only the memories
   that carry this project's folder (`project` equal to the entry's path), with the same detail under it. Nothing is read or written but the
