@@ -18,8 +18,18 @@ pub struct State {
     pub queued: Option<Queued>,
     pub mismatch: Option<Mismatch>,
     pub polled_at: Option<DateTime<Utc>>,
+    /// When its repositories are read again, also after a restart, and why they could not be read.
+    pub poll: Option<Poll>,
     /// By `owner/name`.
     pub seen: BTreeMap<String, RepoSeen>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Poll {
+    pub again: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
 }
 
 /// The one event `overlap: queue_one` keeps.

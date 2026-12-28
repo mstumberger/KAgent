@@ -44,7 +44,7 @@ async fn the_chain_limit_holds_through_github() {
     let project = project.to_string_lossy().to_string();
     let id = run::on_source(&t, &runs, &project, github());
     let gh = FakeGh::new("");
-    let api = Github::new(Arc::new(gh.runner()));
+    let api = Github::new(Arc::new(gh.runner()), t.calls.clone(), chrono::Utc::now());
     let now = chrono::Utc::now();
     let of = |n: u32, run: &str, head: char, more: serde_json::Value| {
         let mut p = pull(n, head, json!({"headRefName": format!("kagent/{run}/t1"), "createdAt": (now - Duration::days(1)).to_rfc3339(), "updatedAt": now.to_rfc3339()}));
@@ -53,8 +53,7 @@ async fn the_chain_limit_holds_through_github() {
     };
     let read = async |pulls: &[serde_json::Value]| {
         gh.scene(&reply(pulls), "", 0);
-        t.polls.lock().unwrap().clear();
-        t.states.change(&id, |s| s.polled_at = None);
+        t.states.change(&id, |s| s.poll = None);
         t.poll(&api).await;
     };
     read(&[of(7, "run_0000000a", 'c', json!({})), of(8, "run_0000000b", 'd', json!({}))]).await;

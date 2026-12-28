@@ -5,6 +5,10 @@ use kagent_core::workflow::event::Event;
 
 use super::Source;
 
+/// What strangers can cause as often as they like: the list of the decisions counts these (`log.rs`).
+pub const FORK: &str = "from a fork";
+pub const STRANGER: &str = "not from someone with write access";
+
 pub fn matches(source: &Source, event: &Event) -> Result<(), String> {
     let need = |good: bool, why: &str| if good { Ok(()) } else { Err(why.to_string()) };
     match (source, event) {
@@ -15,9 +19,9 @@ pub fn matches(source: &Source, event: &Event) -> Result<(), String> {
         }
         (Source::Github { repositories, events, labels, branches, ignore_bots, ignore_drafts, .. }, Event::Github { repository, event, branch, bot, draft, fork, stranger, labels: has, .. }) => {
             // First and without an option: a stranger must not start a workflow by opening a pull request (section 7).
-            need(!fork, "from a fork")?;
+            need(!fork, FORK)?;
             // Nor by one between two branches that are there, nor by reviewing one.
-            need(!stranger, "not from someone with write access")?;
+            need(!stranger, STRANGER)?;
             // GitHub's names ignore the case of ASCII letters.
             need(repositories.iter().any(|r| r.shown().eq_ignore_ascii_case(repository)), "the repository is not in the list")?;
             need(events.contains(event), &format!("{} is not asked for", event.word()))?;

@@ -38,7 +38,7 @@ def trigger_route(method, path, body):
     if t is None:
         return 404, {"error": {"code": "not_found", "message": "no such trigger"}}
     if rest[1:] == ["decisions"]:
-        return 200, {"decisions": [{"at": "2026-11-30T09:20:00Z", "slot": "2026-11-30T09:20:00Z", "decision": "daily_limit", "reason": "5 runs were started today", "key": KEY}] if rest[0] == "trg_1" else []}
+        return 200, {"decisions": [{"at": "2026-11-30T09:20:00Z", "slot": "2026-11-30T09:20:00Z", "decision": "daily_limit", "reason": "5 runs were started today", "key": KEY}, {"at": "2026-11-30T09:21:00Z", "slot": "2026-11-30T09:21:00Z", "decision": "filtered", "reason": "from a fork", "count": 214, "key": KEY}] if rest[0] == "trg_1" else []}
     if rest[1:] == ["mismatch", "dismiss"]:
         t["mismatch"] = None
     elif rest[-1] == "start":
@@ -68,7 +68,7 @@ async def trigger_checks(env, results, theme, S, fresh, put, click, pick, HASH):
     results[f"{t}: a trigger says when it starts what"] = "pr_updated on me/app" in text and "start implement-review in /home/me/code/app" in text
     results[f"{t}: a changed workflow, a mismatch and a gh problem are shown"] = await page.js(f"['definition', 'mismatch', 'poll'].every(e => !!document.querySelector(`{row} [data-error=${{e}}]`))")
     results[f"{t}: a changed profile is named"] = CHANGED in text
-    results[f"{t}: the events that did not start a run have their reason"] = "Events that did not start a run" in text and "daily limit" in text and "5 runs were started today" in text
+    results[f"{t}: the events that did not start a run have their reason"] = "Events that did not start a run" in text and "daily limit" in text and "5 runs were started today" in text and f"from a fork (214 times, the last: {KEY})" in text
     results[f"{t}: the text of an event is only text"] = HOSTILE in text and await page.js(f"!document.querySelector(\"{row} img\") && !window.hacked")
     await page.js(f"document.querySelector(\"{row}\").scrollIntoView()")
     await page.shot(f"triggers-{theme}")

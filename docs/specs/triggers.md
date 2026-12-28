@@ -203,7 +203,7 @@ at most 20 labels and the last 10 reviews of each.
   receipts stop the second start.
 - `gh` missing or not logged in: the trigger's card says so, nothing is read, and it is tried again after an hour. Another failure is shown on
   the card and tried at the next reading. A log line for a cause at most once an hour. When a trigger is read next is stored with the reason, so
-  a restart does not read a failing repository again at once; a stored time that is later than one full wait (the clock was set back) is cut to it.
+  a restart does not read a failing repository again at once; a stored time that is later than one full wait (the clock was set back) does not count.
 - At most 120 calls an hour over all triggers. The times of the calls are stored (`<data>/triggers/calls.json`), so a restart does not reset the
   count. No github trigger on: no timer and no call (`footprint.md`).
 

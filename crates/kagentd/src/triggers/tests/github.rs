@@ -28,31 +28,31 @@ fn reply_of(id: &str, pulls: &[Value]) -> String {
     json!({"data": {"repository": {"id": id, "pullRequests": {"nodes": pulls}}, "rateLimit": {"remaining": 4999, "resetAt": "2026-06-15T13:00:00Z", "cost": 1}}}).to_string()
 }
 
-struct Hub {
-    rig: Rig,
-    gh: FakeGh,
-    t: Arc<Triggers>,
-    github: Github,
-    id: String,
+pub(super) struct Hub {
+    pub rig: Rig,
+    pub gh: FakeGh,
+    pub t: Arc<Triggers>,
+    pub github: Github,
+    pub id: String,
 }
 
 impl Hub {
-    fn new() -> Hub {
+    pub fn new() -> Hub {
         let (rig, gh) = (Rig::new(), FakeGh::new(""));
         let t = rig.boot();
         let id = rig.on(&t, trigger(github()));
-        let github = Github::new(Arc::new(gh.runner()));
+        let github = Github::new(Arc::new(gh.runner()), t.calls.clone(), rig.now.lock().unwrap().to_utc());
         Hub { rig, gh, t, github, id }
     }
 
     /// The trigger's next reading gets this answer.
-    async fn read(&self, pulls: &[Value]) {
+    pub async fn read(&self, pulls: &[Value]) {
         self.gh.scene(&reply(pulls), "", 0);
         self.t.poll(&self.github).await;
         self.rig.pass(Duration::minutes(10));
     }
 
-    fn keys(&self) -> Vec<String> {
+    pub fn keys(&self) -> Vec<String> {
         self.rig.fake.asked.lock().unwrap().iter().map(|(e, _)| e.key()).collect()
     }
 
@@ -131,8 +131,9 @@ async fn a_pull_request_from_a_fork_never_fires() {
     ])
     .await;
     let said = h.t.log.list(&h.id);
-    assert_eq!(said.len(), 6, "an update, failed checks and a review of 7, and three that opened: {said:?}");
-    assert!(said.iter().all(|d| d.decision == Word::Filtered && d.reason == "from a fork" && d.key.is_some()), "{said:?}");
+    assert_eq!(said.len(), 1, "one line: {said:?}");
+    assert_eq!((said[0].decision, said[0].reason.as_str(), said[0].count), (Word::Filtered, "from a fork", Some(6)), "an update, failed checks and a review of 7, and three that opened");
+    assert!(said[0].key.is_some());
     assert!(h.rig.fake.starts() == 0 && h.t.receipts.list(&h.id).is_empty(), "dropped before the claim");
     // One in the repository itself fires in the same reading's place.
     h.read(&[pull(11, 'e', json!({"createdAt": "2026-06-15T12:15:00Z"}))]).await;
@@ -160,8 +161,8 @@ async fn a_review_fires_only_from_someone_with_write_access() {
     h.read(&[pull(7, 'a', json!({"reviews": {"nodes": all}}))]).await;
     assert_eq!(h.keys(), ["PRR_1", "PRR_2", "PRR_3"].map(|id| format!("github:me/app#7:review_submitted:{id}")));
     let said = h.t.log.list(&h.id);
-    assert_eq!(said.len(), bad.len(), "{said:?}");
-    assert!(said.iter().all(|d| d.decision == Word::Filtered && d.reason == "not from someone with write access"), "{said:?}");
+    assert_eq!(said.len(), 1, "one line: {said:?}");
+    assert_eq!((said[0].decision, said[0].reason.as_str(), said[0].count), (Word::Filtered, "not from someone with write access", Some(bad.len() as u32)));
     assert_eq!(h.t.receipts.list(&h.id).len(), 3, "the others are dropped before the claim");
 }
 
@@ -188,8 +189,8 @@ async fn a_pull_request_fires_only_when_its_author_belongs_to_the_repository() {
     numbers.sort();
     assert_eq!(numbers, ["me/app#21", "me/app#22", "me/app#23"]);
     let said = h.t.log.list(&h.id);
-    assert_eq!(said.len(), 12, "nine that opened, and three events of 7: {said:?}");
-    assert!(said.iter().all(|d| d.decision == Word::Filtered && d.reason == "not from someone with write access"), "{said:?}");
+    assert_eq!(said.len(), 1, "one line: {said:?}");
+    assert_eq!((said[0].decision, said[0].reason.as_str(), said[0].count), (Word::Filtered, "not from someone with write access", Some(12)), "nine that opened, and three events of 7");
 }
 
 /// `ignoreBots` off lets a bot through only when GitHub says it belongs to the repository.
@@ -273,7 +274,7 @@ async fn gh_missing_or_logged_out_polls_nothing_and_says_so() {
     assert_eq!((h.gh.calls().len(), h.problem().as_str()), (3, ""), "the login, then the repository");
 
     let h = Hub::new();
-    let missing = Github::new(Arc::new(Runner::new(Arc::new(|| Binary::Missing), h.gh.path().join("cwd"), vec![], None).unwrap()));
+    let missing = Github::new(Arc::new(Runner::new(Arc::new(|| Binary::Missing), h.gh.path().join("cwd"), vec![], None).unwrap()), h.t.calls.clone(), h.rig.now.lock().unwrap().to_utc());
     h.t.poll(&missing).await;
     assert!(h.problem().contains("gh is not installed"), "{}", h.problem());
     assert!(h.gh.calls().is_empty() && h.rig.fake.starts() == 0);
@@ -297,7 +298,7 @@ async fn an_answer_that_is_not_understood_starts_nothing_and_keeps_what_was_seen
 async fn nothing_is_polled_when_no_github_trigger_is_on() {
     let (rig, gh) = (Rig::new(), FakeGh::new(""));
     let t = rig.boot();
-    let github_api = Github::new(Arc::new(gh.runner()));
+    let github_api = Github::new(Arc::new(gh.runner()), t.calls.clone(), rig.now.lock().unwrap().to_utc());
     rig.on(&t, trigger(after_run()));
     let off = t.store.create(Trigger { name: "off".into(), ..trigger(github()) }).unwrap();
     t.poll(&github_api).await;
@@ -331,7 +332,9 @@ async fn two_triggers_on_one_repository_make_one_call_and_the_hour_has_a_limit()
     assert_eq!(h.gh.calls().len(), 2, "the login and one reading");
     h.rig.pass(Duration::minutes(-10));
     for _ in 0..130 {
-        h.t.polls.lock().unwrap().values_mut().for_each(|p| p.again = *h.rig.now.lock().unwrap());
+        for t in h.t.store.list() {
+            h.t.states.change(&t.id, |s| s.poll = None);
+        }
         h.t.poll(&h.github).await;
     }
     assert_eq!(h.gh.calls().len(), 120);

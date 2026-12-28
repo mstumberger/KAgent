@@ -42,7 +42,7 @@ impl Triggers {
             "unstarted": unstarted,
             "mismatch": state.mismatch,
             "queued": state.queued.map(|Queued { at, event, .. }| json!({"at": at, "key": event.key()})),
-            "poll": matches!(t.source, Source::Github { .. }).then(|| json!({"at": state.polled_at, "problem": self.polls.lock().unwrap().get(&t.id).and_then(|p| p.problem.clone())})),
+            "poll": matches!(t.source, Source::Github { .. }).then(|| json!({"at": state.polled_at, "problem": state.poll.and_then(|p| p.problem)})),
         });
         if let (Value::Object(out), Value::Object(more)) = (&mut out, more) {
             out.extend(more);

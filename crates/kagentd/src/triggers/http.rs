@@ -137,15 +137,12 @@ impl Triggers {
         let drop_kept = anew || new.workflow != old.workflow || new.policy.overlap != Overlap::QueueOne;
         self.states.change(id, |s| {
             if anew {
-                (s.seen, s.polled_at) = (Default::default(), None);
+                (s.seen, s.polled_at, s.poll) = (Default::default(), None, None);
             }
             if drop_kept {
                 s.queued = None;
             }
         });
-        if anew {
-            self.polls.lock().unwrap().remove(id);
-        }
         self.wake.notify_one();
         self.audit(id, if new.enabled == old.enabled { "changed" } else if new.enabled { "enabled" } else { "disabled" }, None);
         Ok(new)
@@ -156,7 +153,6 @@ impl Triggers {
         self.receipts.remove(id);
         self.log.remove(id);
         self.states.remove(id);
-        self.polls.lock().unwrap().remove(id);
         self.audit(id, "deleted", None);
         Ok(())
     }

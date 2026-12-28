@@ -19,7 +19,7 @@ export default function Decisions({ list, title = "Times that did not run" }: { 
               <span className="run-pill">{d.decision.replace(/_/g, " ")}</span>
               <span className="task-run-result">
                 {d.reason}
-                {d.key && ` (${d.key})`}
+                {d.count && d.decision !== "caught_up" ? ` (${d.count} times${d.key ? `, the last: ${d.key}` : ""})` : d.key && ` (${d.key})`}
               </span>
               {d.run && (
                 <button

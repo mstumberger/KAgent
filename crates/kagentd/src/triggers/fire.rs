@@ -1,8 +1,7 @@
 //! From an event to a run, or to the decision that says why not (triggers.md section 5). The tests stand in the order of the spec; the claim
 //! is written before the start (`claim.rs`), and every start goes through `start`, one at a time.
 
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -21,12 +20,6 @@ use super::state::{Mismatch, Queued, States};
 use super::store::{TriggerError, TriggerStore};
 use super::{filter, Trigger, MAX_DEPTH};
 use crate::tasks::store::policy::{decide, Due, Last, Tick, Word};
-
-#[derive(Debug, Clone)]
-pub(super) struct Poll {
-    pub again: DateTime<Local>,
-    pub problem: Option<String>,
-}
 
 const CHAIN: &str = "it comes from a chain of 3 runs that triggers started, or from a run KAgent no longer has: the chain ends here";
 const _: () = assert!(MAX_DEPTH == 3);
@@ -96,8 +89,8 @@ pub struct Triggers {
     /// The key that is being started now: its receipt is claimed and has no run yet.
     starting: Mutex<Option<String>>,
     trimmed: Mutex<Option<DateTime<Local>>>,
-    /// By trigger: when its repositories are read again, and why they could not be read.
-    pub(super) polls: Mutex<BTreeMap<String, Poll>>,
+    /// The times of the calls to GitHub (`source_github.rs`).
+    pub(super) calls: PathBuf,
     /// A trigger changed, or an event was kept: the loop of the poll looks again.
     pub(super) wake: Notify,
 }
@@ -118,7 +111,7 @@ impl Triggers {
             one: Default::default(),
             starting: Default::default(),
             trimmed: Default::default(),
-            polls: Default::default(),
+            calls: data.join("calls.json"),
             wake: Notify::new(),
         };
         me.trim();

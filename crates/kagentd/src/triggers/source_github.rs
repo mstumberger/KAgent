@@ -3,14 +3,16 @@
 //! reading only records.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Duration, Local, Utc};
+use kagent_core::atomic::{write_with, Options};
 use kagent_core::workflow::event::{Event, PrEvent};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-use super::fire::{Poll, Triggers};
-use super::state::{PullSeen, RepoSeen};
+use super::fire::Triggers;
+use super::state::{Poll, PullSeen, RepoSeen};
 use super::{Source, Trigger, MAX_DEPTH};
 use crate::readiness::gh::{Failure, GhCall, Runner};
 use crate::readiness::poll::Pace;
@@ -186,8 +188,16 @@ pub(super) fn compare(repo: &Repo, seen: Option<&RepoSeen>, reading: &Reading, n
 pub struct Github {
     runner: Arc<Runner>,
     pace: Mutex<Pace>,
+    /// `<data>/triggers/calls.json`: a restart does not reset the count of the hour.
+    file: PathBuf,
     /// When a cause was logged last.
     logged: Mutex<BTreeMap<&'static str, DateTime<Local>>>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Calls {
+    call_times: Vec<DateTime<Utc>>,
 }
 
 /// Why nothing was read: a fixed sentence for the card and the log, and whether another repository would say the same.
@@ -197,17 +207,24 @@ struct NoReading {
 }
 
 impl Github {
-    pub fn new(runner: Arc<Runner>) -> Self {
-        Self { runner, pace: Mutex::new(Pace::new()), logged: Default::default() }
+    pub fn new(runner: Arc<Runner>, file: PathBuf, now: DateTime<Utc>) -> Self {
+        let calls: Calls = std::fs::read(&file).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
+        Self { runner, pace: Mutex::new(Pace::restored(calls.call_times, now)), file, logged: Default::default() }
     }
 
     async fn call(&self, call: &GhCall, now: DateTime<Utc>) -> Result<String, NoReading> {
         {
             let mut pace = self.pace.lock().unwrap();
+            pace.clamp(now);
             if !pace.room_for(now, 1) {
                 return Err(NoReading { why: "KAgent made its 120 calls of this hour: it goes on later", all: true });
             }
             pace.record(now);
+            let text = serde_json::to_vec(&Calls { call_times: pace.times() }).unwrap_or_default();
+            let folder = self.file.parent().map_or(Ok(()), std::fs::create_dir_all);
+            if let Err(e) = folder.and_then(|()| write_with(&self.file, &text, Options::PRIVATE)) {
+                tracing::warn!("the times of the calls to GitHub could not be saved: {e}");
+            }
         }
         self.runner.run(call).await.map(|out| out.stdout).map_err(|f| {
             let (why, all) = match f.failure {
@@ -245,14 +262,18 @@ impl Github {
     }
 }
 
+/// How long until the next reading. `all`: what every repository would answer is tried again after an hour, or at the trigger's own pace when
+/// that is slower.
+fn wait(poll_minutes: u32, all: bool) -> Duration {
+    Duration::minutes(if all { poll_minutes.max(60) } else { poll_minutes }.into())
+}
+
 impl Triggers {
     /// `now` is given: a clock read again here is later, and a trigger that is due at once would never be.
     fn due(&self, t: &Trigger, now: DateTime<Local>) -> DateTime<Local> {
         let Source::Github { poll_minutes, .. } = &t.source else { return DateTime::<Utc>::MAX_UTC.into() };
-        match self.polls.lock().unwrap().get(&t.id) {
-            Some(p) => p.again,
-            None => self.states.get(&t.id).polled_at.map_or(now, |at| at.with_timezone(&Local) + Duration::minutes((*poll_minutes).into())),
-        }
+        // A time later than the longest wait is from before the clock was set back: it says nothing.
+        self.states.get(&t.id).poll.map(|p| p.again.with_timezone(&Local)).filter(|again| *again <= now + wait(*poll_minutes, true)).unwrap_or(now)
     }
 
     /// How long nothing has to be done; `None`: no github trigger is on and no event waits, so there is no timer at all.
@@ -298,10 +319,8 @@ impl Triggers {
                     break;
                 }
             }
-            // What all repositories would answer is tried again after an hour, or at the trigger's own pace when that is slower.
-            let minutes = if all { (*poll_minutes).max(60) } else { *poll_minutes };
             if self.same(&t) {
-                self.polls.lock().unwrap().insert(t.id.clone(), Poll { again: now + Duration::minutes(minutes.into()), problem });
+                self.states.change(&t.id, |s| s.poll = Some(Poll { again: (now + wait(*poll_minutes, all)).to_utc(), problem }));
             }
         }
     }
@@ -344,7 +363,7 @@ impl Triggers {
 
     /// The loop of the readings and of the kept events. It sleeps without a timer while there is nothing to wait for.
     pub fn follow_github(self: &Arc<Self>, runner: Arc<Runner>) {
-        let (me, gh) = (self.clone(), Github::new(runner));
+        let (me, gh) = (self.clone(), Github::new(runner, self.calls.clone(), self.now().to_utc()));
         tokio::spawn(async move {
             loop {
                 match me.rest() {
