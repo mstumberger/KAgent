@@ -5,10 +5,12 @@ a temporary home answers the rest).
 On the real pages, both skins and themes: a chip is reached with Tab and toggled with Space, a hint has a contrast of at least 4.5, the quiet hours
 are named by their row and saved with one request.
 On the harness (web/form-harness/, built here into a temporary folder): contrast of the inline error and of every badge tone, names from a row or a
-field, a Field group, the confirmation's focus, numbers, the draft after a refusal, a secret after a save, radios, card state, card index.
+field, a Field group, the confirmation's focus, numbers, the draft after a refusal, a secret after a save, radios, card state, card index, and the rows, status, progress and detail
+parts (settings_parts_web.py).
 Run from the repo root with KAGENT_DIST set to a build of web/. KAGENT_FORM_PARTS=chips,hints runs some parts only."""
 import asyncio, json, os, shutil, subprocess, sys, tempfile
 import picker_web_lib as lib
+import settings_parts_web
 from picker_web_lib import Env, calls, report
 
 SHOTS = tempfile.gettempdir() + "/kagent-settings-form-shots"
@@ -316,10 +318,14 @@ def build_harness():
     subprocess.run(["pnpm", "exec", "vite", "build", "form-harness", "--config", "vite.config.ts", "--outDir", HARNESS, "--emptyOutDir", "--base", "/form-harness/", "--logLevel", "error"], cwd=web, check=True, timeout=240)
 
 
+async def pieces(env, results):
+    await settings_parts_web.parts(env, results, harness, ax, tab_to, log, press, button)
+
+
 async def main():
     results = {}
     only = [p for p in os.environ.get("KAGENT_FORM_PARTS", "").split(",") if p]
-    parts = [p for p in (chips, hints, tones, quiet_hours, narrow, names, confirm, typed, secret, choices, states) if not only or p.__name__ in only]
+    parts = [p for p in (chips, hints, tones, quiet_hours, narrow, names, confirm, typed, secret, choices, states, pieces) if not only or p.__name__ in only]
     try:
         build_harness()
         lib.ROUTES.append(harness_route)

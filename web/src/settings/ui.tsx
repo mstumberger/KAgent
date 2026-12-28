@@ -6,17 +6,21 @@ import { useFocusTrap } from "./useFocusTrap";
 import { RowNamesContext, useRowNames } from "./rowNames";
 import { ParentTitle } from "./parts/parentTitle";
 
-/** The frame of a page: a fixed header (title, description, actions, save result) over the scrolling body. */
-export function SectionPage({ title, description, actions, wide = false, children }: { title: string; description: string; actions?: ReactNode; wide?: boolean; children: ReactNode }) {
+/** The frame of a page: a fixed header (title, description, actions, save result) over the scrolling body. `above` takes the place of the parent's line
+ * over the title and `state` stands beside it (`DetailPage`). */
+export function SectionPage({ title, description, actions, above, state, wide = false, children }: { title: ReactNode; description?: string; actions?: ReactNode; above?: ReactNode; state?: ReactNode; wide?: boolean; children: ReactNode }) {
   const parent = useContext(ParentTitle);
   return (
     <div className={`ui-section-page${wide ? " wide" : ""}`}>
       <header className="ui-section-head">
         <div className="ui-section-head-inner">
           <div className="ui-section-text">
-            {parent && <p className="ui-section-parent">{parent}</p>}
-            <h2>{title}</h2>
-            <p className="hint">{description}</p>
+            {above ?? (parent && <p className="ui-section-parent">{parent}</p>)}
+            <div className="ui-section-title">
+              <h2>{title}</h2>
+              {state}
+            </div>
+            {description && <p className="hint">{description}</p>}
           </div>
           <div className="ui-section-actions">
             <SaveStatus />

@@ -8,14 +8,24 @@ import Select from "../src/settings/Select";
 import { log } from "./fakes";
 import FormCard from "./FormCard";
 import ChoiceCard from "./ChoiceCard";
+import PartsCard from "./PartsCard";
+import DetailDemo from "./DetailDemo";
 
 const TONES = ["neutral", "ok", "warn", "bad", "accent"] as const;
 
 export default function Harness() {
   const [asking, setAsking] = useState(false);
   const [mode, setMode] = useState("a");
+  const [detail, setDetail] = useState(false);
   const load = useLoad(() => (window.__loadFails === false ? Promise.resolve("loaded value") : Promise.reject(new Error("the daemon said no"))), []);
 
+  if (detail) {
+    return (
+      <div data-testid="harness" className="settings">
+        <DetailDemo onBack={() => setDetail(false)} />
+      </div>
+    );
+  }
   return (
     <div data-testid="harness" className="settings">
       <SectionPage title="Harness" description="Every shared field, against fakes.">
@@ -76,6 +86,10 @@ export default function Harness() {
             />
           )}
         </GroupCard>
+        <PartsCard />
+        <button type="button" data-testid="detail" onClick={() => setDetail(true)}>
+          Open one
+        </button>
         <GroupCard title="Last" id="card-last">
           <CardState load={load}>{load.data && <p data-testid="loaded">{load.data}</p>}</CardState>
           <Advanced label="More">
