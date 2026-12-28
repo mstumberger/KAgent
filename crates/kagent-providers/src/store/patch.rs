@@ -242,6 +242,9 @@ fn change_model(catalog: &BuiltinCatalog, provider: &mut ProviderEntry, change: 
         if let Some(repeated) = repeated(roles) {
             return Err(Refused::Invalid(format!("models: '{}': role '{repeated}' is repeated", change.id)));
         }
+        if after.is_decision() && !roles.is_empty() {
+            return Err(Refused::Invalid(format!("models: '{}' is a decision model: it cannot have the role {}", change.id, roles.join(" or "))));
+        }
         after.roles = roles.clone();
         // Roles the owner sets are kept as set: the capabilities no longer derive `chat` and `live` (`image` still follows the outputs).
         after.roles_pinned = true;

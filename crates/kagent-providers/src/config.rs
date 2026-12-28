@@ -153,7 +153,7 @@ pub struct ProviderEntry {
 }
 
 mod model;
-pub use model::{ModelConfigPatch, ModelDetails, ModelEntry, RouterWrote};
+pub use model::{ModelConfigPatch, ModelDetails, ModelEntry, RouterWrote, DECISION};
 
 /// See `ProviderEntry::machine`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

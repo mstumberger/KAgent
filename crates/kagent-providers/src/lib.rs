@@ -5,6 +5,7 @@ pub mod caching;
 pub mod capabilities;
 pub mod client;
 pub mod config;
+pub mod decide;
 pub mod discovery;
 pub mod embeddings;
 pub mod images;

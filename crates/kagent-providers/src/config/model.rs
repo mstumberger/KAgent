@@ -58,6 +58,9 @@ fn is_false(v: &bool) -> bool {
     !*v
 }
 
+/// The kind, and the role, of a decision model: it answers typed questions and never chats (decision.md).
+pub const DECISION: &str = "decision";
+
 /// What a provider's model list says about a model (models.md section 14). Prices are USD per million tokens,
 /// absent when the list gives none.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -113,6 +116,12 @@ impl ModelDetails {
             reasoning_levels: levels,
             ..Default::default()
         }
+    }
+
+    /// A decision model KAgent can ask: one that a llama.cpp server listed (decision.md section 2). A list that names an API of its own
+    /// for it (OpenCode's `systemone` family) is another address and is not used.
+    pub fn decides(&self) -> bool {
+        self.kind == DECISION && self.recommended_api.is_none()
     }
 
     /// A free model that answers only inside its vendor's client, and has not answered this owner's key.

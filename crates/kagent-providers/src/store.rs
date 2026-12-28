@@ -112,6 +112,9 @@ impl ResolvedModel {
     /// `live`, or the id reads as one (`discovery::roles_from_id`). The row's own roles
     /// are the owner's choice of job, checked apart (`ProviderStore::usable`).
     pub fn is_live(&self) -> bool {
+        if self.model.is_decision() {
+            return false;
+        }
         let rules_live = !self.config.roles.is_empty() && self.config.roles.iter().all(|x| x == "live");
         self.config.supports_live || rules_live || crate::discovery::roles_from_id(&self.model.id) == ["live"]
     }

@@ -25,6 +25,11 @@ pub fn embeddings_url(api: &ApiConfig) -> String {
     format!("{}/embeddings", api_base(api, ApiType::OpenaiChatCompletions))
 }
 
+/// `POST` of the questions to a decision model (decision.md section 3).
+pub fn decide_url(api: &ApiConfig) -> String {
+    format!("{}/systemone", api_base(api, ApiType::OpenaiChatCompletions))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,5 +59,6 @@ mod tests {
         }
         assert_eq!(models_url(&a), None);
         assert_eq!(embeddings_url(&a), "https://api.example.com/v1/embeddings");
+        assert_eq!(decide_url(&a), "https://api.example.com/v1/systemone");
     }
 }

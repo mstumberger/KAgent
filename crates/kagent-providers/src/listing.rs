@@ -6,7 +6,7 @@ mod openrouter;
 
 use serde_json::Value;
 
-use crate::config::{ApiConfig, ApiType, ModelDetails, Routing};
+use crate::config::{ApiConfig, ApiType, ModelDetails, Routing, DECISION};
 
 /// One model of a fetched list.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,10 +28,17 @@ impl Fetched {
         Self { id: id.into(), api_type: None, details: None }
     }
 
-    /// The jobs the list gives the row: `chat` for a chat model that can be called, none for the rest.
+    /// The jobs the list gives the row: `chat` for a chat model that can be called, `decision` for a decision model KAgent can ask,
+    /// none for the rest.
     pub fn roles(&self) -> Option<Vec<String>> {
         let d = self.details.as_ref()?;
-        Some(if d.kind == "chat" { vec!["chat".into()] } else { Vec::new() })
+        Some(if d.kind == "chat" {
+            vec!["chat".into()]
+        } else if d.decides() {
+            vec![DECISION.into()]
+        } else {
+            Vec::new()
+        })
     }
 }
 
@@ -60,8 +67,27 @@ pub fn parse(source: Source, body: &Value) -> Vec<Fetched> {
     match source {
         Source::Opencode => opencode::parse(body),
         Source::Openrouter => openrouter::parse(body),
-        Source::Plain => crate::discovery::ids_of(body).into_iter().map(Fetched::id).collect(),
+        Source::Plain => plain(body),
     }
+}
+
+/// A plain list gives ids, and llama.cpp's says which model is a decision model (decision.md section 2). Nothing else of it is read.
+fn plain(body: &Value) -> Vec<Fetched> {
+    let entries = body.get("data").and_then(Value::as_array);
+    let marked: std::collections::BTreeSet<&str> = entries.into_iter().flatten().filter(|m| says_decisions(m)).filter_map(|m| m.get("id")?.as_str()).collect();
+    crate::discovery::ids_of(body)
+        .into_iter()
+        .map(|id| {
+            let details = marked.contains(id.as_str()).then(|| ModelDetails { kind: DECISION.into(), ..Default::default() });
+            Fetched { id, api_type: None, details }
+        })
+        .collect()
+}
+
+/// `architecture.output_modalities` is an array that contains `"decisions"`. Membership only: other words are tolerated, and anything
+/// missing or of another shape says nothing.
+fn says_decisions(entry: &Value) -> bool {
+    entry.pointer("/architecture/output_modalities").and_then(Value::as_array).is_some_and(|a| a.iter().any(|w| w == "decisions"))
 }
 
 /// USD per million tokens from a price that may be a number or a string of dollars per token.
@@ -73,3 +99,6 @@ pub(crate) fn per_million(v: Option<&Value>, per_token: bool) -> Option<f64> {
     };
     (n.is_finite() && n >= 0.0).then_some(if per_token { n * 1_000_000.0 } else { n })
 }
+
+#[cfg(test)]
+mod tests_decision;
