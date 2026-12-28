@@ -1,1 +1,1 @@
-No new feature: steadier test suites, and a fix so that the list of model files is read again after a Move that ends at once.
+No new feature: steadier test suites, a gate that ends a suite that runs out of time, and a test for the Move card.
