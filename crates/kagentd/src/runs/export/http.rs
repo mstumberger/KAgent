@@ -36,6 +36,10 @@ pub(super) fn guards(config: &Path, pinned: bool, redact: Option<Redactor>) -> R
 /// Write the archive to `<home>/Documents/KAgent/runs/<run id>-<date>.tar.gz` (0600), whole or not at all. A folder that a link leads out
 /// of the home is refused.
 pub(super) fn write(home: &Path, run_id: &str, date: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    // The id becomes part of a file name.
+    if run_id.is_empty() || !run_id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')) {
+        return Err(std::io::Error::other("the run's id is not a file name"));
+    }
     let folder = home.join("Documents/KAgent/runs");
     let real_home = home.canonicalize()?;
     let inside = |at: &Path| match at.canonicalize()?.starts_with(&real_home) {

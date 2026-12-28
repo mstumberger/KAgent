@@ -3,6 +3,7 @@
 use kagent_core::workflow::prompt_log::{path_of, write_once, SentMessage, SentPrompt, CUT_NOTE, MAX_BYTES};
 use kagent_core::workflow::RunState;
 
+use super::protect_tools::Extra;
 use super::rig::*;
 
 fn read(w: &Wf, run: &str, session: &str) -> SentPrompt {
@@ -13,6 +14,10 @@ fn read(w: &Wf, run: &str, session: &str) -> SentPrompt {
 /// The mark the system text of a request names.
 fn mark_of(system: &str) -> &str {
     system.split_once("carries this conversation's mark ").and_then(|(_, rest)| rest.split_once(' ')).expect("the request names a mark").0
+}
+
+async fn redacting() -> Wf {
+    wf_extra(true, Extra { redactor: true, ..Extra::default() }).await
 }
 
 /// A run of one task that goes two rounds: the implementer's session is used twice.
@@ -31,7 +36,7 @@ async fn two_rounds(w: &Wf) -> String {
 
 #[tokio::test]
 async fn the_first_request_of_each_worker_is_written_once() {
-    let w = wf().await;
+    let w = redacting().await;
     let id = two_rounds(&w).await;
     let run = w.run(&id);
     let planner = run.planner_session.clone().unwrap();
@@ -53,7 +58,7 @@ async fn the_first_request_of_each_worker_is_written_once() {
 
 #[tokio::test]
 async fn the_sessions_mark_is_not_in_sent() {
-    let w = wf().await;
+    let w = redacting().await;
     let id = two_rounds(&w).await;
     let implementer = w.session_of(&id, "T1", "implementer");
     let seen = w.model.of("Implement T1: Title T1")[0].clone();
@@ -69,6 +74,16 @@ async fn the_sessions_mark_is_not_in_sent() {
 #[tokio::test]
 async fn an_engine_without_the_daemons_cut_keeps_no_request() {
     let w = wf().await;
+    w.model.script("Plan: build the thing", vec![plan(&[("T1", &[], &["a.rs"])])]);
+    let run = w.start("plan-implement-review", "build the thing").await;
+    w.until_state(&run.id, RunState::AwaitingApproval).await;
+    assert!(!w.engine.run_folder(&run.id).join("prompts").exists());
+}
+
+#[tokio::test]
+async fn an_engine_without_a_redactor_keeps_no_request() {
+    let w = wf().await;
+    w.engine.set_prompt_filter(std::sync::Arc::new(|_| {}));
     w.model.script("Plan: build the thing", vec![plan(&[("T1", &[], &["a.rs"])])]);
     let run = w.start("plan-implement-review", "build the thing").await;
     w.until_state(&run.id, RunState::AwaitingApproval).await;

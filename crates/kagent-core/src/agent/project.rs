@@ -159,12 +159,11 @@ impl Agent {
         Ok(meta)
     }
 
-    /// `text` through the redactor of the daemon (by value only; `redacted` also scrubs by pattern).
-    pub(crate) fn daemon_redacted(&self, text: String) -> String {
-        match self.services().and_then(|s| s.redact.read().ok().and_then(|r| r.clone())) {
-            Some(redact) => redact(&text),
-            None => text,
-        }
+    /// `text` through the redactor of the daemon (by value only; `redacted` also scrubs by pattern); `None` without one, so that
+    /// what is kept at rest can fail closed.
+    pub(crate) fn daemon_redacted(&self, text: &str) -> Option<String> {
+        let redact = self.services().and_then(|s| s.redact.read().ok().and_then(|r| r.clone()))?;
+        Some(redact(text))
     }
 
     /// The block of the folder for this turn: empty without one (sidebar.md section 4.3).
@@ -172,7 +171,7 @@ impl Agent {
     pub(super) async fn project_block(&self, state: &SessionState) -> String {
         let Some(path) = state.meta.lock().await.project.clone() else { return String::new() };
         let text = block(&path, &agents_md(Path::new(&path)).await);
-        self.daemon_redacted(text)
+        self.daemon_redacted(&text).unwrap_or(text)
     }
 }
 

@@ -55,7 +55,12 @@ impl RunStore {
                 continue;
             }
             match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|raw| serde_json::from_slice::<Run>(&raw).map_err(|e| e.to_string())) {
-                Ok(run) => runs.push(run),
+                // Every path of a run is built from its id: a record that names another folder is not loaded.
+                Ok(run) if entry.file_name().to_str() == Some(run.id.as_str()) => runs.push(run),
+                Ok(run) => {
+                    tracing::warn!("the run file {} is not used: it names the run {:?}, not its folder", path.display(), run.id);
+                    skipped.push(path.display().to_string());
+                }
                 Err(e) => {
                     tracing::warn!("the run file {} is not used: {e}", path.display());
                     skipped.push(path.display().to_string());
@@ -117,6 +122,18 @@ mod tests {
             created_at: now,
             updated_at: now,
         }
+    }
+
+    #[test]
+    fn a_record_that_names_another_folder_is_not_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RunStore::new(dir.path().join("runs"));
+        store.save(&sample_run()).unwrap();
+        std::fs::create_dir_all(store.run_dir("run_other")).unwrap();
+        std::fs::copy(store.run_dir("run_aaaa1111").join("run.json"), store.run_dir("run_other").join("run.json")).unwrap();
+        let (runs, skipped) = store.load_all();
+        assert_eq!((runs.len(), skipped.len()), (1, 1));
+        assert!(skipped[0].contains("run_other"), "{skipped:?}");
     }
 
     #[test]

@@ -184,8 +184,10 @@ impl Engine {
         }
         let Some(run) = self.get(&run_id) else { return };
         let why_withheld = withheld(&run, &task, role);
-        let messages = sent.messages.into_iter().map(|m| SentMessage { content: self.agent.daemon_redacted(m.content), ..m }).collect();
-        let mut prompt = SentPrompt { session: session.into(), role: role.word().into(), task, model: sent.model, system: self.agent.daemon_redacted(sent.system), messages, tools: sent.tools, left_out: Vec::new(), cut: false };
+        // Fail closed: without the daemon's redactor nothing is kept.
+        let messages: Option<Vec<SentMessage>> = sent.messages.into_iter().map(|m| self.agent.daemon_redacted(&m.content).map(|content| SentMessage { content, ..m })).collect();
+        let (Some(messages), Some(system)) = (messages, self.agent.daemon_redacted(&sent.system)) else { return };
+        let mut prompt = SentPrompt { session: session.into(), role: role.word().into(), task, model: sent.model, system, messages, tools: sent.tools, left_out: Vec::new(), cut: false };
         filter(&mut prompt);
         if let Some(why) = why_withheld {
             prompt.system = format!("[not stored: {why}]");

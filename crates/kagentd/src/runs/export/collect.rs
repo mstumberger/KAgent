@@ -17,6 +17,9 @@ use super::left_out;
 
 /// The most bytes read of one file of the run folder.
 const MAX_READ: u64 = 4 * 1024 * 1024;
+/// The most bytes of the run folder one export reads; a file past that is a `notRecorded` row.
+pub const MAX_TOTAL: u64 = 64 * 1024 * 1024;
+const FULL: &str = "the export reached 64 MiB";
 
 pub enum Body {
     Json(Value),
@@ -80,15 +83,15 @@ fn is_folder(dir: &Path) -> Result<bool, &'static str> {
 }
 
 /// The text of a regular file, `Ok(None)` when it is not there. A link is not followed: the kind is asked of the open file.
-fn read(path: &Path) -> Result<Option<String>, &'static str> {
+fn read(path: &Path, room: &mut u64) -> Result<Option<String>, &'static str> {
     let file = match std::fs::OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(LINK),
     };
-    if !file.metadata().is_ok_and(|m| m.is_file()) {
-        return Err("not a regular file");
-    }
+    let Some(size) = file.metadata().ok().filter(|m| m.is_file()).map(|m| m.len().min(MAX_READ)) else { return Err("not a regular file") };
+    let Some(left) = room.checked_sub(size) else { return Err(FULL) };
+    *room = left;
     let mut bytes = Vec::new();
     file.take(MAX_READ + 1).read_to_end(&mut bytes).map_err(|_| "cannot be read")?;
     let cut = bytes.len() as u64 > MAX_READ;
@@ -144,7 +147,7 @@ fn without_protect_base(v: &mut Value) {
     }
 }
 
-pub async fn collect(run: &Run, dir: &Path, sessions: &SessionStore) -> Collected {
+pub async fn collect(run: &Run, dir: &Path, sessions: &SessionStore, mut room: u64) -> Collected {
     let mut items = Vec::new();
     let mut record = crate::runs::http::run_json(run);
     without_protect_base(&mut record);
@@ -154,25 +157,25 @@ pub async fn collect(run: &Run, dir: &Path, sessions: &SessionStore) -> Collecte
     if let Some(pins) = pins {
         items.push(item(&[], "pins", ".json", "pins", Body::Json(pins)));
     }
-    let (mut not_recorded, mut left_out) = (Vec::new(), Vec::new());
-    plan(dir, run, &mut items, &mut not_recorded);
-    messages(run, dir, &mut items, &mut not_recorded);
+    let mut out = Collected { items, not_recorded: Vec::new(), left_out: Vec::new(), withheld: 0 };
+    plan(dir, run, &mut out.items, &mut out.not_recorded, &mut room);
+    messages(run, dir, &mut out.items, &mut out.not_recorded, &mut room);
     for task in &run.tasks {
-        attempts(task, &mut items);
+        attempts(task, &mut out.items);
     }
-    for worker in workers(run, dir, sessions, &mut not_recorded).await {
-        prompts(run, dir, sessions, &worker, &mut items, &mut not_recorded, &mut left_out).await;
+    for worker in workers(run, dir, sessions, &mut out.not_recorded).await {
+        prompts(run, dir, sessions, &worker, &mut out, &mut room).await;
     }
-    let withheld = run.pins.as_ref().map_or(0, |p| p.profiles.iter().filter(|p| p.withheld.is_some()).count());
-    Collected { items, not_recorded, left_out, withheld }
+    out.withheld = run.pins.as_ref().map_or(0, |p| p.profiles.iter().filter(|p| p.withheld.is_some()).count());
+    out
 }
 
-fn plan(dir: &Path, run: &Run, items: &mut Vec<Item>, rows: &mut Vec<Note>) {
+fn plan(dir: &Path, run: &Run, items: &mut Vec<Item>, rows: &mut Vec<Note>, room: &mut u64) {
     let writer = run.planner_session.as_ref().map_or_else(|| "engine".to_string(), |s| format!("{}:{s}", Role::Planner.word()));
     let mut add = |extension: &'static str, body: Body| {
         items.push(Item { step: Some(Role::Planner.word()), writer: writer.clone(), ..item(&[], "plan", extension, "plan", body) });
     };
-    match read(&dir.join("plan.json")) {
+    match read(&dir.join("plan.json"), room) {
         Ok(Some(text)) => match serde_json::from_str::<Value>(&text) {
             Ok(mut v) => {
                 without_protect_base(&mut v);
@@ -185,21 +188,21 @@ fn plan(dir: &Path, run: &Run, items: &mut Vec<Item>, rows: &mut Vec<Note>) {
         Ok(None) => {}
         Err(why) => skipped(rows, "plan", "plan.json", why),
     }
-    match read(&dir.join("plan.md")) {
+    match read(&dir.join("plan.md"), room) {
         Ok(Some(text)) => add(".md", Body::Text(text)),
         Ok(None) => {}
         Err(why) => skipped(rows, "plan", "plan.md", why),
     }
 }
 
-fn messages(run: &Run, dir: &Path, items: &mut Vec<Item>, rows: &mut Vec<Note>) {
+fn messages(run: &Run, dir: &Path, items: &mut Vec<Item>, rows: &mut Vec<Note>, room: &mut u64) {
     let folder = dir.join("messages");
     let found = names(&folder).unwrap_or_else(|why| {
         skipped(rows, "message", "messages", why);
         Vec::new()
     });
     for name in &found {
-        let text = match read(&folder.join(name)) {
+        let text = match read(&folder.join(name), room) {
             Ok(Some(text)) => text,
             Ok(None) => continue,
             Err(why) => {
@@ -258,7 +261,8 @@ async fn workers(run: &Run, dir: &Path, sessions: &SessionStore, rows: &mut Vec<
             continue;
         }
         let shown = format!("prompts/{name}");
-        let sent = match read(&folder.join(&name)) {
+        // Only to learn whose it is: the bytes are counted when the request is exported.
+        let sent = match read(&folder.join(&name), &mut { MAX_READ }) {
             Ok(Some(text)) => serde_json::from_str::<SentPrompt>(&text).ok(),
             Ok(None) => continue,
             Err(why) => {
@@ -300,7 +304,7 @@ fn profile_prompt(run: &Run, worker: &Worker) -> String {
     }
 }
 
-async fn prompts(run: &Run, dir: &Path, sessions: &SessionStore, worker: &Worker, items: &mut Vec<Item>, not_recorded: &mut Vec<Note>, left_out: &mut Vec<Note>) {
+async fn prompts(run: &Run, dir: &Path, sessions: &SessionStore, worker: &Worker, out: &mut Collected, room: &mut u64) {
     let role = worker.role.word();
     // The owner's memory and the session digest, cut before the scrub (33.4).
     let mut left = BTreeSet::new();
@@ -316,13 +320,13 @@ async fn prompts(run: &Run, dir: &Path, sessions: &SessionStore, worker: &Worker
         Some(mut brief) => {
             left_out::message(&mut brief, &mut left);
             let text = format!("# The brief\n\n{brief}\n\n# The profile's prompt as the run recorded it\n\n{}\n", profile_prompt(run, worker));
-            items.push(file("stored", ".md", "prompt_stored", Body::Text(text)));
+            out.items.push(file("stored", ".md", "prompt_stored", Body::Text(text)));
         }
-        None => not_recorded.push(Note { session: worker.session.clone(), role, what: "stored".into() }),
+        None => out.not_recorded.push(Note { session: worker.session.clone(), role, what: "stored".into() }),
     }
     let folder = dir.join("prompts");
     let path = prompt_log::path_of(dir, &worker.session).filter(|_| matches!(is_folder(&folder), Ok(true)));
-    let sent = match path.as_deref().map(read) {
+    let sent = match path.as_deref().map(|p| read(p, room)) {
         Some(Ok(Some(text))) => serde_json::from_str::<SentPrompt>(&text).ok().filter(|s| s.session == worker.session).ok_or("sent: the stored file is not this worker's request".to_string()),
         Some(Err(why)) => Err(format!("sent: {why}")),
         _ if path.is_some_and(|p| p.with_extension("over").exists()) => Err("sent: the run's stored requests reached 16 MiB".into()),
@@ -336,9 +340,9 @@ async fn prompts(run: &Run, dir: &Path, sessions: &SessionStore, worker: &Worker
             if let Some(why) = prompt_log::withheld(run, &worker.task, worker.role) {
                 sent.system = format!("[not stored: {why}]");
             }
-            items.push(file("sent", ".json", "prompt_sent", Body::Json(json!(sent))));
+            out.items.push(file("sent", ".json", "prompt_sent", Body::Json(json!(sent))));
         }
-        Err(what) => not_recorded.push(Note { session: worker.session.clone(), role, what }),
+        Err(what) => out.not_recorded.push(Note { session: worker.session.clone(), role, what }),
     }
-    left_out.extend(left.into_iter().map(|what| Note { session: worker.session.clone(), role, what: what.into() }));
+    out.left_out.extend(left.into_iter().map(|what| Note { session: worker.session.clone(), role, what: what.into() }));
 }

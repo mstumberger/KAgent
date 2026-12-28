@@ -84,7 +84,7 @@ pub struct Sources<'a> {
 
 /// The files of the archive, each under the run's folder, the manifest first.
 pub async fn build(run: &Run, sources: Sources<'_>) -> std::io::Result<Vec<(CleanPath, Scrubbed)>> {
-    let collected = collect::collect(run, sources.run_dir, sources.sessions).await;
+    let collected = collect::collect(run, sources.run_dir, sources.sessions, collect::MAX_TOTAL).await;
     let mut scrubber = Scrubber::new(sources.redact, sources.secrets).with_identity(sources.identity);
     let top = scrubber.folder(&run.id);
     let mut taken = BTreeSet::from([Scrubber::manifest_path()]);
