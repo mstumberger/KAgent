@@ -130,16 +130,21 @@ async def main():
         await page.say("yes")
         await until(lambda: not api("GET", "/api/state")["pendingApprovals"], "the card resolved by voice", 10)
         await until(lambda: "The card was approved and it is done." in S["tts"], "the answer after the card", 15)
+        await until(lambda: page.count("turnComplete") >= 1, "the end of that turn: all its audio is here", 15)
         checks["a spoken yes resolves the card and the call runs"] = any(c["role"] == "tool" for c in S["chat"])
         checks["the yes was not sent to the Brain as a request"] = "yes" not in chat_texts()
 
         # 5a. The page reports when its playback ended (voice.md section 12): an ordinary quick yes half a second after "Say yes to go
         # ahead, or no." is the owner's, not the question's echo (with the daemon's reckoning and its 1 s grace it was dropped).
         settle_state(); page.got.clear(); page.reporting = True; page.ended.clear()
+        before = page.chunks
         await page.say("now show me another card")  # other words: the same words twice in 20 s are one turn
         await until(lambda: api("GET", "/api/state")["pendingApprovals"], "the second approval card of system_info", 15)
         await until(lambda: any(t.startswith("I want to do this:") for t in S["tts"]), "the question spoken", 10)
-        await until(lambda: page.ended and time.monotonic() - page.ended[-1] >= 0.4, "the end of its playback reported", 10)
+        # The end of the question's own audio, read by the daemon: its grace counts from that reading, which load can put late.
+        await until(lambda: page.chunks > before and page.ended and page.ended_chunk == page.chunks, "the end of its playback reported", 10)
+        await page.daemon_read()
+        await asyncio.sleep(0.4)  # past the daemon's 300 ms grace after a reported end, and still a quick yes
         await page.say("yes")
         await until(lambda: not api("GET", "/api/state")["pendingApprovals"] or any(g.get("why") == "echo" for g in page.got), "the quick yes heard", 10)
         checks["playback reported: a quick yes after the question's end is no echo and answers it"] = (

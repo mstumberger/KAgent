@@ -1329,7 +1329,10 @@ gate's pid and the slot), its own temporary folder (the gate sets `TMPDIR` for t
 path; the Rust tests keep the machine's `/tmp`, because some of them test the sandbox's own `/tmp`), and the same fresh `web/dist` read only. `KAGENT_NO_BUILD=1` stops `test-live.py` and `test-pipeline.py` from building the daemon
 themselves (the gate did). A suite that fails when run beside another is named in the script's serial list and runs alone after the others: the voice suites `test-live.py` and
 `test-pipeline.py` (their `return` scenario waits on the clock: beside another suite it failed 3 runs of 3, alone 3 of 3 passed).
-Each suite has a time limit (15 minutes).
+Each suite has a time limit: 900 s, or what a line `# gate-timeout: N` among its first ten says (`test-install.sh`: 2400 s, because it
+needs 1300 to 1450 s on a loaded machine). A suite that runs out of time fails, its line names the limit it ran under (`timed out after
+2400 s`), and its whole process group is ended (each suite is started in a session of its own): SIGTERM first, up to 10 s in which its traps
+run, then SIGKILL for what is left. A program a suite starts in a session of its own is outside that group; the leak sweep names it.
 
 ### 11.7 The leak sweep
 
@@ -1345,7 +1348,7 @@ expression); the failure says so.
 `scripts/test-gate.sh` (seconds, no cargo, no browser): a temporary repository holding a copy of the gate and stand-in commands. Planted: a Rust
 `allow` attribute, a failing test, an unused import (a stand-in `clippy` that reports it), an em dash, a leftover file under `/tmp` - each
 fails with its clear line and a non-zero exit; a clean tree passes; `--list`, `--only`, `--from`, `--without` and the last line; a step
-that cannot run fails; the `window` step is left out, with the reason, when the headers are missing (a stand-in `pkg-config` that finds none); the known-findings file (a stale entry fails, a known finding passes). `kagent-core` tests: a gate check's result is
+that cannot run fails; a suite out of time is ended with its children after its trap ran, and a suite's own limit holds; the `window` step is left out, with the reason, when the headers are missing (a stand-in `pkg-config` that finds none); the known-findings file (a stale entry fails, a known finding passes). `kagent-core` tests: a gate check's result is
 `no_gate` for a project without the script, its lines are facts, the verdict of a run, the pending set leaves the absent gate out; `kagentd`:
 the ticket of a desk build with a failed gate is not `in_review`, with a passed one it is, without one it says "no gate".
 

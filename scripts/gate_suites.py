@@ -7,8 +7,10 @@ Usage: gate_suites.py --root DIR --work DIR [--jobs 2] [--timeout 900] [--change
 and its last 60 lines; without it only the first failed suite's whole output is printed.
 `--changed FILE` (the gate's --fast): the file holds the changed paths, one per line; only the suites they touch run.
 Prints one summary line last (`SUITES ok 54 suites, 6841 checks` or `SUITES FAILED ...`) and, before it, the whole output of the FIRST suite
-that failed. Exit status 0 when every suite passed."""
-import argparse, concurrent.futures, glob, os, re, subprocess, sys, threading, time
+that failed. Exit status 0 when every suite passed.
+A suite has `--timeout` seconds, or what a line `# gate-timeout: N` among its first ten says. A suite out of time is ended with its whole
+process group: SIGTERM, `--grace` seconds in which its traps run, then SIGKILL for what is left."""
+import argparse, concurrent.futures, glob, os, re, signal, subprocess, sys, threading, time
 
 VOICE = ["test-live.py", "test-pipeline.py"]
 # Shell suites with no daemon and no browser (the install script against a temporary home).
@@ -18,6 +20,48 @@ SHELL = ["test-install.sh", "test-plasmoid.sh"]
 def suites(root):
     names = sorted(os.path.basename(p) for p in glob.glob(os.path.join(root, "scripts", "test-*-web.py")))
     return names + [v for v in VOICE + SHELL if os.path.exists(os.path.join(root, "scripts", v))]
+
+
+def limit_of(root, name, default):
+    """The seconds a suite may run: its own `# gate-timeout: N` header line, else the default."""
+    with open(os.path.join(root, "scripts", name), errors="replace") as f:
+        head = "".join(f.readline() for _ in range(10))
+    m = re.search(r"^# gate-timeout: (\d+)\s*$", head, re.M)
+    return int(m.group(1)) if m else default
+
+
+def group_gone(proc, seconds):
+    """True when no process of the suite's group is left, waiting up to `seconds` for that."""
+    end = time.monotonic() + seconds
+    while True:
+        proc.poll()  # a suite that ended is reaped here, or it would still count as a member
+        try:
+            os.killpg(proc.pid, 0)
+        except ProcessLookupError:
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.05)
+
+
+def signal_group(proc, sig):
+    try:
+        os.killpg(proc.pid, sig)
+    except ProcessLookupError:
+        pass  # the last one ended meanwhile
+
+
+def run_suite(cmd, limit, grace, **popen):
+    """The exit status of the suite, or the words of its timeout. It has a session of its own, so its group is it and its children."""
+    proc = subprocess.Popen(cmd, start_new_session=True, **popen)
+    try:
+        return proc.wait(timeout=limit)
+    except subprocess.TimeoutExpired:
+        signal_group(proc, signal.SIGTERM)
+        if not group_gone(proc, grace):
+            signal_group(proc, signal.SIGKILL)
+        proc.wait()
+        return "timed out after %d s" % limit
 
 
 def imports_of(root, name):
@@ -63,6 +107,7 @@ def main():
     ap.add_argument("--work", required=True)
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--timeout", type=int, default=900)
+    ap.add_argument("--grace", type=float, default=10)
     ap.add_argument("--changed")
     ap.add_argument("--serial", default="")
     ap.add_argument("--all-failed", action="store_true")
@@ -91,11 +136,8 @@ def main():
         cmd = ["bash", f"scripts/{name}"] if name.endswith(".sh") else [sys.executable, f"scripts/{name}"]
         out = os.path.join(outdir, name + ".out")
         t0 = time.time()
-        try:
-            with open(out, "w") as f:
-                rc = subprocess.run(cmd, cwd=a.root, env=env, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=a.timeout, start_new_session=True).returncode
-        except subprocess.TimeoutExpired:
-            rc = "timed out after %d s" % a.timeout
+        with open(out, "w") as f:
+            rc = run_suite(cmd, limit_of(a.root, name, a.timeout), a.grace, cwd=a.root, env=env, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         with lock:
             free.append(slot)
             done[0] += 1
@@ -131,4 +173,5 @@ def main():
     return 0
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())

@@ -208,5 +208,28 @@ check "suites with --all-failed print each failed suite under its own line, boun
 out=$(cd "$d" && KAGENT_GATE_CMD_SUITES= bash -c 'sed -n "/--all-failed/p" scripts/gate.sh | head -1')
 check "the gate passes --all-failed to the suites only with --keep-going" "$(has "$out" 'all=(--all-failed)' && grep -q 'KEEP" = 1 \] && all=' "$d/scripts/gate.sh" && echo 0 || echo 1)" "$out"
 
+# 9d. A suite out of time is ended with its children, after its traps ran; a suite can name a limit of its own.
+d=$(mk slow); mkdir -p "$work/slow"
+cat >"$d/scripts/test-plasmoid.sh" <<EOF
+#!/usr/bin/env bash
+# gate-timeout: 2
+trap 'echo ran >"$work/slow/trap"' EXIT
+sleep 300 &
+echo \$! >"$work/slow/child"
+bash -c 'trap "" TERM; echo \$\$ >"$work/slow/deaf"; exec sleep 300' &
+sleep 300
+EOF
+printf '#!/usr/bin/env bash\n# gate-timeout: 30\nsleep 2\necho "1/1 checks"\n' >"$d/scripts/test-install.sh"
+slow() { (cd "$d" && mkdir -p "$work/sw2" && KAGENT_DIST=x python3 scripts/gate_suites.py --root "$d" --work "$work/sw2" --jobs 2 --grace 1 "$@" 2>&1); }
+alive() { local s; s=$(ps -o stat= -p "$1" 2>/dev/null) && [ "${s:0:1}" != Z ]; }
+out=$(slow --timeout 1); rc=$?
+check "a suite past its limit fails and its line names the limit it ran under" "$([ $rc = 1 ] && has "$out" 'suite test-plasmoid.sh: FAILED (timed out after 2 s)' && echo 0 || echo 1)" "$out"
+check "the trap of the timed out suite ran" "$([ -s "$work/slow/trap" ] && echo 0 || echo 1)" "$out"
+check "its child is gone" "$([ -s "$work/slow/child" ] && ! alive "$(cat "$work/slow/child")" && echo 0 || echo 1)" "$out"
+check "a child that ignores SIGTERM is gone too" "$([ -s "$work/slow/deaf" ] && ! alive "$(cat "$work/slow/deaf")" && echo 0 || echo 1)" "$out"
+check "a suite with a longer limit of its own outlives the default" "$(has "$out" 'suite test-install.sh: ok 1/1 checks' && echo 0 || echo 1)" "$out"
+limit() { python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1] + "/scripts"); import gate_suites as g; print(g.limit_of(sys.argv[1], sys.argv[2], 900))' "$repo" "$1"; }
+check "the install suite of this repository has 2400 s, another suite the default" "$([ "$(limit test-install.sh)" = 2400 ] && [ "$(limit test-plasmoid.sh)" = 900 ] && echo 0 || echo 1)" "$(limit test-install.sh) $(limit test-plasmoid.sh)"
+
 echo "GATE TEST $([ $fail = 0 ] && echo OK || echo FAILED): $pass/$((pass + fail)) checks"
 [ $fail = 0 ]

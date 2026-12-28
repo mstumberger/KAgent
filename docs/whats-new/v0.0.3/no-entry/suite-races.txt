@@ -1,0 +1,1 @@
+No new feature: steadier test suites, a gate that ends a suite that runs out of time, and a test for the Move card.
