@@ -158,7 +158,7 @@ of such a run carries the record, not the trigger. The tools that report on runs
 **A run ended** (`source_run.rs`): `runUpdated`, as the tickets of a run listen to it. Runs that had ended before the daemon started are not events.
 Only a **real run** counts. The end of a run that a comparison made (`compare` is set) or that replays an old one (a run record with a
 `backtest` mark) is no event at all: no trigger fires and no decision is written, so a backtest does not fill the lists. One predicate on the
-run's record decides (`source_run.rs::real`). It reads `backtest` from the record as JSON, because the field comes with another change: a
+run's record decides (`source_run.rs::real`). It reads the field `backtest` of the record (workflows.md section 32.4) as JSON: a
 record without it is a real run, and any value but `false` or `null` is a backtest.
 
 **GitHub** (`source_github.rs`): one call per repository, the fifth shape of the guard `readiness/gh.rs` (`pr-readiness.md` 5.2): a GraphQL

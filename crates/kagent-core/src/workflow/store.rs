@@ -36,6 +36,12 @@ impl RunStore {
         write_atomic(&dir.join("plan.md"), super::plan::markdown(plan).as_bytes())
     }
 
+    /// The plan beside the run: the planner's, or what the owner approved of it.
+    pub fn load_plan(&self, id: &str) -> Result<PlanDoc, String> {
+        let raw = std::fs::read(self.run_dir(id).join("plan.json")).map_err(|e| e.to_string())?;
+        serde_json::from_slice(&raw).map_err(|e| e.to_string())
+    }
+
     /// A long message as a file; its path relative to the run's folder.
     pub fn save_message(&self, id: &str, message_id: &str, text: &str) -> std::io::Result<String> {
         let dir = self.run_dir(id).join("messages");
@@ -118,7 +124,7 @@ mod tests {
             over: Vec::new(),
             warned: Vec::new(),
             compare: None,
-            joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![], push_address: None, desk: false, started_by: None, words: vec![], protected: vec![], protect_base: None, trigger: None, event: None,
+            joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![], push_address: None, desk: false, backtest: None, started_by: None, words: vec![], protected: vec![], protect_base: None, trigger: None, event: None,
             created_at: now,
             updated_at: now,
         }

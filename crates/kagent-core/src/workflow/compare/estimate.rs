@@ -193,7 +193,9 @@ impl Engine {
         if !(MIN_CANDIDATES..=MAX_CANDIDATES).contains(&workers.len()) {
             return Err(EngineError::Invalid(format!("workers: {MIN_CANDIDATES} to {MAX_CANDIDATES}, not {}", workers.len())));
         }
-        let rows = self.scorecard().map(|s| s.snapshot().0).unwrap_or_default();
+        // The replays of backtests are trials, not the record of a worker's runs.
+        let mut rows = self.scorecard().map(|s| s.snapshot().0).unwrap_or_default();
+        rows.retain(|r| !r.backtest);
         let model_of = |w: &WorkerSpec| -> Result<String, String> {
             if let Some(m) = w.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
                 return Ok(m.to_string());

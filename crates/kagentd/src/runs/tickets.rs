@@ -77,6 +77,10 @@ impl TicketSync {
     fn sync_run(&self, id: &str) {
         let _guard = self.lock.lock().unwrap();
         let Some(run) = self.engine.get(id) else { return };
+        // A replay of a backtest makes no ticket (workflows.md section 32.4).
+        if run.backtest.is_some() {
+            return;
+        }
         let (run_key, tasks) = self.sync(&run);
         if let Err(e) = self.engine.set_tickets(id, run_key.as_deref(), &tasks) {
             tracing::warn!(run = id, "the keys of the tickets could not be stored: {e}");

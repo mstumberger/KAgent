@@ -228,7 +228,7 @@ pub(crate) fn sample(project: &str, state: RunState, tasks: Vec<Task>) -> Run {
         over: Vec::new(),
         warned: Vec::new(),
         compare: None,
-        joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![], push_address: None, desk: false, started_by: None, words: vec![], protected: vec![], protect_base: None, trigger: None, event: None,
+        joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![], push_address: None, desk: false, backtest: None, started_by: None, words: vec![], protected: vec![], protect_base: None, trigger: None, event: None,
         created_at: now,
         updated_at: now,
     }

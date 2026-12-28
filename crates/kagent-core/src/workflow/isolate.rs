@@ -70,8 +70,16 @@ impl Engine {
         let self_branch = run.self_branch.clone();
         let (path, branch) = blocking(move || worktree::create_in(&project, &id, n, &sha, label.as_deref(), self_branch.as_deref())).await.map_err(fail)?.map_err(fail)?;
         let tree = TaskTree { n, path, branch, base_branch, base_sha, base_kind: kind.to_string(), also_depends };
-        let applied = self.set_task(&run.id, &task.id, cancel, |t| t.worktree = Some(tree));
-        if applied { Ok(()) } else { Err(Stop::Interrupted) }
+        if self.set_task(&run.id, &task.id, cancel, |t| t.worktree = Some(tree.clone())) {
+            return Ok(());
+        }
+        // The run was stopped or paused while git made the folder: the folder is there, so the run says so and cleanup finds it.
+        let _ = self.modify(&run.id, |r| {
+            if let Some(t) = r.task_mut(&task.id) {
+                t.worktree.get_or_insert(tree);
+            }
+        });
+        Err(Stop::Interrupted)
     }
 
     /// After a round of the implementer: KAgent commits what it left in the task's worktree.

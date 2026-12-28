@@ -4,6 +4,7 @@
 pub mod answers;
 pub mod approval;
 pub mod attempts;
+pub mod backtest;
 pub mod behind;
 pub mod budget;
 pub mod budget_view;
@@ -20,6 +21,7 @@ mod count;
 mod control;
 pub mod definition;
 pub mod emit;
+pub mod evalset;
 pub mod event;
 mod choose;
 mod drive;

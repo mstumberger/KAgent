@@ -15,7 +15,7 @@ use super::budget::text;
 use super::coder::{coded, Play};
 use super::rig::*;
 
-struct Rule {
+pub struct Rule {
     folder: String,
     refused: Vec<String>,
     coders: Mutex<Vec<String>>,
@@ -39,7 +39,7 @@ impl ProjectRules for Rule {
     }
 }
 
-fn ruled(w: &Wf, refused: &[&str], coders: &[&str]) -> Arc<Rule> {
+pub fn ruled(w: &Wf, refused: &[&str], coders: &[&str]) -> Arc<Rule> {
     let folder = std::fs::canonicalize(&w.project).unwrap().display().to_string();
     let rule = Arc::new(Rule { folder, refused: refused.iter().map(|s| s.to_string()).collect(), coders: Mutex::new(coders.iter().map(|s| s.to_string()).collect()) });
     w.agent.set_project_rules(rule.clone());

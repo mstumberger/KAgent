@@ -16,15 +16,17 @@ use serde_json::{json, Value};
 use crate::server::{bad_request, ApiResult, HttpError};
 use crate::AppState;
 
-/// `GET /api/scorecard?workflow=&days=&byClass=1&comparison=only|exclude`.
+/// `GET /api/scorecard?workflow=&days=&byClass=1&comparison=only|exclude&backtests=1`. The replays of backtests are left out unless asked for.
 pub fn get(engine: &Arc<Engine>, q: &HashMap<String, String>) -> Result<Value, HttpError> {
     let days = match q.get("days").map(|d| d.trim()).filter(|d| !d.is_empty()) {
         None => None,
         Some(d) => Some(d.parse::<u32>().ok().filter(|d| (1..=3650).contains(d)).ok_or_else(|| bad_request("days: a whole number of days, 1 to 3650"))?),
     };
-    let filter = Filter { workflow: q.get("workflow").map(|w| w.trim().to_string()).filter(|w| !w.is_empty()), days, by_class: matches!(q.get("byClass").map(String::as_str), Some("1" | "true")), comparison: kagent_core::workflow::scorecard::Mix::parse(q.get("comparison").map(String::as_str)) };
+    let filter = Filter { workflow: q.get("workflow").map(|w| w.trim().to_string()).filter(|w| !w.is_empty()), days, by_class: matches!(q.get("byClass").map(String::as_str), Some("1" | "true")), comparison: kagent_core::workflow::scorecard::Mix::parse(q.get("comparison").map(String::as_str)), backtests: matches!(q.get("backtests").map(String::as_str), Some("1" | "true")) };
     let Some(sc) = engine.scorecard() else { return Ok(json!({"minSamples": MIN_SAMPLES, "rows": 0, "since": null, "dropped": 0, "groups": [], "workflows": []})) };
-    let (rows, dropped) = sc.snapshot();
+    let (mut rows, dropped) = sc.snapshot();
+    // Left out of everything the page shows: the count, the date and the list of workflows too.
+    rows.retain(|r| filter.backtests || !r.backtest);
     let since = rows.iter().map(|r| r.at).min();
     let g = groups(&rows, &filter, engine.now().timestamp());
     Ok(json!({"minSamples": MIN_SAMPLES, "rows": rows.len(), "since": since, "dropped": dropped, "groups": g, "workflows": workflows(&rows)}))

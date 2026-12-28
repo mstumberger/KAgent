@@ -628,7 +628,7 @@ Spec: `workflows.md`.
   `messages/<id>.txt` for a long message to a worker. A file that cannot be read is skipped with a warning and left on disk. A run that
   was planning or working comes back `paused` ("the daemon restarted") when the daemon starts.
 - `settings.workflows` (a typed section; protected from the `settings` tool, which decides how much runs unattended): `maxRuns`, 1 to 4,
-  default 2, how many runs are `planning`, `awaiting_approval`, `awaiting_checks` or `working` at once (a `parked` run holds no worker and does not count); `continueAfterLimit`, default true: a task parked for a usage limit goes on by itself a minute after the reset (not when the wake is more than 30 minutes late). A value outside the range makes the file invalid;
+  default 2, how many runs are `planning`, `awaiting_approval`, `awaiting_checks` or `working` at once (a `parked` run holds no worker and does not count); `continueAfterLimit`, default true: a task parked for a usage limit goes on by itself a minute after the reset (not when the wake is more than 30 minutes late); `backtest: {minFreeGb}`, default 60, 10 to 500: a backtest waits before a replay while the project's filesystem has less free space (workflows.md section 32.5). A value outside the range makes the file invalid;
   an unknown key is refused with the suggestion.
   `push` (A-push, `workflows.md` section 30.3): `{enabled: false, prefix: "kagent/", protected: []}`; `enabled` lets a definition have
   `do: push` and `do: pull_request` (each push and pull request still asks the owner); `prefix` 1 to 40 characters ending in `/`, a valid

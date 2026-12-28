@@ -113,6 +113,7 @@ pub async fn apply_quiet(st: &Arc<AppState>, patch: Value) -> Result<Value, Http
     let workflows = st.settings.read().unwrap().workflows_config();
     st.runs.set_max_runs(workflows.max_runs);
     st.runs.set_continue_after_limit(workflows.continue_after_limit);
+    st.runs.set_backtest_min_free_gb(workflows.backtest.min_free_gb);
     st.runs.set_push(workflows.push);
     // A switch, a cap or a rule that changed may let a waiting ticket start, or take it out (factory.md section 12.5).
     st.desk.wake();

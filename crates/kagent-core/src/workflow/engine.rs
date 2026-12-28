@@ -73,13 +73,15 @@ pub struct EngineConfig {
     pub continue_after_limit: bool,
     /// The longest one sleep of the timer of a parked run: the clock is read again after it.
     pub park_chunk: Duration,
+    /// `workflows.backtest.minFreeGb` (workflows.md section 32.5): under it a backtest waits before a replay.
+    pub backtest_min_free_gb: u32,
     /// `workflows.push` (workflows.md section 30.3): off by default; the engine refuses a push step while it is off.
     pub push: super::push_names::PushPolicy,
 }
 
 impl Default for EngineConfig {
     fn default() -> Self {
-        Self { max_runs: 2, answer_wait: Duration::from_secs(120), ask_wait: Duration::from_secs(30 * 60), continue_after_limit: true, park_chunk: Duration::from_secs(300), push: Default::default() }
+        Self { max_runs: 2, answer_wait: Duration::from_secs(120), ask_wait: Duration::from_secs(30 * 60), continue_after_limit: true, park_chunk: Duration::from_secs(300), backtest_min_free_gb: 60, push: Default::default() }
     }
 }
 
@@ -137,6 +139,16 @@ pub struct Engine {
     /// The comparisons (workflows.md section 22) and where they are kept (`<data>/comparisons`).
     pub(super) comparisons: Mutex<HashMap<String, super::compare::Comparison>>,
     pub(super) compare_store: super::compare::CompareStore,
+    /// The evaluation sets (workflows.md section 32), `<data>/evalsets`.
+    pub(super) evalsets: super::evalset::EvalSets,
+    /// One change of the sets at a time.
+    pub(super) sets_lock: Mutex<()>,
+    /// The backtests (workflows.md section 32) and where they are kept (`<data>/backtests`); one step of them at a time.
+    pub(super) backtests: Mutex<HashMap<String, super::backtest::Backtest>>,
+    pub(super) backtest_store: super::backtest::BacktestStore,
+    pub(super) backtest_lock: tokio::sync::Mutex<()>,
+    /// What says how much space is free (tests give their own).
+    pub(super) disk: Mutex<Arc<dyn super::backtest::DiskFree>>,
     /// One launch of candidates at a time.
     pub(super) compare_lock: tokio::sync::Mutex<()>,
     /// The daemon's decision on what a conversation may receive of a project (`visible.rs`); none: nothing is restricted.
@@ -157,11 +169,19 @@ impl Engine {
     pub fn new(agent: Arc<Agent>, dir: impl Into<PathBuf>, profiles: ProfileLookup, definitions: DefinitionLookup) -> Arc<Self> {
         let dir: PathBuf = dir.into();
         let compare_dir = dir.parent().map_or_else(|| dir.join("comparisons"), |p| p.join("comparisons"));
+        let sets_dir = dir.parent().map_or_else(|| dir.join("evalsets"), |p| p.join("evalsets"));
+        let backtest_dir = dir.parent().map_or_else(|| dir.join("backtests"), |p| p.join("backtests"));
         let engine = Arc::new_cyclic(|me| Self {
             me: me.clone(),
             comparisons: Mutex::new(HashMap::new()),
             compare_store: super::compare::CompareStore::new(compare_dir),
             compare_lock: tokio::sync::Mutex::new(()),
+            evalsets: super::evalset::EvalSets::new(sets_dir),
+            sets_lock: Mutex::new(()),
+            backtests: Mutex::new(HashMap::new()),
+            backtest_store: super::backtest::BacktestStore::new(backtest_dir),
+            backtest_lock: tokio::sync::Mutex::new(()),
+            disk: Mutex::new(Arc::new(super::backtest::Df)),
             content: Mutex::new(None),
             join_lock: tokio::sync::Mutex::new(()),
             push_lock: tokio::sync::Mutex::new(()),
@@ -208,6 +228,23 @@ impl Engine {
     /// The definition of a workflow by name.
     pub fn definition(&self, name: &str) -> Result<Definition, String> {
         (self.definitions)(name)
+    }
+
+    pub fn set_disk(&self, disk: Arc<dyn super::backtest::DiskFree>) {
+        *self.disk.lock().unwrap() = disk;
+    }
+
+    pub fn disk_free(&self) -> Arc<dyn super::backtest::DiskFree> {
+        self.disk.lock().unwrap().clone()
+    }
+
+    pub fn evalset_names(&self) -> Result<Vec<String>, String> {
+        self.evalsets.names()
+    }
+
+    /// Every revision of a set, oldest first.
+    pub fn evalset_revisions(&self, name: &str) -> Result<Vec<super::evalset::Revision>, String> {
+        self.evalsets.revisions(name)
     }
 
     pub fn set_differ(&self, differ: Differ) {
@@ -270,6 +307,10 @@ impl Engine {
         if snapshot.compare.is_some() && !snapshot.state.is_active() {
             self.kick_comparisons();
         }
+        // The same for a backtest, which waits for its replay to end or for a slot (workflows.md section 32.5).
+        if !snapshot.state.is_active() {
+            self.kick_backtests();
+        }
         Ok(Some(out))
     }
 
@@ -289,6 +330,7 @@ impl Engine {
         let (runs, _) = self.store.load_all();
         let n = runs.len();
         self.recover_comparisons();
+        self.recover_backtests();
         for mut run in runs {
             if matches!(run.state, RunState::Planning | RunState::Working) {
                 run.state = RunState::Paused;

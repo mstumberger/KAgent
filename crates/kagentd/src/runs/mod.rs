@@ -4,7 +4,9 @@
 pub mod budget;
 pub mod checks;
 pub mod comments;
+pub mod backtests;
 pub mod compare;
+pub mod evalsets;
 pub mod defs;
 pub mod export;
 pub mod http;
@@ -31,6 +33,8 @@ mod checks_tests;
 mod comments_tests;
 #[cfg(test)]
 mod class_tests;
+#[cfg(test)]
+mod backtests_tests;
 #[cfg(test)]
 mod compare_tests;
 #[cfg(test)]
@@ -181,6 +185,13 @@ impl Runs {
     pub fn set_continue_after_limit(&self, on: bool) {
         let mut cfg = self.engine.config();
         cfg.continue_after_limit = on;
+        self.engine.set_config(cfg);
+    }
+
+    /// `workflows.backtest.minFreeGb` (workflows.md section 32.5).
+    pub fn set_backtest_min_free_gb(&self, gb: u32) {
+        let mut cfg = self.engine.config();
+        cfg.backtest_min_free_gb = gb;
         self.engine.set_config(cfg);
     }
 

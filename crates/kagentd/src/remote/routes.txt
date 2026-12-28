@@ -182,6 +182,14 @@
 /runs/{id}/pulls/{task}/watch/check | POST |
 /readiness | GET |
 /runs/{id}/pushes/{task}/reopen | POST |
+/evalsets | GET | POST
+/evalsets/{name} | GET | DELETE
+/evalsets/{name}/revisions |  | POST
+/backtests | GET | POST
+/backtests/{id} | GET |
+/backtests/{id}/stop |  | POST
+/backtests/{id}/continue |  | POST
+/backtests/{id}/checks/approve |  | POST
 /compare | GET |
 /compare/estimate | POST |
 /compare/{id} | GET DELETE |

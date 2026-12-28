@@ -201,6 +201,11 @@ fn filters(git: &Git) -> Result<bool, String> {
     Ok(lfs)
 }
 
+/// Is `sha` a commit of the project's repository?
+pub fn has_commit(project: &str, sha: &str) -> bool {
+    super::gitrun::is_commit_id(sha) && Git::new(project).ok("cat-file", &["-t", sha]).is_ok_and(|kind| kind == "commit")
+}
+
 /// Make the worktree of task `n` on a new branch from `base` (a commit id). An existing one of the same names (the daemon stopped
 /// between making it and saving it) is used as it is.
 pub fn create(project: &str, run: &str, n: u32, base: &str) -> Result<(String, String), String> {

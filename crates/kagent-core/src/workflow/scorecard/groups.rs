@@ -20,6 +20,8 @@ pub struct Filter {
     pub by_class: bool,
     /// Rows of the candidates of comparisons: all, only those, or none of them (workflows.md section 22.8).
     pub comparison: Mix,
+    /// Rows of the replays of backtests too (workflows.md section 32.6); off: they are left out.
+    pub backtests: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -151,7 +153,7 @@ fn order(role: &str) -> u8 {
 pub fn groups(rows: &[Row], filter: &Filter, now: i64) -> Vec<Group> {
     let since = filter.days.map(|d| now - i64::from(d) * 86_400);
     let mut out: Vec<Group> = Vec::new();
-    for row in rows.iter().filter(|r| filter.workflow.as_deref().is_none_or(|w| r.workflow == w) && since.is_none_or(|s| r.at >= s) && filter.comparison.passes(r.comparison)) {
+    for row in rows.iter().filter(|r| filter.workflow.as_deref().is_none_or(|w| r.workflow == w) && since.is_none_or(|s| r.at >= s) && filter.comparison.passes(r.comparison) && (filter.backtests || !r.backtest)) {
         let class = row.class.filter(|_| filter.by_class);
         let i = match out.iter().position(|g| g.role == row.role && g.worker == row.worker && g.model == row.model && g.class == class) {
             Some(i) => i,

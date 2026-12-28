@@ -13,8 +13,8 @@ use tokio::sync::broadcast;
 use super::fire::Triggers;
 use super::Source;
 
-/// Whether the record of a run is one of a real run: not a candidate of a comparison, and not a replay. `backtest` is read from the JSON because
-/// the field comes with another change (triggers.md section 7); any value of it but `false` or `null` counts.
+/// Whether the record of a run is one of a real run: not a candidate of a comparison, and not a replay. `backtest` is read from the JSON
+/// (triggers.md section 7, workflows.md section 32.4); any value of it but `false` or `null` counts.
 pub(super) fn real(record: &Value) -> bool {
     let set = |field: &str| !matches!(record.get(field), None | Some(Value::Null | Value::Bool(false)));
     !set("compare") && !set("backtest")

@@ -31,11 +31,15 @@ impl Engine {
         }
     }
 
-    /// Stop the comparisons and runs that are not over and were started by a device `pick` names. A comparison counts once, with its candidates.
+    /// Stop the comparisons and runs that are not over and were started by a device `pick` names. A comparison counts once, with its candidates, and a
+    /// backtest once, with its replay.
     pub async fn stop_started_by(self: &Arc<Self>, pick: Pick<'_>) -> usize {
         let mut stopped = 0;
         for c in self.list_comparisons(None).iter().filter(|c| pick(c.started_by.as_ref())) {
             stopped += usize::from(self.stop_comparison_for(&c.id, REVOKED).await.is_ok());
+        }
+        for t in self.list_backtests().iter().filter(|t| t.state.is_open() && pick(t.started_by.as_ref())) {
+            stopped += usize::from(self.stop_backtest_for(&t.id, REVOKED).await.is_ok());
         }
         for run in self.list(None).iter().filter(|r| pick(r.started_by.as_ref())) {
             stopped += usize::from(self.stop_run_for(&run.id, REVOKED).await.is_ok());
@@ -54,6 +58,7 @@ impl Engine {
             });
         };
         self.comparisons.lock().unwrap().values_mut().filter_map(|c| c.started_by.as_mut()).for_each(renew);
+        self.backtests.lock().unwrap().values_mut().filter_map(|b| b.started_by.as_mut()).for_each(renew);
         let mut parked = Vec::new();
         for cell in self.cells.lock().unwrap().values() {
             let mut run = cell.run.lock().unwrap();

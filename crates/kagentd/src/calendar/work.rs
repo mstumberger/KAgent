@@ -53,6 +53,8 @@ pub struct Cards {
 pub struct WorkData {
     pub runs: Vec<RunLine>,
     pub cards: Cards,
+    /// Replays of backtests that ended since the last report: counted, never listed as runs.
+    pub replays: usize,
 }
 
 /// What a run waits for, when it is the owner's turn (the rule of `runs/http.rs` `summary`).
@@ -83,7 +85,12 @@ fn title_of(run: &Run) -> String {
 pub fn gather(runs: &[Run], cards: &[ApprovalRequest], since: DateTime<Utc>) -> WorkData {
     let mut waiting = Vec::new();
     let mut ended: Vec<(DateTime<Utc>, RunLine)> = Vec::new();
+    let mut replays = 0;
     for r in runs {
+        if r.backtest.is_some() {
+            replays += usize::from(r.state.is_final() && r.updated_at > since);
+            continue;
+        }
         let (done, total) = r.counts();
         if let Some(w) = wait_of(r) {
             waiting.push(RunLine { title: title_of(r), kind: Kind::Waits(w), done, total });
@@ -111,7 +118,7 @@ pub fn gather(runs: &[Run], cards: &[ApprovalRequest], since: DateTime<Utc>) -> 
             c.tool += 1;
         }
     }
-    WorkData { runs: waiting, cards: c }
+    WorkData { runs: waiting, cards: c, replays }
 }
 
 fn run_line(l: &RunLine, sl: bool) -> String {
@@ -185,6 +192,10 @@ pub fn text(lang: Lang, d: &WorkData) -> Option<String> {
         lines.push(if sl { format!("In še {more} tekov na strani Teki.") } else { format!("And {more} more run{} on the Runs page.", if more == 1 { "" } else { "s" }) });
     }
     lines.extend(cards_line(&d.cards, sl));
+    if d.replays > 0 {
+        let n = d.replays;
+        lines.push(if sl { format!("Ponovitve tekov v backtestu: {n}.") } else { format!("A backtest ran {n} replay{}.", if n == 1 { "" } else { "s" }) });
+    }
     if lines.is_empty() {
         return None;
     }

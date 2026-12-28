@@ -16,6 +16,7 @@ import { Approvals, ChecksTable } from "../workflows/Checks";
 import { SandboxCard } from "../workflows/Sandbox";
 import { BudgetTable } from "../workflows/Budget";
 import Scorecard from "../workflows/Scorecard";
+import BacktestCard from "../workflows/BacktestCard";
 import PushCard from "../workflows/PushCard";
 import ReadinessCard from "../workflows/ReadinessCard";
 import Triggers from "../workflows/Triggers";
@@ -253,6 +254,7 @@ export default function Workflows({ title, description }: SectionProps) {
       <PushCard />
       <ReadinessCard />
       <Triggers onChanged={(m) => report(m)} />
+      <BacktestCard />
       <Approvals round={round} onChanged={(m, bad) => report(m, bad)} />
       <Scorecard onChanged={(m, bad) => report(m, bad)} />
       {confirmDelete && (

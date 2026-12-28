@@ -7,6 +7,7 @@ use kagent_core::workflow::event::{Event, PrEvent, RunTrigger};
 use kagent_core::agent::children::{CoderMode, CoderProfile};
 use kagent_core::workflow::{approval::Approval, RunState, StartRequest, TriggerStart};
 
+use super::backtest::{budget, other_model, script_replay};
 use super::coder::{profile, FakeCoder, Play};
 use super::rig::*;
 use super::team_rig::{team_yaml, CLAUDE};
@@ -132,6 +133,25 @@ async fn a_run_without_an_event_is_told_of_none_and_a_run_again_carries_the_reco
     w.until_state(&run.id, RunState::Failed).await;
     let again = w.engine.rerun(&run.id, false).await.unwrap();
     assert_eq!((again.trigger.is_none(), again.event), (true, Some(hostile())));
+}
+
+/// A replay asks its workers what the source asked them, so it has the record, fenced; it is no run of the trigger.
+#[tokio::test]
+async fn a_replay_of_a_backtest_carries_the_record_not_the_trigger() {
+    let w = super::evalset::repo().await;
+    w.model.script("Plan: the owner's goal", vec![plan(&[("T1", &[], &[])])]);
+    script_replay(&w, say(REPORT));
+    let source = w.engine.start_run(request(&w, "iso", Some(approved(&w, "iso")), hostile())).await.unwrap();
+    let source = w.until_state(&source.id, RunState::Done).await;
+    assert!(source.trigger.is_some());
+    let row = w.engine.can_join(&source.id).unwrap();
+    script_replay(&w, say(REPORT));
+    let replay = w.engine.replay(&row, &other_model(), &budget(), "bt_0000000a", true).await.unwrap();
+    let replay = w.until_state(&replay.id, RunState::Done).await;
+    assert_eq!((replay.trigger.is_none(), replay.event), (true, Some(hostile())));
+    let seen = w.model.of("Implement T1: Title T1");
+    assert_eq!(seen.len(), 2);
+    only_in_the_fence("the replay's worker", &seen[1].users[0]);
 }
 
 /// The approval covers the coding agent profiles too: the one that builds, and the one a team's member reviews with.
