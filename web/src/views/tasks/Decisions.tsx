@@ -4,11 +4,11 @@ import { moment, type Decision } from "./api";
 
 const HOW_MANY = 10;
 
-export default function Decisions({ list }: { list: Decision[] }) {
+export default function Decisions({ list, title = "Times that did not run" }: { list: Decision[]; title?: string }) {
   if (list.length === 0) return null;
   return (
-    <div className="task-decisions" aria-label="Times that did not run">
-      <div className="hint">Times that did not run</div>
+    <div className="task-decisions" aria-label={title}>
+      <div className="hint">{title}</div>
       <ul>
         {list
           .slice(-HOW_MANY)
@@ -17,7 +17,10 @@ export default function Decisions({ list }: { list: Decision[] }) {
             <li key={`${d.slot}-${d.decision}-${i}`}>
               <span className="task-run-time">{moment(d.slot)}</span>
               <span className="run-pill">{d.decision.replace(/_/g, " ")}</span>
-              <span className="task-run-result">{d.reason}</span>
+              <span className="task-run-result">
+                {d.reason}
+                {d.key && ` (${d.key})`}
+              </span>
               {d.run && (
                 <button
                   type="button"

@@ -18,6 +18,7 @@ import { BudgetTable } from "../workflows/Budget";
 import Scorecard from "../workflows/Scorecard";
 import PushCard from "../workflows/PushCard";
 import ReadinessCard from "../workflows/ReadinessCard";
+import Triggers from "../workflows/Triggers";
 import "../workflows/workflows.css";
 
 type Item = { key: string; workflow?: Row; broken?: Invalid };
@@ -251,6 +252,7 @@ export default function Workflows({ title, description }: SectionProps) {
       <SandboxCard round={round} onChanged={(m, bad) => report(m, bad)} />
       <PushCard />
       <ReadinessCard />
+      <Triggers onChanged={(m) => report(m)} />
       <Approvals round={round} onChanged={(m, bad) => report(m, bad)} />
       <Scorecard onChanged={(m, bad) => report(m, bad)} />
       {confirmDelete && (

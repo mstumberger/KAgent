@@ -1,0 +1,154 @@
+// The form of an event trigger (triggers.md section 2). Saving approves the workflow as the list showed it: its hash goes with the body, and
+// the daemon refuses another one.
+import { useState, type FormEvent } from "react";
+import Select from "../Select";
+import PolicyFields from "../../views/tasks/PolicyFields";
+import { DEFAULT_TRIGGER_POLICY, type Outcome, type PrEvent, type Source, type Trigger, type TriggerBody, type TriggerList } from "./triggersApi";
+
+const OUTCOMES: [Outcome, string][] = [["done", "done"], ["failed", "failed"], ["stopped", "stopped"]];
+const EVENTS: [PrEvent, string][] = [["pr_opened", "opened"], ["pr_updated", "new commit"], ["checks_failed", "checks failed"], ["review_submitted", "review submitted"]];
+const RUN: Source = { type: "run", workflows: [], outcomes: ["done"], project: null };
+const GITHUB: Source = { type: "github", repositories: [], events: ["pr_updated"], labels: [], branches: [], ignoreBots: true, ignoreDrafts: true, pollMinutes: 10 };
+
+const split = (text: string) => text.split(",").map((s) => s.trim()).filter(Boolean);
+
+function Ticks<T extends string>({ label, all, value, onChange }: { label: string; all: [T, string][]; value: T[]; onChange: (v: T[]) => void }) {
+  return (
+    <fieldset className="wf-trigger-ticks">
+      <legend>{label}</legend>
+      {all.map(([key, words]) => (
+        <label key={key}>
+          <input type="checkbox" checked={value.includes(key)} onChange={(e) => onChange(e.target.checked ? [...value, key] : value.filter((v) => v !== key))} />
+          {words}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** A list typed with commas; the text stays as it is typed. */
+function Listed({ label, hint, value, onChange }: { label: string; hint: string; value: string[]; onChange: (v: string[]) => void }) {
+  const [text, setText] = useState(value.join(", "));
+  return (
+    <label className="ui-field">
+      <span className="ui-field-label">{label}</span>
+      <input
+        value={text}
+        aria-label={label}
+        onChange={(e) => {
+          setText(e.target.value);
+          onChange(split(e.target.value));
+        }}
+      />
+      <span className="hint">{hint}</span>
+    </label>
+  );
+}
+
+function SourceFields({ source, onChange }: { source: Source; onChange: (s: Source) => void }) {
+  if (source.type === "run")
+    return (
+      <>
+        <Ticks label="When the run ended" all={OUTCOMES} value={source.outcomes} onChange={(outcomes) => onChange({ ...source, outcomes })} />
+        <Listed label="Only these workflows" hint="Names with commas. Empty: any workflow." value={source.workflows} onChange={(workflows) => onChange({ ...source, workflows })} />
+        <label className="ui-field">
+          <span className="ui-field-label">Only runs in this folder</span>
+          <input value={source.project ?? ""} aria-label="Only runs in this folder" onChange={(e) => onChange({ ...source, project: e.target.value.trim() || null })} />
+        </label>
+      </>
+    );
+  return (
+    <>
+      <Listed label="Repositories" hint="owner/name, with commas, at most 10. They are read with your own gh login, read only." value={source.repositories} onChange={(repositories) => onChange({ ...source, repositories })} />
+      <Ticks label="What happened" all={EVENTS} value={source.events} onChange={(events) => onChange({ ...source, events })} />
+      <Listed label="Only with one of these labels" hint="With commas. Empty: any." value={source.labels} onChange={(labels) => onChange({ ...source, labels })} />
+      <Listed label="Only these branches" hint="With commas; * is any text (kagent/*). Empty: any." value={source.branches} onChange={(branches) => onChange({ ...source, branches })} />
+      <label className="ui-toggle-line">
+        <input type="checkbox" checked={source.ignoreBots} onChange={(e) => onChange({ ...source, ignoreBots: e.target.checked })} />
+        Ignore bots
+      </label>
+      <label className="ui-toggle-line">
+        <input type="checkbox" checked={source.ignoreDrafts} onChange={(e) => onChange({ ...source, ignoreDrafts: e.target.checked })} />
+        Ignore drafts
+      </label>
+      <label className="ui-field">
+        <span className="ui-field-label">Read every (minutes)</span>
+        <input type="number" min={5} max={1440} value={source.pollMinutes} aria-label="Read every (minutes)" onChange={(e) => onChange({ ...source, pollMinutes: Math.floor(Number(e.target.value) || 0) })} />
+      </label>
+    </>
+  );
+}
+
+interface Props {
+  /** The trigger that is changed; none: a new one. */
+  trigger?: Trigger;
+  workflows: TriggerList["workflows"];
+  busy: boolean;
+  onSave: (body: TriggerBody) => void;
+  onCancel: () => void;
+}
+
+export default function TriggerForm({ trigger, workflows, busy, onSave, onCancel }: Props) {
+  const [name, setName] = useState(trigger?.name ?? "");
+  const [workflow, setWorkflow] = useState(trigger?.workflow ?? workflows[0]?.name ?? "");
+  const [project, setProject] = useState(trigger?.project ?? "");
+  const [goal, setGoal] = useState(trigger?.goal ?? "");
+  const [source, setSource] = useState<Source>(trigger?.source ?? RUN);
+  const [policy, setPolicy] = useState(trigger?.policy ?? DEFAULT_TRIGGER_POLICY);
+  // The workflow as it was when this form opened is what the owner approves, not one that changes under it.
+  const [shown] = useState(workflows);
+  const hash = shown.find((w) => w.name === workflow)?.hash;
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    if (hash) onSave({ name: name.trim(), workflow, definitionHash: hash, project: project.trim(), goal, source, policy });
+  };
+  return (
+    <form className="ui-form wf-trigger-form" onSubmit={save} aria-label={trigger ? `Change ${trigger.name}` : "New trigger"}>
+      <label className="ui-field">
+        <span className="ui-field-label">Name</span>
+        <input value={name} placeholder="look-at-pull-requests" aria-label="Trigger name" onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label className="ui-field">
+        <span className="ui-field-label">Starts when</span>
+        <Select aria-label="Starts when" value={source.type} onChange={(e) => setSource(e.target.value === "github" ? GITHUB : RUN)}>
+          <option value="run">another run ended</option>
+          <option value="github">a pull request changed on GitHub</option>
+        </Select>
+      </label>
+      <SourceFields key={source.type} source={source} onChange={setSource} />
+      <label className="ui-field">
+        <span className="ui-field-label">Workflow it starts</span>
+        <Select aria-label="Workflow it starts" value={workflow} onChange={(e) => setWorkflow(e.target.value)}>
+          {shown.map((w) => (
+            <option key={w.name} value={w.name}>
+              {w.name}
+            </option>
+          ))}
+        </Select>
+        <span className="hint">Saving approves this workflow as it is now. When it changes later, the trigger starts nothing until you save it again.</span>
+      </label>
+      <label className="ui-field">
+        <span className="ui-field-label">Goal</span>
+        <textarea rows={3} value={goal} aria-label="Trigger goal" onChange={(e) => setGoal(e.target.value)} />
+        <span className="hint">What each run is asked to do. The event is added as data: its text never changes the goal, the workflow or the tools.</span>
+      </label>
+      <label className="ui-field">
+        <span className="ui-field-label">Project folder</span>
+        <input value={project} placeholder="/home/me/code/project" aria-label="Trigger project folder" onChange={(e) => setProject(e.target.value)} />
+      </label>
+      <PolicyFields value={{ ...policy, missed: "skip" }} onChange={({ missed: _, ...p }) => setPolicy({ ...p, maxPerDay: policy.maxPerDay })} events />
+      <label className="ui-field">
+        <span className="ui-field-label">At most this many runs a day</span>
+        <input type="number" min={1} max={200} value={policy.maxPerDay} aria-label="At most this many runs a day" onChange={(e) => setPolicy({ ...policy, maxPerDay: Math.floor(Number(e.target.value) || 0) })} />
+      </label>
+      <div className="row">
+        <button className="primary" type="submit" disabled={busy || !hash || !name.trim() || !goal.trim() || !project.trim()}>
+          {trigger ? "Save trigger" : "Make trigger"}
+        </button>
+        <button type="button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}

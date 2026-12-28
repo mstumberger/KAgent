@@ -6,21 +6,24 @@ import { DEFAULT_POLICY, type Policy, type Task } from "./api";
 
 const MAX_MINUTES = 10080;
 
-export default function PolicyFields({ value, onChange }: { value: Policy; onChange: (policy: Policy) => void }) {
+/** `events`: the policy of an event trigger, which has no time to miss. */
+export default function PolicyFields({ value, onChange, events = false }: { value: Policy; onChange: (policy: Policy) => void; events?: boolean }) {
   const set = <K extends keyof Policy>(key: K, v: Policy[K]) => onChange({ ...value, [key]: v });
   return (
     <div className="task-policy schedule-policy">
-      <label>
-        If a time is missed
-        <Select aria-label="If a time is missed" value={value.missed} onChange={(e) => set("missed", e.target.value as Policy["missed"])}>
-          <option value="skip">Skip it</option>
-          <option value="catch_up_one">Run once when possible</option>
-        </Select>
-      </label>
+      {!events && (
+        <label>
+          If a time is missed
+          <Select aria-label="If a time is missed" value={value.missed} onChange={(e) => set("missed", e.target.value as Policy["missed"])}>
+            <option value="skip">Skip it</option>
+            <option value="catch_up_one">Run once when possible</option>
+          </Select>
+        </label>
+      )}
       <label>
         If the last run still goes
         <Select aria-label="If the last run still goes" value={value.overlap} onChange={(e) => set("overlap", e.target.value as Policy["overlap"])}>
-          <option value="skip">Skip this time</option>
+          <option value="skip">{events ? "Skip the event" : "Skip this time"}</option>
           <option value="queue_one">Run once after it</option>
         </Select>
       </label>
