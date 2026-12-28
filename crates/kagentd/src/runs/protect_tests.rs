@@ -48,37 +48,35 @@ async fn the_route_adds_and_refuses_with_a_status_that_says_why() {
     assert!(s == StatusCode::CONFLICT && m.contains("the run is stopped"), "{s} {m}");
 }
 
-/// The route is asked by POST only, so axum answers 405 to DELETE and PUT; and no code of the daemon or the core takes a pattern out.
+/// The route is asked by POST only, so axum answers 405 to DELETE and PUT.
 #[test]
-fn nothing_takes_a_protection_away() {
-    let server = include_str!("../server.rs");
-    let routes: Vec<&str> = server.lines().filter(|l| l.contains("/protect\"")).map(str::trim).collect();
+fn the_route_takes_a_post_and_nothing_else() {
+    let routes: Vec<&str> = include_str!("../server.rs").lines().filter(|l| l.contains("/protect\"")).map(str::trim).collect();
     assert_eq!(routes, [".route(\"/runs/{id}/protect\", post(crate::runs::protect::post))"]);
-    let walk = |dir: &str| {
-        let (mut todo, mut out) = (vec![std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(dir)], Vec::new());
-        while let Some(d) = todo.pop() {
-            for f in std::fs::read_dir(d).unwrap().flatten().map(|f| f.path()) {
-                if f.is_dir() {
-                    todo.push(f);
-                } else if f.extension().is_some_and(|x| x == "rs") && !f.to_string_lossy().contains("tests") {
-                    out.push((f.clone(), std::fs::read_to_string(&f).unwrap()));
-                }
-            }
-        }
-        out
-    };
-    let mut writes = Vec::new();
-    for (path, text) in walk("src").into_iter().chain(walk("../kagent-core/src")) {
-        for l in text.lines() {
-            for way in ["protected.remove", "protected.clear", "protected.retain", "protected.pop", "protected.truncate", "protected.drain", "mem::take(&mut r.protected"] {
-                assert!(!l.contains(way), "{}: {l}", path.display());
-            }
-            if l.contains(".protected = ") {
-                writes.push(l.trim().to_string());
-            }
-        }
+}
+
+/// What the page can send to a run leaves its protections as they were, and so does a definition saved with fewer (the engine's own acts:
+/// `protect_add.rs` in the core's tests).
+#[tokio::test]
+async fn nothing_the_page_sends_takes_a_protection_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().to_string_lossy().to_string();
+    let (runs, _d) = rig_seeded(Arc::new(Hang), &[sample(&project, RunState::Paused, vec![])]).await;
+    let (e, id) = (&runs.engine, "run_abcd1234");
+    let all = protect::add(e, id, &json!({"patterns": ["scripts/gate.sh", "tests/"]})).await.unwrap().protected;
+    let kept = |after: &str| assert_eq!(e.get(id).unwrap().protected, all, "after {after}");
+    protect::add(e, id, &json!({"patterns": ["tests"]})).await.unwrap();
+    kept("a shorter list");
+    for body in [json!({"patterns": [], "replace": true}), json!({"patterns": ["-tests"], "remove": ["tests"]}), json!({"protected": []}), json!({"patterns": ["!tests"], "protected": []})] {
+        assert!(protect::add(e, id, &body).await.is_err(), "{body}");
+        kept(&body.to_string());
     }
-    assert_eq!(writes, ["r.protected = all;"], "the one write: what was there and what the owner added");
+    let _ = http::plan(e, id, &json!({"action": "approve", "protected": []}));
+    let _ = http::decision(e, id, "T1", &json!({"choice": "accept", "protected": []})).await;
+    let _ = http::answer(e, id, "q", &json!({"text": "x", "protected": []}));
+    kept("the other routes of a run");
+    e.stop_run(id).await.unwrap();
+    kept("a stop");
 }
 
 #[tokio::test]

@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use kagent_core::sandbox::checks::State;
 use kagent_core::sandbox::worker::{Commands, StateSource, WorkerBox, CURRENT};
 use kagent_core::tool::{Tool, ToolContext, ToolOutput};
 use kagent_core::tools::shell::Shell;
@@ -216,4 +217,38 @@ async fn a_protected_path_is_read_only_for_a_workers_command() {
     *patterns.lock().unwrap() = None;
     let t = run("touch ran").await.content;
     assert!(t.contains("not executed: the protected paths of this run cannot be read") && !r.wt.join("ran").exists(), "{t}");
+}
+
+/// workflows.md section 31.4: the files-only box of a coding agent, made the way a coder run makes it.
+#[tokio::test]
+async fn a_protected_path_is_read_only_in_the_files_only_box_of_a_coding_agent() {
+    use kagent_core::agent::children::external::CoderTool;
+    let Some(r) = rig("coder-protect").await else { return };
+    std::fs::create_dir_all(r.wt.join("scripts")).unwrap();
+    std::fs::write(r.wt.join("scripts/gate.sh"), "exit 1\n").unwrap();
+    let mut wbox = worker_box(&r, false);
+    wbox.protected = Some(Arc::new(|| Some(vec!["scripts/gate.sh".into()])));
+    let wrap = wbox.coder_wrap(CoderTool::Codex, &r.wt, vec![]).await.map_err(|e| e.to_string()).unwrap();
+    let line = wrap(vec!["/bin/sh".into(), "-c".into(), "(echo x > scripts/gate.sh) 2>/dev/null && echo WROTE || echo DENIED; echo y > free.txt && echo FREE_OK".into()]);
+    let out = std::process::Command::new(&line[0]).args(&line[1..]).output().unwrap();
+    let t = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(t.contains("DENIED") && t.contains("FREE_OK"), "{t}");
+    assert_eq!(std::fs::read_to_string(r.wt.join("scripts/gate.sh")).unwrap(), "exit 1\n");
+}
+
+/// The same, seen on the command line: it runs on a machine without the sandbox too.
+#[tokio::test]
+async fn the_box_of_a_coding_agent_is_made_with_the_protections_or_not_at_all() {
+    use kagent_core::agent::children::external::CoderTool;
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    std::fs::write(root.join("gate.sh"), "exit 1\n").unwrap();
+    let state: StateSource = Arc::new(|| Box::pin(async { State { available: true, tool: "bubblewrap".into(), version: "0".into(), scope: false, reason: String::new(), program: "/usr/bin/bwrap".into() } }));
+    let mut wbox = WorkerBox { root: root.clone(), project: root.clone(), commands: Commands::Unsandboxed, coder_files: true, forbidden: kagent_core::sandbox::grants::Forbidden::new(&root.join("home"), &[]), state, missing: None, protected: Some(Arc::new(|| Some(vec!["gate.sh".into()]))) };
+    let line = wbox.coder_wrap(CoderTool::Codex, &root, vec![]).await.map_err(|e| e.to_string()).unwrap()(vec!["codex".into()]).join(" ");
+    let (r, bind) = (root.display(), format!("--ro-bind {0}/gate.sh {0}/gate.sh", root.display()));
+    assert!(line.find(&format!("--bind {r} {r}")).unwrap() < line.find(&bind).expect("the protected file is bound"), "over the folder: {line}");
+    wbox.protected = Some(Arc::new(|| None));
+    let why = wbox.coder_wrap(CoderTool::Codex, &root, vec![]).await.err().unwrap();
+    assert!(why.contains("the protected paths of this run cannot be read"), "{why}");
 }

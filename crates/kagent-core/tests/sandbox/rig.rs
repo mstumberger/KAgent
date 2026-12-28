@@ -41,7 +41,9 @@ pub async fn rig(name: &str) -> Option<Rig> {
         if std::env::var("KAGENT_IT_SANDBOX").as_deref() == Ok("1") {
             panic!("KAGENT_IT_SANDBOX=1 and the sandbox is not available here: {}", state.reason);
         }
-        eprintln!("SANDBOX NOT AVAILABLE, escape test {name} NOT RUN: {}", state.reason);
+        // Not `eprintln!`: the test program keeps that back for a test that passes, and this one did not run.
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "SANDBOX NOT AVAILABLE, escape test {name} NOT RUN: {}", state.reason);
         return None;
     }
     let dir = tempfile::Builder::new().prefix("kagent-sbx-").tempdir().unwrap();
