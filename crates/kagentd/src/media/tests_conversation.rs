@@ -103,6 +103,6 @@ async fn the_owner_gets_one_toast_per_conversation_and_limit() {
     assert_eq!(level, "warn");
     assert_eq!(key.as_deref(), Some(format!("media:conversation:{me}:count").as_str()));
     assert_eq!(session_id.as_deref(), Some(me.as_str()));
-    assert!(text.starts_with("Media limit of this conversation reached: ") && text.ends_with("Raise it in Settings -> Models -> Media."), "{text}");
+    assert!(text.starts_with("Media limit of this conversation reached: ") && text.ends_with("Raise it in Settings -> Models -> Media and recipes."), "{text}");
     assert!(rx.try_recv().is_err(), "one notice for one refusal");
 }

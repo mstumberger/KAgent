@@ -12,7 +12,7 @@ use crate::model::{ModelOptions, ModelRequest};
 use crate::protocol::{AgentEvent, ImageRef, Message, Pixels, Role};
 
 /// The notice of a turn refused for its images.
-pub const NO_VISION: &str = "The Brain cannot read images: pick a vision model in Settings -> Models.";
+pub const NO_VISION: &str = "The Brain cannot read images: pick a vision model in Settings -> Models -> Model settings.";
 /// What the vision model is asked for each image.
 pub const DESCRIBE_PROMPT: &str = "Describe this image for another model: every text in it word for word, the layout, what is selected or wrong.";
 /// Only the images of this many last messages of a request go as pixels.
@@ -230,7 +230,7 @@ impl Agent {
         // A worker's image description counts toward its run like its answers do (workflows.md section 14.1).
         self.tap_usage(session_id, crate::workflow::usage::Reported::answer(describer, answer.usage.input_tokens, answer.usage.output_tokens, answer.usage.cost));
         let text = answer.text.trim().to_string();
-        anyhow::ensure!(!text.is_empty(), "the vision model {describer} returned no description: try again, or pick another vision model in Settings -> Models");
+        anyhow::ensure!(!text.is_empty(), "the vision model {describer} returned no description: try again, or pick another vision model in Settings -> Models -> Model settings");
         self.described.lock().unwrap().insert(key, text.clone());
         Ok(text)
     }

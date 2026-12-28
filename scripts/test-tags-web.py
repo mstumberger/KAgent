@@ -8,6 +8,7 @@ screenshots go to /tmp/kagent-tags-shots/. Run from the repo root after a build 
 import asyncio, json, sys, tempfile
 import picker_web_lib as lib
 from picker_web_lib import Env, report
+from models_web_lib import open_provider
 
 SHOTS = tempfile.gettempdir() + "/kagent-tags-shots"
 HASH = "&view=settings&section=models"
@@ -84,7 +85,8 @@ async def chooser_checks(env, results, t):
 
 async def card_checks(env, results, t):
     page = env.page
-    await env.open(t.split()[0], hash=HASH, ready=".pv-search")
+    await env.open(t.split()[0], hash=HASH, ready=".pv-providers")
+    await open_provider(page)
     await page.until(f"!!({IN_CARD % 'cyber-3b'})", "the rows of the card")
     await badge_checks(env, results, f"{t}, card", IN_CARD, ".ui-badge")
     await page.shot(f"card-{t.replace(' ', '-')}")

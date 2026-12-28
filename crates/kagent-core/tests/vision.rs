@@ -104,7 +104,7 @@ async fn no_vision_model_refuses_the_turn_before_it_starts() {
     let image = r.store.put_image(&r.session, png()).await.unwrap();
     let err = send(&r, "what is this", vec![image]).await.unwrap_err();
     let refused = err.downcast_ref::<Refused>().expect("a refusal, not a failure");
-    assert_eq!(refused.0, "The Brain cannot read images: pick a vision model in Settings -> Models.");
+    assert_eq!(refused.0, "The Brain cannot read images: pick a vision model in Settings -> Models -> Model settings.");
     assert_eq!(refused.0, NO_VISION);
     let mut notices = Vec::new();
     while let Ok(ev) = r.events.try_recv() {

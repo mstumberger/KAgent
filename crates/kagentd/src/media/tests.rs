@@ -175,7 +175,7 @@ async fn the_arguments_and_the_setting_are_checked_before_anything_is_sent() {
     assert!(r.fake.requests().is_empty(), "nothing went out");
     r.media.settings.write().unwrap().extra.insert("imageModel".into(), json!(""));
     let out = call(&r, json!({"prompt": "x"})).await;
-    assert!(out.content.contains("no image model is set") && out.content.contains("Settings -> Models -> Defaults"), "{}", out.content);
+    assert!(out.content.contains("no image model is set") && out.content.contains("Settings -> Models -> Model settings"), "{}", out.content);
 }
 
 #[tokio::test]

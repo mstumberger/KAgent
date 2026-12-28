@@ -93,6 +93,7 @@ async def navigation_checks(env, results, theme):
     await page.shot(f"list-{theme}")
     await open_provider(page, "Gateway")
     await on_provider(page, "gw")
+    results[f"{t}: the Back button names the page by its title"] = await page.js("document.querySelector('#nav-back').title") == "Back to Settings: Providers"
     results[f"{t}: the name opens the provider at its own address, with the way back and its name in the title"] = await page.js(
         "document.querySelector('.ui-back').textContent === 'Back to providers' && document.querySelector('h2 input[aria-label=\"Provider name\"]').value === 'Gateway' && !document.querySelector('.pv-providers')")
     results[f"{t}: the cards are Models, Connection, Credentials, Delete, in this order"] = await page.js(

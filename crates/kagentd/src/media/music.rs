@@ -27,7 +27,7 @@ impl CreateMusic {
     pub fn new(cell: MediaCell) -> Self {
         let contract = ToolContract::read_only(
             "create_music",
-            "Make a piece of music from a description with the music model the owner set (Settings -> Models -> Defaults). Length, tempo, key and style go in the prompt. It runs in the background as a media job: the call returns at once with the job's id, the owner sees it on a card, and you are told when it ends; you do not get the audio's bytes. It costs money and sends the prompt to the provider, so call it only when the owner asked for music. Do not name artists or quote lyrics: the provider refuses that. If the provider refuses the prompt, say so plainly; do not rephrase to get around the refusal.",
+            "Make a piece of music from a description with the music model the owner set (Settings -> Models -> Model settings). Length, tempo, key and style go in the prompt. It runs in the background as a media job: the call returns at once with the job's id, the owner sees it on a card, and you are told when it ends; you do not get the audio's bytes. It costs money and sends the prompt to the provider, so call it only when the owner asked for music. Do not name artists or quote lyrics: the provider refuses that. If the provider refuses the prompt, say so plainly; do not rephrase to get around the refusal.",
             json!({"type":"object","properties":{
                 "prompt":{"type":"string","description":"What the music sounds like, in full sentences (up to 4000 characters)."},
                 "instrumental":{"type":"boolean","description":"true: no vocals."}

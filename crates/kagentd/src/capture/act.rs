@@ -84,7 +84,7 @@ fn check_brain(cap: &Capture, c: &Checked) -> ApiResult<()> {
     if !c.action.starts_a_turn() {
         return Ok(());
     }
-    let brain = cap.world.brain().ok_or_else(|| HttpError(StatusCode::CONFLICT, "conflict", "no chat model is set: pick one in Settings -> Models".into()))?;
+    let brain = cap.world.brain().ok_or_else(|| HttpError(StatusCode::CONFLICT, "conflict", "no chat model is set: pick one in Settings -> Models -> Model settings".into()))?;
     if !brain.local && c.seen_by.as_deref() != Some(brain.provider_id.as_str()) {
         return Err(HttpError(
             StatusCode::CONFLICT,

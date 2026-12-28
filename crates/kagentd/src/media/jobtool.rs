@@ -205,11 +205,11 @@ pub async fn run(media: &Arc<Media>, kind: JobKind, ask: Ask, ctx: &ToolContext)
         return ToolOutput::not_done(&format!("aspect {a} is not offered"), "use 16:9 or 9:16, or leave it out");
     }
     let Some(plan) = plan(media, kind) else {
-        return ToolOutput::not_done(&format!("no {word} model is set"), &format!("ask the owner to pick one in Settings -> Models -> Defaults ({setting})"));
+        return ToolOutput::not_done(&format!("no {word} model is set"), &format!("ask the owner to pick one in Settings -> Models -> Model settings ({setting})"));
     };
     let r = match media.providers.resolve(&plan.model_ref) {
         Ok(r) if r.provider.enabled && r.model.enabled && if kind == JobKind::Video { r.model.makes_video() } else { r.model.makes_music() } => r,
-        _ => return ToolOutput::not_done(&format!("the {word} model {} is switched off or no longer makes {word}", plan.model_ref), "ask the owner to pick another in Settings -> Models -> Defaults"),
+        _ => return ToolOutput::not_done(&format!("the {word} model {} is switched off or no longer makes {word}", plan.model_ref), "ask the owner to pick another in Settings -> Models -> Model settings"),
     };
     if r.provider.api_key.is_empty() && !plan.local {
         return ToolOutput::not_done(&format!("{} needs an API key", plan.provider), "tell the owner to add the key in Settings -> Models");

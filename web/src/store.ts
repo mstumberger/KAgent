@@ -392,7 +392,8 @@ export function setPlace(id: string | null, sub: string | null = null) {
 export function showView(name: string, section: string | null = null) {
   const target = resolveView(name, section);
   if (!target) return;
-  const same = target.view === store.view;
+  // The open item (a ticket, a run, a provider) stays only while the view, and the settings page, stay the same.
+  const same = target.view === store.view && (!target.section || target.section === store.settingsSection);
   patch({ view: target.view, ...(target.section ? { settingsSection: target.section } : {}), ...(same ? {} : { placeId: null, placeSub: null }) });
 }
 

@@ -6,6 +6,7 @@ root after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
 import asyncio, datetime, os, subprocess, sys, tempfile
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, model_menu, report, usage_set
+from models_web_lib import open_provider
 
 SHOTS = tempfile.gettempdir() + "/kagent-model-usage-shots"
 HASH = "&view=settings&section=models"
@@ -85,7 +86,8 @@ TITLE = lambda day: f"document.querySelector('.ui-dialog .up-bar[data-day=\"{day
 async def open_page(env, theme, **cfg):
     STATE["providers"], STATE["puts"] = providers(), []
     cfg.setdefault("report", ROWS)
-    await env.open(theme, hash=HASH, ready=".pv-search", **cfg)
+    await env.open(theme, hash=HASH, ready=".pv-providers", **cfg)
+    await open_provider(env.page)
     await env.page.until(f"!!{MORE('m')}", "the rows")
 
 
@@ -201,14 +203,15 @@ async def usage_checks(env, results, t, theme):
     await page.js("document.querySelector('.ui-dialog [data-unpriced] [data-set-price]').click()")
     await page.until("!!document.querySelector('.md-form')", "Edit from Set a price")
     results[f"{t}: Set a price closes the dialog and opens Edit of that model"] = await page.js("document.querySelectorAll('.ui-dialog').length === 1 && document.querySelector('.md-form [data-field=id]').value === 'nop'")
+    results[f"{t}: and it does so on the provider's own screen"] = await page.js("location.pathname.startsWith('/settings/models/') && !!document.querySelector('.pv-provider')")
     await close_dialog(page)
-    await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('Local box')).click()")
+    await open_provider(page, "Local box")
     await page.until(f"!!{MORE('qwen')}", "the local provider's row")
     await open_usage(page, "qwen")
     results[f"{t}: a local model costs nothing and has no Spent"] = await text(page, ".ui-dialog [data-free]") == "A local model costs nothing." and await page.js(f"!{DIALOG}.querySelector('[data-total=cost], [data-set-price]')") and await text(page, ".ui-dialog [data-by-source] tbody [data-col=cost]") == "free"
     await page.js("document.querySelector('.ui-dialog [data-usage-link]').click()")
     await page.until("!document.querySelector('.ui-dialog') && !!document.querySelector('[data-export=csv]')", "the Usage page")
-    results[f"{t}: the link opens the Usage page"] = True
+    results[f"{t}: the link opens the Usage page, from the provider's own screen, at the page's address"] = await page.js("location.pathname") == "/settings/usage"
 
 
 async def state_checks(env, results, t, theme):

@@ -774,7 +774,7 @@ rate it got) make no other assumption. Protocol additions (api.md section 5):
 - With `pipeline` chosen and a part missing, the session ends at once with `status: error` and the detail "Pipeline voice cannot start."
   followed by the sentence of each missing part (`SET_STT`, `SET_TTS` of `speech/mod.rs`: "No speech-to-text provider is set: pick one
   in Settings -> Voice (Speech)."; a provider with no key or no address says that instead) and, when there is none, "Pipeline voice also
-  needs a chat model: pick one in Settings -> Models." Live voice is not affected: set `voice.engine` back to `live`, or add the parts.
+  needs a chat model: pick one in Settings -> Models -> Model settings." Live voice is not affected: set `voice.engine` back to `live`, or add the parts.
 - `{"type": "notice", "text": "..."}` carries the plain sentence of a provider that failed (speech to text or text to speech) to the
   status line for a few seconds; the session goes on. Screen-watch hits (`screen-watch.md` section 3) reach a pipeline session as
   notifications, not as speech: the spoken frame of a live session does not exist here (not built). Cards of another origin and the

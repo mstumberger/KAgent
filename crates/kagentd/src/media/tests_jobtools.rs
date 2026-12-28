@@ -97,7 +97,7 @@ async fn wrong_arguments_and_no_model_are_refused_before_anything_is_sent() {
     }
     r.media.settings.write().unwrap().extra.insert("videoModel".into(), json!(""));
     let out = video(&r, &r.session, json!({"prompt": "x"})).await;
-    assert_eq!(out.content, "not done: no video model is set. Next: ask the owner to pick one in Settings -> Models -> Defaults (Video model).");
+    assert_eq!(out.content, "not done: no video model is set. Next: ask the owner to pick one in Settings -> Models -> Model settings (Video model).");
     assert!(CreateVideo::new(cell(&r)).assess(&json!({"prompt": "x"})).summary.contains("no video model is set"));
     assert_eq!(submits(&r), 0);
 }

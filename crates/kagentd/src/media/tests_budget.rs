@@ -98,7 +98,7 @@ async fn a_call_that_would_pass_the_budget_is_refused_before_it_is_sent() {
     assert_eq!(sent(&r), 1);
     let out = call(&r, json!({"prompt": "two", "n": 2})).await;
     assert!(out.is_error && out.content.starts_with("not done: the daily media budget of 0.10 USD would be passed: 0.08 USD is spent today (0.08 USD of it estimated), 0.02 USD is left and this call is estimated at 0.08 USD."), "{}", out.content);
-    assert!(out.content.contains("Next: tell the owner") && out.content.contains("Settings -> Models -> Media") && out.content.contains("Do not try another model or a smaller call"), "{}", out.content);
+    assert!(out.content.contains("Next: tell the owner") && out.content.contains("Settings -> Models -> Media and recipes") && out.content.contains("Do not try another model or a smaller call"), "{}", out.content);
     assert_eq!(sent(&r), 1, "the provider never saw the refused call");
     assert!(call(&r, json!({"prompt": "three", "n": 1})).await.is_error, "0.08 + 0.04 is 0.12, over 0.10");
     assert_eq!(sent(&r), 1);

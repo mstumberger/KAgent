@@ -2,6 +2,7 @@
 // render switch all come from this list. A new page is one file under sections/ plus
 // one entry here, and its id in `ui.rs` SECTIONS. The order here is the order of the menu (tree.ts).
 import type { ComponentType } from "react";
+import { nameSections } from "../router/route";
 import General from "./sections/General";
 import Appearance from "./sections/Appearance";
 import ProvidersSection from "./sections/models/ProvidersSection";
@@ -397,6 +398,9 @@ export const SECTIONS: Section[] = [
     component: HomeAssistant,
   },
 ];
+
+// What Back and Forward call a page.
+nameSections(SECTIONS);
 
 /** The order of the menu groups. A group without a page is not shown. */
 export const GROUPS: SectionGroup[] = ["General", "Models and voice", "Agent", "Work", "Watching", "Connections"];
