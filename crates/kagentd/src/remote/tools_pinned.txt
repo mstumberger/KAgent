@@ -133,7 +133,7 @@ plain | settings | {"action": "set", "changes": {"voice.volume": 60}} | a settin
 plain | settings | {"action": "set", "changes": {"vision.images": "textOnly"}} | a setting whose route needs none
 plain | sessions | {"action": "export"} | the owner's content; the export is a new file
 plain | sessions | {"action": "archive"} | the owner's content; the export is a new file
-plain | ack_alerts | {"all": true} | as POST /alerts/{id}/ack; one that is high or can be an intruder's trace is for the owner only, and signed (watch/ack/tests_guard.rs)
+plain | ack_alerts | {"all": true} | as POST /alerts/{id}/ack; one that is high or can be an intruder's trace is for the owner only, and signed, as on the route (watch/ack/route.rs, watch/ack/tests_guard.rs)
 plain | skill_delete | {"name": "x"} | it takes an instruction away, as DELETE /skills/{name}
 plain | tasks | {"action": "cancel", "id": "t_1"} | it ends something
 plain | task_stop | {"task_id": "bg_1a2b3c4d"} | it ends something

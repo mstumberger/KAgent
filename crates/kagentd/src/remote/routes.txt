@@ -2,7 +2,7 @@
 #   path under /api | methods that pass | methods that need a Step-up
 # The routes a phone never gets are in class.rs. A route in neither is refused, and the walk (tests_routes.rs) fails for it.
 # PUT /settings, PUT /skills/{name}/enabled, PATCH /projects/{name} and POST /runs/{id}/plan are not here: the body decides (class::of_body).
-# POST /sessions, PUT /sessions/{id}/project, POST /runs, POST /compare and PUT /memory/{name} are not here or without that method: the handler decides (class::BY_HANDLER).
+# POST /sessions, PUT /sessions/{id}/project, POST /runs, POST /compare, PUT /memory/{name} and POST /alerts/{id}/ack are not here or without that method: the handler decides (class::BY_HANDLER).
 # A data file: it names routes and calls nothing, so the source tests that look for callers of a module do not count it.
 /state | GET |
 /providers/templates | GET |
@@ -55,7 +55,6 @@
 /audit | GET |
 /audit/verify | GET |
 /alerts | GET |
-/alerts/{id}/ack | POST |
 /alerts/{id}/investigate | POST |
 /net | GET |
 /net/router |  | PUT

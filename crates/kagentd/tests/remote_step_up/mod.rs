@@ -13,6 +13,8 @@ use super::*;
 const JSON: &str = "Content-Type: application/json\r\n";
 const LONG: Duration = Duration::from_secs(20);
 
+/// The alerts an intruder would like to see acknowledged.
+mod alerts;
 /// The routes of the ticket desk that start work by itself.
 mod desk;
 /// The tool calls that do what a route with a Step-up does.

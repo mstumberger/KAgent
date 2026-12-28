@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use super::super::{Alert, AlertManager, Severity};
 use super::{always_asks, AckedBy, Shown};
+use crate::remote::door::step_up_required;
 use crate::server::HttpError;
 
 /// `severity` and `count`: the alert as the page showed it, both or neither.
@@ -41,12 +42,18 @@ pub(super) fn acknowledge_recorded(alerts: &AlertManager, id: &str, body: Option
     };
     let no_such = || HttpError(StatusCode::NOT_FOUND, "not_found", "no such alert".into());
     let now = alerts.get(id).ok_or_else(no_such)?;
-    let shown = match (body.severity, body.count) {
-        (Some(severity), Some(count)) => Shown::of(&Alert { severity, count, ..now }),
-        (None, None) => Shown::as_it_is(&now),
+    let named = body.severity.is_some();
+    let seen = match (body.severity, body.count) {
+        (Some(severity), Some(count)) => Alert { severity, count, ..now.clone() },
+        (None, None) => now.clone(),
         _ => return Err(HttpError(StatusCode::BAD_REQUEST, "invalid_input", "give `severity` and `count` together: the alert as it was shown".into())),
     };
-    let named = body.severity.is_some();
+    // As the tool (rule 2): from a phone it is signed (remote.md section 9.2). `seen` too: one that becomes high after this line is
+    // acknowledged only when it was shown as high.
+    if kagent_core::audit::remote::unsigned() && (always_asks(&now) || always_asks(&seen)) {
+        return Err(step_up_required());
+    }
+    let shown = if named { Shown::of(&seen) } else { Shown::as_it_is(&seen) };
     let (_, left) = alerts
         .ack_recorded(&[shown], body.note, AckedBy::new("owner"), "", record)
         .map_err(|e| HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", format!("not acknowledged: {e:#}")))?;
@@ -115,6 +122,26 @@ mod tests {
         let Err(HttpError(status, _, why)) = acknowledge_recorded(&r.alerts, &ids[0], None, |_| anyhow::bail!("the disk is full")) else { panic!("refused") };
         assert!(status == StatusCode::INTERNAL_SERVER_ERROR && why.contains("the disk is full"), "{status} {why}");
         assert_eq!((r.status(&ids[0]), r.open()), (AlertStatus::Open, 6));
+    }
+
+    /// What always asks needs the signature of a phone, also when the page of the phone says that it was shown as something else.
+    #[tokio::test]
+    async fn a_phone_signs_for_an_alert_that_always_asks_and_for_no_other() {
+        use kagent_core::audit::remote::{scope, RemoteOrigin};
+        let r = rig(PermissionMode::Ask).await;
+        let ids = r.typical();
+        let phone = |step_up| Some(RemoteOrigin { device: "d_a".into(), step_up, ..Default::default() });
+        for id in &ids[..4] {
+            for body in [json!({}), json!({"severity": "info", "count": 1})] {
+                assert_eq!(scope(phone(false), async { post(&r, id, body) }).await, (403, "step_up_required".into()));
+            }
+        }
+        // A plain one that the phone calls high could be high a moment later.
+        assert_eq!(scope(phone(false), async { post(&r, &ids[4], json!({"severity": "high", "count": 1})) }).await, (403, "step_up_required".into()));
+        assert!(r.open() == 6 && r.records().is_empty());
+        assert_eq!(scope(phone(false), async { post(&r, &ids[4], json!({})) }).await, (200, "acked".into()));
+        assert_eq!(scope(phone(true), async { post(&r, &ids[0], json!({})) }).await, (200, "acked".into()));
+        assert_eq!(post(&r, &ids[1], json!({})), (200, "acked".into()), "the window");
     }
 
     #[tokio::test]

@@ -37,8 +37,8 @@ pub enum Class {
 pub(super) const BY_BODY: &[(&str, &str)] = &[("/settings", "PUT"), ("/skills/{name}/enabled", "PUT"), ("/projects/{name}", "PATCH"), ("/runs/{id}/plan", "POST")];
 
 /// `(path under /api, method)` of the routes whose handler asks for the Step-up (`audit::remote::unsigned`): the text of the request does not
-/// say whether a folder is one of the owner's projects, or whether a memory waits for his review.
-pub(super) const BY_HANDLER: &[(&str, &str)] = &[("/sessions", "POST"), ("/sessions/{id}/project", "PUT"), ("/runs", "POST"), ("/compare", "POST"), ("/memory/{name}", "PUT")];
+/// say whether a folder is one of the owner's projects, whether a memory waits for his review, or whether an alert is one that always asks.
+pub(super) const BY_HANDLER: &[(&str, &str)] = &[("/sessions", "POST"), ("/sessions/{id}/project", "PUT"), ("/runs", "POST"), ("/compare", "POST"), ("/memory/{name}", "PUT"), ("/alerts/{id}/ack", "POST")];
 
 const REMOTE_ITSELF: &str = "remote access is changed in Settings -> Remote access";
 /// Why a route that is in no table is refused.

@@ -40,6 +40,7 @@ handler POST /runs
 handler POST /compare
 stepUp POST /projects
 handler PUT /memory/{name}
+handler POST /alerts/{id}/ack
 body POST /runs/{id}/plan
 stepUp POST /training/hub/datasets/{key}/prepare
 stepUp POST /mcp/servers/{name}/restart
