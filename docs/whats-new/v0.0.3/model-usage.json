@@ -1,0 +1,13 @@
+{
+ "area": "Models and providers",
+ "title": "Usage of one model, from its row",
+ "text": "A model's row in Settings keeps Test and has a menu with Edit, Usage and Delete. Usage shows that model's requests, tokens, what was spent, a chart per day and the price now. The Usage page's chart can show the cost too.",
+ "steps": [
+  "Open Settings, then Models, and pick a provider.",
+  "Press the three dots at the end of a model's row and choose Usage.",
+  "Pick a range and switch the chart to Cost.",
+  "Press Set a price when requests have no price."
+ ],
+ "pictures": [],
+ "notTried": true
+}

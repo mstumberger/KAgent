@@ -9,7 +9,7 @@ import tempfile
 import asyncio, json, re, sys
 import picker_web_lib as lib
 import models_test_checks as mtc
-from picker_web_lib import Env, calls, dd_set, dd_values, report
+from picker_web_lib import Env, calls, dd_set, dd_values, model_menu, report
 
 SHOTS = tempfile.gettempdir() + "/kagent-providers-shots"
 HASH = "&view=settings&section=models"
@@ -96,8 +96,7 @@ async def dialog_checks(env, results, theme):
     page = env.page
     t = theme
     await open_models(env, theme, [provider("gw", "Gateway", [row("a-model"), row("b-model", api="openai-responses")], template="custom")])
-    await page.until("!![...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit a-model')", "the row of a-model")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit a-model').click()")
+    await model_menu(page, "a-model")
     await page.until("!!document.querySelector('.md-form')", "the dialog")
     await page.js("document.querySelector('.md-advanced-toggle').click()")
     api = "[...document.querySelectorAll('.md-block')].find(b => b.getAttribute('aria-label') === 'API type')"
@@ -110,7 +109,7 @@ async def dialog_checks(env, results, theme):
     await page.js("document.querySelector('button.primary[type=submit]').click()")
     await page.until("document.querySelector('.md-form') === null", "the dialog closed by Save")
     results[f"{t}: Save sends the model's API type"] = STATE["puts"] and STATE["puts"][-1]["models"][0].get("apiType") == "openai-responses"
-    await page.js("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit b-model').click()")
+    await model_menu(page, "b-model")
     await page.until("!!document.querySelector('.md-form')", "the dialog of b-model")
     await page.js("document.querySelector('.md-advanced-toggle').click()")
     await page.until(f"!!{api}", "the API type block of b-model")
@@ -120,7 +119,7 @@ async def dialog_checks(env, results, theme):
     await page.until("document.querySelector('.md-form') === null", "the dialog closed")
     results[f"{t}: the provider's default is saved as null"] = STATE["puts"][-1]["models"][0].get("apiType", "x") is None
     # The JSON schema switch (models.md section 4): off by default, saved as an override when switched on.
-    await page.js("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit a-model').click()")
+    await model_menu(page, "a-model")
     await page.until("!!document.querySelector('.md-form')", "the dialog of a-model again")
     await page.js("document.querySelector('.md-advanced-toggle').click()")
     schema = "[...document.querySelectorAll('.md-toggle')].find(d => d.textContent.includes('JSON schema')).querySelector('input')"

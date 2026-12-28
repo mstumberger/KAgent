@@ -1,6 +1,7 @@
 """The price in the model dialog, the Media card and the audio file of the composer, checks of the media suite (moved from test-media-web.py)."""
 import tempfile
 from media_web_lib import CFG, HASH, STATE, fresh, type_in, wav
+from picker_web_lib import model_menu
 
 
 async def composer_checks(env, results, theme):
@@ -22,8 +23,7 @@ async def price_checks(env, results, theme):
     t = f"{theme} price"
     fresh()
     await env.open(theme, hash=HASH, ready=".pv-search", **CFG)
-    await page.until("!![...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit flux')", "the row of flux")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit flux').click()")
+    await model_menu(page, "flux")
     await page.until("!!document.querySelector('.md-form')", "the dialog of flux")
     results[f"{t}: a model that makes images has a price block, and says what the provider's list gives"] = await page.js("!!document.querySelector('.md-price') && document.querySelector('.md-price .md-tag')?.textContent") == "list: 0.04 USD per image"
     results[f"{t}: the price starts empty (never prefilled) with the words price unknown"] = await page.js("document.querySelector('.md-price input[aria-label=\"Price amount\"]').value === '' && document.querySelector('.md-price input[aria-label=\"Price amount\"]').placeholder") == "price unknown"
@@ -38,7 +38,7 @@ async def price_checks(env, results, theme):
     await page.until("document.querySelector('.md-form') === null", "the dialog closed by Save")
     m = STATE["puts"][-1]["models"][0]
     results[f"{t}: Save sends the price as the owner's, in capital letters, with no kinds that did not change"] = m.get("capabilities") == {"price": {"unit": "image", "amount": "0.05", "currency": "EUR"}} and "roles" not in m
-    await page.js("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit llama').click()")
+    await model_menu(page, "llama")
     await page.until("!!document.querySelector('.md-form')", "the dialog of llama")
     # The per-token price block (TokenPriceBlock) is on every model; the media price block (data-field=price) only on a model that makes media.
     results[f"{t}: a text model has no price block of media"] = await page.js("document.querySelector('.md-price[data-field=price]') === null")
