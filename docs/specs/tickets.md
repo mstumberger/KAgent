@@ -71,7 +71,8 @@ Each stored ticket also carries `project` (the same value); the file's own `proj
 
 | Route | Body | Answer |
 |---|---|---|
-| GET `/api/tickets` | query `project` (a path, or `inbox`), `state`, `label`, `q` (text in key, title, description), all optional | `{projects: [{id, path, name, prefix, count}], tickets: [Ticket]}`; every project that has a file, and the Inbox always |
+| GET `/api/tickets` | query `project` (a path, or `inbox`), `state`, `label`, `q` (text in key, title, description), all optional | `{projects: [{id, path, name, prefix, count}], tickets: [Ticket]}`; every project that has a file, and the Inbox always; a ticket may carry `desk: {phase, position, reason, canStart}` (`factory.md` section 12.11) |
+| POST `/api/tickets/:key/move` | `{project, kind, doneWhen?}` | `{ticket, from}`: an Inbox ticket into a project, as a new ticket; the owner's window only (`factory.md` section 12.11) |
 | POST `/api/tickets` | `{project?: path or null, title, description?, state?, priority?, labels?, parent?, links?, assignee?, doneWhen?}` | `201` the ticket; the project must be an existing folder (the check of `sidebar.md` section 3), else 400 |
 | PUT `/api/tickets/:key` | any of the fields above, and `note?: string` (appends a note); a field left out is kept | `200` the ticket; `project` cannot be changed (400) |
 | DELETE `/api/tickets/:key` | | `204`; a ticket that has this one as `parent` loses its parent |
@@ -132,6 +133,8 @@ The sidebar gets an entry **Tickets** (icon `list`, between Tasks and Alerts; `n
   card is dragged to another column to change its state (HTML drag and drop; the column is highlighted); the keyboard
   alternative is the **Move to** menu on every card (a button `Move <key>`, a menu with the six states, Escape closes it).
   A moved card also works with a focused card and the keys `[` and `]` (previous and next state).
+- **The desk on a card and a row** (`factory.md` section 12.11): what the list's `desk` says (queued, planning, plan ready, building, held
+  and why); a ticket with no kind says "No kind: will not start" and has the picker; the To do column says whether a move starts a plan.
 - **Mine now**: tickets in `in_progress` and `in_review` with the assignee `owner` or none, grouped by state.
 - **The detail pane** (right side of the view, below it at 700 px): every field edited in place and saved on blur or Enter
   with one PUT (title, description as a markdown text area with the rendered preview under it, state, priority, labels as

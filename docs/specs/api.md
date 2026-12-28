@@ -656,13 +656,14 @@ Specs: `tickets.md`, `diff.md`, `steering.md`. Same transport, auth and error sh
 
 | Method path | Request | Response |
 |---|---|---|
-| GET `/api/tickets` | query `project` (a path or `inbox`), `state`, `label`, `q` | `{projects: [{id, path, name, prefix, count}], tickets: [Ticket]}`; every Ticket the routes send carries `missing: [{item, question}]` while it is not ready (`factory.md` section 8.3) |
-| POST `/api/tickets` | `{project?, title, description?, state?, priority?, labels?, parent?, links?, assignee?, doneWhen?}` | `201` Ticket; 400 for a folder that is not one, a limit, a bad field; 409 at 500 tickets |
+| GET `/api/tickets` | query `project` (a path or `inbox`), `state`, `label`, `q` | `{projects: [{id, path, name, prefix, count}], tickets: [Ticket]}`; a listed ticket may carry `desk` (`factory.md` section 12.11); every Ticket the routes send carries `missing: [{item, question}]` while it is not ready (`factory.md` section 8.3) |
+| POST `/api/tickets` | `{project?, title, description?, state?, priority?, labels?, parent?, links?, assignee?, doneWhen?, kind?, quick?}` | `201` Ticket; 400 for a folder that is not one, a limit, a bad field; 409 at 500 tickets |
 | POST `/api/tickets/:key/comments` | the same body (owner only, no agent route) | `202 {via: "ticket", state: "noted", comments, notes}`: the comments on the ticket's diff become one note `by: owner` of the ticket; 400, 404, 409 when the ticket holds 200 notes (`diff.md` section 10) |
 | PUT `/api/tickets/:key` | any of those but `project`, and `note?`, `textIsMine?: true` (the text of a captured ticket is the owner's own now: `factory.md` 12.3) | Ticket; 404 unknown key |
 | DELETE `/api/tickets/:key` | | `204`; 404 |
 | GET `/api/tickets/:key/related` | | `{key, related: [{kind, id, title, state?, why, score}], truncated}`: related work from local stores, `tickets.md` section 11; 404 |
 | POST `/api/tickets/check` | `{kind?, project?: path or null, doneWhen?: [string]}` | `{ready, missing: [{item: "project"\|"doneWhen", question}]}`: the daemon's check of a draft, nothing stored (`factory.md` section 8.3); 400 for another field |
+| POST `/api/tickets/:key/move` | `{project, kind, doneWhen?}` | `{ticket, from}`: an Inbox ticket into a project as a new ticket (`factory.md` section 12.11); 403 `not_the_window` (no KAgent `Origin`, a Paired device) and for an agent token; 409 for a ticket that is not in the Inbox, is closed or is being worked on; 400 `not_ready`. No agent or MCP route |
 | POST `/api/tickets/:key/align` | `{mark, action: "accept"\|"dismiss"}` | the Ticket without that mark (`tickets.md` section 12); 404 unknown key or mark; the owner's token only (an agent token is 403) |
 | GET `/api/tickets/:key/jira` | | the Jira mirror of the ticket (`tickets.md` section 16.3): `{enabled, project, issueType, site, backend, canWrite, why?, preview: {summary, description, digest, removed}, jira}`; no request to Jira; 404 |
 | GET `/api/tickets/:key/jira/remote` | | Jira's issue now, as text: `{key, summary, status, description, digest}`; 403 `mirror_off`, 409 `not_mirrored` or `site_changed`, the errors of a Jira read. Changes nothing |

@@ -665,7 +665,7 @@ The owner's four requests of 2026-12-05.
 A section `projects` ("Projects", group Work, under the parent Projects; `ui.rs` SECTIONS and `registry.ts`; icon `folder`). One wide page of two
 columns (`wide`; below 900 px one column, the list first), as Models and Skills. It writes only the registry routes (`api.md`, `/api/projects`),
 the session routes that exist (`PUT .../archive`, `DELETE /api/sessions/{id}`) and `PUT /api/settings` for `desktop.projectRoots`. No new
-route but the extended `PATCH /api/projects/{name}`. It reads `GET /api/projects`, the sessions the window already holds (`GET /api/sessions`, filtered by the folder: they stay in step with Open, Archive and Delete), `GET /api/tickets`
+route but the extended `PATCH /api/projects/{name}` (and `PUT /api/settings` for `desk.auto`, below). It reads `GET /api/projects`, the sessions the window already holds (`GET /api/sessions`, filtered by the folder: they stay in step with Open, Archive and Delete), `GET /api/tickets`
 (the `count` of the project's entry) and `GET /api/coders` (the profiles). The page is read again after each change.
 
 **Left column**
@@ -695,6 +695,10 @@ route but the extended `PATCH /api/projects/{name}`. It reads `GET /api/projects
   case-insensitive, over both). A row: title, date, and **Open** (the chat view with that session, `openSession`), **Archive** or
   **Unarchive** (`PUT /api/sessions/{id}/archive`), **Delete** (`DELETE /api/sessions/{id}` after a confirm). A refusal (409, a running
   conversation) shows on the page. Sessions of subagents are not listed (as the sidebar).
+- **Start work** (`factory.md` section 12.11): the switch "Start work when I move a ticket to todo", off by default, writing
+  `desk.auto[<folder>].on` through `PUT /api/settings` (a protected key: the window is the owner). Switching it on asks first and says what it
+  means: which model plans, how many plans a day, that only the PLAN starts and the build waits for Go, and that Fable may be billed as usage
+  credits.
 - **Tickets**: "n tickets" and the link **Open tickets**, which opens the Tickets view with the project selected (`openTicketsFor`).
 - **Memory** (Part 7): the project's memory folder, the SAME tree component as Settings -> Memory (section 25), holding only the memories
   that carry this project's folder (`project` equal to the entry's path), with the same detail under it. Nothing is read or written but the
