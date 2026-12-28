@@ -818,6 +818,20 @@
      "notTried": true
     },
     {
+     "id": "remote-prefill-address",
+     "area": "Settings and safety",
+     "title": "Remote access fills in this machine's address",
+     "text": "Settings -> Remote access now fills in the address of this machine when you choose your home network or your VPN, and offers the other addresses it found. You only press Save. Nothing is stored before that.",
+     "steps": [
+      "Open Settings and choose Remote access.",
+      "Choose lan for a phone in your home network, or vpn.",
+      "Check the filled address, or pick another one under the field.",
+      "Press Save."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "subagent-overwrite",
      "area": "Settings and safety",
      "title": "A subagent that replaces existing files says so",
