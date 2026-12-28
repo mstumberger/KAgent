@@ -179,3 +179,11 @@ _Avoid_: re-login, second factor
 **Gateway key**:
 What the Gateway shows KAgent so its requests are taken as coming from a Remote session. Issued and revoked by the owner at this machine.
 _Avoid_: owner's token, API key
+
+**Trigger**:
+What the owner wrote so that an event (a run ended, a pull request changed) starts one workflow the owner approved.
+_Avoid_: automation, webhook, schedule (a schedule waits for a time)
+
+**Trigger receipt**:
+What KAgent writes about one event before it starts a run for it, so the same event never starts two.
+_Avoid_: claim (the act of writing it), log

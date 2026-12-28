@@ -1054,3 +1054,14 @@ key for everybody; only `PUT /api/remote/settings` from the owner's window write
 
 All of them are written atomically and never through a link. The first four rows are on the token guard's credential list, the unit is a protected file. A damaged file is moved to `.damaged` and
 means no key, or nobody paired. The pairing code, Step-up challenges and attention items are in memory only.
+
+## 36. triggers.json and `<data>/triggers/` (v0.0.3, `triggers.md`)
+
+- `<config>/triggers.json` (0600, atomic): `{triggers: [Trigger]}`, at most 50, typed (`deny_unknown_fields`); the shape is `triggers.md` section 2. Written only by the owner's
+  routes. A file that cannot be read fires nothing and is not overwritten.
+- `<data>/triggers/receipts/<trigger>/<sha256 of the key>.json` (0600): `{key, payloadHash, at, state: "claimed" | "started" | "refused", event, depth, run?, reason?}`, made with exclusive
+  create before a run starts, kept 90 days.
+- `<data>/triggers/decisions/<trigger>.jsonl` (0600): the last 200 events that started no run.
+- `<data>/triggers/state/<trigger>.json` (0600): what the poll has seen, the one kept event, the mismatch that is shown.
+
+The file and the folder are on the protect list like `settings.json` (`hooks.md` section 5).
