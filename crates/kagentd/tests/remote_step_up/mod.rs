@@ -19,6 +19,8 @@ mod alerts;
 mod desk;
 /// The tool calls that do what a route with a Step-up does.
 mod tools;
+/// A voice call opens no audio of the desktop, and there is one at a time.
+mod voice;
 
 /// A model that makes this tool call, and says "Done." when it has a result.
 struct Model {

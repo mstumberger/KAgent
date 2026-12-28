@@ -124,6 +124,9 @@ impl Daemon {
             .env("KAGENT_FAKE_CODER_BIN", "/nonexistent/kagent-coder")
             .env("KAGENT_FAKE_OLLAMA", format!("http://127.0.0.1:{}", spare_port()))
             .env("KAGENT_GEMINI_WS", format!("ws://127.0.0.1:{}/ws", live_port()))
+            // No audio program but the fakes a test puts there (`remote_step_up/voice.rs`), and a screen that is never locked.
+            .env("KAGENT_AUDIO_BIN_DIR", home.join("audio-bin"))
+            .env("KAGENT_FAKE_LOCKED", home.join("locked"))
             .env_remove("KAGENT_KEYRING")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
