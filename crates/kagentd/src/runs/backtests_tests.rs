@@ -69,3 +69,27 @@ fn only_the_owners_routes_call_what_starts_a_backtest_or_makes_a_set() {
     let callers: std::collections::BTreeSet<String> = files.iter().filter(|f| std::fs::read_to_string(f).is_ok_and(|t| calls.iter().any(|c| t.contains(c)))).map(|f| f.file_name().unwrap().to_string_lossy().to_string()).collect();
     assert_eq!(callers.into_iter().collect::<Vec<_>>(), ["backtests.rs", "evalsets.rs"]);
 }
+
+#[tokio::test]
+async fn no_ticket_is_made_for_a_replay() {
+    use kagent_core::workflow::RunState;
+    let (r, _engine) = crate::tickets::desk::tests_go::build_rig_engine().await;
+    let project = r.project.to_string_lossy().to_string();
+    let plain = super::tests::sample(&project, RunState::Done, vec![]);
+    let mut replay = super::tests::sample(&project, RunState::Done, vec![]);
+    replay.id = "run_beef0001".into();
+    replay.backtest = Some(serde_json::from_value(json!({"id": "bt_00000001", "source": "run_abcd1234"})).unwrap());
+    let (runs, _dir) = super::tests::rig_seeded(Arc::new(super::tests::Hang), &[plain.clone(), replay.clone()]).await;
+    let (events, rx) = tokio::sync::broadcast::channel(8);
+    super::tickets::TicketSync::new(r.tickets.clone(), runs.engine.clone()).spawn(rx);
+    for _ in 0..200 {
+        if runs.engine.get(&plain.id).unwrap().ticket.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(runs.engine.get(&plain.id).unwrap().ticket.is_some(), "the sync ran");
+    assert_eq!(runs.engine.get(&replay.id).unwrap().ticket, None);
+    drop(events);
+}

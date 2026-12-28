@@ -272,7 +272,8 @@ async fn after_a_restart_a_backtest_waits_for_continue() {
     w.model.script("Review T1: Title T1", vec![pass()]);
     let b = w.engine.start_backtest(request(true)).await.unwrap();
     let replay = b.items[0].replay.clone().unwrap();
-    until(10, "the replay's worker", || w.running_workers(&replay) == 1).await;
+    // Asked, not only started: the held step is taken by this worker, not by the one that continues.
+    w.until_asked(&replay, "Implement T1: Title T1", 2, 1).await;
     let second = super::restart::restarted(&w);
     second.set_disk(Arc::new(Free(Mutex::new(Some(500 * GIB)))));
     let read = second.backtest(&b.id).unwrap();

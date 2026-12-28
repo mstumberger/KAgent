@@ -6,6 +6,7 @@ mod common;
 mod attempts;
 mod authority;
 mod backtest;
+mod backtest_drops;
 mod backtest_run;
 mod backtest_sources;
 mod backtest_stops;
