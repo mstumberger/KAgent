@@ -16,6 +16,7 @@ mod bots;
 mod calendar;
 mod local_models;
 mod training;
+mod triggers;
 mod markets;
 mod home;
 mod tracker;

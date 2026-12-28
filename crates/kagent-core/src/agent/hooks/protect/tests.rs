@@ -246,6 +246,20 @@ fn the_desks_and_the_tickets_files_are_protected() {
     assert!(!is_protected("/tmp/project/desk/queue.json") && !is_protected(&format!("{}/desk.md", f.data)));
 }
 
+/// triggers.md section 2: a trigger starts a workflow unattended, and a receipt is what keeps one event to one run.
+#[test]
+fn the_triggers_and_their_receipts_are_protected() {
+    let f = files();
+    let paths = [format!("{}/triggers.json", f.config), format!("{}/triggers", f.data), format!("{}/triggers/receipts/trg_1/ab.json", f.data), format!("{}/triggers/state/trg_1.json", f.data), format!("{}/triggers/decisions/trg_1.jsonl", f.data)];
+    for path in paths {
+        assert!(is_protected(&path), "{path}");
+        for cmd in [format!("rm -r {path}"), format!("cp -r /tmp/x {path}"), format!("echo x > {path}")] {
+            assert!(protected_command(&cmd, None), "{cmd}");
+        }
+    }
+    assert!(!is_protected("/tmp/project/triggers.json"));
+}
+
 /// network-guard.md section 8: the registry of the router blocks. Deleting its rows would reset the caps; a forged row would make the
 /// agent's unblock delete an entry of the owner's.
 #[test]
