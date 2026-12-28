@@ -78,7 +78,7 @@ pub struct StartBody {
 pub async fn start(engine: &Arc<Engine>, body: &Value, attended: bool) -> Result<Run, HttpError> {
     let b: StartBody = serde_json::from_value(body.clone()).map_err(|e| shape("a run is {workflow, project, goal, ticket?, models?, session?}", e))?;
     let project = crate::project_api::check(&b.project).await?.to_string_lossy().to_string();
-    Ok(engine.start_run(StartRequest { workflow: b.workflow, project, goal: b.goal, origin_session: b.session, ticket: b.ticket, models: b.models, schedule: None, attended, desk: false }).await?)
+    Ok(engine.start_run(StartRequest { workflow: b.workflow, project, goal: b.goal, origin_session: b.session, ticket: b.ticket, models: b.models, schedule: None, attended, desk: false, trigger: None, event: None }).await?)
 }
 
 #[derive(Debug, Deserialize)]
@@ -138,7 +138,7 @@ pub fn redact_text(redact: Option<&Redactor>, value: &Value) -> String {
     }
 }
 
-pub(super) fn redacted(st: &AppState, status: StatusCode, value: Value) -> Response {
+pub(crate) fn redacted(st: &AppState, status: StatusCode, value: Value) -> Response {
     let text = redact_text(st.services.redact.read().unwrap().as_ref(), &value);
     (status, [(axum::http::header::CONTENT_TYPE, "application/json")], text).into_response()
 }

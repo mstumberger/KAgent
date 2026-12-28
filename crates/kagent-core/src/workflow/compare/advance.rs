@@ -81,7 +81,7 @@ impl Engine {
             }
             let Some(cand) = c.candidates.iter().find(|k| k.state == CandidateState::Queued).cloned() else { return };
             let definition = super::start::candidate_definition(&c.definition, &cand.worker, &c.budget);
-            let req = StartRequest { workflow: c.workflow.clone(), project: c.project.clone(), goal: c.goal.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true, desk: false };
+            let req = StartRequest { workflow: c.workflow.clone(), project: c.project.clone(), goal: c.goal.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true, desk: false, trigger: None, event: None };
             let init = CandidateInit { definition, base: c.base.clone(), tag: CompareTag { comparison: c.id.clone(), label: cand.label.clone() } };
             match remote::scope(c.started_by.clone(), self.start_inner(req, Some(init))).await {
                 Ok(run) => {

@@ -39,7 +39,7 @@ async fn a_run_of_the_phone_stops_with_its_workers_and_the_window_s_goes_on() {
     assert_eq!((w.run(&mine).state, w.running_workers(&mine)), (RunState::Working, 1));
     assert_eq!(w.engine.stop_started_by(&of_the_phone).await, 0, "nothing is counted twice");
     // One that is started as the phone goes out does not stay.
-    let late = kagent_core::workflow::StartRequest { workflow: "implement-review".into(), project: w.project.to_string_lossy().into(), goal: "late".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true, desk: false };
+    let late = kagent_core::workflow::StartRequest { workflow: "implement-review".into(), project: w.project.to_string_lossy().into(), goal: "late".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true, desk: false, trigger: None, event: None };
     assert!(matches!(scope(Some(a), w.engine.start_run(late)).await, Err(EngineError::Conflict(why)) if why == REVOKED));
     assert!(w.engine.list(None).iter().all(|r| r.id == mine || r.state == RunState::Stopped));
 }

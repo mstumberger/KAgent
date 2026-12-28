@@ -97,6 +97,11 @@
 /tasks/templates | GET |
 /tasks/templates/{id} |  | POST
 /tasks/preview | GET |
+/triggers | GET | POST
+/triggers/{id} |  | PUT DELETE
+/triggers/{id}/decisions | GET |
+/triggers/{id}/receipts/{hash}/start |  | POST
+/triggers/{id}/mismatch/dismiss |  | POST
 /media/budget | GET |
 /media/jobs | GET |
 /media/jobs/{id} | GET |

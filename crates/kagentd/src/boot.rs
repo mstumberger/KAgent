@@ -23,12 +23,13 @@ pub(super) async fn run() -> anyhow::Result<()> {
     let stores::Stores { token, providers, machine, events, audit, skill_sources, skills, alerts, .. } = stores;
     let tools::Tools { settings_cell: _settings_cell, usage_cell: _usage_cell, tickets_cell: _tickets_cell, media_cell: _media_cell, journal: _journal, net, task_store, settings_host, ui_hub, browser, web, home, widgets, memory, services, allow_store, settings_arc, usage, route_book, speech, media_svc, tickets, hooks, mcp, code_graph, .. } = tools;
     let agent::Agents { keeper, agent, project_registry, capture, agent_api, subagents, coders, runs, desk, outcomes, review, self_queue, levels } = agents;
-    let services::Started { watch_cancel, sentinel, notifier, bots, calendar, local_models, ocr, training, hub_datasets, screen_watch, tracker, markets, readiness } = started;
+    let services::Started { watch_cancel, sentinel, notifier, bots, calendar, local_models, ocr, training, hub_datasets, screen_watch, tracker, markets, readiness, triggers } = started;
     let remote = Remote::open(&paths.config, settings_arc.clone(), audit.clone(), events.clone(), remote::Outside { unit: remote::unit::of_this_process(), notifier: Some(notifier.clone()) });
     remote.start();
     let state = Arc::new(AppState {
         remote,
         readiness,
+        triggers,
         allow_list: allow_store,
         projects: project_registry,
         markets,

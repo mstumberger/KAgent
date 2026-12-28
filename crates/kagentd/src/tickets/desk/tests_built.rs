@@ -148,7 +148,7 @@ async fn a_build_whose_run_cannot_be_read_does_not_hold_its_ticket_for_good() {
 async fn run_on_ticket(r: &Rig, engine: &Arc<Engine>, workflow: &str, desk: bool) -> (String, Run) {
     let project = r.project.to_string_lossy().to_string();
     let t = r.tickets.create(Create { project: Some(project.clone()), title: "a build".into(), ..Default::default() }, By::Owner).unwrap();
-    let req = StartRequest { workflow: workflow.into(), project, goal: "build it".into(), origin_session: None, ticket: Some(t.key.clone()), models: Default::default(), schedule: None, attended: true, desk };
+    let req = StartRequest { workflow: workflow.into(), project, goal: "build it".into(), origin_session: None, ticket: Some(t.key.clone()), models: Default::default(), schedule: None, attended: true, desk, trigger: None, event: None };
     let run = engine.start_run(req).await.unwrap();
     run_in(engine, &run.id, RunState::Done).await;
     (t.key, engine.get(&run.id).unwrap())

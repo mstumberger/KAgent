@@ -1,0 +1,187 @@
+//! The routes of the triggers (api.md section 35): the owner's only. Nothing else writes a trigger: no tool, no `/api/agent/*` route, nothing
+//! in MCP. A phone reads; every write from it needs a Step-up (`remote/routes.txt`).
+
+use std::sync::Arc;
+
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use kagent_core::workflow::pins::hash_of;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::fire::Triggers;
+use super::store::TriggerError;
+use super::{Source, Trigger, TriggerPolicy};
+use crate::runs::http::redacted;
+use crate::server::{bad_request, ApiResult, HttpError};
+use crate::tasks::store::policy::Overlap;
+use crate::AppState;
+
+impl From<TriggerError> for HttpError {
+    fn from(e: TriggerError) -> Self {
+        match e {
+            TriggerError::Invalid(m) => bad_request(m),
+            TriggerError::NotFound(m) => HttpError(StatusCode::NOT_FOUND, "not_found", m),
+            TriggerError::Conflict(m) => HttpError(StatusCode::CONFLICT, "conflict", m),
+            TriggerError::Failed(m) => HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", m),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NewTrigger {
+    name: String,
+    workflow: String,
+    definition_hash: String,
+    project: String,
+    goal: String,
+    source: Source,
+    #[serde(default)]
+    policy: TriggerPolicy,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Patch {
+    name: Option<String>,
+    enabled: Option<bool>,
+    workflow: Option<String>,
+    definition_hash: Option<String>,
+    project: Option<String>,
+    goal: Option<String>,
+    source: Option<Source>,
+    policy: Option<TriggerPolicy>,
+}
+
+fn body<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, HttpError> {
+    serde_json::from_value(value.clone()).map_err(|e| bad_request(e.to_string()))
+}
+
+impl Triggers {
+    /// The approval: the hash the owner's page showed is the definition's now, else what the owner read is not what would run.
+    fn approve(&self, workflow: &str, hash: &str) -> Result<(), HttpError> {
+        match self.starter.definition_hash(workflow) {
+            Ok(now) if now == hash => Ok(()),
+            Ok(_) => Err(TriggerError::Conflict("the workflow changed meanwhile: read it again, then save".into()).into()),
+            Err(why) => Err(bad_request(why)),
+        }
+    }
+
+    pub async fn create(&self, value: &Value) -> Result<Trigger, HttpError> {
+        let b: NewTrigger = body(value)?;
+        self.approve(&b.workflow, &b.definition_hash)?;
+        let project = crate::project_api::check(b.project.trim()).await?.to_string_lossy().to_string();
+        let new = Trigger { id: String::new(), name: b.name, enabled: false, workflow: b.workflow, definition_hash: b.definition_hash, project, goal: b.goal.trim().to_string(), source: b.source, policy: b.policy };
+        let made = self.store.create(new)?;
+        self.audit(&made.id, "created", None);
+        Ok(made)
+    }
+
+    /// Change what the body names. The approval stays unless the body carries `definitionHash`: a switch never renews it.
+    pub async fn update(&self, id: &str, value: &Value) -> Result<Trigger, HttpError> {
+        let b: Patch = body(value)?;
+        let old = self.store.get(id)?;
+        let workflow = b.workflow.unwrap_or_else(|| old.workflow.clone());
+        let definition_hash = match b.definition_hash {
+            Some(hash) => {
+                self.approve(&workflow, &hash)?;
+                hash
+            }
+            None if workflow != old.workflow => return Err(bad_request("definitionHash: another workflow has to be approved: send the hash of what you read")),
+            None => old.definition_hash.clone(),
+        };
+        let project = match b.project {
+            Some(p) => crate::project_api::check(p.trim()).await?.to_string_lossy().to_string(),
+            None => old.project.clone(),
+        };
+        let new = Trigger {
+            id: old.id.clone(),
+            name: b.name.unwrap_or_else(|| old.name.clone()),
+            enabled: b.enabled.unwrap_or(old.enabled),
+            workflow,
+            definition_hash,
+            project,
+            goal: b.goal.map_or_else(|| old.goal.clone(), |g| g.trim().to_string()),
+            source: b.source.unwrap_or_else(|| old.source.clone()),
+            policy: b.policy.unwrap_or(old.policy),
+        };
+        self.store.replace(new.clone())?;
+        // What happened while it was off, or before it asked for this, is not replayed (triggers.md sections 5 and 7).
+        let anew = new.source != old.source || new.enabled != old.enabled;
+        let drop_kept = anew || new.workflow != old.workflow || new.policy.overlap != Overlap::QueueOne;
+        self.states.change(id, |s| {
+            if anew {
+                (s.seen, s.polled_at) = (Default::default(), None);
+            }
+            if drop_kept {
+                s.queued = None;
+            }
+        });
+        if anew {
+            self.polls.lock().unwrap().remove(id);
+        }
+        self.wake.notify_one();
+        self.audit(id, if new.enabled == old.enabled { "changed" } else if new.enabled { "enabled" } else { "disabled" }, None);
+        Ok(new)
+    }
+
+    pub fn delete(&self, id: &str) -> Result<(), HttpError> {
+        self.store.remove(id)?;
+        self.receipts.remove(id);
+        self.log.remove(id);
+        self.states.remove(id);
+        self.polls.lock().unwrap().remove(id);
+        self.audit(id, "deleted", None);
+        Ok(())
+    }
+
+    /// The owner has seen the mismatch.
+    pub fn dismiss(&self, id: &str) -> Result<Trigger, HttpError> {
+        let t = self.store.get(id)?;
+        self.states.change(id, |s| s.mismatch = None);
+        self.audit(id, "mismatchDismissed", None);
+        Ok(t)
+    }
+}
+
+fn answer(st: &AppState, status: StatusCode, value: Value) -> Response {
+    redacted(st, status, value)
+}
+
+pub async fn get(State(st): State<Arc<AppState>>) -> Response {
+    let workflows: Vec<Value> = st.runs.workflows().0.iter().map(|(d, _)| json!({"name": d.name, "hash": hash_of(d)})).collect();
+    answer(&st, StatusCode::OK, json!({"triggers": st.triggers.views(), "workflows": workflows, "problem": st.triggers.store.problem()}))
+}
+
+pub async fn post(State(st): State<Arc<AppState>>, Json(value): Json<Value>) -> ApiResult<Response> {
+    let made = st.triggers.create(&value).await?;
+    Ok(answer(&st, StatusCode::CREATED, st.triggers.view(&made)))
+}
+
+pub async fn put(State(st): State<Arc<AppState>>, Path(id): Path<String>, Json(value): Json<Value>) -> ApiResult<Response> {
+    let t = st.triggers.update(&id, &value).await?;
+    Ok(answer(&st, StatusCode::OK, st.triggers.view(&t)))
+}
+
+pub async fn delete(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
+    st.triggers.delete(&id)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+pub async fn decisions(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
+    st.triggers.store.get(&id).map_err(HttpError::from)?;
+    Ok(answer(&st, StatusCode::OK, json!({"decisions": st.triggers.log.list(&id)})))
+}
+
+pub async fn start(State(st): State<Arc<AppState>>, Path((id, hash)): Path<(String, String)>) -> ApiResult<Response> {
+    let run = st.triggers.start_now(&id, &hash).await?;
+    Ok(answer(&st, StatusCode::OK, json!({"run": run})))
+}
+
+pub async fn dismiss(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
+    let t = st.triggers.dismiss(&id)?;
+    Ok(answer(&st, StatusCode::OK, st.triggers.view(&t)))
+}

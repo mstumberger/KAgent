@@ -53,6 +53,13 @@ impl Engine {
             (Some(c), _) => c.definition.clone(),
             (None, None) => (self.definitions)(&req.workflow).map_err(|e| EngineError::Invalid(format!("workflow '{}': {e}", req.workflow)))?,
         };
+        // A trigger starts the definition the owner approved, and no other (triggers.md section 2, rule 4): tested here on the one that runs.
+        if req.trigger.as_ref().is_some_and(|t| t.definition_hash != super::super::pins::hash_of(&def)) {
+            return Err(EngineError::Invalid("the workflow changed since you approved this trigger: open it and save it again".into()));
+        }
+        if let Some(event) = &req.event {
+            event.check().map_err(EngineError::Invalid)?;
+        }
         let team = def.has_team();
         for (role, model) in &req.models {
             let step = def.steps.iter_mut().find(|s| s.role.word() == role).ok_or_else(|| EngineError::Invalid(format!("models.{role}: the workflow has no {role} step")))?;
@@ -178,6 +185,8 @@ impl Engine {
             words: Vec::new(),
             protected,
             protect_base,
+            trigger: req.trigger.map(|t| t.origin),
+            event: req.event,
             created_at: now,
             updated_at: now,
         };

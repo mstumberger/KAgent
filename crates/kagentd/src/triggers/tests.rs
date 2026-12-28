@@ -1,21 +1,89 @@
-//! The triggers' tests (triggers.md section 9): temporary folders, a clock that is given.
+//! The triggers' tests (triggers.md section 9): a fake starter, a fake `gh`, temporary folders, a clock that is given.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use async_trait::async_trait;
 use chrono::{DateTime, Duration, Local, TimeZone};
 use kagent_core::workflow::event::{Event, Outcome, PrEvent};
 
+use super::fire::{Fired, RunStarter, Started, Triggers};
 use super::{Source, Trigger, TriggerPolicy};
+use crate::tasks::store::policy::Word;
 
 mod claim;
 mod filter;
+mod fire;
+mod http;
 mod store;
 
 const HASH: &str = "h1";
 
+/// The engine: it counts starts and looks at the disk at the moment of each.
+struct Fake {
+    hash: Mutex<Result<String, String>>,
+    refuse: Mutex<Option<String>>,
+    /// The process dies in the middle of the start: it never answers. `made`: whether the run was on the disk already.
+    dies: Mutex<Option<bool>>,
+    /// A started run goes on until `end_all`; else it ends at once.
+    long: AtomicBool,
+    runs: Mutex<Vec<Started>>,
+    asked: Mutex<Vec<(Event, u32)>>,
+    receipts: PathBuf,
+    /// Every start found its receipt on the disk as `claimed`.
+    claimed_first: AtomicBool,
+    now: Arc<Mutex<DateTime<Local>>>,
+}
+
+#[async_trait]
+impl RunStarter for Fake {
+    fn definition_hash(&self, _workflow: &str) -> Result<String, String> {
+        self.hash.lock().unwrap().clone()
+    }
+
+    async fn start(&self, t: &Trigger, event: &Event, depth: u32) -> Result<String, String> {
+        let file = self.receipts.join(&t.id).join(format!("{}.json", kagent_core::workflow::event::sha256_hex(event.key().as_bytes())));
+        let on_disk = std::fs::read_to_string(file).unwrap_or_default();
+        if !on_disk.contains("\"state\": \"claimed\"") {
+            self.claimed_first.store(false, Ordering::SeqCst);
+        }
+        self.asked.lock().unwrap().push((event.clone(), depth));
+        if let Some(why) = self.refuse.lock().unwrap().clone() {
+            return Err(why);
+        }
+        let dies = *self.dies.lock().unwrap();
+        let now = *self.now.lock().unwrap();
+        let id = format!("run_{:08x}", self.asked.lock().unwrap().len());
+        if dies != Some(false) {
+            self.runs.lock().unwrap().push(Started { id: id.clone(), key: event.key(), started: now, finished: (!self.long.load(Ordering::SeqCst)).then_some(now), failed: false });
+        }
+        if dies.is_some() {
+            std::future::pending::<()>().await;
+        }
+        Ok(id)
+    }
+
+    fn runs(&self, _trigger: &str) -> Vec<Started> {
+        self.runs.lock().unwrap().clone()
+    }
+}
+
+impl Fake {
+    fn starts(&self) -> usize {
+        self.asked.lock().unwrap().len()
+    }
+
+    /// Every run that goes ends now.
+    fn end_all(&self) {
+        let now = *self.now.lock().unwrap();
+        self.runs.lock().unwrap().iter_mut().filter(|r| r.finished.is_none()).for_each(|r| r.finished = Some(now));
+    }
+}
+
 struct Rig {
     dir: tempfile::TempDir,
+    fake: Arc<Fake>,
     now: Arc<Mutex<DateTime<Local>>>,
 }
 
@@ -23,11 +91,43 @@ impl Rig {
     fn new() -> Rig {
         let dir = tempfile::Builder::new().prefix("kagent-trg-").tempdir().unwrap();
         let now = Arc::new(Mutex::new(Local.with_ymd_and_hms(2026, 6, 15, 12, 0, 0).unwrap()));
-        Rig { dir, now }
+        let fake = Fake {
+            hash: Mutex::new(Ok(HASH.into())),
+            refuse: Default::default(),
+            dies: Default::default(),
+            long: Default::default(),
+            runs: Default::default(),
+            asked: Default::default(),
+            receipts: dir.path().join("data/receipts"),
+            claimed_first: AtomicBool::new(true),
+            now: now.clone(),
+        };
+        Rig { dir, fake: Arc::new(fake), now }
     }
 
     fn file(&self) -> PathBuf {
         self.dir.path().join("config/triggers.json")
+    }
+
+    /// The daemon starts, over the same folders.
+    fn boot(&self) -> Arc<Triggers> {
+        let now = self.now.clone();
+        Arc::new(Triggers::new(&self.file(), &self.dir.path().join("data"), self.fake.clone(), Arc::new(move || *now.lock().unwrap()), None))
+    }
+
+    fn pass(&self, by: Duration) {
+        *self.now.lock().unwrap() += by;
+    }
+
+    /// A trigger that is on, as the owner's two clicks make it.
+    fn on(&self, t: &Triggers, trigger: Trigger) -> String {
+        let made = t.store.create(trigger).unwrap();
+        t.store.replace(Trigger { enabled: true, ..made.clone() }).unwrap();
+        made.id
+    }
+
+    fn words(&self, t: &Triggers, id: &str) -> Vec<Word> {
+        t.log.list(id).iter().map(|d| d.decision).collect()
     }
 }
 

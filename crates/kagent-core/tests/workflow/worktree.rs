@@ -123,7 +123,7 @@ async fn a_dependent_task_starts_on_its_parents_branch_after_the_parent_committe
 #[tokio::test]
 async fn a_project_that_cannot_have_worktrees_refuses_the_run_and_one_with_changes_starts_without_them() {
     let w = iso().await;
-    let req = |w: &Wf| StartRequest { workflow: "iso".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true, desk: false };
+    let req = |w: &Wf| StartRequest { workflow: "iso".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true, desk: false, trigger: None, event: None };
     // Not a repository.
     let e = w.engine.start_run(req(&w)).await.unwrap_err().to_string();
     assert!(e.contains("isolation: worktree") && e.contains("not a git repository"), "{e}");

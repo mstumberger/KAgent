@@ -127,7 +127,7 @@ impl WorkflowStarter for Starter {
             return Ok(Started::Skipped(why));
         }
         let project = crate::project_api::check(&job.project).await.map_err(|HttpError(_, _, m)| m)?.to_string_lossy().to_string();
-        let run = self.runs.engine.start_run(StartRequest { workflow: job.name.clone(), project, goal: task.what.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: Some(task.id.clone()), attended: false, desk: false }).await.map_err(|e| chars(&e.to_string(), 400).to_string())?;
+        let run = self.runs.engine.start_run(StartRequest { workflow: job.name.clone(), project, goal: task.what.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: Some(task.id.clone()), attended: false, desk: false, trigger: None, event: None }).await.map_err(|e| chars(&e.to_string(), 400).to_string())?;
         Ok(Started::Run(run.id))
     }
 

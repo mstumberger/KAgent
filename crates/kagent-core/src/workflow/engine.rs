@@ -100,6 +100,15 @@ pub struct StartRequest {
     pub attended: bool,
     /// The desk starts it: the build of a ticket the owner said go to (factory.md section 5.6). Only `Desk::go` sets it.
     pub desk: bool,
+    /// The trigger that starts it, with the hash of the definition the owner approved (triggers.md section 2): another one does not start.
+    pub trigger: Option<TriggerStart>,
+    /// The event it is about, a closed record (triggers.md section 3): data for the workers, fenced.
+    pub event: Option<super::event::Event>,
+}
+
+pub struct TriggerStart {
+    pub origin: super::event::RunTrigger,
+    pub definition_hash: String,
 }
 
 pub struct Engine {

@@ -26,7 +26,7 @@ mod tests_remote;
 mod builtin;
 mod error;
 pub(crate) mod claim;
-mod decisions;
+pub(crate) mod decisions;
 pub mod policy;
 mod record;
 mod workflow;

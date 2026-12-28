@@ -4,7 +4,13 @@
 
 mod claim;
 mod filter;
+pub mod fire;
+pub mod http;
+mod log;
+pub mod start;
+mod state;
 pub mod store;
+mod view;
 
 #[cfg(test)]
 mod tests;

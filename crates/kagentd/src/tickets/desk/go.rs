@@ -133,7 +133,7 @@ impl Desk {
             } else {
                 None
             };
-            let req = StartRequest { workflow: workflow.clone(), project, goal: brief::build_goal(&t, e.round, &plan), origin_session: None, ticket: Some(key.to_string()), models, schedule: None, attended: true, desk: true };
+            let req = StartRequest { workflow: workflow.clone(), project, goal: brief::build_goal(&t, e.round, &plan), origin_session: None, ticket: Some(key.to_string()), models, schedule: None, attended: true, desk: true, trigger: None, event: None };
             let started = match &self_bar {
                 Some((_, branch)) => engine.start_self_run(req, branch).await,
                 None => engine.start_run(req).await,

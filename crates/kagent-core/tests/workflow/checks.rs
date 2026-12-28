@@ -46,7 +46,7 @@ pub fn approve(w: &Wf, id: &str) {
 }
 
 fn req(w: &Wf, attended: bool) -> StartRequest {
-    StartRequest { workflow: "chk".into(), project: w.project.to_string_lossy().to_string(), goal: "build it".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended, desk: false }
+    StartRequest { workflow: "chk".into(), project: w.project.to_string_lossy().to_string(), goal: "build it".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended, desk: false, trigger: None, event: None }
 }
 
 const PASS: &str = "  - name: unit\n    argv: [sh, ok.sh]\n";

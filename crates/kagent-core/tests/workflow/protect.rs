@@ -351,7 +351,7 @@ async fn more_than_5000_files_refuses_the_start() {
     for i in 0..5001 {
         std::fs::write(w.project.join(format!("many/{i}")), "").unwrap();
     }
-    let e = w.engine.start_run(StartRequest { workflow: "prot".into(), project: w.project.to_string_lossy().to_string(), goal: "build it".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true, desk: false }).await.unwrap_err();
+    let e = w.engine.start_run(StartRequest { workflow: "prot".into(), project: w.project.to_string_lossy().to_string(), goal: "build it".into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true, desk: false, trigger: None, event: None }).await.unwrap_err();
     assert!(matches!(&e, EngineError::Invalid(m) if m == "protect: more than 5000 files are protected: narrow the patterns"), "{e}");
     assert!(w.engine.list(None).is_empty() && w.model.requests() == 0);
 }

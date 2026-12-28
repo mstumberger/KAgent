@@ -218,3 +218,29 @@ async fn an_agent_token_cannot_touch_the_protected_paths_of_a_run_by_any_surface
     let names: Vec<String> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
     assert!(!names.is_empty() && names.iter().all(|n| !n.contains("protect")), "{names:?}");
 }
+
+/// triggers.md section 8: a trigger is the owner's. No tool, no agent route, no MCP tool and no file way makes, changes or fires one.
+#[tokio::test]
+async fn an_agent_token_has_no_way_to_a_trigger_by_any_surface() {
+    let r = rig().await;
+    let t = r.token_with("w", json!({"read": ["files", "system"], "propose": ["files"]}));
+    for path in ["/api/agent/triggers", "/api/agent/triggers/trg_1", "/api/agent/triggers/trg_1/decisions", "/api/agent/triggers/trg_1/receipts/ab/start"] {
+        for method in [reqwest::Method::GET, reqwest::Method::POST, reqwest::Method::PUT, reqwest::Method::DELETE] {
+            let res = r.req(method.clone(), path, &t).json(&json!({"enabled": true})).send().await.unwrap();
+            assert_eq!(res.status(), 404, "{method} {path}");
+        }
+    }
+    for tool in ["triggers", "trigger", "workflow_run", "tasks"] {
+        let (s, b) = r.post(&t, "/api/agent/call", json!({"tool": tool, "input": {"action": "fire"}})).await;
+        assert!(s == 403 || s == 404, "{tool}: {s} {b}");
+    }
+    let home = kagent_folders()[0].display().to_string();
+    for path in [format!("{home}/triggers.json"), format!("{home}/workflows/../triggers.json")] {
+        let (_, b) = r.post(&t, "/api/agent/propose", json!({"reason": "r", "calls": [{"tool": "write_file", "input": {"path": path, "content": "{\"triggers\": []}"}}]})).await;
+        assert_eq!(b["error"]["code"], "refused", "{path}: {b}");
+    }
+    assert_eq!(r.ran("write_file"), 0);
+    let (d, (tx, _rx)) = (daemon(&r, &r.token("claude-code")), tokio::sync::mpsc::unbounded_channel());
+    let listed = crate::mcp::handle(&d, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &tx).await.unwrap();
+    assert!(!listed["result"]["tools"].to_string().contains("trigger"), "{listed}");
+}

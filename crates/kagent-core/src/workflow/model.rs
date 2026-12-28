@@ -235,6 +235,12 @@ pub struct Run {
     /// The protected paths of the project's folder when the run started: the one base of every task without a worktree (section 31.3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protect_base: Option<super::protect_walk::Snapshot>,
+    /// The trigger that started the run (triggers.md section 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger: Option<super::event::RunTrigger>,
+    /// The event the run is about, a closed record: data, never instructions (triggers.md section 6).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event: Option<super::event::Event>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

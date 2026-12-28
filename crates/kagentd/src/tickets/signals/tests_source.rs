@@ -53,7 +53,7 @@ fn run(state: RunState, tasks: Vec<Task>) -> Run {
         worker_sandbox: None,
         pushes: vec![],
         push_address: None,
-        desk: false, started_by: None, words: vec![], protected: vec![], protect_base: None,
+        desk: false, started_by: None, words: vec![], protected: vec![], protect_base: None, trigger: None, event: None,
         created_at: t0(),
         updated_at: t0(),
     }

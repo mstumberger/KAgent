@@ -164,7 +164,7 @@ impl Tool for WorkflowRun {
         // or Telegram's run with such commands does not start (workflows.md section 16.3).
         let origin = engine.agent().store().meta(&ctx.session_id).await.ok().map(|m| m.origin);
         let attended = matches!(origin, Some(crate::session::SessionOrigin::Chat | crate::session::SessionOrigin::Voice));
-        let req = StartRequest { workflow: a.workflow, project, goal: a.goal, origin_session: Some(ctx.session_id.clone()), ticket: a.ticket, models: HashMap::new(), schedule: None, attended, desk: false };
+        let req = StartRequest { workflow: a.workflow, project, goal: a.goal, origin_session: Some(ctx.session_id.clone()), ticket: a.ticket, models: HashMap::new(), schedule: None, attended, desk: false, trigger: None, event: None };
         Ok(match engine.start_run_from(req, &engine.agent().authority(&ctx.session_id)).await {
             Ok(run) => ToolOutput::ok(format!("Started run {} \"{}\" ({}): {}. It goes on by itself; ask workflow_status for how it is doing. You are told when it ends or needs the owner.", run.id, run.title, run.workflow, run.state.word())),
             Err(e) => refused(e, "the run did not start"),
