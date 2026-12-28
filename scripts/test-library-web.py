@@ -9,7 +9,7 @@ import tempfile
 import asyncio, json, sys
 import picker_web_lib
 from picker_web_lib import Env, calls, configure, local, report
-from library_web_lib import CARDS, HASH, LLAMA, build, got, place, press
+from library_web_lib import CARDS, DOWNLOADS, HASH, LLAMA, build, close_menu, got, open_menu, pick, place, press
 
 
 async def got_prefix(start):
@@ -63,22 +63,28 @@ async def main():
             t = f"{theme}/library"
             results[f"{t}: the folder is changed on the Models folder card, not in the library; files outside the layout are listed as not loaded"] = await page.js("(() => { const lib = [...document.querySelectorAll('section.ui-card')].find(c => c.querySelector('h3')?.textContent === 'Library'); return !!document.querySelector('.lm-folder') && !lib.querySelector('input[aria-label=\"Folder for models\"]') && lib.querySelector('[data-not-in-layout]').textContent.includes('/home/me/models/old/Thing/old.gguf') && lib.querySelector('[data-not-in-layout]').textContent.includes('not loaded until you move them'); })()")
             results[f"{t}: a file shows what its header says"] = await page.js("(() => { const r = document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]'); const t = r.textContent; return t.includes('Q4_K_M') && t.includes('30B-A3B') && t.includes('qwen3moe') && t.includes('262,144') && t.includes('Sparse') && r.dataset.place === 'offload'; })()")
-            results[f"{t}: a damaged file is listed with the reason and Forget"] = await page.js("(() => { const r = document.querySelector('.lm-file[data-file=\"broken.gguf\"]'); return r.textContent.includes('not a GGUF file') && r.textContent.includes('From disk') && [...r.querySelectorAll('button')].some(b => b.textContent === 'Forget'); })()")
-            results[f"{t}: a downloaded file has no Forget"] = await page.js("![...document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').querySelectorAll('button')].some(b => b.textContent === 'Forget')")
+            results[f"{t}: a damaged file is listed with the reason and Forget"] = await page.js("(() => { const r = document.querySelector('.lm-file[data-file=\"broken.gguf\"]'); return r.textContent.includes('not a GGUF file') && r.textContent.includes('From disk'); })()")
+            broken = "document.querySelector('.lm-file[data-file=\"broken.gguf\"]')"
+            downloaded = "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')"
+            results[f"{t}: a file from disk offers Forget in its menu"] = "Forget" in [i[0] for i in await open_menu(page, broken)]
+            await close_menu(page)
+            labels = [i[0] for i in await open_menu(page, downloaded)]
+            results[f"{t}: a downloaded file has no Forget, and Delete in the menu"] = "Forget" not in labels and "Delete" in labels
+            await close_menu(page)
             await page.shot(f"library-{theme}-1200x820")
         await page.js("(() => { const i = document.querySelector('input[aria-label=\"Path to add\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, '/data/models/x.gguf'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
         await page.until("[...document.querySelectorAll('button')].some(b => b.textContent === 'Add' && !b.disabled)", "Add enabled after typing a path")
         await page.click_text_when("", "button", "Add", "the Add button")
         await got('POST /api/local-models/library/add {"path": "/data/models/x.gguf"}')
         results["library: Add posts the typed path"] = 'POST /api/local-models/library/add {"path": "/data/models/x.gguf"}' in calls()
-        await press(page, "document.querySelector('.lm-file[data-file=\"broken.gguf\"]')", "Forget")
+        await pick(page, "document.querySelector('.lm-file[data-file=\"broken.gguf\"]')", "Forget")
         await page.until("!document.querySelector('.lm-file[data-file=\"broken.gguf\"]')", "the forgotten file leaves the list")
         results["library: Forget deletes the path from the list"] = 'DELETE /api/local-models/library/add {"path": "/mnt/old/broken.gguf"}' in calls()
 
         # ---- downloads from the Hub: start, progress by event, pause, resume, a failed one, cancel; delete asks with the size
         interrupted = {"id": "dl-9", "repo": "acme/Old-GGUF", "file": "old-Q4_K_M.gguf", "dest": "/home/me/models/acme/Old-GGUF/old-Q4_K_M.gguf", "sizeBytes": 4_000_000_000, "sha256": "cd" * 32, "doneBytes": 1_000_000_000, "state": "failed", "error": "the connection broke off after 953 MB; Resume continues from there"}
         for theme in ("dark", "light"):
-            await show(theme, "downloads", dict(build(), library=lib, downloads=[interrupted]))
+            await show(theme, "downloads", dict(build(), library=lib, downloads=[interrupted]), hash=DOWNLOADS, ready=".lm-rec")
             t = f"{theme}/downloads"
             results[f"{t}: a failed download keeps its error with Resume and Cancel"] = await page.js("(() => { const r = document.querySelector('.lm-download[data-id=\"dl-9\"]'); const b = [...r.querySelectorAll('button')].map(x => x.textContent); return r.textContent.includes('Resume continues from there') && b.includes('Resume') && b.includes('Cancel'); })()")
             results[f"{t}: nothing is downloading until the button is pressed"] = await page.js("document.querySelectorAll('.lm-download[data-state=downloading]').length === 0 && [...document.querySelectorAll('button')].find(b => b.textContent === 'Download').disabled")
@@ -92,7 +98,7 @@ async def main():
         ev = {"id": "dl-1", "repo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF", "file": "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf", "dest": "/x", "sizeBytes": 5_000_000_000, "sha256": "ab" * 32, "doneBytes": 2_500_000_000, "state": "downloading"}
         local(downloads=[interrupted, ev])
         await page.js(f"window.__emit({json.dumps({'type': 'modelDownloadsChanged', 'downloads': [interrupted, ev]})})")
-        await page.until("document.querySelector('.lm-download[data-id=\"dl-1\"] [role=progressbar]').getAttribute('aria-valuenow') === '50'", "half way")
+        await page.until("document.querySelector('.lm-download[data-id=\"dl-1\"] [role=progressbar]').getAttribute('aria-valuenow') === '2500000000'", "half way")
         results["downloads: an event moves the bar and says how much"] = await page.js("document.querySelector('.lm-download[data-id=\"dl-1\"]').textContent.includes('2.3 GB of 4.7 GB')")
         await press(page, "document.querySelector('.lm-download[data-id=\"dl-1\"]')", "Pause")
         await got("POST /api/local-models/downloads/dl-1/pause")
@@ -106,7 +112,7 @@ async def main():
         results["downloads: Pause, Resume and Cancel call their routes"] = True
         # Delete asks first and names the size
         await show("dark", "delete", dict(build(), library=lib))
-        await press(page, "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')", "Delete")
+        await pick(page, "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')", "Delete")
         await page.until("!!document.querySelector('.ui-confirm')", "the confirmation")
         results["delete: the confirmation names the file and its size"] = await page.js("document.querySelector('.ui-confirm').textContent.includes('qwen3-coder-q4.gguf') && document.querySelector('.ui-confirm').textContent.includes('17.6 GB')")
         results["delete: nothing was deleted before the confirmation"] = not any(c.startswith("DELETE /api/local-models/library/file") for c in calls())
@@ -126,7 +132,7 @@ async def main():
                 "files": [row_("Coder-Q4_K_M.gguf", "Q4_K_M", 18000, "allCards", recommended=True), row_("Coder-Q2_K.gguf", "Q2_K", 11000, "oneCard"), row_("Coder-Q8_0-00001-of-00002.gguf", "Q8_0", 32000, "offload", downloadable=False, parts=2, reason="Split into 2 parts: download them with another tool and use Add from disk"), row_("Coder-BF16.gguf", "BF16", 60000, "tooBig", fullPrecision=True)]}
         hubdata = {"search": {"items": hits, "next": "CUR1", "direct": False}, "repos": {"acme/Coder-GGUF": repo}, "token": False}
         for theme in ("dark", "light"):
-            await show(theme, "find", dict(build(), library=lib, hub=hubdata))
+            await show(theme, "find", dict(build(), library=lib, hub=hubdata), hash=DOWNLOADS, ready=".lm-rec")
             await page.js("(() => { const i = document.querySelector('input[aria-label=\"Search the Hub\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'qwen3 coder'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
             await press(page, "document.body", "Search")
             await page.until("document.querySelectorAll('.lm-hit').length === 5", "five hits")
@@ -137,7 +143,7 @@ async def main():
             await page.shot(f"find-{theme}-1200x820")
         await press(page, "document.body", "More results")
         await got("GET /api/local-models/hub/search?q=qwen3%20coder&sort=downloads&cursor=CUR1")
-        await show("dark", "dialog", dict(build(), library=lib, hub=hubdata))
+        await show("dark", "dialog", dict(build(), library=lib, hub=hubdata), hash=DOWNLOADS, ready=".lm-rec")
         await page.js("(() => { const i = document.querySelector('input[aria-label=\"Search the Hub\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'acme/Coder-GGUF'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
         local(hub=dict(hubdata, search={"items": [dict(hits[0], id="acme/Coder-GGUF", author="acme")], "next": None, "direct": True}))
         await press(page, "document.body", "Search")
@@ -183,7 +189,7 @@ async def main():
         pf = lambda f, mb, cls, label="", **kw: dict({"file": f, "sizeMb": mb, "label": label, "placement": pl(cls, "Split across 2 cards by layers; the slowest card sets the speed" if cls == "allCards" else None), "downloaded": False, "measured": None}, **kw)
         seed = [mk("acme/Small-GGUF", [pf("small-Q8_0.gguf", 8300, "oneCard", "12 GB")]), mk("acme/Big-GGUF", [pf("big-Q2_K.gguf", 10000, "oneCard", "12 GB"), pf("big-Q5_K_M.gguf", 18000, "allCards", "24 GB")], license="llama3.1")]
         for theme in ("dark", "light"):
-            await show(theme, "mine-empty", dict(build(), library=lib, picks=[], seed=seed))
+            await show(theme, "mine-empty", dict(build(), library=lib, picks=[], seed=seed), hash=DOWNLOADS, ready=".lm-rec")
             t = f"{theme}/my list"
             results[f"{t}: an empty list offers the verified suggestions and shows the refusals note once"] = await page.js("(() => { const n = document.querySelector('[data-note=refusals]'); return document.querySelectorAll('[data-note=refusals]').length === 1 && n.textContent.includes(\"KAgent's own permission rules, approvals and spoken confirmation do not depend on the model and stay as they are; what such a model will write is the owner's responsibility.\") && [...document.querySelectorAll('button')].some(b => b.textContent === 'Add the verified suggestions'); })()")
             await page.shot(f"mine-empty-{theme}-1200x820")
@@ -203,7 +209,7 @@ async def main():
         await page.until("document.querySelectorAll('.lm-pick').length === 1", "one row after Remove")
         results["my list: a note is saved on leaving the field, and Remove takes the model off"] = True
         results["my list: dismissing the note is kept in the browser, for next time"] = await page.js("localStorage.getItem('kagent.lm.refusalNote') === '1'")
-        await show("dark", "mine-add", dict(build(), library=lib, picks=[], hub=hubdata))
+        await show("dark", "mine-add", dict(build(), library=lib, picks=[], hub=hubdata), hash=DOWNLOADS, ready=".lm-rec")
         results["my list: the note is back on a visit with nothing stored (it is shown once per browser)"] = await page.js("!!document.querySelector('[data-note=refusals]')")
         await page.js("(() => { const i = document.querySelector('input[aria-label=\"Search the Hub\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, 'qwen'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
         await press(page, "document.body", "Search")
@@ -237,16 +243,19 @@ async def main():
         results["runtimes: with llama-server installed the llama.cpp page says so and that the router starts at the first request"] = await page.js("document.body.textContent.includes('Installed, 1 options missing') && !document.querySelector('[data-runtime=\"llama-server\"]') && !!document.querySelector('[data-router=stopped]') && document.body.textContent.includes('it starts at the first local request')")
         await show("dark", "rt-ok", view)
         # Register would copy the file into Ollama's own store, outside the models folder (models-folder.md section 12): off, with why.
-        results["runtimes: Register with Ollama is off and says Ollama's store is outside the models folder"] = await page.js("(() => { const b = [...document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').querySelectorAll('button')].find(x => x.textContent === 'Register with Ollama'); return !!b && b.disabled && b.hasAttribute('data-ollama-store') && b.title.includes('Ollama keeps its own store outside the models folder'); })()")
-        await page.js("[...document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').querySelectorAll('button')].find(x => x.textContent === 'Register with Ollama').click()")
+        q4 = "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')"
+        items = await open_menu(page, q4)
+        results["runtimes: Register with Ollama is off and says Ollama's store is outside the models folder"] = any(i[0] == "Register with Ollama" and i[1] and "Ollama keeps its own store outside the models folder" in i[2] for i in items)
+        await page.js("[...document.querySelectorAll('[role=menuitem]')].find(i => i.textContent.includes('Register with Ollama')).click()")
         await asyncio.sleep(0.3)
         results["runtimes: a click on the switched-off Register posts nothing"] = not any(c.startswith("POST /api/local-models/library/ollama") for c in calls())
+        await close_menu(page)
         await press(page, "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')", "Measure speed")
         await got('POST /api/local-models/library/measure {"path": "/home/me/models/unsloth/Qwen3-Coder-GGUF/qwen3-coder-q4.gguf"}')
         await page.until("document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').textContent.includes('16.0 tokens/s')", "the measured speed replaces the words")
         results["runtimes: Measure speed replaces 'not measured yet' with the numbers"] = await page.js("!document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]').textContent.includes('not measured yet')")
         # A file registered before keeps its Unregister.
-        await press(page, "document.querySelector('.lm-file[data-file=\"small.gguf\"]')", "Unregister")
+        await pick(page, "document.querySelector('.lm-file[data-file=\"small.gguf\"]')", "Unregister")
         await got_prefix('DELETE /api/local-models/library/ollama {"path": ')
         await press(page, "document.querySelector('.lm-file[data-file=\"qwen3-coder-q4.gguf\"]')", "Load")
         await got('POST /api/local-models/router/load {"model": "qwen3-coder-q4"}')

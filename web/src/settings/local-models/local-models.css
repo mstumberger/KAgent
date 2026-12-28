@@ -1,5 +1,4 @@
-/* The Local models section: the machine card, one list per job, the downloads. Shared controls
-   keep their rules in controls.css. */
+/* The pages of local models: the machine, the model files, the downloads. Shared controls keep their rules in controls.css. */
 .lm-gpu {
   display: flex;
   flex-direction: column;
@@ -129,14 +128,6 @@
   gap: 8px;
 }
 
-.lm-pull {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
 .lm-progress {
   width: 140px;
   height: 8px;
@@ -149,21 +140,6 @@
   display: block;
   height: 100%;
   background: var(--ice);
-}
-
-.lm-others {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.lm-others li {
-  display: flex;
-  gap: 12px;
-  align-items: baseline;
 }
 
 .lm-none {
@@ -182,8 +158,7 @@
     flex-wrap: wrap;
   }
 
-  .lm-actions,
-  .lm-pull {
+  .lm-actions {
     justify-content: flex-start;
   }
 
@@ -211,13 +186,6 @@
 
 .lm-place {
   margin: 2px 0 0;
-}
-
-/* A llama entry: why Install is not offered, under the buttons (local-models.md section 13B.5). */
-.lm-why {
-  margin: 4px 0 0;
-  max-width: 260px;
-  text-align: right;
 }
 
 .lm-llama-hint {
@@ -382,3 +350,37 @@
 .lm-move-run, .lm-move-plan { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .lm-notin { margin: 8px 12px; overflow-wrap: anywhere; }
 .lm-notin ul { margin: 4px 0 0; padding-left: 18px; }
+
+/* ---- Download models: the filters and one line per model (ui-settings.md section 30). */
+.lm-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 8px; }
+.lm-job-note,
+.lm-store-note { margin: 6px 0; }
+.lm-recs { margin: 0; padding: 0; list-style: none; container-type: inline-size; }
+.lm-rec { min-width: 0; padding: 5px 0; border-top: 1px solid var(--rim); }
+.lm-rec:first-child { border-top-color: transparent; }
+.lm-rec-line { display: grid; grid-template-columns: minmax(0, 1fr) 96px 104px 62px 62px 96px; align-items: center; gap: 8px; min-height: 32px; font-size: 12.5px; color: var(--dim); }
+.lm-rec-name { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.lm-rec-text { min-width: 40px; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-size: 13.5px; }
+.lm-rec-job,
+.lm-rec-fit { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lm-rec-size { text-align: right; white-space: nowrap; }
+.lm-rec-runtime { white-space: nowrap; }
+.lm-rec-action { display: flex; justify-content: flex-end; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.lm-rec-action button { padding: 3px 9px; font-size: 12px; }
+
+/* A narrow list: the name on its own line, the rest under it. */
+@container (width < 620px) {
+  .lm-rec-line { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  .lm-rec-name { flex: 1 1 100%; flex-wrap: wrap; }
+  .lm-rec-text { max-width: 100%; }
+  .lm-rec-size { text-align: left; }
+  .lm-rec-action { margin-left: auto; }
+}
+
+.lm-pull-failed { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+button.lm-more-button { display: inline-flex; align-items: center; }
+
+/* The first row of "This machine" keeps its distance from the line over it. */
+.ui-status-card > .hint + .ui-row {
+  margin-top: 8px;
+}

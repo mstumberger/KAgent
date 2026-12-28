@@ -12,7 +12,7 @@ MENU = [
     ("Connections", ["Browser", "Web", "Telegram", "Remote access", "Agents", "Home Assistant"]),
 ]
 SUB = {"models": ("Models", "Providers"), "model-settings": ("Models", "Model settings"), "model-routes": ("Models", "Routes"),
-       "model-media": ("Models", "Media and recipes"), "local-models": ("Models", "Local models"), "llama-cpp": ("Models", "llama.cpp"), "ollama": ("Models", "Ollama"), "ocr": ("Models", "Text from images"),
+       "model-media": ("Models", "Media and recipes"), "local-models": ("Models", "Local models"), "llama-cpp": ("Models", "llama.cpp"), "ollama": ("Models", "Ollama"), "ocr": ("Models", "Text from images"), "model-downloads": ("Models", "Download models"),
        "projects": ("Projects", "Projects"),
        "project-rules": ("Projects", "Project rules"), "about": ("About", "About"), "whats-new": ("About", "What's new")}
 
