@@ -7,7 +7,7 @@ use std::sync::Arc;
 use crate::tool::ToolServices;
 
 fn result(code: i32, stdout: &str, stderr: &str) -> super::super::exec::ExecResult {
-    super::super::exec::ExecResult { code: Some(code), stdout: stdout.into(), stderr: stderr.into(), timed_out: false }
+    super::super::exec::ExecResult { code: Some(code), stdout: stdout.into(), stderr: stderr.into(), ..Default::default() }
 }
 
 #[test]

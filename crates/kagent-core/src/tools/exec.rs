@@ -4,7 +4,7 @@
 use std::process::Stdio;
 
 use anyhow::{bail, Context};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Command;
 
 use crate::tool::{PrivilegeMethod, ToolContext};
@@ -15,6 +15,8 @@ pub struct ExecResult {
     pub stdout: String,
     pub stderr: String,
     pub timed_out: bool,
+    /// The output passed `stop_at`: the program was killed and only the start was kept.
+    pub capped: bool,
 }
 
 impl ExecResult {
@@ -53,6 +55,8 @@ pub struct Exec<'a> {
     stdin: Option<String>,
     cwd: Option<String>,
     env_remove: Vec<String>,
+    env_only: Option<Vec<(String, String)>>,
+    stop_at: Option<usize>,
     ctx: &'a ToolContext,
 }
 
@@ -63,6 +67,8 @@ pub fn exec<'a, S: AsRef<str>>(ctx: &'a ToolContext, argv: &[S]) -> Exec<'a> {
         stdin: None,
         cwd: None,
         env_remove: Vec::new(),
+        env_only: None,
+        stop_at: None,
         ctx,
     }
 }
@@ -83,6 +89,17 @@ impl Exec<'_> {
     /// Variables of the daemon's environment the program does not get (git's, kagent_core::gitsafe::env_to_remove).
     pub fn env_remove(mut self, names: Vec<String>) -> Self {
         self.env_remove = names;
+        self
+    }
+
+    /// The program gets these variables and no other: nothing of the daemon's environment (kubernetes.md section 4).
+    pub fn env_only(mut self, vars: Vec<(String, String)>) -> Self {
+        self.env_only = Some(vars);
+        self
+    }
+    /// Kill the program as soon as stdout or stderr passes `bytes`, and keep the start (without it all output is collected, then cut).
+    pub fn stop_at(mut self, bytes: usize) -> Self {
+        self.stop_at = Some(bytes);
         self
     }
 
@@ -122,6 +139,9 @@ impl Exec<'_> {
         for k in &self.env_remove {
             cmd.env_remove(k);
         }
+        if let Some(vars) = &self.env_only {
+            cmd.env_clear().envs(vars.iter().map(|(k, v)| (k, v)));
+        }
         let mut child = cmd.spawn().with_context(|| format!("failed to start {}", argv[0]))?;
         let pid = child.id();
         let _running = pid.map(RunningGuard::new);
@@ -131,17 +151,30 @@ impl Exec<'_> {
             }
         }
         let limit = self.ctx.max_output_bytes * 4;
-        let wait = child.wait_with_output();
-        tokio::select! {
-            out = wait => {
-                let out = out?;
-                Ok(ExecResult {
+        let stop_at = self.stop_at;
+        let wait = async move {
+            let Some(max) = stop_at else {
+                let out = child.wait_with_output().await?;
+                return anyhow::Ok(ExecResult {
                     code: out.status.code(),
                     stdout: lossy_capped(&out.stdout, limit),
                     stderr: lossy_capped(&out.stderr, limit),
-                    timed_out: false,
-                })
-            }
+                    ..Default::default()
+                });
+            };
+            let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+            let ((out, over), (err, err_over)) = tokio::try_join!(read_up_to(stdout, max, pid), read_up_to(stderr, max, pid))?;
+            let status = child.wait().await?;
+            Ok(ExecResult {
+                code: status.code(),
+                stdout: String::from_utf8_lossy(&out).into_owned(),
+                stderr: String::from_utf8_lossy(&err).into_owned(),
+                capped: over || err_over,
+                ..Default::default()
+            })
+        };
+        tokio::select! {
+            out = wait => out,
             _ = tokio::time::sleep(self.ctx.timeout) => {
                 if let Some(pid) = pid {
                     kill_group(pid, "KILL");
@@ -204,6 +237,21 @@ pub fn kill_group(pid: u32, signal: &str) {
     }
 }
 
+/// Reads at most `max` bytes; one more and the program's group is killed, which ends the other stream too.
+async fn read_up_to(stream: Option<impl tokio::io::AsyncRead + Unpin>, max: usize, pid: Option<u32>) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut buf = Vec::new();
+    let Some(stream) = stream else { return Ok((buf, false)) };
+    stream.take(max as u64 + 1).read_to_end(&mut buf).await?;
+    let over = buf.len() > max;
+    if over {
+        buf.truncate(max);
+        if let Some(pid) = pid {
+            kill_group(pid, "KILL");
+        }
+    }
+    Ok((buf, over))
+}
+
 fn lossy_capped(bytes: &[u8], limit: usize) -> String {
     let slice = if bytes.len() > limit { &bytes[bytes.len() - limit..] } else { bytes };
     String::from_utf8_lossy(slice).into_owned()
@@ -249,6 +297,27 @@ mod tests {
                 fields.nth(1) == Some(pgid.to_string().as_str()) && state != "Z"
             })
             .count()
+    }
+
+    #[tokio::test]
+    async fn env_only_gives_the_named_variables_and_nothing_of_the_daemons() {
+        let ctx = ToolContext::standalone(Duration::from_secs(20), 24_000);
+        let out = exec(&ctx, &["/usr/bin/env"]).env_only(vec![("A_NAME".into(), "a value".into())]).run().await.unwrap();
+        assert_eq!(out.stdout, "A_NAME=a value\n");
+    }
+
+    #[tokio::test]
+    async fn stop_at_ends_a_program_that_never_stops_writing_and_keeps_the_start() {
+        let ctx = ToolContext::standalone(Duration::from_secs(20), 24_000);
+        for to in ["", " >&2"] {
+            let started = std::time::Instant::now();
+            let out = exec(&ctx, &["sh".to_string(), "-c".into(), format!("printf start{to}; while :; do echo xxxxxxxxxxxxxxxx{to}; done")]).stop_at(1000).run().await.unwrap();
+            assert!(out.capped && !out.timed_out && started.elapsed() < Duration::from_secs(15));
+            let text = if to.is_empty() { &out.stdout } else { &out.stderr };
+            assert!(text.starts_with("start") && text.len() == 1000);
+        }
+        let out = exec(&ctx, &["echo", "hi"]).stop_at(1000).run().await.unwrap();
+        assert!(out.success() && !out.capped && out.stdout == "hi\n");
     }
 
     #[tokio::test]
