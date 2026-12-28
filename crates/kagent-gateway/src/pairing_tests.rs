@@ -48,7 +48,7 @@ async fn up(with_address: bool) -> Running {
     let ready = rig.prepare().unwrap();
     let (pin, ca, daemon) = (ready.identity.fingerprint.clone(), ready.authority.cert.clone(), Daemon::standing());
     let timing = Timing { retry: Duration::from_millis(20), ..Timing::default() };
-    let g = Gateway { ready, daemon_port: DAEMON_PORT, control: daemon.clone(), door: Arc::new(Allowed::default()), timing, counts: Arc::default() };
+    let g = Gateway { ready, daemon_port: DAEMON_PORT, control: daemon.clone(), door: Arc::new(Allowed::default()), timing, counts: Arc::default(), offer: Arc::default() };
     let r = Running { port, pairing, pin, ca, daemon, task: tokio::spawn(async move { g.run().await }), _rig: rig };
     until_port(r.port, true).await;
     r

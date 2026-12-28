@@ -14,7 +14,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use kagent_core::remote::pair::PairRequest;
 use kagent_core::remote::{Around, Refusal};
-use kagent_gateway::{daemon, door, serve, start};
+use kagent_gateway::{apk, daemon, door, serve, start};
 use reqwest::Method;
 use ring::rand::SystemRandom;
 use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_ASN1_SIGNING};
@@ -46,6 +46,9 @@ fn spare_port() -> u16 {
         }
     }
 }
+
+/// The commit the Gateway of these tests was built from.
+const COMMIT: &str = "0123456789ab";
 
 /// So often a program gets another port when its own was taken.
 const PORTS: usize = 5;
@@ -198,7 +201,13 @@ impl Drop for Stage {
 
 impl Stage {
     async fn up() -> Self {
+        Self::up_with(|_| {}).await
+    }
+
+    /// `release` puts the app into the folder the Gateway looks in before it starts.
+    async fn up_with(release: impl Fn(&std::path::Path)) -> Self {
         let daemon = Daemon::start().await;
+        release(&daemon.home.path().join("release/apk"));
         assert_eq!(daemon.window(Method::POST, "/api/remote/key", json!({})).await.0, 200);
         let (port, pairing) = Self::listens(&daemon).await;
         let mut stage = Self { gateway: Self::gateway(&daemon), daemon, port, pairing };
@@ -231,7 +240,8 @@ impl Stage {
         let ready = start::prepare(&place, chrono::Utc::now()).unwrap();
         let door = Arc::new(door::Paired::new(&ready.authority.cert).unwrap());
         let timing = serve::Timing { retry: Duration::from_millis(50), give_up: Duration::from_secs(2) };
-        let g = serve::Gateway { ready, daemon_port: daemon.port, control: Arc::new(daemon::Daemon { port: daemon.port }), door, timing, counts: Arc::default() };
+        let offer = apk::Offer::look(Some(&daemon.home.path().join("release/apk")), Some(COMMIT), place.uid);
+        let g = serve::Gateway { ready, daemon_port: daemon.port, control: Arc::new(daemon::Daemon { port: daemon.port }), door, timing, counts: Arc::default(), offer };
         tokio::spawn(async move { g.run().await })
     }
 

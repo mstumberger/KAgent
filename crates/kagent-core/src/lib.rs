@@ -24,6 +24,7 @@ pub mod platform;
 pub mod protocol;
 pub mod recording;
 pub mod redact;
+pub mod release;
 pub mod remote;
 pub mod replay;
 pub mod safety;

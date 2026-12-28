@@ -74,6 +74,13 @@ pub enum ToDaemon {
         requests: u64,
         at: DateTime<Utc>,
     },
+    /// A download of the app's APK began; `id`: the Remote session, `bytes`: how much was asked for.
+    ApkDownload {
+        device: String,
+        id: String,
+        version_code: u32,
+        bytes: u64,
+    },
     /// Handshakes that were refused since the last such message, from how many different addresses.
     RefusedHandshakes {
         count: u64,
@@ -132,6 +139,10 @@ mod tests {
             (
                 ToDaemon::RemoteSession { device: "d_00000001".into(), id: "rs_00000001".into(), state: SessionState::Closed, requests: 3, at },
                 json!({"type": "remoteSession", "device": "d_00000001", "id": "rs_00000001", "state": "closed", "requests": 3, "at": "2027-01-10T19:02:11Z"}),
+            ),
+            (
+                ToDaemon::ApkDownload { device: "d_00000001".into(), id: "rs_00000001".into(), version_code: 7, bytes: 9 },
+                json!({"type": "apkDownload", "device": "d_00000001", "id": "rs_00000001", "versionCode": 7, "bytes": 9}),
             ),
             (ToDaemon::RefusedHandshakes { count: 4, sources: 1, since: at }, json!({"type": "refusedHandshakes", "count": 4, "sources": 1, "since": "2027-01-10T19:02:11Z"})),
         ] {

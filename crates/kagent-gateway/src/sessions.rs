@@ -84,6 +84,12 @@ impl Presence {
         &self.quota
     }
 
+    /// It begins to download this much of the app.
+    pub fn downloads(&self, version_code: u32, bytes: u64) {
+        // A daemon that is gone hears nothing: this connection ends with it.
+        let _ = self.sessions.say.send(ToDaemon::ApkDownload { device: self.device.clone(), id: self.session.clone(), version_code, bytes });
+    }
+
     /// A request begins.
     pub fn asks(&self) {
         self.is(None, 1);

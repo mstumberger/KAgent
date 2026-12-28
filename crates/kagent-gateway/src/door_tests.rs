@@ -132,7 +132,7 @@ pub async fn up_before(daemon_port: u16) -> Running {
     let ready = rig.prepare().unwrap();
     let (pin, authority, daemon) = (ready.identity.fingerprint.clone(), ready.authority.clone(), Daemon::standing());
     let door = Arc::new(Paired::new(&authority.cert).unwrap());
-    let g = Gateway { ready, daemon_port, control: daemon.clone(), door, timing: Timing::default(), counts: Arc::default() };
+    let g = Gateway { ready, daemon_port, control: daemon.clone(), door, timing: Timing::default(), counts: Arc::default(), offer: Arc::default() };
     let r = Running { port, pin, daemon, authority, task: tokio::spawn(async move { g.run().await }), _rig: rig };
     until_port(r.port, true).await;
     r

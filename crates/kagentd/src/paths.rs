@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use kagent_core::release::installed_release;
 use kagent_core::skills::{SkillRoot, SkillSource};
 
 #[derive(Clone, Debug)]
@@ -81,18 +82,6 @@ pub fn web_dist_of(exe: &std::path::Path) -> PathBuf {
     }
     let candidates = [exe.parent().map(|p| p.join("../../web/dist")).map(canonical_opt).unwrap_or(None), canonical_opt(PathBuf::from("web/dist"))];
     candidates.into_iter().flatten().next().unwrap_or_else(|| PathBuf::from("web/dist"))
-}
-
-/// The release folder of `exe` when this is an installed release: `<release>/bin/<exe>` with the marker file that `scripts/install.sh`
-/// writes (`<release>/.kagent-release`), and neither the release folder, its `bin` folder nor the marker writable by group or others.
-/// A `../` place without the marker does not count: a folder somebody else can write is not where the web files and skills come from.
-pub fn installed_release(exe: &std::path::Path) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    let bin = exe.parent()?;
-    let release = bin.parent()?;
-    let tight = |p: &std::path::Path| std::fs::metadata(p).map(|m| m.permissions().mode() & 0o022 == 0).unwrap_or(false);
-    let marker = release.join(".kagent-release");
-    (marker.is_file() && tight(&marker) && tight(release) && tight(bin)).then(|| release.to_path_buf())
 }
 
 /// The bundled skills of the running binary (`bundled_skills_of`).

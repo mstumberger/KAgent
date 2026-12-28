@@ -8,6 +8,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use crate::apk::Offer;
 use crate::control::GatewayKey;
 use crate::line::{IDLE, SLOW};
 use crate::pass::{converse, Daemon};
@@ -31,10 +32,15 @@ impl Drop for Phone {
 }
 
 pub fn connect(port: u16) -> Phone {
+    connect_offering(port, Arc::default())
+}
+
+/// With this app in the release.
+pub fn connect_offering(port: u16, offer: Arc<Offer>) -> Phone {
     let (say, said) = mpsc::unbounded_channel();
     let seat = Sessions::new(say, LINGER).enter(ID).unwrap();
     let (io, ours) = tokio::io::duplex(64 * 1024);
-    let task = tokio::spawn(converse(ours, daemon(port), seat.presence(), std::future::pending()));
+    let task = tokio::spawn(converse(ours, daemon(port), seat.presence(), offer, std::future::pending()));
     Phone { io, seat, _said: said, task }
 }
 
@@ -149,8 +155,9 @@ async fn an_answer_streams_and_so_does_a_body() {
 #[tokio::test]
 async fn what_the_gateway_answers_itself_never_reaches_the_daemon() {
     let b = Backend::saying(OK).await;
-    for path in ["/", "/index.html", "/api/agent/status", "/api/capture", "/api/gateway/control", "/api/gateway/pair", "/api/ticket/redeem", "/api/calendar/oauth/callback?code=x", "/gateway/version", "/gateway/apk", "/api/%61gent/status"] {
-        for method in ["GET", "POST"] {
+    for path in ["/", "/index.html", "/api/agent/status", "/api/capture", "/api/gateway/control", "/api/gateway/pair", "/api/ticket/redeem", "/api/calendar/oauth/callback?code=x", "/gateway/version", "/gateway/apk", "/gateway/x", "/api/%61gent/status"] {
+        // The version is answered, below.
+        for method in ["GET", "POST"].into_iter().filter(|m| (*m, path) != ("GET", "/gateway/version")) {
             let answer = once(b.port, &format!("{method} {path}"), "").await;
             assert!(status(&answer) == 404 && answer.contains(r#""code":"not_found""#), "{method} {path}: {answer}");
         }
@@ -166,8 +173,10 @@ async fn what_the_gateway_answers_itself_never_reaches_the_daemon() {
         let answer = once(b.port, "GET /api/state", &format!("Origin: {origin}\r\n")).await;
         assert!(status(&answer) == 403 && answer.contains(r#""code":"forbidden""#), "{answer}");
     }
-    assert_eq!(b.seen(), Vec::<String>::new());
     assert!(once(b.port, "GET /gateway/health", "").await.ends_with("\r\n\r\n{\"ok\":true}"));
+    let version = once(b.port, "GET /gateway/version", "").await;
+    assert!(status(&version) == 200 && version.contains(r#""apk":null"#), "{version}");
+    assert_eq!(b.seen(), Vec::<String>::new());
 }
 
 #[tokio::test]

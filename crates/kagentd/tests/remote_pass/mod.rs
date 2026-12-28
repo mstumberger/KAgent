@@ -25,7 +25,7 @@ pub struct Answer {
     pub status: u16,
     /// The headers in lower case, sorted, without the time of day.
     headers: Vec<String>,
-    body: Vec<u8>,
+    pub body: Vec<u8>,
 }
 
 impl Answer {

@@ -27,7 +27,7 @@ const HEALTH: &str = "GET /gateway/health HTTP/1.1\r\nHost: x\r\nConnection: clo
 /// One more connection that shares what `first` may use.
 fn beside(first: &Connection, port: u16) -> DuplexStream {
     let (io, ours) = tokio::io::duplex(64 * 1024);
-    tokio::spawn(converse(ours, daemon(port), first.seat().presence(), std::future::pending()));
+    tokio::spawn(converse(ours, daemon(port), first.seat().presence(), Arc::default(), std::future::pending()));
     io
 }
 
@@ -121,7 +121,7 @@ impl Street {
         let (ready, phone) = (rig.prepare().unwrap(), Phone::new());
         let (_list, devices) = watch::channel(Default::default());
         let door = Arc::new(Allowed { certs: vec![phone.cert.clone()], optional: false });
-        let hall = Hall::new(&ready, door, Arc::<Counts>::default(), devices, Sessions::new(mpsc::unbounded_channel().0, LINGER), DAEMON_PORT);
+        let hall = Hall::new(&ready, door, Arc::<Counts>::default(), devices, Sessions::new(mpsc::unbounded_channel().0, LINGER), DAEMON_PORT, Arc::default());
         let sources = SourceRule { mode: Mode::Public, around: Around { under_kagent_home: true, daemon_port: DAEMON_PORT } };
         let hall = Arc::new(Hall { sources, ..Arc::into_inner(hall).unwrap() });
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();

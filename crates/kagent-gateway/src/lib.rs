@@ -5,12 +5,14 @@
 //! the Gateway key and its id (`pass`).
 
 pub mod answer;
+pub mod apk;
 pub mod authority;
 pub mod body;
 pub mod control;
 pub mod counts;
 pub mod daemon;
 pub mod door;
+pub mod download;
 pub mod files;
 pub mod head;
 pub mod health;
@@ -49,7 +51,15 @@ mod start_tests;
 #[cfg(test)]
 mod test_rig;
 
+/// The commit this program was built from: 12 hex digits, or `unknown`.
+pub const COMMIT: &str = env!("KAGENT_COMMIT");
+
+/// The same, only when the build was that commit and nothing else.
+pub fn built_from() -> Option<&'static str> {
+    (env!("KAGENT_TREE") == "clean" && COMMIT != "unknown").then_some(COMMIT)
+}
+
 /// `kagent-gateway <version> commit <12 characters or unknown> <clean|dirty|unknown>`, as `kagentd --version`.
 pub fn version_line() -> String {
-    format!("kagent-gateway {} commit {} {}", env!("CARGO_PKG_VERSION"), env!("KAGENT_COMMIT"), env!("KAGENT_TREE"))
+    format!("kagent-gateway {} commit {} {}", env!("CARGO_PKG_VERSION"), COMMIT, env!("KAGENT_TREE"))
 }
