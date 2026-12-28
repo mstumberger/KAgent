@@ -1,0 +1,15 @@
+{
+ "area": "Tickets and the desk",
+ "title": "The window shows why a ticket does not start",
+ "text": "Each card and ticket shows what the desk does with it: queued, planning, plan ready, building, or held and why. A ticket with no kind says so and gets one with a click. You switch starting on per project, pause the queue, press Start or Stop on a ticket, and move an Inbox ticket into a project.",
+ "steps": [
+  "Open Settings -> Projects, pick the project and switch on Start work when I move a ticket to todo.",
+  "Move a ready ticket to To do and read the state on its card.",
+  "On a card that says No kind: will not start, press the kind it is.",
+  "Quick add in a project opens the New ticket form: give one done-when line and press Create.",
+  "See the queue with Pause and Resume in Settings -> Coding agents -> Ticket plans.",
+  "Open an Inbox ticket and use Move to project: it is made again with a new key and the Inbox one is closed."
+ ],
+ "pictures": [],
+ "notTried": true
+}
