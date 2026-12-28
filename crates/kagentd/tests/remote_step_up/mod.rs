@@ -19,6 +19,8 @@ mod alerts;
 mod desk;
 /// The tool calls that do what a route with a Step-up does.
 mod tools;
+/// A voice call opens no audio of the desktop, and there is one at a time.
+mod voice;
 
 /// A model that makes this tool call, and says "Done." when it has a result.
 struct Model {
@@ -271,7 +273,11 @@ impl Drop for Live {
 
 impl Live {
     async fn new() -> Self {
-        let one = ONE_LIVE.lock().await;
+        Self::on(ONE_LIVE.lock().await).await
+    }
+
+    /// The server for the test that holds the address.
+    async fn on(one: tokio::sync::MutexGuard<'static, ()>) -> Self {
         let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, live_port())).await.unwrap();
         let (says, mut script) = mpsc::unbounded_channel::<Value>();
         let heard: Arc<Mutex<Vec<String>>> = Arc::default();

@@ -1,7 +1,8 @@
 //! The small pieces of one live session: its status line, storing its transcripts, the one-socket-per-session
 //! guard and the deadline on a write to Gemini.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures::SinkExt;
@@ -11,6 +12,7 @@ use tokio_tungstenite::tungstenite::Message as UpMsg;
 
 use kagent_core::protocol::{AgentEvent, Message, Via};
 
+use super::peer::Kind;
 use super::protocol;
 use crate::AppState;
 
@@ -36,7 +38,37 @@ pub(super) async fn flush_transcripts(st: &AppState, session: &str, user: &mut S
     }
 }
 
-pub(super) struct BusyGuard(pub(super) Arc<AppState>, pub(super) String);
+/// Whether a session of `kind` for this conversation may begin beside the `open` ones. A phone's call begins beside nothing: no page, no
+/// other phone, not the daemon's own audio (`daemon_audio`). Anyone else is refused only the conversation that is open, so a phone never
+/// keeps the owner's page from another one (remote.md section 6.6).
+pub(super) fn may_enter(open: &HashMap<String, Kind>, session: &str, kind: Kind, daemon_audio: impl FnOnce() -> bool) -> bool {
+    match kind {
+        Kind::Phone => open.is_empty() && !daemon_audio(),
+        Kind::Page | Kind::Daemon => !open.contains_key(session),
+    }
+}
+
+/// `may_enter`, and the entry, under one lock: of two phones that call at once one gets in. The daemon's audio takes its own slot first and
+/// then looks at `open` (`audio::session::start`), so a phone and it never both begin. A refused session was never in the list.
+fn enter(open: &Mutex<HashMap<String, Kind>>, session: &str, kind: Kind, daemon_audio: impl FnOnce() -> bool) -> bool {
+    let mut open = open.lock().unwrap();
+    let may = may_enter(&open, session, kind, daemon_audio);
+    if may {
+        open.insert(session.to_string(), kind);
+    }
+    may
+}
+
+/// The place of a session among the open ones (`AppState::live_sessions`), given back when it is dropped.
+pub(super) struct BusyGuard(Arc<AppState>, String);
+
+impl BusyGuard {
+    /// `None`: busy.
+    pub(super) fn enter(st: &Arc<AppState>, session: &str, kind: Kind) -> Option<Self> {
+        enter(&st.live_sessions, session, kind, || st.voice_audio.running()).then(|| Self(st.clone(), session.to_string()))
+    }
+}
+
 impl Drop for BusyGuard {
     fn drop(&mut self) {
         self.0.live_sessions.lock().unwrap().remove(&self.1);
@@ -72,4 +104,62 @@ pub(super) fn resolve_target(st: &AppState) -> Result<Target, String> {
     let base = std::env::var("KAGENT_GEMINI_WS").unwrap_or_else(|_| protocol::GEMINI_WS.into());
     let sep = if base.contains('?') { '&' } else { '?' };
     Ok(Target { provider: r.provider.id.clone(), url: format!("{base}{sep}key={}", r.provider.api_key), model: r.model.id.clone() })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn open(list: &[(&str, Kind)]) -> Mutex<HashMap<String, Kind>> {
+        Mutex::new(list.iter().map(|(s, k)| (s.to_string(), *k)).collect())
+    }
+
+    #[test]
+    fn a_phone_calls_beside_no_other_voice_session_and_leaves_no_trace_when_refused() {
+        for other in [Kind::Page, Kind::Phone, Kind::Daemon] {
+            for session in ["theirs", "another"] {
+                let list = open(&[("theirs", other)]);
+                assert!(!enter(&list, session, Kind::Phone, || false), "{other:?} {session}");
+                assert_eq!(*list.lock().unwrap(), HashMap::from([("theirs".to_string(), other)]));
+            }
+        }
+        let list = open(&[]);
+        let daemon_records = true;
+        assert!(!enter(&list, "a", Kind::Phone, || daemon_records), "the daemon's audio has its slot and is not in the list yet");
+        assert!(list.lock().unwrap().is_empty());
+        assert!(enter(&list, "a", Kind::Phone, || false));
+    }
+
+    #[test]
+    fn the_desktop_is_refused_only_the_conversation_that_is_open() {
+        for kind in [Kind::Page, Kind::Daemon] {
+            let list = open(&[("call", Kind::Phone)]);
+            assert!(!enter(&list, "call", kind, || false), "{kind:?}");
+            assert!(enter(&list, "another", kind, || false), "{kind:?} is not refused because of a phone");
+        }
+    }
+
+    /// The whole decision is made while the list is held, and of many phones at once one gets in.
+    #[test]
+    fn two_phones_that_call_at_once_do_not_both_get_in() {
+        let list = open(&[]);
+        assert!(enter(&list, "a", Kind::Phone, || {
+            assert!(list.try_lock().is_err(), "looked at without the lock");
+            false
+        }));
+        for _ in 0..50 {
+            let list = open(&[]);
+            let start = std::sync::Barrier::new(8);
+            let calls = |n: usize| {
+                start.wait();
+                enter(&list, &format!("s{n}"), Kind::Phone, || false)
+            };
+            let calls = &calls;
+            let got = std::thread::scope(|s| {
+                let all: Vec<_> = (0..8).map(|n| s.spawn(move || calls(n))).collect();
+                all.into_iter().map(|t| t.join().unwrap()).filter(|got| *got).count()
+            });
+            assert_eq!((got, list.lock().unwrap().len()), (1, 1));
+        }
+    }
 }

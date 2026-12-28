@@ -116,7 +116,7 @@ barge-in is off, headphones recommended". Quality of the module on real speakers
    because the engines are unchanged.
 8. **A busy daemon is not shared, and there is one microphone at a time**: the slot of the session is taken BEFORE the module is loaded or
    the recorder started, so a second start is busy at once (`Daemon::reserve`; a start that fails frees it). A start while a page's
-   `/live` socket is open is busy, and a page's socket is refused while the daemon's audio runs ("KAgent's own microphone is in use by a
+   or a phone's `/live` socket is open is busy, and a page's socket is refused while the daemon's audio runs ("KAgent's own microphone is in use by a
    voice session of the daemon").
 9. **Only the session code can open the microphone.** The program types (`PwIo`, `PwSource`, the echo-module loader) are private to
    `audio/` (`mod pw` and `mod aec` are not `pub`, their items are `pub(super)`); the one way in is `session::start`, which takes the token

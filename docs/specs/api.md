@@ -179,6 +179,7 @@ Client -> server:
 Server -> client:
 ```json
 {"type": "status", "status": "connecting|live|rolling|idle|error", "detail": ""}
+{"type": "status", "state": "live", "detail": "confirmed by voice|refused by voice|screen watch stopped"}   // no `status`: a word about the running session, never a change of its state
 {"type": "audio", "data": "<base64 PCM16 LE mono>", "rate": 24000}
 {"type": "transcript", "who": "user|assistant", "text": "...", "final": false}
 {"type": "interrupted"}
@@ -191,7 +192,10 @@ Server -> client:
 ```
 With `voice.engine` `pipeline` the daemon runs pipeline voice on this same socket (`voice.md` section 15); the client sends the same
 messages. A typed `text` there is a turn without speech to text.
-- One live socket per session; a second one gets `status:error detail:"busy"`.
+- One live socket per session; a second one gets `status:error detail:"busy"`. A phone's socket gets it while any voice session is open (`remote.md` section 6.6).
+- The session ends when the client is gone (`stop`, a close, a lost socket), at any moment: also during `connecting` and `rolling`. While the
+  daemon connects or waits to try again the `audio` it is sent is dropped, never sent on late; `text`, `start` and `playback` are kept (the
+  last 64) and read when the connection is there.
 - No live model configured -> `status:error detail:"no live model"` then close.
 - The `tool` event also names `think` (states `started`, `ok`, `error`, `cancelled`),
   and a `status` carries `detail: "no chat model: the live model thinks"` when

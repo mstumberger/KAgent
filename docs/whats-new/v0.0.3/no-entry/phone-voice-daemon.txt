@@ -1,0 +1,1 @@
+A phone's voice call is now refused as busy beside any other voice session; the phone app has no voice yet, so there is nothing new to see.
