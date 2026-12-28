@@ -24,6 +24,7 @@ impl Desk {
                     d.why = why.into();
                 }
             });
+            self.announce_queue(q);
             if let Some(text) = self.pause_unsaved() {
                 self.tickets.tell(AgentEvent::keyed_notice("error", text, "desk:queue"));
             }
@@ -43,6 +44,7 @@ impl Desk {
                 d.paused = false;
                 d.why.clear();
             });
+            self.announce_queue(q);
             self.wake();
         }
     }
@@ -74,8 +76,17 @@ impl Desk {
             Check::Drop(why) => return Err(DeskError::Conflict(why)),
             _ => return Err(DeskError::Invalid(format!("{key} is not a ready ticket of kind project, self or machine"))),
         }
+        self.announce_queue(q);
         self.wake();
         Ok(())
+    }
+
+    /// The queue changed without a change of a ticket: the windows read the list again.
+    fn announce_queue(&self, q: &Queue) {
+        for i in q.get().items {
+            let project = self.tickets.get(&i.key).ok().and_then(|t| t.project);
+            self.tickets.announce(&i.key, project.as_deref(), false);
+        }
     }
 
     /// Queued already, as the ticket is now, by the owner at the machine: a phone's Start does not make that record its own.

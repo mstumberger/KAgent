@@ -9,7 +9,7 @@ pub const SELF_PROJECT: &str = "KAgent";
 /// The label a `self` ticket carries.
 pub const SELF_LABEL: &str = "self";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     /// A reminder for the owner, no work: needs a title only.

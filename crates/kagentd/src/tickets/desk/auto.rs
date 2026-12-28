@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::queue::{Item, ItemState};
 use super::store::{Entry, Phase};
+use super::why::{obstacles, Obstacle};
 use crate::tickets::signals::settings::same_folder;
 use crate::tickets::{Mover, Priority, State, Ticket};
 
@@ -36,13 +37,13 @@ pub enum Want {
 
 /// `old`: the state before the change; `None` for a new ticket.
 pub fn want(mover: Mover, old: Option<State>, t: &Ticket, on: bool) -> Want {
-    if !mover.may_start() || t.state != State::Todo || old == Some(State::Todo) || !on || !t.ready || !super::is_work(t.kind) {
+    if !mover.may_start() || t.state != State::Todo || old == Some(State::Todo) {
         return Want::Nothing;
     }
-    if t.outside_text {
-        Want::Outside
-    } else {
-        Want::Queue
+    match obstacles(t, on).as_slice() {
+        [] => Want::Queue,
+        [Obstacle::Outside] => Want::Outside,
+        _ => Want::Nothing,
     }
 }
 
@@ -78,16 +79,17 @@ pub fn check(item: &Item, now: &Now) -> Check {
     if !item.mover.may_start() || t.state != State::Todo || now.entry.round != item.round || matches!(now.entry.phase, Phase::Planning | Phase::Building) {
         return Check::Gone;
     }
-    if !now.on {
+    let against = obstacles(t, now.on);
+    if against.contains(&Obstacle::ProjectOff) {
         return Check::Drop(PROJECT_OFF.into());
     }
-    if t.outside_text {
+    if against.contains(&Obstacle::Outside) {
         return Check::Drop(OUTSIDE.into());
     }
     if now.plan_waits {
         return Check::Drop(format!("Plan {} waits for your Go: nothing new was started.", now.entry.round));
     }
-    if item.state == ItemState::Held || now.brief_hash != item.brief_hash || !t.ready || !super::is_work(t.kind) {
+    if item.state == ItemState::Held || now.brief_hash != item.brief_hash || !against.is_empty() {
         return Check::Changed;
     }
     Check::Ok
