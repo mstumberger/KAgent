@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use super::super::scrub::Scrubber;
 
 /// (what is written, the part that must not stay)
-const IN_A_TEXT: [(&str, &str); 17] = [
+const IN_A_TEXT: [(&str, &str); 34] = [
     ("DB_PASSWORD=hunter22", "hunter22"),
     ("export GITHUB_TOKEN=abcd1234", "abcd1234"),
     (r#"the body was {"password": "hunter22"} and"#, "hunter22"),
@@ -23,6 +23,23 @@ const IN_A_TEXT: [(&str, &str); 17] = [
     ("post to https://hooks.slack.com/services/T000/B000/xyzw now", "T000/B000/xyzw"),
     ("psql --password hunter22 -h db", "hunter22"),
     ("x-api-key: abcd1234", "abcd1234"),
+    ("SECRET_KEY=django-insecure-x1%y2", "django-insecure"),
+    ("SECRET_KEY_BASE=hunter22", "hunter22"),
+    ("secretKey: hunter22", "hunter22"),
+    ("DB_PASSWORD_PROD=hunter22", "hunter22"),
+    ("API_KEY_LIVE=hunter22", "hunter22"),
+    (r#"curl -d "{\"password\":\"hunter22\"}" x"#, "hunter22"),
+    (r#"{\"password\": \"hunter22\"}"#, "hunter22"),
+    (r#"password := "hunter22""#, "hunter22"),
+    (r#"password: str = "hunter22""#, "hunter22"),
+    (r#"const password: string = "hunter22";"#, "hunter22"),
+    (r#"password: "correct horse battery""#, "horse battery"),
+    ("mysql --password 'correct horse' -h db", "horse"),
+    ("password: |\n  hunter22\nnext: 1", "hunter22"),
+    ("<password>hunter22</password>", "hunter22"),
+    ("body=password%3Dhunter22", "hunter22"),
+    ("**password**: hunter22", "hunter22"),
+    ("Authorization: token hunter22", "hunter22"),
 ];
 
 const UNDER_A_KEY: [&str; 9] = ["password", "dbPassword", "DB_PASSWORD", "accessToken", "access-token", "client_secret", "clientSecret", "apiKey", "passwd"];

@@ -11,6 +11,13 @@ static RULES: OnceLock<Vec<(Regex, String)>> = OnceLock::new();
 /// A name that says its value is a secret, as it stands inside a longer name (`DB_PASSWORD`, `clientSecret`).
 const NAMES: &str = "password|passwd|token|secret|api[_-]?key";
 
+/// A value in quotes, up to its closing quote: escaped JSON (`\"...\"`), double, single and back quotes.
+const QUOTED: &str = r#"(?:\\"[^"\n]*?\\"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`[^`\n]*`)"#;
+/// What may stand between a name and its separator: the end of a quoted key, of a markdown mark or of an index.
+const CLOSING: &str = r#"(?:[\\"'`*\]]|%22)*"#;
+/// The separator of a name and its value; a type may stand before the `=` (`password: str = ...`).
+const SEPARATOR: &str = r"(?::[ \t]*[&*]?[A-Za-z_][A-Za-z0-9_.<>\[\]|?]*[ \t]*=|:=|==|=>|=|:|%3D|%3A)";
+
 fn rules() -> &'static [(Regex, String)] {
     RULES.get_or_init(|| {
         let rule = |pattern: String, with: String| (Regex::new(&pattern).expect("a valid pattern"), with);
@@ -19,19 +26,51 @@ fn rules() -> &'static [(Regex, String)] {
             rule(r#"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s"'<>]*@"#.into(), format!("${{1}}{REMOVED}@")),
             rule(r#"(?:https?://)?hooks\.slack\.com/services/[^\s"'<>]+"#.into(), REMOVED.into()),
             rule(r"\b(?:glpat-[A-Za-z0-9_-]{8,}|github_pat_[A-Za-z0-9_]{8,}|gh[opsur]_[A-Za-z0-9]{8,}|AIza[A-Za-z0-9_-]{20,})".into(), REMOVED.into()),
-            rule(r#"(?i)\bauthorization["']?\s*[:=]\s*["']?basic\s+\S+"#.into(), REMOVED.into()),
+            // The header of an address with whatever scheme it names.
+            rule(r#"(?i)\bauthorization[\\"'`*]*\s*[:=]\s*[\\"'`*]*[A-Za-z][A-Za-z0-9_-]*[ \t]+[^\s"'`\\]+"#.into(), REMOVED.into()),
             rule(r"(?i)\bbearer\s+\S+".into(), REMOVED.into()),
-            // A flag of a command and the word after it.
-            rule(r"(?i)--[a-z0-9_-]*(?:password|passwd|token|secret|key)\s+[^\s-]\S*".into(), REMOVED.into()),
-            // A name and its value: `DB_PASSWORD=...`, `"password": "..."`, `?access_token=...`.
-            rule(format!(r#"(?i)[a-z0-9_-]*(?:{NAMES})s?["']?\s*[:=]\s*["']?\S{{4,}}"#), REMOVED.into()),
+            // `<password>...</password>`.
+            rule(format!(r"(?i)<[a-z0-9_:.-]*(?:{NAMES})[a-z0-9_:.-]*(?:\s[^<>\n]*)?>[^<]*[^<\s][^<]*</[a-z0-9_:.-]*>"), REMOVED.into()),
+            // A flag of a command and the word, or the quoted text, after it.
+            rule(format!(r"(?i)--[a-z0-9_-]*(?:password|passwd|token|secret|key)(?:\s+(?:{QUOTED}|[^\s-]\S*)|={QUOTED})"), REMOVED.into()),
+            // A name and its value: `DB_PASSWORD=...`, `SECRET_KEY_BASE: ...`, `{\"password\":\"...\"}`, `?access_token=...`.
+            rule(format!(r#"(?i)(?:{NAMES})[a-z0-9_-]*{CLOSING}\s*{SEPARATOR}\s*(?:{QUOTED}[^\s,;)}}\]&<>"'`\\]*|\S{{4,}})"#), REMOVED.into()),
         ]
     })
 }
 
+/// The YAML block form: a name, `|` or `>`, and the value on the deeper lines under it.
+fn without_blocks(text: &str) -> String {
+    static HEADER: OnceLock<Regex> = OnceLock::new();
+    let header = HEADER.get_or_init(|| {
+        let pattern = format!(r#"(?i)^([ \t]*(?:- )?)[^\n]*?(?:{NAMES})[a-z0-9_-]*["']?[ \t]*:[ \t]*[|>][0-9+-]*[ \t]*\r?\n?$"#);
+        Regex::new(&pattern).expect("a valid pattern")
+    });
+    let mut out = String::with_capacity(text.len());
+    // The indentation of the open block, and whether it has shown its marker.
+    let mut block: Option<(usize, bool)> = None;
+    for line in text.split_inclusive('\n') {
+        if let Some((indent, marked)) = block {
+            let deeper = line.len() - line.trim_start_matches([' ', '\t']).len() > indent;
+            if line.trim().is_empty() || deeper {
+                if !marked && !line.trim().is_empty() {
+                    out.push_str(REMOVED);
+                    out.push('\n');
+                    block = Some((indent, true));
+                }
+                continue;
+            }
+            block = None;
+        }
+        out.push_str(line);
+        block = header.captures(line).map(|c| (c[1].len(), false));
+    }
+    out
+}
+
 /// `text` without the written forms.
 pub fn without(text: &str) -> String {
-    let mut out = without_home(text);
+    let mut out = without_blocks(&without_home(text));
     for (pattern, with) in rules() {
         if pattern.is_match(&out) {
             out = pattern.replace_all(&out, with.as_str()).into_owned();
