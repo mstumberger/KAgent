@@ -28,6 +28,11 @@ pub fn protected_change(command: &str, cwd: Option<&str>) -> Option<PathBuf> {
     variants(command, &known_vars()).iter().find_map(|text| gateway::names_program(text).then(|| gateway::PROGRAM.into()).or_else(|| change_in(text, cwd, &protected)))
 }
 
+/// Whether a command of the line changes one of `protected`, read as `protected_change` reads it.
+pub(super) fn changes_one(command: &str, cwd: Option<&str>, protected: &Protected) -> bool {
+    variants(command, &known_vars()).iter().any(|text| change_in(text, cwd, protected).is_some())
+}
+
 fn change_in(command: &str, cwd: Option<&str>, protected: &Protected) -> Option<PathBuf> {
     let mut bases = vec![base(cwd)];
     for c in &line(command).cmds {

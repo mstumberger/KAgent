@@ -142,7 +142,8 @@ impl Tool for SkillSave {
     fn assess(&self, input: &Value) -> CallAssessment {
         let name = input.get("name").and_then(Value::as_str).unwrap_or("?");
         let summary = format!("save skill {name}");
-        CallAssessment::from_contract(&self.contract, summary.clone(), summary)
+        // New instructions, on at once: what `POST /api/skills` does (remote.md section 9.2).
+        CallAssessment::from_contract(&self.contract, summary.clone(), summary).widening()
     }
 
     async fn preview(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {

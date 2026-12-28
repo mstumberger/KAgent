@@ -387,7 +387,7 @@ impl Agent {
                 }
                 continue;
             }
-            let done = self.execute_asked_calls(session_id, turn_id, state, &calls, cancel, config.privilege, crate::permission::Origin::of_via(input.via)).await;
+            let done = self.behind_words(session_id, self.execute_asked_calls(session_id, turn_id, state, &calls, cancel, config.privilege, crate::permission::Origin::of_via(input.via))).await;
             let (results, statuses): (Vec<Message>, Vec<crate::protocol::ToolCallStatus>) = done.into_iter().unzip();
             if let Some((recorder, _, _)) = recording.as_ref() {
                 self.record_results(recorder, session_id, &calls, &results);

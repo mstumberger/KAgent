@@ -3,20 +3,30 @@
 //! MCP callers.
 
 mod execute;
+mod spoken;
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use super::rule_doors::DoorGate;
 use super::{Agent, GroupGate};
 use crate::permission::{AllowRule, ApprovalDecision, ApprovalKind, ApprovalRequest, Decision, Origin, PermissionMode};
 use crate::protocol::{AgentEvent, Message, ToolCall, ToolCallStatus};
 use crate::scheduler::parallel_groups;
 use crate::tool::{CallAssessment, PrivilegeMethod};
-use crate::util::{normalize_input, truncate_str};
+use crate::util::truncate_str;
+
+/// How a call got past `authorize`.
+pub(super) enum Passed {
+    /// An entry of the allow list allowed it without a card (allow-list.md section 1).
+    Listed,
+    /// No card was raised.
+    Unasked,
+    /// A card was answered with a yes. `signed`: by the owner's click at the machine, or by a phone's Step-up.
+    Answered { signed: bool },
+}
 
 impl Agent {
     /// Put a tool group behind a switch read at every check (an integration that is off: its tools are neither offered nor run).
@@ -103,43 +113,8 @@ impl Agent {
         results.into_iter().map(|m| m.expect("every call has a result")).collect()
     }
 
-    /// Let the tool look up what its question will say (`Tool::prime`), before `voice_gate`.
-    pub async fn prime_call(&self, call: &ToolCall) {
-        self.prime_call_as("", call, PrivilegeMethod::Sudo).await
-    }
-
-    /// `prime_call` with the context of the call (a lookup through the root helper uses `privilege`).
-    pub async fn prime_call_as(&self, session_id: &str, call: &ToolCall, privilege: PrivilegeMethod) {
-        let Some(tool) = self.tools.get(&call.name) else { return };
-        // Not behind a project's door before the owner's click (routes.md section 12.12).
-        if !session_id.is_empty() && !matches!(self.door_gate(session_id, call, true).await, DoorGate::Pass) {
-            return;
-        }
-        let input = normalize_input(&tool.contract().input_schema, call.input.clone());
-        let ctx = self.lookup_ctx(session_id, &call.id, privilege, Duration::from_secs(20));
-        let _ = tokio::time::timeout(Duration::from_secs(20), tool.prime_with(&input, &ctx)).await;
-    }
-
     /// Execute one call through validation, permission and the tool itself. Always
     /// returns a tool-result message. Also used by the live voice bridge.
-    /// How a call that comes from voice is judged, without running anything: its
-    /// assessment, and whether it must be confirmed first. That is when the permission
-    /// engine would ask (a card), and also when the tool is `always_ask`: `full` lets
-    /// those through in chat, but a voice model must never type into a terminal or
-    /// change a setting on its own word (voice.md section 12). Hooks are not
-    /// consulted: a hook that asks still raises its card when the call runs.
-    pub fn voice_gate(&self, session_id: &str, call: &ToolCall) -> Option<(CallAssessment, bool)> {
-        let tool = self.tools.get(&call.name)?;
-        let input = normalize_input(&tool.contract().input_schema, call.input.clone());
-        let assessment = self.named(session_id, tool.assess_for(&input, &self.site(session_id, &call.id, Origin::Voice)));
-        // Every entry of the allow list applies from voice (allow-list.md section 9): a matched call is not asked out loud.
-        let listed = self.listed_sync(session_id, call, &assessment, Origin::Voice);
-        let engine_asks = matches!(self.permissions.evaluate_listed(session_id, &call.name, &assessment, Origin::Voice, listed.as_ref().map(|l| l.entry.as_str())), Decision::Ask { .. });
-        // What is refused in every mode is not asked out loud first: the call goes on and gets its refusal.
-        let ask = assessment.refuse.is_none() && (engine_asks || (assessment.always_ask && !assessment.read_only));
-        Some((assessment, ask))
-    }
-
     pub async fn execute_call(&self, session_id: &str, turn_id: &str, call: &ToolCall, cancel: &CancellationToken, privilege: PrivilegeMethod) -> (Message, ToolCallStatus) {
         // The live model's calls carry the turn id "live".
         let origin = if turn_id == "live" { Origin::Voice } else { Origin::Chat };
@@ -165,7 +140,6 @@ impl Agent {
 
     /// Ask the broker for `call` (hooks.md section 3 for `hook_ask`: what the engine
     /// would allow gets its card too, and a hook is never satisfied by a remembered rule).
-    /// `Ok(true)`: the allow list allowed it without a card (allow-list.md section 1).
     #[allow(clippy::too_many_arguments)]
     async fn authorize(
         &self,
@@ -178,14 +152,17 @@ impl Agent {
         rule_ask: Option<&str>,
         origin: Origin,
         listed: Option<&crate::allowlist::ListedRun>,
-    ) -> Result<bool, String> {
+    ) -> Result<Passed, String> {
+        if let Some(why) = self.words_refusal(session_id, assessment, rule_ask.is_some()) {
+            return Err(why);
+        }
         // A call the owner approved as a proposal (agent-integration.md section 5): the engine can still refuse it, but he
         // is not asked a second time, unless a hook of his own asks.
         let caller = self.callers.get(&call.id);
         if caller.as_ref().is_some_and(|c| c.preapproved) && hook_ask.is_none() && rule_ask.is_none() {
             return match self.permissions.evaluate_from(session_id, &call.name, assessment, origin) {
                 Decision::Deny { reason } => Err(reason),
-                _ => Ok(false),
+                _ => Ok(Passed::Unasked),
             };
         }
         // A hook's `ask` gets its card where the engine would allow the call (hooks.md
@@ -195,8 +172,9 @@ impl Agent {
         // conversation's project folder runs without a card, for the agent and for its
         // subagents alike. It never overturns a denial, an override `ask`, a hook of the
         // owner's, a root action, a call that asks in every mode (`full_asks`: an install next to a confined `rm`, security review 1
-        // of #309), or any origin but the chat.
+        // of #309), or any origin but the chat. Nor a phone's call: a destructive card needs its Step-up (remote.md section 9.2).
         if matches!(decision, Decision::Ask { .. })
+            && crate::audit::remote::current().is_none()
             && !assessment.full_asks
             && self.permissions.mode() == PermissionMode::Full
             && origin == Origin::Chat
@@ -210,7 +188,7 @@ impl Agent {
             if let Some(project) = project {
                 if crate::permission::full::confined(call, Path::new(&project)) {
                     tracing::info!(session = session_id, tool = call.name, "full control: destructive call confined to the project {project}: {}", self.without_credentials(&assessment.summary));
-                    return Ok(false);
+                    return Ok(Passed::Unasked);
                 }
             }
         }
@@ -223,7 +201,7 @@ impl Agent {
             Decision::Allow { reason: why } => match (hook_ask.as_deref(), rule_ask) {
                 (Some(reason), _) => with_rule(format!("a PreToolUse hook asks for your confirmation: {reason}")),
                 (None, Some(rule)) => rule.to_string(),
-                (None, None) => return Ok(self.listed_allowed(call, &why, listed)),
+                (None, None) => return Ok(if self.listed_allowed(call, &why, listed) { Passed::Listed } else { Passed::Unasked }),
             },
             Decision::Deny { reason } => return Err(reason),
             Decision::Ask { reason } => with_rule(match hook_ask.as_deref() {
@@ -263,10 +241,13 @@ impl Agent {
             // Telegram or a stored rule.
             voice_ok: root_card.1,
             click_only: rule_ask.is_some(),
+            widens: assessment.signed_from_phone(),
         };
         let can_remember = request.can_remember;
         let (request_id, request_summary, request_reason) = (request.request_id.clone(), request.summary.clone(), request.reason.clone());
         let (decision, via, by) = self.broker.request_answered(request, cancel).await;
+        self.answered_with_words(session_id, &decision, &by);
+        let signed = via == crate::permission::ApprovalVia::Click && by.as_ref().is_none_or(|by| by.step_up);
         if let Some(audit) = &self.audit {
             let mut data = serde_json::json!({
                 "requestId": request_id,
@@ -277,27 +258,25 @@ impl Agent {
                 "decision": decision.label(),
                 "via": via.label(),
             });
-            crate::audit::remote::answered(&mut data, by);
+            crate::audit::remote::answered(&mut data, by.clone());
             if let Err(e) = audit.append(crate::audit::AuditKind::Approval, session_id, data) {
                 tracing::warn!("audit append failed: {e:#}");
             }
         }
-        match decision {
+        let allowed = match decision {
             // By voice there is no "for this conversation" to say: a yes to a call that only reads is that allowance
             // (coders.md section 4), so the next plan run of the same profile and project does not ask again.
             ApprovalDecision::AllowOnce if assessment.research && can_remember && origin == Origin::Voice && via == crate::permission::ApprovalVia::Voice => {
-                self.permissions.add_session_rule(session_id, AllowRule { tool: call.name.clone(), prefix: assessment.rule_key.clone() });
-                Ok(false)
+                self.permissions.add_session_rule_of(session_id, AllowRule { tool: call.name.clone(), prefix: assessment.rule_key.clone() }, by);
+                Ok(())
             }
-            ApprovalDecision::AllowOnce => Ok(false),
+            ApprovalDecision::AllowOnce => Ok(()),
             ApprovalDecision::AllowSession => {
                 if can_remember {
-                    self.permissions.add_session_rule(session_id, AllowRule {
-                        tool: call.name.clone(),
-                        prefix: assessment.rule_key.clone(),
-                    });
+                    let rule = AllowRule { tool: call.name.clone(), prefix: assessment.rule_key.clone() };
+                    self.permissions.add_session_rule_of(session_id, rule, by);
                 }
-                Ok(false)
+                Ok(())
             }
             // The shell tool's Always makes the narrowest entry of the allow list, on the owner's click only.
             ApprovalDecision::AllowAlways if call.name == "shell" => {
@@ -308,7 +287,7 @@ impl Agent {
                         Err(why) => tracing::info!("allow list: Always not remembered: {why}"),
                     }
                 }
-                Ok(false)
+                Ok(())
             }
             ApprovalDecision::AllowAlways => {
                 if can_remember {
@@ -320,14 +299,19 @@ impl Agent {
                         sink(self.permissions.rules());
                     }
                 }
-                Ok(false)
+                Ok(())
             }
             ApprovalDecision::Deny { reason } => {
                 Err(reason.unwrap_or_else(|| "the user denied this action".into()))
             }
             // An answer belongs to a question card (`ask_owner`), never to a tool call; whoever
             // sent one here meant to allow the call.
-            ApprovalDecision::Answer { .. } => Ok(false),
+            ApprovalDecision::Answer { .. } => Ok(()),
+        };
+        // Asked again: the device may have gone out while the card waited.
+        match allowed.is_ok().then(|| self.words_refusal(session_id, assessment, rule_ask.is_some())).flatten() {
+            Some(why) => Err(why),
+            None => allowed.map(|()| Passed::Answered { signed }),
         }
     }
 

@@ -13,7 +13,7 @@ use serde_json::{json, Map, Value};
 use crate::settings::Settings;
 
 pub(crate) mod keys;
-use keys::{full_view, is_protected, is_secret, leaves, nearest, path_get, patch_of};
+use keys::{full_view, is_protected, is_secret, leaves, lets_pictures_out, nearest, path_get, patch_of, widens};
 
 const DESCRIPTION: &str = "Read or change KAgent's own settings, models and speaking voice. get: all settings (or one `key`, a dotted path such as voice.brain); secrets are masked. models: the providers, their enabled models with the job each holds (chatModel = the Brain, fastModel, fallbackModel, visionModel, liveModel) and the voices of the live model. set: {changes: {<dotted key>: <value>, ...}} changes 1 to 8 settings at once, all or none; the owner is asked first. Examples: {\"action\":\"set\",\"changes\":{\"chatModel\":\"nvidia::meta/llama-3.3-70b-instruct\"}}, {\"changes\":{\"liveVoice\":\"Puck\"}}, {\"changes\":{\"voice.volume\":60}}. Safety settings (permission mode, rules, tool groups, privilege, hooks, Telegram, secrets) are changed on the screen only. Say a setting changed only after the result says so.";
 
@@ -160,7 +160,11 @@ impl Tool for SettingsTool {
         let Ok(host) = self.host() else { return plain("settings set".into()) };
         let view = full_view(&host.settings());
         match check_changes(input, &view) {
-            Ok(changes) => plain(summary(&view, changes)),
+            Ok(changes) => {
+                let mut a = plain(summary(&view, changes));
+                a.widens = changes.iter().any(|(key, value)| widens(key) || lets_pictures_out(key, Some(value)));
+                a
+            }
             // A refused change is no change: the call says why, without a card.
             Err(_) => plain("settings set (refused)".into()).as_read_only(),
         }
@@ -238,4 +242,4 @@ fn mask(value: &Value, path: &str) -> Value {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

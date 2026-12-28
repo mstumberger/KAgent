@@ -137,6 +137,7 @@ impl Remote {
         let ended = self.stays.end(id);
         self.left.send_replace(());
         let whose = Whose::Device(id.into());
+        self.challenges.forget(&whose);
         let work = async {
             ended.left().await;
             self.stop_work(&whose).await

@@ -68,6 +68,7 @@ fn card_of(a: &CallAssessment) -> ApprovalRequest {
         root_action: a.root_action,
         voice_ok: false,
         click_only: false,
+        widens: false,
     }
 }
 

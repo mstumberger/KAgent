@@ -10,8 +10,9 @@ use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
 use kagent_core::agent::SendOutcome;
-use kagent_core::permission::ApprovalDecision;
+use kagent_core::permission::{ApprovalDecision, PermissionBroker};
 use kagent_core::protocol::Via;
+use kagent_core::remote::step_up::StepUpProof;
 use kagent_core::tools;
 
 use crate::server::{bad_request, not_found, ApiResult, HttpError};
@@ -139,6 +140,7 @@ pub async fn create_session(State(st): State<Arc<AppState>>, Json(body): Json<Va
     let default_model = st.settings.read().unwrap().chat_model.clone();
     // The folder is checked first: a refused create makes no session.
     let (body, folder) = crate::project_api::split_create(&body).await?;
+    crate::project_api::phone::may_go(crate::project_api::phone::Folders::of(&st).await.as_ref(), folder.as_deref(), None)?;
     let mut meta = crate::model_api::create(st.agent.store(), &st.providers, &default_model, &body).await?;
     if let Some(folder) = folder {
         meta = crate::project_api::create_in(st.agent.store(), meta, folder).await?;
@@ -248,8 +250,15 @@ pub async fn cancel_session(State(st): State<Arc<AppState>>, Path(id): Path<Stri
 pub async fn resolve_approval(
     State(st): State<Arc<AppState>>,
     Path(id): Path<String>,
+    // Only the door of a Paired device puts one there, after its check (remote.md section 9.4).
+    proof: Option<axum::Extension<StepUpProof>>,
     Json(body): Json<Value>,
 ) -> ApiResult<Response> {
+    answer_card(st.agent.broker(), &id, &body, proof.as_ref().map(|p| &p.0))
+}
+
+/// The answer to a card, from the window or from a phone; `proof`: the Step-up it came with.
+pub fn answer_card(broker: &PermissionBroker, id: &str, body: &Value, proof: Option<&StepUpProof>) -> ApiResult<Response> {
     let decision = body.get("decision").and_then(Value::as_str).ok_or_else(|| bad_request("decision required"))?;
     let d = match decision {
         "allowOnce" => ApprovalDecision::AllowOnce,
@@ -261,10 +270,10 @@ pub async fn resolve_approval(
         other => return Err(bad_request(format!("unknown decision '{other}'"))),
     };
     // From a phone a dangerous card needs a Step-up (remote.md section 9.2 A). The broker refuses it too; this says why.
-    if kagent_core::audit::remote::current().is_some() && st.agent.broker().step_up_needed(&id, &d) {
+    if kagent_core::audit::remote::current().is_some() && proof.is_none() && broker.step_up_needed(id, &d) {
         return Err(crate::remote::door::step_up_required());
     }
-    if st.agent.broker().resolve(&id, d, kagent_core::permission::ApprovalVia::Click) {
+    if broker.resolve_proven(id, d, proof) {
         Ok(StatusCode::NO_CONTENT.into_response())
     } else {
         Err(not_found("approval already resolved or expired"))

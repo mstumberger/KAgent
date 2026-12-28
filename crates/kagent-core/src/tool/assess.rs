@@ -167,6 +167,11 @@ pub struct CallAssessment {
     /// Telegram included, by the normal rules (home-assistant.md section 6.5: an ordinary device the owner did not list for that).
     #[serde(default)]
     pub attended_only: bool,
+    /// The call changes what the agent is told, may do or may reach, what runs unattended, or a guard of the machine, as a route does
+    /// that needs a Step-up from a phone (remote.md section 9.2). With a phone behind the call it asks in every mode and the yes is
+    /// signed; from the machine itself the flag decides nothing.
+    #[serde(default)]
+    pub widens: bool,
     /// What a destructive call destroys, in one plain sentence with the concrete object, for its card (tools.md section 16).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub danger: Option<String>,
@@ -201,6 +206,7 @@ impl CallAssessment {
             full_asks: false,
             owner_only: false,
             attended_only: false,
+            widens: false,
             danger: None,
             refuse: None,
             timeout_ms: None,
@@ -227,6 +233,18 @@ impl CallAssessment {
         self.destructive = false;
         self.danger = None;
         self.ask_first = false;
+        self.widens = false;
         self
+    }
+
+    /// Mark this call as one a phone's owner signs (see `CallAssessment::widens`).
+    pub fn widening(mut self) -> Self {
+        self.widens = true;
+        self
+    }
+
+    /// Whether a phone behind this call makes it ask in every mode, for a signed yes (remote.md section 9.2).
+    pub fn signed_from_phone(&self) -> bool {
+        self.widens || self.guard_action || self.owner_only
     }
 }

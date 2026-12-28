@@ -310,8 +310,8 @@ Refused, always **403 `machine_only`** with the message `at the machine only: <w
 
 Refused by their own doors with 401, and never forwarded: `/api/agent/*`, `/api/capture`, `/api/capture/*`, `/api/gateway/*`.
 
-Every other group of `api.md` was looked at and passes or needs a Step-up: state, sessions, messages, images, artifacts, approvals, models, tools, `POST /api/ui/tools/:name/call` (it asks through the permission engine and its card needs the
-Step-up), changes, alerts, tickets, desk, review, runs, compare, tasks, time and Jira, tracker, markets, training, media, memory, skills, projects, usage, health, disk, system, network, what's new. A route that opens something on the machine's screen (`/api/disk/open`,
+Every other group of `api.md` was looked at and passes or needs a Step-up: state, sessions, messages, images, artifacts, approvals, models, tools, `POST /api/ui/tools/:name/call` (the permission engine judges the call, and what needs a
+Step-up on a route raises a card that needs it, in every permission mode: 9.2), changes, alerts, tickets, desk, review, runs, compare, tasks, time and Jira, tracker, markets, training, media, memory, skills, projects, usage, health, disk, system, network, what's new. A route that opens something on the machine's screen (`/api/disk/open`,
 `/api/health/open`, `/api/web/reader/open`, `/api/browser/attach/*`) passes; the app says "opens on the machine". `/api/coders/terminal` starts a coding agent there and needs the Step-up.
 
 ### 6.5 The routes of `/api/remote`
@@ -346,7 +346,8 @@ only: the sentence is made of it and of the settings now in force, and for 20 an
    From the daemon's 101 on the bytes go both ways as they are, pings too: the Gateway only measures the phone's frames (8.3). The socket ends at once with either side and with the control connection, and within 300 ms with the device's place in the list: that long the daemon's close frame (4003) has to pass.
 3. The daemon's gate: with a Gateway key the ticket must be bound to that device; without one it must be bound to none. Else 401, and the ticket is used up. A stale `?token=` socket is never accepted with a Gateway key: 401.
 
-**Until the Step-up exists** (section 9.4) `/live` is 403 `step_up_required` for a remote origin, whatever its ticket: a spoken yes can allow a card of 9.2 A.
+**`/live` of a phone.** Everything the voice session starts has the device behind it, tasks of its own too (`live/phone.rs`; a test reads the sources for a task that begins without it), so the broker refuses a spoken yes where a Step-up is needed (9.4) and a revoke finds the work.
+The session does not hold the desktop's window open, pauses no media there, is never the session that was started at login, is not stopped by the desktop's lock, and is "busy" while the daemon's own microphone runs. When the device goes out its socket closes with 4003 at once; the session has a second to end by itself and is dropped then, and its tool calls end with it.
 
 The daemon keeps for every open remote socket which device it belongs to, so it can close it itself (section 10).
 
@@ -477,7 +478,7 @@ HTTP/1.1 and WebSocket only. `api.md` is the contract: status, headers and body 
 **Per Paired device, in the daemon** (`failures` and `failedAt`, stored). A failure is: a Step-up answered `step_up_unknown`, `step_up_mismatch` or `step_up_bad_signature` (9.4), or a request answered `machine_only` for a row the table of 6.4 names (`PUT /api/settings` with `remote` is one). A wrong method on a known route, an unknown route and a route nobody decided about are refused as before and do not count: they come from an app of another version more often than from a thief. An expired challenge, a missing one, a fingerprint the phone refused and an ordinary 4xx do not count.
 
 - "In a row" ends with a Step-up that was accepted, or after 24 hours without a failure. Ordinary requests do not end it (else a thief could reset it at will).
-- From the 3rd on, Step-up challenges and requests that carry one answer 429 `slow_down` with `Retry-After`: 2 s, doubled each time, at most 5 minutes.
+- From the 3rd on, `POST /api/remote/step-up/challenge` and requests that carry a Step-up answer 429 `slow_down` with `Retry-After` (they count for nothing, and a challenge that was asked before stays): 2 s, doubled each time, at most 5 minutes.
 - **The 10th in a row unpairs the device**: a revoke with cause `failures` (section 10), and a notice in the window. Other devices keep working.
 
 ## 9. Step-up
@@ -488,42 +489,64 @@ In every mode, `lan` too. It never makes a card where the window has none, and i
 
 ### 9.2 What needs it
 
+**The rule: what needs a Step-up on a route needs it also when a tool call does the same thing, in every permission mode, by chat, by the direct tool route and by voice.** The call says so itself (`CallAssessment.widens`, set by the tool's
+`assess`), and with a phone behind the call (`audit::remote::current()`) the engine asks for it in every mode, `trusted` and `full` too, before every override, remembered rule and entry of the allow list. The card carries the flag, so its yes from a
+phone is signed. Nothing of it is remembered for a phone. Without a phone behind the call the flag decides nothing: the window, voice at the desktop and Telegram ask as they always did.
+
+**Words of a phone in work of others count too.** A phone can write into a turn it did not start: a message into the running turn, the text of its answer to a question or of its no, a new todo list, a message to a running subagent (a plain one or an
+interruption), a message, an answer or a correction of the plan to a workflow run. From that moment to the end of the turn the device stands behind every call of it, as in a turn it started: a call of the table below asks in `full` and `trusted` too, no
+allowance of the conversation covers it, and the phone's yes is signed. Which call came from which words is not guessed. At the window the owner answers the card with a click as before. A subagent keeps it for as long as it is known, a run for all its
+workers, also those that start later (`words` in its record); the turn that reads the report of such a subagent or run has it from there on. The next turn of the window has it no more. What such a turn starts (a subagent, a background command, a run) is
+started by the device (10.2). In code: `agent/behind.rs`, `workflow/behind.rs`. Not covered, because it is content at rest and no word into running work: what the device wrote into a memory, a ticket or a note that a later turn of the window reads, and
+the history of a conversation.
+
 **A. An approval** (`POST /api/approvals/:requestId`), when the decision is `allowOnce`, `allowSession` or `allowAlways` and the waiting card (`permission/broker.rs` `ApprovalRequest`) has one of:
 
 | On the card | Defined in |
 |---|---|
 | `privileged` or `rootAction` | `priv-ops.md` sections 3 and 8; for the network guard's changes `network-guard.md` section 13.4 |
-| `destructive` | `safety::destructive_reason` (`tools.md` section 16, `allow-list.md` section 4 class F), KAgent's own files and credentials (`token-guard.md` section 2, `hooks.md` section 5) |
+| `destructive` | `safety::destructive_reason` (`tools.md` section 16, `allow-list.md` section 4 class F), KAgent's own files and credentials (`token-guard.md` section 2, `hooks.md` section 5). In `full` a destructive call inside the project of the conversation runs without a card (`full-control.md` section 2.1): not with a phone behind it |
+| `widens` | the tool calls that do what class B does: `skill_save`; `sessions` `move`, and its `export` into a folder of KAgent's own; `tasks` with every action but `list`, `history` and `cancel`; `settings` `set` on a key of the first row of B; `coder_run` with a profile that skips the checks of its tool, or one that is not known; `home` on a sensitive device (`home-assistant.md` section 7: a lock, an alarm, a door), and every other call only the owner allows (`CallAssessment.owner_only`); `router_block_ip`, `router_unblock_ip`, `network_quarantine`, `network_release`, `guard_pause`; a file tool, a shell command or typed text that writes into KAgent's folders of skills; `undo_change` (also behind `POST /changes/:id/undo`) of a change whose undo runs as root, takes a block, a quarantine or a lockdown of the network guard away, or writes a skill or a file of KAgent's own configuration. A proposal of an outside agent (`agent-integration.md`) carries it when one of its calls does |
+| `clickOnly` | the card of a project's provider rule (`routes.md` section 12.12.2): a model or a conversation would get content of a project whose rule does not let it. The rule keeps that decision for the owner's click, so a phone's is signed |
 | any card, with the decision `allowAlways` | it writes a rule or an entry of the allow list: `rules` is a protected key, `allow-list.json` a protected file |
 
-`deny` never needs one. A plan, a question (`answer`) and a spend card do not. An `answer` on a card of the table does: the loop takes an answer to a tool call as an allow.
-The broker checks this itself (`PermissionBroker::resolve`), so no other handler goes around it.
+**Every tool is decided.** `remote/tools_pinned.txt` lists each tool that changes something, and each action of it, as signed or as plain with the reason; a tool in neither fails the test (`tests_every_tool.rs`), as a route without a class does (6.4). The tools of an MCP server are plain: what they do is not known here, they ask as the owner set it, and which servers there are is signed.
 
-**B. A request that changes a protected setting or its like, without a card.** Today the window saves these directly, so the approval is the owner's own click; from the phone that click is signed. The table `remote/routes.txt` has them as class `stepUp` (every method but `GET` unless said):
+`deny` never needs one. A plan, a question (`answer`) and a spend card do not. An `answer` on a card of the table does: the loop takes an answer to a tool call as an allow. No challenge is made for it, because its words would not be signed: from a phone such a card is allowed with the three decisions above or not at all.
+The broker checks this itself (`PermissionBroker::resolve`), so no other handler goes around it.
+What only the owner's own window may do (ending a lockdown with Undo, `network-guard.md` section 22.5) a phone may do when its card was signed: the tool then runs as answered by a Step-up (`audit::remote::unsigned()` is false), and only that call.
+
+**B. A request that changes a protected setting or its like, without a card.** The rule: what changes the agent's instructions, what it may do or what it may reach, what sends code, text or money out, and what starts a program or opens a door needs a Step-up; what only takes one of these away does not. Today the window saves these directly, so the approval is the owner's own click; from the phone that click is signed. The table `remote/routes.txt` has them as class `stepUp` (every method but `GET` unless said):
 
 | Group | Routes under `/api` |
 |---|---|
-| protected keys | `PUT /settings` when a leaf of the body is protected, or stands above a protected key (`settings_tool/keys.rs` `is_protected`), whatever its value; `PUT /health/weekly` |
-| what the agent may do | `/allow-list`, `/allow-list/:id`; `/hooks`, `/hooks/:id`, `/hooks/:id/test`; `/agents/:name`; `/coders/:name`; `/agent-tokens`, `/agent-tokens/:id`, `/agent-tokens/:id/unlock`; `/workflows`, `/workflows/:name`, `/workflows/:name/duplicate`, `/workflows/:name/schedule`; `/tasks`, `/tasks/:id`, `/tasks/templates/:id` (what runs unattended); `/skills/sources`, `/skills/sources/:id/sync`, `/skills/import`, `/import/commands` (instructions for the agent that others wrote) |
-| unattended work of the desk (`factory.md` section 12) | `/tickets/:key/desk/start`, `/desk/resume`: plans start by themselves after it, and Resume ends the pause of the kill switch. So a move to `todo` from a phone leaves no record in the queue and starts nothing, and `textIsMine` from a phone is refused |
-| programs and where text goes | `/mcp/servers`, `/mcp/servers/:name`, `/mcp/servers/:name/tools`, `/mcp/servers/:name/tools/:tool`, `/mcp/servers/:name/oauth/logout`, `/mcp/paste`, `/mcp/test`, `/import/mcp`; `POST /providers`, `/providers/:id`; `/providers/:id/credentials`, `/providers/:id/credentials/:name` |
+| protected keys | `PUT /settings` when a leaf of the body is protected, or stands above a protected key (`settings_tool/keys.rs` `is_protected`), whatever its value; the same for `memory.embeddingModel` (which provider gets the text of the memories), `desktop.projectRoots` (which folders count as projects) and `skills.disabled` (it switches skills on), and for `vision.images` with any value but `textOnly` (`ocr.md` section 10.6: pictures go to a model); `PUT /health/weekly` |
+| what the agent may do | `/allow-list`, `/allow-list/:id`; `/hooks`, `/hooks/:id`, `/hooks/:id/test`; `/agents/:name`; `/coders/:name`; `/agent-tokens`, `/agent-tokens/:id`, `/agent-tokens/:id/unlock`; `/workflows`, `/workflows/:name`, `/workflows/:name/duplicate`, `/workflows/:name/schedule`; `/tasks`, `/tasks/:id`, `/tasks/templates/:id` (what runs unattended); `/skills/sources`, `/skills/sources/:id/sync`, `/skills/import`, `/import/commands` (instructions for the agent that others wrote); `POST /skills`, `PUT /skills/:name`, `PUT /skills/:name/enabled` unless the body says `enabled: false`, `DELETE /skills/:name/project` (a skill of one project becomes one of all), `POST /media/recipes`, `PUT /media/recipes/:name` (a recipe is a skill): a new skill is on at once; `PATCH /projects/:name` with `coderProfile` (a profile can be one that skips the checks of its tool) |
+| the folder of work | `POST /projects`; `PUT /sessions/:id/project`, and `POST /sessions`, `POST /runs`, `POST /compare` with a `project`, when the folder is not one of the owner's projects (what he added, what is under his project roots, and what is in one of these), and when a conversation leaves a project that has a provider rule (`routes.md` section 12): a folder brings its instructions, its rule and what full control may touch without a card. The handler asks (`class.rs` `BY_HANDLER`, `project_api/phone.rs`), with the path it stores |
+| unattended work of the desk (`factory.md` section 12) | `/tickets/:key/desk/start`, `/desk/resume`: plans start by themselves after it, and Resume ends the pause of the kill switch. So a move to `todo` from a phone leaves no record in the queue and starts nothing, and `textIsMine` from a phone is refused. No tool does what these two do: a ticket the agent moves is never the owner's move (`Mover::Other`), and `tickets` `plan_todo` starts what the Plan button starts, once |
+| programs and where text goes | `/mcp/servers`, `/mcp/servers/:name`, `/mcp/servers/:name/restart` (it starts the server's program), `/mcp/servers/:name/tools`, `/mcp/servers/:name/tools/:tool`, `/mcp/servers/:name/oauth/logout`, `/mcp/paste`, `/mcp/test`, `/import/mcp`; `POST /providers`, `/providers/:id`; `/providers/:id/credentials`, `/providers/:id/credentials/:name` |
 | what leaves the machine in the owner's name | `/runs/:id/pushes/:task`, `/runs/:id/pulls/:task` (code to a git host); `/tickets/:key/jira/create`, `/tickets/:key/jira/update`, `/time/day/:date/log` (Jira) |
-| commands to run | `/runs/:id/checks/approve`, `/compare/:id/checks/approve`, `/checks/approvals/:id`, `/checks/sandbox`; `POST /training/runs`, `/training/runs/:id/resume` (it takes a new budget), `/training/runs/:id/use`, `POST /training/env/setup`; `/coders/test`, `/coders/terminal` (each starts a coding agent's program) |
+| memory | `PUT /memory/:name` of the core files `user` and `machine` (they are in every prompt), and of a memory that waits for the owner's review (`memory.md` section 11.1: his yes makes text that others wrote his own). The handler asks, and once more under the lock of the store. Every other memory is content, and no Step-up |
+| alerts | `POST /alerts/:id/ack` of an alert that always asks (`alerts.md` section 1.1, rule 2: severity `high`, or a rule that can be an intruder's trace), as the tool `ack_alerts`: the alerts are how the owner learns of an intruder. The handler asks (`class.rs` `BY_HANDLER`, `watch/ack/route.rs`), by the alert as it is and as the request says it was shown. Every other alert needs no Step-up |
+| commands to run | `POST /runs/:id/plan` unless the body says `action: "reject"` (a yes starts the workers); `/training/hub/datasets/:key/prepare` (it starts the reader of the files); `/runs/:id/checks/approve`, `/compare/:id/checks/approve`, `/checks/approvals/:id`, `/checks/sandbox`; `POST /training/runs`, `/training/runs/:id/resume` (it takes a new budget), `/training/runs/:id/use`, `POST /training/env/setup`; `/coders/test`, `/coders/terminal` (each starts a coding agent's program) |
 | secrets and other doors | `/telegram`, `/telegram/token`, `/telegram/pairing-code`, `/telegram/pairing`; `/calendar/client`, `/calendar/disconnect`, `/calendar/maps-key`; `/web/brave-key`; `/voice/providers/:id/key`; `/markets/stocks-key`; `/local-models/hub/token`; `/home-assistant/token`; `/time/jira/credential` |
 | the network and the watchers | `/net/router`, `/net/unblock`; `/netguard/blocks`, `/netguard/blocks/:id`, `/netguard/quarantine`, `/netguard/lockdown`, `/netguard/pause`, `/netguard/lists/:kind`, `/netguard/dns/session`, `/netguard/capture`; `/sentinel/honeytokens`, `/sentinel/rebaseline` |
 | files and programs on the machine | `/disk/cleanup/:group/remove`; `DELETE /local-models/:id`, `/local-models/catalog`, `/local-models/library/file`; `/local-models/folder`, `/local-models/folder/repin`, `/local-models/folder/move`; `/local-models/migrate`, `/local-models/migrate/:id/continue`, `/undo`, `/backup`; `/local-models/runtime`, `/local-models/runtime/setup`, `/local-models/runtime/rollback`; `/ocr/install`, `DELETE /ocr/:what`; `/voice/local/:engine/install`, `DELETE /voice/local/:engine/:choice`; `DELETE /training/hub/datasets/:key`, `DELETE /training/runs/:id`; `/footprint/unit` |
 
-Not in it, though a protected file is behind them, because they are the owner's content and give nobody a permission: conversations, memory, projects, a skill the owner writes or switches, the order of providers, stopping or running once what exists already.
-Not in it either: what only narrows or ends something (`/desk/pause`, `DELETE /extension/keys/:id`, `DELETE /training/env/setup`, `/mcp/servers/:name/oauth/cancel`, `DELETE /web/reader/profile`), what runs nothing (`/allow-list/check`), a name (`/netguard/devices/:mac/name`),
+Not in it, though a protected file is behind them, because they are the owner's content and give nobody a permission: conversations, memory (but for the row above), projects (their name and note, and removing one), a skill that is switched off or deleted, the order of providers, stopping or running once what exists already.
+Not in it either: what only narrows or ends something (`/desk/pause`, `DELETE /extension/keys/:id`, `DELETE /training/env/setup`, `/mcp/servers/:name/oauth/cancel`, `DELETE /web/reader/profile`), what runs nothing (`/allow-list/check`, `/media/recipes/:name/render`), one read through the guard of outgoing requests (`/markets/feeds/test`), KAgent's own cleanup within its caps (`/footprint/sweep`), a card shown again whose yes is signed (`/runs/:id/pushes/:task/reopen`), plan mode (`/sessions/:id/plan`), a name (`/netguard/devices/:mac/name`),
 instruction files that wait for the owner's review (`/import/instructions`), and models, which are data: their download, their place in the library and in Ollama (`/local-models/downloads`, `/pull`, `/library/add`, `/library/ollama`). A new route gets its class when it is written (6.4).
 
 ### 9.3 The challenge
 
 1. The app sends the request as the window would. The daemon answers 403 `step_up_required` and does nothing. The app needs no table of its own.
 2. `POST /api/remote/step-up/challenge` with one of
-   `{"kind":"approval","requestId","decision"}` or `{"kind":"request","method","target","bodySha256"}` (`target`: the path with its query as it will be sent; `bodySha256`: hex of the exact body bytes, of the empty string when there is none).
+   `{"kind":"approval","requestId","decision"}` or `{"kind":"request","method","target","bodySha256"}` (`target`: the path with its query as it will be sent; `bodySha256`: lower case hex of the exact body bytes, of the empty string when there is none).
+   `decision` is `allowOnce`, `allowSession` or `allowAlways`. A field that is not named here is refused. Errors: 400 `invalid_input` for another shape, and for a request or an answer that needs no Step-up or can have none; 404 `not_found` when no such card waits; 429 `slow_down` (8.4); 403 `forbidden` for anybody but a Paired device.
+   Whether a `target` may need one is only read from its text here; what the request is, is judged when it comes. The answer is `Cache-Control: no-store`.
 3. The answer: `{challengeId: "su_<16 hex>", content, statement, expiresAt}`. For an approval `content` is the waiting card as canonical JSON (sorted keys, no spaces, as in the audit log); for a request it is `""`.
-4. The daemon keeps the challenge in memory: the device, the subject, the decision, the digest, the nonce, the expiry. At most 8 per device (a 9th drops the oldest). Valid **60 s**, **one use**.
+4. The daemon keeps the challenge in memory: the device, the subject, the decision, the digest, the nonce, the expiry. At most 8 per device (a 9th drops the oldest). Valid **60 s**, by the clock of the day and by one that nobody sets, whichever is over first; **one use**.
+   It is bound to the **Remote session** that asked, too. That is not in the statement, because the app does not know the id of its session: after a new connection to the Gateway a new challenge is asked. A revoke forgets those of the device; mode `off`, new settings of the Gateway and the end of the key forget all.
 
 **What is signed** is the statement, exactly these UTF-8 lines, each ended by `\n`:
 
@@ -552,22 +575,46 @@ Checked in this order. The challenge is taken out at step 2, so every try uses i
 | Step | Refused when | Code |
 |---|---|---|
 | 1 | the device is not paired now | `device_revoked` |
-| 2 | the id is malformed, unknown, used, or made for another device | `step_up_unknown` |
+| 2 | the header is malformed or there twice, or the id is unknown, used, or made for another device or another Remote session (it is used up then too) | `step_up_unknown` |
 | 3 | it is older than 60 s | `step_up_expired` |
 | 4 | the kind, the request id or method and target, or the decision is not the challenge's | `step_up_mismatch` |
 | 5 | the digest is not that of the card **as it waits now**, or of the body that arrived | `step_up_mismatch` |
 | 6 | the signature is not valid for the `stepUpKey` recorded at pairing | `step_up_bad_signature` |
 | 7 | the card was answered meanwhile | 404 `not_found`, as today |
 
-- **Enforced in the broker, not in the route**: `PermissionBroker::resolve` with a remote origin takes a `StepUpProof`, a type only the check above can make, and returns false for a card of 9.2 A without one. A new route or a bug in a handler cannot allow such a card.
+The lengths and characters of the header are judged before anything else is done with it. The body is read once, at most the 2 MiB of the API (413 `invalid_input` above that, and no failure).
+
+- **Enforced in the broker, not in the route**: `PermissionBroker::resolve_proven` takes a `StepUpProof`, a type only the check above can make, and compares it once more with the card, the decision and the device under the lock it answers under; every way to answer a card returns false for a card of 9.2 A without one when a device is behind the caller, and for a yes of a device that is out. A new route or a bug in a handler cannot allow such a card.
 - For class B the check is a middleware behind the bearer check and before the handler; it reads the body (within the limit) to hash it and gives the same bytes on.
 - The signature check uses `ring` (in the tree). A replay fails at step 2; a daemon restart forgets all challenges.
-- A header on a request that needs none is checked all the same and refused when wrong.
-- `voice`: a spoken yes from a Remote session never allows a card of 9.2 A, in `full` too (`resolve_spoken` returns false for a remote socket). KAgent says "It is on your phone: confirm it there."
+- A header on a request that needs none is checked all the same and refused when wrong. Without a Gateway key (the window, an agent) the header is nothing: it is not read and uses nothing up.
+- `voice`: a spoken yes from a Remote session never allows a card of 9.2 A, in `full` too (`resolve_spoken` returns false for a remote socket). Such a call is not asked about out loud: its card goes up and KAgent says "It is on your phone: confirm it there."
 
 ### 9.5 The phone's side
 
 The Step-up key: P-256, purpose sign, digest SHA-256, `setUserAuthenticationRequired(true)`, `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG or AUTH_DEVICE_CREDENTIAL)`: timeout 0 means **every single signature** needs the owner. It is used through `BiometricPrompt` with a `CryptoObject` holding the `Signature`, both authenticators allowed (a fingerprint or the device PIN). A phone without a screen lock cannot be paired; when the lock is removed later Android destroys the key, and the app says "Step-up no longer works on this phone: pair it again."
+
+What the app does, in order:
+
+1. It sends the request. On 403 `step_up_required` it keeps method, target and body **as bytes** and asks for the challenge (9.3) over the same connection to the Gateway.
+2. Before the prompt it shows what will be signed. An approval: the sheet drawn from `content` (tool, `summary`, `reason`, the whole `input`, the preview, whether it runs as root or deletes) and the decision in words; "Always allow" says that it holds from now on. A request: what the owner changed, in the app's own words, from the body it is going to send.
+3. It builds the statement itself (9.3): its own machine id and device id, the kind, `<requestId>` or `<METHOD> <target>`, the decision or `-`, the SHA-256 in lower case hex of the `content` bytes or of its body bytes, and from the answer only `nonce` and `expires`. The text must equal `statement`, byte for byte; else it stops with the sentence of 9.3.
+4. The prompt; then `SHA256withECDSA` over the UTF-8 bytes of the statement.
+5. The same bytes again with `X-KAgent-Step-Up: <challengeId>.<signature>`: the DER of the signature in base64url without padding, no space, once. For an approval that is `POST /api/approvals/<requestId>` without a query and with the decision that was signed. At most once: a try uses the challenge up, whatever the answer.
+
+| Answer | What the app does |
+|---|---|
+| 2xx | done |
+| 403 `step_up_expired` | asks a new challenge and shows the prompt again, once by itself |
+| 403 `step_up_unknown` | the same (the connection or the daemon was new); after a second one it stops: "The machine did not know this confirmation. Try again." |
+| 403 `step_up_mismatch` | an approval: reads the cards again and shows the card as it is now, "This request changed. Look at it again."; a request: stops with the same words |
+| 403 `step_up_bad_signature` | stops: "Step-up no longer works on this phone: pair it again." |
+| 404 `not_found` (an approval) | closes the sheet: "This was answered already." |
+| 429 `slow_down` | waits `Retry-After` seconds and says so; no prompt before |
+| 403 `device_revoked` | the phone was removed (`remote-app.md` 3.1) |
+| the connection breaks after step 5 | never sends it again by itself: reads the state and says what is known |
+
+A cancelled prompt sends nothing; the challenge ends by itself. The three wrong answers count as failures (8.4), so the app never tries in a loop. `remote-vectors.json` has one whole Step-up of each kind and the refusals (`remote-app.md` 3.3).
 
 ## 10. Revoke
 
@@ -600,13 +647,17 @@ New: a turn knows the device that started it. `startedBy: {device, name, remoteS
 
 - **Started by a device**: a turn begun by its message, retry, investigate, comment or voice; what that turn starts in turn (subagents, background commands, the turn a finished background command wakes); a workflow run, comparison, desk plan or build, session review, training run or task run it started by hand; the desk plan that begins because it made a ticket ready, changed a planned one or asked for the self queue; a screen watch; a tool call through `/api/ui/tools/:name/call`.
 - **Not**: a turn others started, also when the device wrote into it, answered its card or steered it. A message of the device that still waits in a queue is taken out.
+  The turn goes on, but no signed call of it can pass any more (9.2): a card that waits for one is answered with a no, and every later one is refused without a card, also a yes at the window that crosses the revoke. The answer names the reason ("a phone
+  that wrote into this work was revoked"); a new message of the owner starts a turn that is free of it. The same holds for a subagent the device wrote to, and for the workers of a run: these stay so until they end.
 - Stopping a turn is what the Stop button does (the work of the conversation is paused, agent-loop.md H.2a); runs, training and task runs get their own stop. What is stopped is told: `lastTurn` `cancelled` with the error "the phone that started this was revoked"; a run and a comparison end `stopped` with the same reason; a training run has it in its log.
 - **Counted**: `stoppedTurns` are the turns of a model that ran, a subagent's too. `stoppedRuns` are the workflow runs that were not over (a paused, parked or waiting one too), the comparisons (one each, with their candidates), the training run that is going, the task runs, the screen watch, the coder runs (a desk plan and a session review are one) and the background commands. The workers of a run are counted with it. A subagent or a coder run that waited for a slot never starts and is not counted. A tool call of `/api/ui/tools/:name/call` ends with its request (10.1) and is not counted.
 - **No work begins behind the revoke.** Whoever starts work for a device asks whether the device is out under the lock the search for its work takes, or after the work is in the list the search reads. The stay of the device ends before the search.
 - **A task**: the run that a device started by hand is stopped; the task, its schedule and the runs its schedule starts stay, also when the device made the task. "Run now" of the window and of a device before the task began: the window's; a task that was due at that moment: its schedule's.
 - **After a restart of the daemon** no turn runs. A workflow run or a comparison of a device that is not Paired any more, or without a Gateway key, is stopped at the start; the others belong to their device again.
 - A training run that a device started and that was paused, and then resumed at the window, is the window's. A media job (`media.md` section 9.2) is not attributed: its turn is stopped, a job that was queued goes on.
+- **A plan that a signed Start queued** (`/tickets/:key/desk/start`) is the device's: the record in the desk's queue keeps it (`startedBy`), and the plan the queue starts later is its work. A revoke takes a record that waits out of the queue, and the ticket says so; the plan that runs is stopped, counted and not tried again. After a restart such a record starts nothing until the paired devices are known, and goes when its device is out. A ticket the owner queued himself stays his, also when the device presses Start on it.
 - A Go of a device at `workflows.maxRuns` does not wait for a free run (`factory.md` section 12.7): the queue would start the build later, with no device behind it. It is refused with the engine's words.
+- An allowance **for the conversation** (`allowSession`) that the device gave ends with it: such a card needs no Step-up, so it may not outlive the phone. The same allowance given at the window stays.
 - What the device **left behind** (a task, a hook, a rule) is not undone: each needed a Step-up and has its audit line. The answer of a revoke at the window links to these lines.
 
 ## 11. Push
@@ -638,7 +689,7 @@ One new `kind`, `remote` (`config.md` section 6), session `owner`. `data` has `e
 | `request` | `device`, `remoteSession`, `method`, `route` (the pattern, `/api/tasks/:id`), `status` | each remote request that is not a `GET`; reads are only counted |
 | `refused` | `device`, `route`, `code`; `method` for `machine_only` | `machine_only` (instead of a `request` line), `device_revoked`, `unknown_device` (`device` is `null` for a header that is no device id: its text is not written down) |
 | `refused` | `code`, `count` | `gateway_key_refused`, `remote_off`, `forbidden` (no device is known): at most one line a minute per code, `count` says how many it stands for |
-| `stepUp` | `device`, `given: bool`, `code?`, `subject` (request id, or method and pattern), `digest` | each check of 9.4 |
+| `stepUp` | `device`, `remoteSession`, `given: bool`, `code?`, `subject` (request id, or method and pattern); for an approval `tool` and `digest` (not for a request: a short secret in a body could be guessed from its hash) | each check of 9.4; a challenge that was asked has no line |
 | `revoked` | `device`, `cause`, `stoppedTurns`, `stoppedRuns` | 10 |
 | `pushAddress`, `pushFailed` | `device`; `status` | `remote-app.md` 4 |
 

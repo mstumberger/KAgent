@@ -23,7 +23,7 @@ use crate::AppState;
 pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::FunctionCall, id: String, own: CancellationToken, out: mpsc::UnboundedSender<Value>, tool_tx: mpsc::UnboundedSender<Value>, cancel: CancellationToken, calls: Arc<brain::Calls>, confirm: Arc<VoiceConfirm>, repeats: Arc<Repeats>, heard: (String, String)) {
     // The owner's words of this turn, and of the last minutes (who named a network target, network-guard.md section 13.5).
     let (heard, said) = heard;
-    tokio::spawn(async move {
+    crate::live::phone::spawn(async move {
         let _ = out.send(json!({"type": "tool", "callId": id, "name": c.name, "state": "started"}));
         // The live model starts no worker, plan or work ticket (factory.md section 4.1): refused with the way, `hand_off`, before the
         // declared check so the answer names it. The engine refuses the orchestration tools again for every call of `Origin::Voice`.
@@ -70,7 +70,7 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
         let mut ran: Option<(ToolCall, (Message, kagent_core::protocol::ToolCallStatus))> = None;
         // Full mode, read now (voice.md section 12, the owner's decision of 2026-12-16): every question out loud, any plain yes.
         let full = approve::full(&st);
-        // The owner's spoken yes was taken for this call before it runs (a card it raises is answered by that yes).
+        // The owner's spoken yes was taken for this call before it runs (a card it raises is answered by that yes), or its card was named.
         let mut confirmed = false;
         if let Some((assessment, ask)) = st.agent.voice_gate(&session, &call) {
             let refuse = |state: &str, response: Value| {
@@ -92,7 +92,13 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
                     super::net_voice::Check::Ask => {}
                 }
             }
-            if is_screen {
+            // From a phone its card is confirmed there: nothing is asked out loud, since no spoken yes allows it.
+            let on_phone = super::phone::is_behind() && (ask || assessment.root_action || guard) && (assessment.privileged || assessment.root_action || assessment.destructive || assessment.signed_from_phone());
+            if on_phone {
+                let _ = out.send(json!({"type": "tool", "callId": call.id, "name": c.name, "state": "awaiting the card on the phone"}));
+                let _ = tool_tx.send(protocol::say_frame(super::phone::ON_PHONE));
+                confirmed = true;
+            } else if is_screen {
                 // Refused before it is asked: a locked screen, and an approval card of this session that waits.
                 if let Some(why) = look::refusal(look::is_locked().await, look::open_cards(st.agent.broker().pending().iter().map(|a| a.session_id.as_str()), &session)) {
                     return refuse("denied", json!({"status": "error", "output": why}));
@@ -206,6 +212,11 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
         if full && !confirmed && ran.is_none() {
             say_card_when_up(st.clone(), session.clone(), call.id.clone(), tool_tx.clone());
         }
+        // Its phone went out while the call was asked about.
+        if kagent_core::audit::remote::is_out(&kagent_core::audit::remote::current()) {
+            calls.finish(&call.id);
+            return;
+        }
         let (call_done, (msg, status)) = match ran {
             Some(done) => done,
             None => (call.clone(), st.agent.execute_call(&session, "live", &call, &own, privilege).await),
@@ -264,7 +275,7 @@ async fn start_root_run(st: &Arc<AppState>, session: &str, call: &ToolCall, conf
     let (confirm2, k2, summary, tool_tx2) = (confirm.clone(), key.clone(), tell.0.to_string(), tell.1.clone());
     // Held before it runs, so a run that ends at once is released, not lost.
     let (go, held) = tokio::sync::oneshot::channel::<()>();
-    let run = tokio::spawn(async move {
+    let run = crate::live::phone::spawn(async move {
         let _ = held.await;
         let (msg, status) = st2.agent.execute_call(&s2, "live", &c2, &token, privilege).await;
         let state = serde_json::to_value(status).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default();
@@ -307,7 +318,7 @@ fn spoken_as(tool: &str, args: &Value, a: &kagent_core::tool::CallAssessment, fu
 /// does, a rule's card with its reason, `spoken::card_sentence`), so the owner's plain yes can answer it (`approve::VoiceCards::hear`).
 /// At most 3 s.
 fn say_card_when_up(st: Arc<AppState>, session: String, call_id: String, tool_tx: mpsc::UnboundedSender<Value>) {
-    tokio::spawn(async move {
+    crate::live::phone::spawn(async move {
         for _ in 0..30 {
             if let Some(card) = approve::pending(&st, &session).into_iter().find(|r| r.call_id == call_id) {
                 let _ = tool_tx.send(protocol::say_frame(&super::spoken::card_sentence(&card)));
@@ -323,7 +334,7 @@ fn say_card_when_up(st: Arc<AppState>, session: String, call_id: String, tool_tx
 /// that earlier yes (the question did not name the rule, the review of 2026-12-17): it is said with its reason, and his next answer
 /// answers it.
 fn answer_card_by_voice(st: Arc<AppState>, session: String, call_id: String, out: mpsc::UnboundedSender<Value>, tool_tx: mpsc::UnboundedSender<Value>, asked_end: Option<Instant>) {
-    tokio::spawn(async move {
+    crate::live::phone::spawn(async move {
         for _ in 0..50 {
             if let Some(card) = approve::pending(&st, &session).into_iter().find(|r| r.call_id == call_id) {
                 if card.click_only {

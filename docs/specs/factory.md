@@ -1420,7 +1420,7 @@ counts as not his. Who wrote it is not in the brief's hash, so a plan that waits
 
 `<data>/desk/queue.json` (0600, atomic): `{paused, why, items, goes, seq, seal}`.
 
-- An item: `{key, mover, at, briefHash, round, state: queued | started | held, reason, notBefore, tries}`. `briefHash` is the ticket's brief as the
+- An item: `{key, mover, at, briefHash, round, state: queued | started | held, reason, notBefore, tries, startedBy?}` (`startedBy`: the Paired device whose signed Start left it, `remote.md` section 10.2). `briefHash` is the ticket's brief as the
   move left it, `round` the desk's plan round then.
 - A waiting go (12.7): `{key, planHash, caller, build, at}`.
 - `seq` grows with every write. `<data>/desk/queue.seen` (`{seq, seal}`, sealed the same way) holds the last one, written right after the queue.

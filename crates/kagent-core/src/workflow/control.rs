@@ -102,6 +102,9 @@ impl Engine {
         if run.state != RunState::AwaitingApproval {
             return Err(EngineError::Conflict(format!("the run is {}, there is no plan to approve", run.state.word())));
         }
+        if edits.is_some() {
+            self.heard(id)?;
+        }
         let mut tasks = match edits {
             None => run.tasks.clone(),
             Some(edits) => {
@@ -142,6 +145,7 @@ impl Engine {
         if cell.run.lock().unwrap().state != RunState::AwaitingApproval {
             return Err(EngineError::Conflict("there is no plan to reject".into()));
         }
+        self.heard(id)?;
         let stop = self.modify(id, |run| {
             run.rejections += 1;
             if run.rejections >= MAX_REJECTIONS {

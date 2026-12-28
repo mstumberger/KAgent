@@ -12,6 +12,8 @@ pub const MOST_REQUEST: usize = 8 * 1024;
 pub const CODE_SECS: i64 = 120;
 /// The characters of a P-256 public key: 91 bytes of SubjectPublicKeyInfo in base64url.
 pub const KEY_CHARS: usize = 122;
+/// The first 26 of those 91 bytes; the uncompressed point follows.
+pub const P256: [u8; 26] = [0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00];
 /// The characters of a proof: 32 bytes of HMAC-SHA256.
 pub const PROOF_CHARS: usize = 43;
 /// The most characters of a name.

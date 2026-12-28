@@ -2,11 +2,8 @@
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use kagent_core::remote::pair::PairRequest;
+use kagent_core::remote::pair::{PairRequest, P256};
 use ring::{agreement, hmac, rand, signature};
-
-/// The first 26 of the 91 bytes of a P-256 SubjectPublicKeyInfo; the uncompressed point follows.
-pub(super) const P256: [u8; 26] = [0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00];
 
 /// Why a phone's request proves nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

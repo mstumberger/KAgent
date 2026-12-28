@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::asked::{Asked, Lost, Question};
 use super::speak::Chunker;
+pub(super) use super::spoken::{heard_end, Spoken};
 use super::timing::Timing;
 use crate::live::{brain, confirm};
 use crate::speech::SpeechError;
@@ -200,25 +201,6 @@ impl Ctl {
     }
 }
 
-/// The first end of playback the page reported for piece `s`: one that came with its last audio message or later. A report earlier than
-/// the piece's start is an older piece's (or a wrong clock) and is ignored.
-pub(super) fn heard_end(ends: &[(u64, Instant)], s: &Spoken) -> Option<Instant> {
-    ends.iter().filter(|(n, at)| *n >= s.last_chunk && *at >= s.from).map(|(_, at)| *at).min()
-}
-
-/// A piece KAgent said, and when its audio played.
-#[derive(Debug, Clone)]
-pub struct Spoken {
-    pub text: String,
-    pub from: Instant,
-    /// The daemon's reckoning of the end of its playback.
-    pub until: Instant,
-    /// The number of its last audio message.
-    pub last_chunk: u64,
-    /// When the page reported its playback over (with this piece played), if it did.
-    pub heard_end: Option<Instant>,
-}
-
 /// Make the audio of each piece, in order, and send it to the page.
 pub(super) async fn synth(mouth: Arc<dyn Mouth>, ctl: Arc<Ctl>, mut rx: mpsc::UnboundedReceiver<Piece>, cancel: CancellationToken) {
     loop {
@@ -335,7 +317,9 @@ pub(super) async fn events(session: String, ctl: Arc<Ctl>, mut rx: broadcast::Re
                 asked.insert(request.request_id.clone());
                 // It is another question: the outcome told before is no longer what his answer is about.
                 crate::live::hand_off::subject::global().end(&session);
-                ctl.say(if full() {
+                ctl.say(if crate::live::phone::confirms(&request) {
+                    crate::live::phone::ON_PHONE.into()
+                } else if full() {
                     // Full mode: one short true sentence of what it does (a rule's card with its reason), "say yes" only where the broker
                     // takes a spoken yes (`spoken::card_sentence`).
                     crate::live::spoken::card_sentence(&request)

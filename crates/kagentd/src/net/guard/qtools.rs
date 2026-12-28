@@ -42,6 +42,7 @@ impl Tool for QuarantineTool {
             let summary = format!("pause the network guard's alerts for {}", super::readback::spoken(minutes.max(0) as u64 * 60));
             let mut a = CallAssessment::from_contract(&self.contract, summary, "guard_pause".into());
             a.always_ask = true; // a plain question, never remembered (S-08)
+            a.widens = true; // the guard's eyes are off: `/api/netguard/pause` (remote.md section 9.2)
             return a;
         }
         let who = line(input.get("device").and_then(Value::as_str).unwrap_or(""), HOST);

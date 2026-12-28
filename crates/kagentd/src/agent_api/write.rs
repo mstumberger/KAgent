@@ -90,7 +90,7 @@ async fn prepare(api: &AgentApi, token: &TokenView, raw: RawCall) -> AgentResult
     let privilege = api.settings.read().unwrap().privilege_method();
     let preview = api.agent.preview_for_agent(&call, privilege).await;
     let asks = x.full_asks.then(|| x.ask_reason.clone()).flatten().or_else(|| x.danger.clone());
-    Ok(PCall { id: call.id, tool: raw.tool, input: a.input, summary: x.summary.clone(), risk: x.risk, destructive: x.destructive, privileged: x.privileged, preview, asks })
+    Ok(PCall { id: call.id, tool: raw.tool, input: a.input, summary: x.summary.clone(), risk: x.risk, destructive: x.destructive, privileged: x.privileged, widens: x.signed_from_phone(), preview, asks })
 }
 
 /// What the card says about the calls: `1. tool: summary`, with their previews.
@@ -127,6 +127,7 @@ fn card_of(token: &TokenView, id: &str, reason: &str, calls: &[PCall]) -> Approv
         root_action: false,
         voice_ok: false,
         click_only: false,
+        widens: calls.iter().any(|c| c.widens),
     }
 }
 

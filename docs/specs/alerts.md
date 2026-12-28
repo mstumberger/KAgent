@@ -69,6 +69,8 @@ is `watch/ack.rs`; its schema and output are in `tools.md` section 10.
 7. **Audit.** One record of kind `alert` with `action: acknowledged`, who, the conversation, the call and each alert's id, rule, severity
    and title, written before the alerts change: when it cannot be written nothing is acknowledged. The owner's own Acknowledge (the
    window, Telegram) writes the same record.
+8. **From a Paired phone** the route `POST /api/alerts/:id/ack` answers 403 `step_up_required` for an alert that always asks (rule 2), until the request
+   is signed (`remote.md` section 9.2 B); other alerts are acknowledged as at the window.
 
 The Alerts view has **Acknowledge all shown**: a dialog names the count and lists by title every alert that always asks (`asks` of
 `GET /api/alerts`), the `high` ones first, and counts the others by rule. Only the alerts that were in the list when it opened are

@@ -41,8 +41,13 @@ pub async fn ws_handler(
 /// The close code of a socket whose Paired device may not be here any more (remote.md section 10.1).
 const REVOKED_CLOSE: u16 = 4003;
 
+/// The close frame of such a socket.
+pub fn revoked() -> Message {
+    Message::Close(Some(CloseFrame { code: REVOKED_CLOSE, reason: "revoked".into() }))
+}
+
 /// Ends when the device of a remote socket may not be here any more; never for a socket of the machine itself.
-async fn cut_off(out: Option<impl Future<Output = ()>>) {
+pub async fn cut_off(out: Option<impl Future<Output = ()>>) {
     match out {
         Some(out) => out.await,
         None => std::future::pending().await,
@@ -55,8 +60,7 @@ async fn client_loop(st: Arc<AppState>, mut socket: WebSocket, out: Option<impl 
         _ = stream_events(&st, &mut socket) => return,
         _ = cut_off(out) => {}
     }
-    let close = Message::Close(Some(CloseFrame { code: REVOKED_CLOSE, reason: "revoked".into() }));
-    let _ = tokio::time::timeout(Duration::from_secs(1), socket.send(close)).await;
+    let _ = tokio::time::timeout(Duration::from_secs(1), socket.send(revoked())).await;
 }
 
 async fn stream_events(st: &AppState, socket: &mut WebSocket) {

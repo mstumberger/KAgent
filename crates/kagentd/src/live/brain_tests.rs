@@ -26,6 +26,7 @@ fn think_never_answers_a_root_or_a_rule_card() {
         root_action: false,
         voice_ok: true,
         click_only: false,
+        widens: false,
     };
     assert!(think_may_answer(&card), "a plain card");
     assert!(!think_may_answer(&kagent_core::permission::ApprovalRequest { root_action: true, ..card.clone() }), "a root card");

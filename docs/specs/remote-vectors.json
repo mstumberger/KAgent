@@ -1,5 +1,5 @@
 {
-  "about": "Test vectors of a pairing with KAgent (docs/specs/remote-app.md section 3.3). Written by the test remote::tests_vectors of kagentd. The two private keys are TEST KEYS: public, and never a device's.",
+  "about": "Test vectors of a pairing and a Step-up with KAgent (docs/specs/remote-app.md section 3.3). Written by the test remote::tests_vectors of kagentd. The two private keys are TEST KEYS: public, and never a device's.",
   "inputs": {
     "code": "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567",
     "fingerprint": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
@@ -18,5 +18,157 @@
     "stepUpSig": "MEUCIE-Shb3rriKBvSx77SmnzzxB9bDxz41zZC1U_B1aFVUeAiEA6ShF_ssadlAAhsPkdy_DXj2n64mPrPlTG2kriMTMXbs",
     "v": 1
   },
-  "statement": "KAgent pairing v1\nmachine: m_0123456789abcdef\nfingerprint: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nname: Pixel 9 ž\ndeviceKey: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE_Iqeyqj-tkULGWTW7TdbNyUNg6G3BYbW_Ivtm8sBGPoU8kau761YX0Y8TO-c9IXQHX8i8_osM1IEKAbXm-xnyw\nstepUpKey: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEGofxAc7jC6NqnwgkMxL1ewftkF5t1HeJ95rfyJ7bY28wcul99WJ9Lr6AKDt6M8ghqBJc4LXEHc-Wydt0y1R_CQ\n"
+  "statement": "KAgent pairing v1\nmachine: m_0123456789abcdef\nfingerprint: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8\nname: Pixel 9 ž\ndeviceKey: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE_Iqeyqj-tkULGWTW7TdbNyUNg6G3BYbW_Ivtm8sBGPoU8kau761YX0Y8TO-c9IXQHX8i8_osM1IEKAbXm-xnyw\nstepUpKey: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEGofxAc7jC6NqnwgkMxL1ewftkF5t1HeJ95rfyJ7bY28wcul99WJ9Lr6AKDt6M8ghqBJc4LXEHc-Wydt0y1R_CQ\n",
+  "stepUp": {
+    "approval": {
+      "answer": {
+        "challengeId": "su_0000000000000002",
+        "content": "{\"callId\":\"c\",\"canRemember\":false,\"clickOnly\":false,\"destructive\":false,\"input\":{\"upgrade\":true},\"kind\":\"tool\",\"privileged\":true,\"reason\":\"\",\"requestId\":\"r-1\",\"risk\":\"high\",\"rootAction\":false,\"ruleKey\":\"\",\"sessionId\":\"s\",\"summary\":\"upgrade 3 packages\",\"tool\":\"package\",\"voiceOk\":false}",
+        "expiresAt": "2027-01-01T00:01:00Z",
+        "statement": "KAgent Step-up v1\nmachine: m_0123456789abcdef\ndevice: d_1a2b3c4d\nkind: approval\nsubject: r-1\ndecision: allowOnce\ndigest: 61ae89c8f5004f0701cbc2e164a39bf20065e463898888d9cd3b327886f92e46\nnonce: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\nexpires: 1798761660\n"
+      },
+      "ask": {
+        "decision": "allowOnce",
+        "kind": "approval",
+        "requestId": "r-1"
+      },
+      "digest": "61ae89c8f5004f0701cbc2e164a39bf20065e463898888d9cd3b327886f92e46",
+      "header": "su_0000000000000002.MEQCIG6MQhSm6ZG7Y12-NTURY0OWGE0AC_X0h1A9x-IJJI0pAiA5iVm8aFSWg9vv1LrCfr1sTXy1jbrfUA-N6PR11QPebw",
+      "send": {
+        "body": "{\"decision\":\"allowOnce\"}",
+        "method": "POST",
+        "target": "/api/approvals/r-1"
+      },
+      "signature": "MEQCIG6MQhSm6ZG7Y12-NTURY0OWGE0AC_X0h1A9x-IJJI0pAiA5iVm8aFSWg9vv1LrCfr1sTXy1jbrfUA-N6PR11QPebw"
+    },
+    "headerName": "x-kagent-step-up",
+    "inputs": {
+      "askedAt": "2027-01-01T00:00:00Z",
+      "device": "d_1a2b3c4d",
+      "deviceKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE_Iqeyqj-tkULGWTW7TdbNyUNg6G3BYbW_Ivtm8sBGPoU8kau761YX0Y8TO-c9IXQHX8i8_osM1IEKAbXm-xnyw",
+      "machine": "m_0123456789abcdef",
+      "nonce": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "stepUpKey": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEGofxAc7jC6NqnwgkMxL1ewftkF5t1HeJ95rfyJ7bY28wcul99WJ9Lr6AKDt6M8ghqBJc4LXEHc-Wydt0y1R_CQ"
+    },
+    "refused": [
+      {
+        "change": {
+          "method": "PUU"
+        },
+        "code": "step_up_mismatch",
+        "of": "request",
+        "what": "another method"
+      },
+      {
+        "change": {
+          "target": "/api/hooks/h2?note=a%20b"
+        },
+        "code": "step_up_mismatch",
+        "of": "request",
+        "what": "one byte of the path"
+      },
+      {
+        "change": {
+          "target": "/api/hooks/h1?note=a%20c"
+        },
+        "code": "step_up_mismatch",
+        "of": "request",
+        "what": "one byte of the query"
+      },
+      {
+        "change": {
+          "body": "{\"name\": \"ž\", \t\"on\": true}"
+        },
+        "code": "step_up_mismatch",
+        "of": "request",
+        "what": "one byte of the body"
+      },
+      {
+        "change": {
+          "header": "su_0000000000000003.MEUCIGIz-OIzDZxdRcXbA5NEHaSW03ANgZ2px7LAM_nzNU0TAiEA3gLJnQhUXam6MUXy8G3AtmT5slW2sfdpEI_QPfrTHhQ"
+        },
+        "code": "step_up_unknown",
+        "of": "request",
+        "what": "one character of the challenge id"
+      },
+      {
+        "change": {
+          "header": "su_0000000000000001.MEUCIGIz-OIzDZxdRcXbB5NEHaSW03ANgZ2px7LAM_nzNU0TAiEA3gLJnQhUXam6MUXy8G3AtmT5slW2sfdpEI_QPfrTHhQ"
+        },
+        "code": "step_up_bad_signature",
+        "of": "request",
+        "what": "one character of the signature"
+      },
+      {
+        "change": {
+          "header": "su_0000000000000001.MEUCIQCHbDWOXi2qTpccwelk0N-t262NqR-jvO0FAXhU_b0nQQIgMpq3FdFEckv02vOc5HSpdsH36iIbnz42zNs1lci9AK0"
+        },
+        "code": "step_up_bad_signature",
+        "of": "request",
+        "what": "signed by the device key"
+      },
+      {
+        "change": {
+          "header": "su_0000000000000001.MEQCIG6MQhSm6ZG7Y12-NTURY0OWGE0AC_X0h1A9x-IJJI0pAiA5iVm8aFSWg9vv1LrCfr1sTXy1jbrfUA-N6PR11QPebw"
+        },
+        "code": "step_up_bad_signature",
+        "of": "request",
+        "what": "the signature of the approval"
+      },
+      {
+        "change": {
+          "header": "su_0000000000000001.MEUCIGIz-OIzDZxdRcXbA5NEHaSW03ANgZ2px7LAM_nzNU0TAiEA3gLJnQhUXam6MUXy8G3AtmT5slW2sfdpEI_QPfrTHhQ="
+        },
+        "code": "step_up_unknown",
+        "of": "request",
+        "what": "padding after the signature"
+      },
+      {
+        "change": {
+          "body": "{\"decision\":\"allowAlways\"}"
+        },
+        "code": "step_up_mismatch",
+        "of": "approval",
+        "what": "another decision"
+      },
+      {
+        "change": {
+          "target": "/api/approvals/r-2"
+        },
+        "code": "step_up_mismatch",
+        "of": "approval",
+        "what": "one byte of the request id"
+      },
+      {
+        "change": {
+          "content": "{\"callId\":\"c\",\"canRemember\":false,\"clickOnly\":false,\"destructive\":false,\"input\":{\"upgrade\":true},\"kind\":\"tool\",\"privileged\":true,\"reason\":\"\",\"requestId\":\"r-1\",\"risk\":\"high\",\"rootAction\":false,\"ruleKey\":\"\",\"sessionId\":\"s\",\"summary\":\"upgrade 4 packages\",\"tool\":\"package\",\"voiceOk\":false}"
+        },
+        "code": "step_up_mismatch",
+        "of": "approval",
+        "what": "one byte of the card as it waits now"
+      }
+    ],
+    "request": {
+      "answer": {
+        "challengeId": "su_0000000000000001",
+        "content": "",
+        "expiresAt": "2027-01-01T00:01:00Z",
+        "statement": "KAgent Step-up v1\nmachine: m_0123456789abcdef\ndevice: d_1a2b3c4d\nkind: request\nsubject: PUT /api/hooks/h1?note=a%20b\ndecision: -\ndigest: ac5c932adf5069bc753ffccb6fcc0a21927b16fc1c5f85cb96797900338638ed\nnonce: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f\nexpires: 1798761660\n"
+      },
+      "ask": {
+        "bodySha256": "ac5c932adf5069bc753ffccb6fcc0a21927b16fc1c5f85cb96797900338638ed",
+        "kind": "request",
+        "method": "PUT",
+        "target": "/api/hooks/h1?note=a%20b"
+      },
+      "digest": "ac5c932adf5069bc753ffccb6fcc0a21927b16fc1c5f85cb96797900338638ed",
+      "header": "su_0000000000000001.MEUCIGIz-OIzDZxdRcXbA5NEHaSW03ANgZ2px7LAM_nzNU0TAiEA3gLJnQhUXam6MUXy8G3AtmT5slW2sfdpEI_QPfrTHhQ",
+      "send": {
+        "body": "{\"name\": \"ž\",  \"on\": true}",
+        "method": "PUT",
+        "target": "/api/hooks/h1?note=a%20b"
+      },
+      "signature": "MEUCIGIz-OIzDZxdRcXbA5NEHaSW03ANgZ2px7LAM_nzNU0TAiEA3gLJnQhUXam6MUXy8G3AtmT5slW2sfdpEI_QPfrTHhQ"
+    }
+  }
 }

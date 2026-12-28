@@ -54,7 +54,10 @@ fn a_profile_that_skips_the_tools_checks_or_is_unknown_always_asks_with_a_high_r
     for profile in ["claude-yolo", "claude-nothing"] {
         let a = assess(json!({"description": "d", "prompt": "p", "project": "app", "profile": profile}));
         assert!(a.always_ask && a.ask_first && a.risk == Risk::High && !a.research, "{profile}: {a:?}");
+        assert!(a.signed_from_phone(), "{profile}: remote.md section 9.2");
     }
+    let checked = assess(json!({"description": "d", "prompt": "p", "project": "app", "profile": "claude-edit"}));
+    assert!(!checked.signed_from_phone(), "a profile with its checks is asked as ever");
 }
 
 #[test]

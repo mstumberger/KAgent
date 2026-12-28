@@ -90,6 +90,12 @@ impl Paired {
         Answer::of(&exchange(self.connect().await.unwrap(), &request(line, headers, body)).await)
     }
 
+    /// The owner's finger on the phone: the header of a Step-up for this answer of the challenge route.
+    pub fn signs(&self, challenge: &Value) -> String {
+        let signature = self.phone.step_up.sign(&SystemRandom::new(), challenge["statement"].as_str().unwrap().as_bytes()).unwrap();
+        format!("X-KAgent-Step-Up: {}.{}\r\n", challenge["challengeId"].as_str().unwrap(), URL_SAFE_NO_PAD.encode(signature))
+    }
+
     pub async fn ticket(&self, socket: &str) -> String {
         let answer = self.ask("POST /api/socket-ticket", "Content-Type: application/json\r\n", json!({"socket": socket}).to_string().as_bytes()).await;
         answer.json()["ticket"].as_str().unwrap_or_else(|| panic!("no ticket: {:?}", answer.code())).to_string()
@@ -184,7 +190,9 @@ async fn a_socket_belongs_to_its_phone_and_the_tenth_refusal_ends_all_it_has() {
     assert_eq!(p.socket(&used).await.err(), Some(401), "used");
     assert_eq!(p.socket(&events(other.ticket("events").await)).await.err(), Some(401), "another phone's");
     assert_eq!(p.socket(&events(s.window_ticket().await)).await.err(), Some(401), "the window's");
-    assert_eq!(p.socket(&format!("/live?ticket={}", p.ticket("live").await)).await.err(), Some(403), "no voice without a Step-up");
+    let live = format!("/live?ticket={}", p.ticket("live").await);
+    assert_eq!(other.socket(&live).await.err(), Some(401), "voice too");
+    assert!(p.socket(&format!("/live?ticket={}", p.ticket("live").await)).await.is_ok(), "voice opens with its own ticket");
 
     // An event of the daemon, and the other phone's own socket beside it.
     let mut others = other.socket(&events(other.ticket("events").await)).await.unwrap();

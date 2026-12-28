@@ -18,6 +18,7 @@ mod steer;
 mod tools;
 mod boxes;
 mod worker;
+mod words;
 
 use std::sync::Arc;
 

@@ -86,6 +86,10 @@ async fn a_revoke_is_the_only_change_of_remote_access_a_phone_can_make() {
         .collect();
     assert!(writes.len() >= 6, "{writes:?}");
     for (method, path) in &writes {
+        if path == "/api/remote/step-up/challenge" {
+            // It asks a question and changes nothing.
+            continue;
+        }
         let open = class::decided(method, path) == Some(class::Class::Pass);
         assert_eq!(open, (method.as_str(), path.as_str()) == ("DELETE", "/api/remote/devices/{id}"), "{method} {path}");
         assert!(open || matches!(class::decided(method, path), Some(class::Class::Refused(_))), "{method} {path}");

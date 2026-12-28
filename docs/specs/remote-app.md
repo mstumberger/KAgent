@@ -64,9 +64,9 @@ Voice is the last view to be built. The phone is the "page" of `/live` (`api.md`
   a foreground service of the type microphone and a notification that stays, with Stop. **When the phone locks, the call ends.** Another app taking the audio (a phone call) ends it too.
 - Consent by voice is unchanged for ordinary questions. A card that needs a Step-up is never answered by a spoken yes, in `full` too: the card comes up with the fingerprint prompt (`remote.md` 9.4).
 
-### 3.3 Test vectors of the pairing
+### 3.3 Test vectors of the pairing and of the Step-up
 
-`docs/specs/remote-vectors.json` holds one whole pairing (`remote.md` 7.1 and 7.3) from inputs that never change. The app's unit tests make the same values and compare. A test of the daemon (`remote::tests_vectors`) fails when the file and the code disagree;
+`docs/specs/remote-vectors.json` holds one whole pairing (`remote.md` 7.1 and 7.3) and two whole Step-ups (`remote.md` 9) from inputs that never change. The app's unit tests make the same values and compare. A test of the daemon (`remote::tests_vectors`) fails when the file and the code disagree;
 after a change of the protocol it writes the file again (its head says how), and the app changes with it.
 
 | Field | What | The app's test |
@@ -81,6 +81,16 @@ after a change of the protocol it writes the file again (its head says how), and
 | `request.deviceKey`, `request.stepUpKey` | the public keys: SubjectPublicKeyInfo (`PublicKey.getEncoded()`), 91 bytes, base64url without padding, 122 characters | equal to its own |
 | `request.proof` | HMAC-SHA256 of the statement, the key is the ASCII text of the code; base64url without padding, 43 characters | equal to its own |
 | `request.deviceSig`, `request.stepUpSig` | ECDSA P-256 with SHA-256 over the statement, ASN.1 DER, base64url without padding | verified with the public keys; its own differ each time, because ECDSA takes a random number |
+| `stepUp.inputs` | `machine`, `device`, `nonce`, `askedAt`, and the two public keys (those of `request` above); the private keys are those of `inputs` | |
+| `stepUp.headerName` | the name of the header, in lower case (names are the same in any case) | sends this one |
+| `stepUp.request`, `stepUp.approval` | one whole Step-up of a request, one of an approval (`remote.md` 9.3 to 9.5) | |
+| ... `.ask` | the body of `POST /api/remote/step-up/challenge` | equal to its own, field for field |
+| ... `.answer` | what the daemon answers: `challengeId`, `content`, `statement`, `expiresAt` (RFC 3339) | reads it; builds the statement from its own values with the nonce and the expiry of this one: equal, byte for byte |
+| ... `.digest` | SHA-256 in lower case hex of the UTF-8 bytes of `send.body` (a request) or of `answer.content` (an approval) | equal to its own |
+| ... `.signature` | ECDSA P-256 with SHA-256 over the statement by the Step-up key, DER, base64url without padding | verified with `inputs.stepUpKey` |
+| ... `.header` | the value of the header | equal to its own when it is given this signature |
+| ... `.send` | `method`, `target` and `body` (its exact text) of the request that is sent with the header | sends these bytes |
+| `stepUp.refused[]` | `what` is wrong, `of` which of the two, `change`: the parts of `send`, the `header`, or the card's `content` as it waits now that are other than there, `code`: what the daemon answers | shows the sentence of `remote.md` 9.5 for the code; with a changed `content` or `statement` in the answer it stops before the prompt |
 
 ## 4. Push
 

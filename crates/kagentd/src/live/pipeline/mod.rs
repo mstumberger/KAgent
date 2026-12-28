@@ -7,6 +7,7 @@ mod asked;
 mod gate;
 mod pause;
 mod speak;
+mod spoken;
 mod timing;
 mod vad;
 mod voice;
@@ -78,13 +79,16 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut peer: Peer, out:
     let _ = out.send(json!({"type": "engine", "engine": "pipeline", "stt": name(Kind::Stt), "tts": name(Kind::Tts)}));
 
     let cancel = CancellationToken::new();
+    // Also when this session is dropped.
+    let _ends = cancel.clone().drop_guard();
+    let from_phone = crate::live::phone::is_behind();
     let (ctl, pieces) = Ctl::new(out.clone());
-    tokio::spawn(voice::synth(Arc::new(voice::RealMouth(st.clone())), ctl.clone(), pieces, cancel.clone()));
+    crate::live::phone::spawn(voice::synth(Arc::new(voice::RealMouth(st.clone())), ctl.clone(), pieces, cancel.clone()));
     let perms = st.agent.permissions().clone();
-    tokio::spawn(voice::events(session.clone(), ctl.clone(), st.events.subscribe(), cancel.clone(), move || perms.mode() == kagent_core::permission::PermissionMode::Full));
+    crate::live::phone::spawn(voice::events(session.clone(), ctl.clone(), st.events.subscribe(), cancel.clone(), move || perms.mode() == kagent_core::permission::PermissionMode::Full));
     // Media paused while the session is open, as for live voice (voice.pauseMedia).
     let media_ctx = kagent_core::tool::ToolContext::standalone(Duration::from_secs(3), 64_000);
-    let paused = if st.settings.read().unwrap().voice_pauses_media() { Some(kagent_core::tools::media::pause_playing(&media_ctx).await) } else { None };
+    let paused = if !from_phone && st.settings.read().unwrap().voice_pauses_media() { Some(kagent_core::tools::media::pause_playing(&media_ctx).await) } else { None };
     status(&out, &st, &session, "live", "");
     // The greeting and the morning report (with the runs that ended since the last one), read piece by piece to their end.
     if let Some(text) = crate::listen_start::spoken_turn(greeting.as_deref(), st.calendar.take_spoken().as_deref()) {
@@ -148,7 +152,8 @@ pub(super) async fn run(st: Arc<AppState>, session: String, mut peer: Peer, out:
                             Event::Dropped => {}
                             Event::Utterance(samples) => {
                                 if lock.0.elapsed() >= LOCK_EVERY {
-                                    lock = (Instant::now(), crate::screen::live::is_locked().await);
+                                    // The rule protects a microphone near the desktop: a phone's is not (remote-app.md section 3.2).
+                                    lock = (Instant::now(), !from_phone && crate::screen::live::is_locked().await);
                                 }
                                 if let Some(why) = lock_gate(lock.1) {
                                     let _ = out.send(json!({"type": "ignored", "text": "", "why": why}));
@@ -231,7 +236,7 @@ fn heard(st: &AppState, session: &str, text: &str, out: &mpsc::UnboundedSender<V
 /// Speech to text of one utterance, off the loop: the answer comes back through `tx`.
 fn transcribe(st: Arc<AppState>, samples: Vec<i16>, (began, ended): (Instant, Instant), tx: mpsc::UnboundedSender<Heard>) {
     let seconds = samples.len() as f64 / 16_000.0;
-    tokio::spawn(async move {
+    crate::live::phone::spawn(async move {
         let started = Instant::now();
         let pcm: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
         let result = st.speech.transcribe(wav::from_pcm16(&pcm, 16_000), "audio/wav", None, Some(seconds)).await;
@@ -260,7 +265,7 @@ fn handle(st: &Arc<AppState>, session: &str, text: &str, heard: Option<(Instant,
     // His words after an outcome: later, a question about it, or the go (factory.md section 6.6).
     if !stopping && pause::about_outcome(session, text, began, ctl) {
         let (st, session, text, ctl) = (st.clone(), session.to_string(), text.to_string(), ctl.clone());
-        tokio::spawn(async move { pause::answer_outcome(&st, &session, &text, &ctl).await });
+        crate::live::phone::spawn(async move { pause::answer_outcome(&st, &session, &text, &ctl).await });
         return;
     }
     let full = approve::full(st);
@@ -288,7 +293,7 @@ fn handle(st: &Arc<AppState>, session: &str, text: &str, heard: Option<(Instant,
             // A Brain turn runs: no outcome is told over it (`calls.open`).
             let id = format!("pipe_{}", uuid::Uuid::new_v4().simple());
             calls.start_think(&id);
-            tokio::spawn(async move {
+            crate::live::phone::spawn(async move {
                 let _ = out.send(json!({"type": "tool", "callId": id, "name": "think", "state": "started"}));
                 let before = ctl.turns_started();
                 let call = FunctionCall { id: id.clone(), name: "think".into(), args: json!({"text": words}) };

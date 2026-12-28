@@ -77,6 +77,7 @@ fn card(request: &str, destructive: bool, privileged: bool) -> ApprovalRequest {
         root_action: false,
         voice_ok: false,
         click_only: false,
+        widens: false,
     }
 }
 

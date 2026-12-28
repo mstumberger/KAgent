@@ -11,6 +11,7 @@ use std::path::{Component, Path, PathBuf};
 pub mod boundary;
 mod change;
 pub mod gateway;
+pub mod instructions;
 pub mod own_api;
 
 pub use change::{change_reason, journal_command, protected_change, protected_command};

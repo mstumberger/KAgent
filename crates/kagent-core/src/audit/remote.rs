@@ -53,15 +53,60 @@ pub struct RemoteOrigin {
     pub remote_session: Option<String>,
     #[serde(skip)]
     pub stay: Stay,
+    /// This request, or this answer to a card, came with a checked Step-up: for the audit record, it permits nothing. Work that goes on
+    /// after the request does not have it (`current`).
+    #[serde(skip)]
+    pub step_up: bool,
 }
 
 tokio::task_local! {
     static BEHIND: Option<RemoteOrigin>;
+    /// The device whose words are in what is being sent, when the work itself is of the machine (`with_words`).
+    static WORDS: Option<RemoteOrigin>;
 }
 
-/// The device behind the running code; `None`: the machine itself.
-pub fn current() -> Option<RemoteOrigin> {
+fn behind() -> Option<RemoteOrigin> {
     BEHIND.try_with(Clone::clone).ok().flatten()
+}
+
+/// The device behind the running code; `None`: the machine itself. A Step-up is for one request, so whoever keeps this does not keep it.
+pub fn current() -> Option<RemoteOrigin> {
+    behind().map(|by| RemoteOrigin { step_up: false, ..by })
+}
+
+/// The device whose words are in what the running code sends: the one behind it, else the one `with_words` names.
+pub fn words() -> Option<RemoteOrigin> {
+    current().or_else(|| WORDS.try_with(Clone::clone).ok().flatten())
+}
+
+/// Run `f`, which passes on text that words of `by` are in. The work stays whose it was: a revoke of `by` does not stop it.
+pub async fn with_words<F: Future>(by: Option<RemoteOrigin>, f: F) -> F::Output {
+    WORDS.scope(by, f).await
+}
+
+/// `by` wrote into work that others started; each device is kept once.
+pub fn join(joined: &mut Vec<RemoteOrigin>, by: Option<RemoteOrigin>) {
+    if let Some(by) = by {
+        if !joined.iter().any(|j| j.device == by.device && j.stay.is_over() == by.stay.is_over()) {
+            joined.push(by);
+        }
+    }
+}
+
+/// The device that stands behind the calls of work these wrote into: one that is out before all others, else the last.
+pub fn of_words(joined: &[RemoteOrigin]) -> Option<RemoteOrigin> {
+    joined.iter().find(|by| by.stay.is_over()).or(joined.last()).cloned()
+}
+
+/// Whether a device is behind the running code and neither its request nor the card of the running tool call came with a Step-up: what is
+/// done here is what an unsigned word of a phone may do (section 9.2). Never for the machine itself.
+pub fn unsigned() -> bool {
+    behind().is_some_and(|by| !by.step_up)
+}
+
+/// Run a tool call whose card was answered: `signed` when it was by a Step-up, or by the owner's click at the machine.
+pub async fn answered_call<F: Future>(signed: bool, f: F) -> F::Output {
+    scope(behind().map(|by| RemoteOrigin { step_up: by.step_up || signed, ..by }), f).await
 }
 
 /// Whether work of `by` may not begin, or go on: its device is out. Never for the machine itself.
@@ -78,8 +123,7 @@ pub async fn scope<F: Future>(origin: Option<RemoteOrigin>, f: F) -> F::Output {
 pub fn answered(data: &mut Value, by: Option<RemoteOrigin>) {
     if let Some(by) = by {
         data["remote"] = json!(by);
-        // No card that needs a Step-up is allowed without one, and there is none yet (remote.md section 9).
-        data["stepUp"] = json!(false);
+        data["stepUp"] = json!(by.step_up);
     }
 }
 
@@ -94,7 +138,7 @@ pub(super) fn stamp(kind: AuditKind, mut data: Value) -> Value {
     if !carries || !data.is_object() || data.get("remote").is_some() {
         return data;
     }
-    match current() {
+    match behind() {
         Some(by) if kind == AuditKind::Approval => answered(&mut data, Some(by)),
         Some(by) => data["remote"] = json!(by),
         None => {}
@@ -124,6 +168,25 @@ mod tests {
         })
         .await;
         assert!(current().is_none());
+        scope(Some(RemoteOrigin { step_up: true, ..phone() }), async {
+            assert_eq!(stamp(AuditKind::Approval, record())["stepUp"], true, "what the request itself allowed");
+            assert!(!current().unwrap().step_up, "what it starts has no Step-up");
+            assert!(!unsigned());
+        })
+        .await;
+        assert!(!unsigned(), "the machine itself");
+        scope(Some(phone()), async {
+            assert!(unsigned());
+            answered_call(false, async { assert!(unsigned()) }).await;
+            answered_call(true, async {
+                assert!(!unsigned() && !current().unwrap().step_up);
+                assert!(scope(current(), async { unsigned() }).await, "what the call starts is not signed");
+            })
+            .await;
+            assert!(unsigned(), "only that call");
+        })
+        .await;
+        answered_call(true, async { assert!(current().is_none()) }).await;
     }
 
     #[tokio::test]

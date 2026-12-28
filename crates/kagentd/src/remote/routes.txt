@@ -1,7 +1,8 @@
 # What a phone may do with every route (docs/specs/remote.md sections 6.4 and 9.2). One route per line:
 #   path under /api | methods that pass | methods that need a Step-up
 # The routes a phone never gets are in class.rs. A route in neither is refused, and the walk (tests_routes.rs) fails for it.
-# PUT /settings is not here: its class depends on the body (class::of_settings).
+# PUT /settings, PUT /skills/{name}/enabled, PATCH /projects/{name} and POST /runs/{id}/plan are not here: the body decides (class::of_body).
+# POST /sessions, PUT /sessions/{id}/project, POST /runs, POST /compare, PUT /memory/{name} and POST /alerts/{id}/ack are not here or without that method: the handler decides (class::BY_HANDLER).
 # A data file: it names routes and calls nothing, so the source tests that look for callers of a module do not count it.
 /state | GET |
 /providers/templates | GET |
@@ -15,7 +16,7 @@
 /models | GET |
 /tools | GET |
 /ui/tools/{name}/call | POST |
-/sessions | GET POST |
+/sessions | GET |
 /sessions/{id} | GET DELETE |
 /sessions/{id}/messages | POST |
 /sessions/{id}/images | POST |
@@ -36,14 +37,13 @@
 /background/{task_id}/stop | POST |
 /sessions/{id}/plan | POST |
 /sessions/{id}/model | PUT |
-/sessions/{id}/project | PUT |
 /sessions/{id}/pin | PUT |
 /sessions/{id}/title | PUT |
 /sessions/{id}/archive | PUT |
 /sessions/{id}/fork | POST |
 /sessions/{id}/images-notice | PUT |
-/projects | GET POST |
-/projects/{name} | DELETE PATCH |
+/projects | GET | POST
+/projects/{name} | DELETE |
 /project-rules/view | GET |
 /approvals/{id} | POST |
 /stop-all | POST |
@@ -55,7 +55,6 @@
 /audit | GET |
 /audit/verify | GET |
 /alerts | GET |
-/alerts/{id}/ack | POST |
 /alerts/{id}/investigate | POST |
 /net | GET |
 /net/router |  | PUT
@@ -100,14 +99,13 @@
 /media/jobs/{id} | GET |
 /media/jobs/{id}/cancel | POST |
 /media/jobs/{id}/retry | POST |
-/media/recipes | GET POST |
-/media/recipes/{name} | PUT DELETE |
+/media/recipes | GET | POST
+/media/recipes/{name} | DELETE | PUT
 /media/recipes/{name}/render | POST |
-/skills | GET POST |
+/skills | GET | POST
 /skills/rescan | POST |
-/skills/{name} | GET PUT DELETE |
-/skills/{name}/enabled | PUT |
-/skills/{name}/project | DELETE |
+/skills/{name} | GET DELETE | PUT
+/skills/{name}/project |  | DELETE
 /skills/import-sources | GET |
 /skills/import |  | POST
 /skills/sources | GET | POST
@@ -116,7 +114,7 @@
 /memory | GET POST |
 /memory/search | GET |
 /memory/embedding | GET |
-/memory/{name} | PUT DELETE |
+/memory/{name} | DELETE |
 /memory/{name}/forget | POST |
 /voice/levels | GET |
 /voice/demo | POST |
@@ -149,14 +147,13 @@
 /workflows/{name} | GET | PUT DELETE
 /workflows/{name}/duplicate |  | POST
 /workflows/{name}/schedule | GET | PUT DELETE
-/runs | GET POST |
+/runs | GET |
 /runs/{id} | GET |
 /runs/{id}/rerun | POST |
 /runs/{id}/pins | GET |
 /runs/{id}/stop | POST |
 /runs/{id}/pause | POST |
 /runs/{id}/continue | POST |
-/runs/{id}/plan | POST |
 /runs/{id}/tasks/{task}/decision | POST |
 /runs/{id}/tasks/{task}/comments | POST |
 /runs/{id}/worktrees/cleanup | POST |
@@ -175,7 +172,7 @@
 /runs/{id}/pulls/{task}/watch/check | POST |
 /readiness | GET |
 /runs/{id}/pushes/{task}/reopen | POST |
-/compare | GET POST |
+/compare | GET |
 /compare/estimate | POST |
 /compare/{id} | GET DELETE |
 /compare/{id}/stop | POST |
@@ -228,7 +225,7 @@
 /training/hub/datasets | GET POST |
 /training/hub/datasets/{key} |  | DELETE
 /training/hub/datasets/{key}/cancel | POST |
-/training/hub/datasets/{key}/prepare | POST |
+/training/hub/datasets/{key}/prepare |  | POST
 /training/env/setup | DELETE | POST
 /training/runs |  | POST
 /training/runs/{id} | GET | DELETE
@@ -344,7 +341,7 @@
 /code-graph | GET |
 /mcp/servers |  | POST
 /mcp/servers/{name} |  | PUT DELETE
-/mcp/servers/{name}/restart | POST |
+/mcp/servers/{name}/restart |  | POST
 /mcp/servers/{name}/tools/{tool} |  | PUT
 /mcp/servers/{name}/tools |  | POST
 /mcp/test |  | POST
@@ -396,3 +393,4 @@
 /remote | GET |
 /remote/devices | GET |
 /remote/devices/{id} | DELETE |
+/remote/step-up/challenge | POST |

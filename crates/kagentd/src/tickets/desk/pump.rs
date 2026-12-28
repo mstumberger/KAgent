@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use kagent_core::audit::remote;
 
 use super::auto::{self, Check, Now, Want};
 use super::limit::next_day;
@@ -185,7 +186,7 @@ impl Desk {
     /// The records that may start, in their order; the others leave the queue or wait for the owner's look.
     async fn waiting(&self, q: &Queue) -> Vec<(Item, Ticket)> {
         let mut out = Vec::new();
-        for item in q.get().items.into_iter().filter(|i| i.state != ItemState::Started) {
+        for item in q.get().items.into_iter().filter(|i| i.state != ItemState::Started && q.may_start(i)) {
             let t = self.tickets.get(&item.key).ok();
             match (self.check_item(&item, t.as_ref(), &self.entry(&item.key)), t) {
                 (Check::Ok, Some(t)) => out.push((item, t)),
@@ -243,7 +244,8 @@ impl Desk {
             i.not_before = None;
             i.reason.clear();
         });
-        match self.start_bound(key, Trigger::Moved, None, Some(item)).await {
+        // The plan is the work of the device whose Start left the record (remote.md section 10.2).
+        match remote::scope(item.started_by.clone(), self.start_bound(key, Trigger::Moved, None, Some(item))).await {
             Ok(e) => {
                 // The kill switch while the run was being started: it did not see this run.
                 if q.paused() {
@@ -267,8 +269,9 @@ impl Desk {
 
     /// Back in the queue for one more try, or out of it when that was the last.
     fn again(&self, q: &Queue, key: &str, round: u32, not_before: Option<DateTime<Utc>>) {
-        let last = q.get().items.iter().any(|i| i.key == key && i.tries >= MAX_TRIES);
-        if last {
+        // Taken out while it was being started: its device was revoked, and nothing is tried again.
+        let Some(tries) = q.get().items.iter().find(|i| i.key == key).map(|i| i.tries) else { return };
+        if tries >= MAX_TRIES {
             q.remove(key);
             return;
         }
@@ -360,7 +363,7 @@ impl Desk {
     /// Keep a Go that found `workflows.maxRuns` runs active. False: there is no queue, or it is paused, and the Go is refused as ever.
     /// So is a Go from a Paired device: the pump would start the build with no device behind it, and a revoke would not find it (remote.md 10.2).
     pub(super) fn keep_go(&self, go: WaitingGo, e: &mut Entry, said: &str) -> Result<bool, DeskError> {
-        if kagent_core::audit::remote::current().is_some() {
+        if remote::current().is_some() {
             return Ok(false);
         }
         let Some(q) = self.queue.get().filter(|q| !q.paused()) else { return Ok(false) };

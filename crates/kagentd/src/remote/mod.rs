@@ -39,7 +39,17 @@ mod tests_routes;
 #[cfg(test)]
 mod tests_sessions;
 #[cfg(test)]
+mod tests_step_up;
+#[cfg(test)]
+mod tests_step_up_cards;
+#[cfg(test)]
+pub(crate) mod tests_tools;
+#[cfg(test)]
+mod tests_every_tool;
+#[cfg(test)]
 mod tests_vectors;
+#[cfg(test)]
+mod tests_vectors_step_up;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -47,6 +57,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use kagent_core::audit::{AuditKind, AuditLog};
+use kagent_core::permission::PermissionBroker;
 use kagent_core::protocol::AgentEvent;
 use kagent_core::remote::{check, Around, Listen, Mode, Refusal, RemoteSection, KEY};
 use serde_json::{json, Value};
@@ -80,6 +91,10 @@ pub struct Remote {
     settings_file: PathBuf,
     audit: Arc<AuditLog>,
     events: broadcast::Sender<AgentEvent>,
+    /// The Step-ups that were asked and not answered yet.
+    challenges: step_up::Challenges,
+    /// The waiting cards; set when the daemon stands.
+    cards: OnceLock<Arc<PermissionBroker>>,
     /// Changes when the Gateway key ends or the Gateway must run with other settings: every open remote socket and the control connection close.
     cut: watch::Sender<()>,
     /// Changes when a device was taken off the list: its sockets close.
@@ -137,6 +152,8 @@ impl Remote {
             settings_file: config.join("settings.json"),
             audit,
             events,
+            challenges: Default::default(),
+            cards: OnceLock::new(),
             cut: watch::Sender::new(()),
             left: watch::Sender::new(()),
             stays: Default::default(),
@@ -184,6 +201,7 @@ impl Remote {
     /// pairing code too, has ended when this returns; the sockets close a moment later.
     fn cut_off(&self) {
         self.cut.send_replace(());
+        self.challenges.forget(&revoke::Whose::Every);
         self.detach(None, control::CUT);
     }
 

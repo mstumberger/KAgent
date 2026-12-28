@@ -8,11 +8,14 @@ license.workspace = true
 [dependencies]
 anyhow.workspace = true
 async-trait.workspace = true
+base64.workspace = true
 chrono.workspace = true
 futures.workspace = true
 image.workspace = true
 libc = "0.2"
 regex.workspace = true
+# The signature of a Step-up (remote.md section 9.4): checked here so that nothing else can make its proof. The ring of rustls: no new crate.
+ring = "0.17"
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

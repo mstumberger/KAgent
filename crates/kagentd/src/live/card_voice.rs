@@ -33,7 +33,8 @@ pub fn voice_of(engine: Engine, card: &ApprovalRequest, full: bool) -> Voice {
     // asked from his voice in `full` (`voiceOk`; routes.md section 12.12.2, priv-ops.md section 8).
     let spoken_ok = !(card.root_action || card.click_only) || (full && card.voice_ok);
     match engine {
-        _ if !spoken_ok => Voice::Click,
+        // From a phone such a card needs its Step-up, in `full` too (remote.md section 9.4).
+        _ if !spoken_ok || super::phone::confirms(card) => Voice::Click,
         // An outside agent's card keeps its own word in `full` too: only the owner's own KAgent work takes the plain yes.
         _ if full && !super::approve::outside(card) => Voice::Full,
         Engine::Live if card.privileged || card.destructive => Voice::Strong,
@@ -90,6 +91,7 @@ mod tests {
             root_action: false,
             voice_ok: false,
             click_only: false,
+            widens: false,
         }
     }
 

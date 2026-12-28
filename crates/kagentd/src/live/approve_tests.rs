@@ -58,6 +58,7 @@ fn stop_phrases() {
         root_action: false,
         voice_ok: false,
         click_only: false,
+        widens: false,
     };
     // A card of another origin is answered only once it was said, so a plain yes answers it; its summary is never the action word.
     assert!(!strong(&agent_card) && action_of(&agent_card).is_empty());
@@ -134,6 +135,7 @@ fn question_card(input: Value) -> ApprovalRequest {
         root_action: false,
         voice_ok: false,
         click_only: false,
+        widens: false,
     }
 }
 

@@ -10,13 +10,12 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
-use futures::StreamExt;
 use reqwest::Method;
 use serde_json::{json, Value};
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_tungstenite::tungstenite::Message;
 
 mod common;
+#[path = "remote_door/socket.rs"]
+mod socket;
 
 const PHONE: &str = "d_1a2b3c4d";
 const OTHER: &str = "d_5e6f7a8b";
@@ -216,6 +215,40 @@ async fn a_phone_reaches_what_it_may_and_the_key_is_nowhere_else() {
     });
 }
 
+/// remote.md section 9.2 B: what changes the agent's instructions or its reach. The window does each as before.
+#[tokio::test]
+async fn what_the_agent_is_told_or_may_reach_needs_a_step_up_from_a_phone_only() {
+    let d = start_with_remote().await;
+    let key = d.issue().await;
+    let folder = d.home.path().join("a-project");
+    std::fs::create_dir_all(&folder).unwrap();
+    assert_eq!(d.window(Method::POST, "/api/projects", json!({"path": folder, "name": "Mine"})).await.0, 201);
+    let skill = json!({"name": "from-the-owner", "description": "What it is for", "body": "Do it so."});
+    let changed = json!({"description": "What it is for now", "body": "Do it another way."});
+    let steps = [
+        (Method::POST, "/api/skills", skill, 201),
+        (Method::PUT, "/api/skills/from-the-owner", changed, 200),
+        (Method::PUT, "/api/skills/from-the-owner/enabled", json!({"enabled": true}), 200),
+        (Method::PATCH, "/api/projects/Mine", json!({"coderProfile": "claude-plan"}), 200),
+        (Method::PUT, "/api/settings", json!({"memory": {"embeddingModel": ""}}), 200),
+        (Method::PUT, "/api/settings", json!({"desktop": {"projectRoots": [folder]}}), 200),
+        (Method::PUT, "/api/settings", json!({"skills": {"disabled": []}}), 200),
+    ];
+    for (method, path, body, done) in steps {
+        assert_eq!(d.phone(&key, method.clone(), path, body.clone()).await, (403, "step_up_required".into()), "{method} {path} {body}");
+        let (status, answer) = d.window(method.clone(), path, body.clone()).await;
+        assert_eq!(status, done, "the window: {method} {path} {body}: {answer}");
+    }
+    // What only takes something away, or gives the agent nothing, passes from the phone.
+    for (method, path, body) in [
+        (Method::PUT, "/api/skills/from-the-owner/enabled", json!({"enabled": false})),
+        (Method::PATCH, "/api/projects/Mine", json!({"note": "a note"})),
+        (Method::PUT, "/api/settings", json!({"memory": {"recallCount": 4}})),
+    ] {
+        assert_eq!(d.phone(&key, method.clone(), path, body.clone()).await, (200, String::new()), "{method} {path} {body}");
+    }
+}
+
 #[tokio::test]
 async fn every_refused_row_is_refused_and_changes_nothing() {
     let d = start_with_remote().await;
@@ -257,64 +290,6 @@ async fn every_refused_row_is_refused_and_changes_nothing() {
             assert!(after[file] == *bytes, "{file} changed");
         }
     }
-}
-
-#[tokio::test]
-async fn a_socket_belongs_to_its_device_and_closes_with_the_key() {
-    let d = start_with_remote().await;
-    let key = d.issue().await;
-    let bearer = format!("Bearer {key}");
-    let ticket = |device: &'static str, socket: &'static str| {
-        let (d, bearer) = (&d, &bearer);
-        async move {
-            let out = d.send(Method::POST, "/api/socket-ticket", &[("authorization", bearer), ("x-kagent-device", device)], json!({"socket": socket})).await.1;
-            out["ticket"].as_str().unwrap().to_string()
-        }
-    };
-    let open = |path: String, device: Option<&'static str>| {
-        let mut req = format!("ws://127.0.0.1:{}{path}", d.port).into_client_request().unwrap();
-        if let Some(device) = device {
-            req.headers_mut().insert("authorization", bearer.parse().unwrap());
-            req.headers_mut().insert("x-kagent-device", device.parse().unwrap());
-        }
-        async move {
-            match tokio_tungstenite::connect_async(req).await {
-                Ok((ws, _)) => Ok(ws),
-                Err(tokio_tungstenite::tungstenite::Error::Http(res)) => Err(res.status().as_u16()),
-                Err(e) => panic!("{e}"),
-            }
-        }
-    };
-    let events = |t: &str| format!("/ws?ticket={t}");
-    assert_eq!(open(events(&ticket(PHONE, "events").await), Some(OTHER)).await.err(), Some(401), "another device's ticket");
-    assert_eq!(open(events(&ticket(PHONE, "events").await), None).await.err(), Some(401), "a phone's ticket at the machine");
-    let own = d.window(Method::POST, "/api/socket-ticket", json!({"socket": "events"})).await.1["ticket"].as_str().unwrap().to_string();
-    assert_eq!(open(events(&own), Some(PHONE)).await.err(), Some(401), "the window's ticket through the Gateway");
-    assert_eq!(open(format!("/live?ticket={}", ticket(PHONE, "live").await), Some(PHONE)).await.err(), Some(403), "no voice without a Step-up");
-
-    let mut phone = open(events(&ticket(PHONE, "events").await), Some(PHONE)).await.expect("its own ticket opens it");
-    let own = d.window(Method::POST, "/api/socket-ticket", json!({"socket": "events"})).await.1["ticket"].as_str().unwrap().to_string();
-    let mut window = open(events(&own), None).await.expect("the window's socket");
-    assert_eq!(d.window(Method::DELETE, "/api/remote/key", json!({})).await.0, 200);
-    let closed = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            match phone.next().await {
-                Some(Ok(Message::Close(Some(frame)))) => return u16::from(frame.code),
-                Some(Ok(_)) => {}
-                other => panic!("closed without a code: {other:?}"),
-            }
-        }
-    });
-    assert_eq!(closed.await.expect("the phone's socket closes"), 4003);
-    let heard = tokio::time::timeout(Duration::from_secs(10), async {
-        while let Some(Ok(m)) = window.next().await {
-            if m.to_text().is_ok_and(|t| t.contains("remoteChanged")) {
-                return true;
-            }
-        }
-        false
-    });
-    assert!(heard.await.expect("the window hears of the change"), "the window's own socket stays open");
 }
 
 #[tokio::test]

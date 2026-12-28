@@ -10,11 +10,13 @@ use axum::routing::{delete, get, post, put};
 use axum::{Extension, Json, Router};
 use kagent_core::audit::remote::RemoteOrigin;
 use kagent_core::remote::pair::CODE_SECS;
+use kagent_core::remote::step_up::Now;
 use serde_json::{json, Value};
 
-use super::door::Refusal;
+use super::door::{slow_down, Refusal};
 use super::revoke::NotRevoked;
 use super::save::NotSaved;
+use super::step_up::Ask;
 use super::{qr, Remote};
 use crate::server::{bad_request, not_found, ApiResult, HttpError};
 
@@ -26,6 +28,7 @@ pub fn routes<S: Clone + Send + Sync + 'static>(remote: Arc<Remote>) -> Router<S
         .route("/remote/devices/{id}", delete(revoke_device))
         .route("/remote/settings", put(settings))
         .route("/remote/key", post(issue).delete(revoke))
+        .route("/remote/step-up/challenge", post(challenge))
         .route("/remote/pairing-code", post(make_code).delete(delete_code))
         .with_state(remote)
 }
@@ -92,6 +95,17 @@ async fn revoke_device(State(remote): State<Arc<Remote>>, Path(id): Path<String>
         NotRevoked::NotWritten(why) => failed(format!("the phone is out, but the list of phones could not be written and it would be back after a restart: end the Gateway key ({why})")),
     })?;
     Ok(Json(json!({"revoked": id, "stoppedTurns": stopped.turns, "stoppedRuns": stopped.runs})))
+}
+
+/// A phone asks what it is to sign (remote.md section 9.3). Nobody else has a Step-up key.
+async fn challenge(State(remote): State<Arc<Remote>>, by: Option<Extension<RemoteOrigin>>, Json(ask): Json<Value>) -> ApiResult<Response> {
+    let Some(Extension(by)) = by else { return Err(HttpError(StatusCode::FORBIDDEN, "forbidden", "this is asked by a paired phone only".into())) };
+    let now = Now::read();
+    if let Some(seconds) = remote.slowed(&by.device, now.wall) {
+        return Ok(slow_down(seconds));
+    }
+    let ask = serde_json::from_value::<Ask>(ask).map_err(|_| bad_request("a challenge is asked with {kind: approval, requestId, decision} or {kind: request, method, target, bodySha256}"))?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(remote.challenge(ask, &by, now)?)).into_response())
 }
 
 async fn make_code(State(remote): State<Arc<Remote>>, headers: HeaderMap) -> ApiResult<Response> {

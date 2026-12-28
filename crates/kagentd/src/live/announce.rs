@@ -66,7 +66,9 @@ pub fn clean(text: &str, max: usize) -> String {
 
 /// What is said (voice.md section 12): the fixed sentence around the quoted summary. The model reads it as `[SAY]`, word for word.
 pub fn sentence(w: &Waiting) -> String {
-    let answer = if w.click {
+    let answer = if w.click && super::phone::is_behind() {
+        super::phone::ON_PHONE
+    } else if w.click {
         "It is on the screen: a spoken answer does not count for this one. Click Allow or Deny there."
     } else if w.strong {
         "Say approve, or no."
@@ -223,7 +225,7 @@ impl Announce {
     pub fn start_for(st: Arc<AppState>, session: String, engine: Engine) -> Arc<Self> {
         let queue = Arc::new(Mutex::new(Queue::default()));
         let events = st.events.subscribe();
-        let listener = tokio::spawn(listen(st, session.clone(), engine, queue.clone(), events));
+        let listener = crate::live::phone::spawn(listen(st, session.clone(), engine, queue.clone(), events));
         Arc::new(Self { session, engine, queue, listener })
     }
 

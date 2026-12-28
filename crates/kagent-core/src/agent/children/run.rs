@@ -196,13 +196,18 @@ impl Agent {
             TurnStatus::Failed => (ChildStatus::Failed, if answer.is_empty() { result.text.trim().to_string() } else { answer }),
             TurnStatus::Cancelled => (ChildStatus::Cancelled, String::new()),
         };
+        // A report of a child a phone wrote to carries its words. Before the end is known: whoever waits for it reads the report as a result.
+        let words = self.children.behind(id).or_else(|| crate::audit::remote::of_words(&self.children.words(id)));
+        if let Some((parent, _, _, _)) = self.children.get(id).filter(|_| status != ChildStatus::Cancelled) {
+            self.wrote_into(&parent, words.clone());
+        }
         let Some((parent, view, end)) = self.children.finish(id, status, result.error, output) else { return };
         self.pump_children().await;
         if status != ChildStatus::Cancelled {
             // What is left of today's budget, when the child's model has a price (agents.md section 2a).
             let budget = self.budget_line(&parent, self.children.ran_on(id).as_deref()).await;
             let text = render(&view, Some(&end), MAX_OUTPUT_CHARS) + &budget.map(|l| format!("{l}\n")).unwrap_or_default();
-            let _ = self.notify(&parent, &text).await;
+            let _ = crate::audit::remote::with_words(words, self.notify(&parent, &text)).await;
         }
         self.child_event(&parent, &view);
     }
@@ -231,6 +236,7 @@ impl Agent {
         let own_turns = auto_turns(&state.messages.lock().await);
         // Stored only: a session nobody is at, or an idle one that ran on its own often enough.
         if !at_session || (state.is_idle() && own_turns >= MAX_AUTO_TURNS) {
+            self.wrote_into(session_id, crate::audit::remote::words());
             return self.push_messages(session_id, &state, vec![Message::user(text).with_via(Via::Agent)]).await.map(|_| false);
         }
         // Idle: a new turn. Running: steering at its next model request.

@@ -151,6 +151,7 @@ mod tests {
             root_action: true,
             voice_ok,
             click_only: false,
+            widens: false,
         }
     }
 

@@ -47,7 +47,7 @@ fn run(title: &str, state: RunState, tasks: Vec<Task>, updated: DateTime<Utc>) -
         over: Vec::new(),
         warned: Vec::new(),
         compare: None,
-        joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![], push_address: None, desk: false, started_by: None,
+        joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![], push_address: None, desk: false, started_by: None, words: vec![],
         created_at: updated,
         updated_at: updated,
     }
@@ -79,6 +79,7 @@ fn card(kind: ApprovalKind, root: bool, agent: bool) -> ApprovalRequest {
         root_action: root,
         voice_ok: false,
         click_only: false,
+        widens: false,
     }
 }
 

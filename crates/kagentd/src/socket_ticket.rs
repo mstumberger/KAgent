@@ -133,6 +133,7 @@ pub enum Gate {
 
 /// The check of both sockets: the `Origin` first (a foreign page uses no ticket up), then the ticket. The token of an old page is not
 /// compared: it gives no answer about the token.
+#[cfg(test)]
 pub fn gate(tickets: &SocketTickets, headers: &HeaderMap, query: &HashMap<String, String>, purpose: &Purpose, port: u16, now: Instant) -> Gate {
     gate_for(tickets, headers, query, purpose, None, port, now)
 }

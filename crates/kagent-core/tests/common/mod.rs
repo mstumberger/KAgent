@@ -182,6 +182,22 @@ impl Tool for ProbeTool {
     }
 }
 
+/// A probe whose call is one a phone's owner signs (`CallAssessment::widens`); the machine itself is not asked in `full`.
+pub struct WideProbe(pub ProbeTool);
+
+#[async_trait]
+impl Tool for WideProbe {
+    fn contract(&self) -> &ToolContract {
+        self.0.contract()
+    }
+    fn assess(&self, input: &Value) -> kagent_core::tool::CallAssessment {
+        self.0.assess(input).widening()
+    }
+    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+        self.0.call(input, ctx).await
+    }
+}
+
 // ------------------------------------------------------------------ harness
 
 pub struct Rig {

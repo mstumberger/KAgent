@@ -120,6 +120,11 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "remote",
 ];
 
+/// Settings the agent itself may change when it is asked to, and that still change what it is told or may reach: from a phone they need a
+/// Step-up as the protected ones do, by the route and by the `settings` tool (remote.md section 9.2). `skills.disabled` is the switch of a
+/// skill by its other name.
+pub const WIDENING_KEYS: &[&str] = &["memory.embeddingModel", "desktop.projectRoots", "skills.disabled"];
+
 fn under(key: &str, prefix: &str) -> bool {
     key == prefix || key.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('.'))
 }
@@ -130,7 +135,23 @@ pub fn is_protected(key: &str) -> bool {
 
 /// A path that is protected or stands above a protected one: a value set there changes the protected setting too.
 pub fn touches_protected(path: &str) -> bool {
-    is_protected(path) || PROTECTED_KEYS.iter().any(|p| under(p, path))
+    touches(path, PROTECTED_KEYS)
+}
+
+/// A path a phone may change with a Step-up only, though the agent may change it when the owner says yes.
+pub fn widens(path: &str) -> bool {
+    touches(path, WIDENING_KEYS)
+}
+
+/// Whether `value` at `path` lets pictures go to a model (ocr.md section 10.6): `vision.images` with anything but `textOnly`, and a value that
+/// replaces the whole group. From a phone it is signed, whatever the setting is now.
+pub fn lets_pictures_out(path: &str, value: Option<&Value>) -> bool {
+    touches(path, &["vision.images"]) && value.and_then(Value::as_str) != Some("textOnly")
+}
+
+/// A path that is one of `keys`, or stands under or above one.
+pub fn touches(path: &str, keys: &[&str]) -> bool {
+    keys.iter().any(|k| under(path, k) || under(k, path))
 }
 
 /// A value that must not be shown: a key, token, secret or password by its name.

@@ -111,7 +111,7 @@ async fn every_refusal_of_a_folder_has_its_status_code_and_message_and_changes_n
     let (agent, id) = (r.agent.clone(), r.id.clone());
     let put = |body: Value| {
         let (agent, id) = (agent.clone(), id.clone());
-        async move { set_project(&agent, &id, &body).await }
+        async move { set_project(&agent, &id, &body, None).await }
     };
     for body in [json!({}), json!({"path": 3}), json!([1]), json!({"folder": "/tmp"})] {
         assert_eq!(refusal(put(body.clone()).await), bad("expected {path: a folder, or null to detach}"), "{body}");
@@ -126,10 +126,10 @@ async fn every_refusal_of_a_folder_has_its_status_code_and_message_and_changes_n
     assert_eq!(r.agent.store().meta(&r.id).await.unwrap().project, None, "every refusal left the session as it was");
     assert_eq!(events(&mut r), 0);
 
-    let e = refusal(set_project(&r.agent, "no-such", &json!({"path": null})).await);
+    let e = refusal(set_project(&r.agent, "no-such", &json!({"path": null}), None).await);
     assert_eq!((e.0, e.1, e.2.as_str()), (StatusCode::NOT_FOUND, "not_found", "session no-such not found"));
     let child = r.agent.store().create_with("job", SessionOrigin::Subagent, Some(r.id.clone())).await.unwrap();
-    let e = refusal(set_project(&r.agent, &child.id, &json!({"path": null})).await);
+    let e = refusal(set_project(&r.agent, &child.id, &json!({"path": null}), None).await);
     assert_eq!((e.0, e.1, e.2.as_str()), (StatusCode::CONFLICT, "conflict", "the session of a subagent cannot be changed: it has the folder of the session that started it"));
 }
 
@@ -161,22 +161,22 @@ async fn a_folder_is_stored_canonical_and_detached_with_null_or_an_empty_string(
     std::fs::create_dir(&real).unwrap();
     let link = r.folder.path().join("link");
     std::os::unix::fs::symlink(&real, &link).unwrap();
-    let meta = set_project(&r.agent, &r.id, &json!({"path": link.to_string_lossy()})).await.ok().unwrap();
+    let meta = set_project(&r.agent, &r.id, &json!({"path": link.to_string_lossy()}), None).await.ok().unwrap();
     assert_eq!(meta.project, Some(canonical(&real)), "the link is resolved");
     assert_eq!(r.agent.store().meta(&r.id).await.unwrap().project, Some(canonical(&real)), "written");
     assert_eq!(events(&mut r), 1);
 
     // The same folder again: the meta is answered, no event.
-    set_project(&r.agent, &r.id, &json!({"path": real.to_string_lossy()})).await.ok().unwrap();
+    set_project(&r.agent, &r.id, &json!({"path": real.to_string_lossy()}), None).await.ok().unwrap();
     assert_eq!(events(&mut r), 0, "nothing changed");
 
     for body in [json!({"path": null}), json!({"path": ""})] {
-        set_project(&r.agent, &r.id, &json!({"path": real.to_string_lossy()})).await.ok().unwrap();
+        set_project(&r.agent, &r.id, &json!({"path": real.to_string_lossy()}), None).await.ok().unwrap();
         events(&mut r);
-        assert_eq!(set_project(&r.agent, &r.id, &body).await.ok().unwrap().project, None, "{body}");
+        assert_eq!(set_project(&r.agent, &r.id, &body, None).await.ok().unwrap().project, None, "{body}");
         assert_eq!(events(&mut r), 1);
     }
-    assert_eq!(set_project(&r.agent, &r.id, &json!({"path": null})).await.ok().unwrap().project, None);
+    assert_eq!(set_project(&r.agent, &r.id, &json!({"path": null}), None).await.ok().unwrap().project, None);
     assert_eq!(events(&mut r), 0, "detaching a session that has none changes nothing");
 }
 
@@ -184,7 +184,7 @@ async fn a_folder_is_stored_canonical_and_detached_with_null_or_an_empty_string(
 async fn a_path_that_starts_with_a_tilde_is_expanded_before_it_is_stored() {
     let home = std::env::var("HOME").unwrap();
     let r = rig().await;
-    let meta = set_project(&r.agent, &r.id, &json!({"path": "~/"})).await.ok().unwrap();
+    let meta = set_project(&r.agent, &r.id, &json!({"path": "~/"}), None).await.ok().unwrap();
     assert_eq!(meta.project, Some(canonical(FsPath::new(&home))));
 }
 

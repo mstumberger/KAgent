@@ -169,6 +169,7 @@ pub fn edit(hub: &MemoryHub, name: &str, body: &Value) -> Result<Memory, HttpErr
     if current.is_core() && (description.is_some() || r#type.is_some()) {
         return Err(bad_request(format!("'{name}' is a core file: only its content changes")));
     }
+    may_edit(&current)?;
     // A topic memory keeps a content; the text of a core file is the owner's to clear.
     if !current.is_core() && content.is_some_and(|c| c.trim().is_empty()) {
         return Err(bad_request("content is required"));
@@ -178,7 +179,13 @@ pub fn edit(hub: &MemoryHub, name: &str, body: &Value) -> Result<Memory, HttpErr
     // A type left out keeps the one on disk under the lock, not the one read before it.
     let r#type = match &r#type { Some(t) => Some(type_of(t, None)?), None => None };
     let expect = optional(body, "expect")?.map(str::to_string);
-    hub.update(name, move |m| {
+    let refused = std::cell::Cell::new(false);
+    let done = hub.update(name, |m| {
+        // Once more under the lock: the file may be another one since.
+        if may_edit(m).is_err() {
+            refused.set(true);
+            return Err(MemoryError::Invalid(String::new()));
+        }
         // A held memory is accepted or changed only as the owner SAW it: the page sends the hash of the text it showed, and a file that
         // changed since (a write by a file tool, another process) is refused under the store's lock, nothing changed (memory.md 11.1).
         if m.held() {
@@ -210,8 +217,20 @@ pub fn edit(hub: &MemoryHub, name: &str, body: &Value) -> Result<Memory, HttpErr
             }
         }
         Ok(())
-    })
-    .map_err(HttpError::from)
+    });
+    if refused.get() {
+        return Err(crate::remote::door::step_up_required());
+    }
+    done.map_err(HttpError::from)
+}
+
+/// From a phone the core files (they are in every prompt) and a memory that waits for the owner's review change only with a Step-up
+/// (remote.md section 9.2 B): a yes makes text that others wrote the owner's.
+fn may_edit(m: &Memory) -> Result<(), HttpError> {
+    if (m.is_core() || m.held()) && kagent_core::audit::remote::unsigned() {
+        return Err(crate::remote::door::step_up_required());
+    }
+    Ok(())
 }
 
 /// `POST /api/memory/:name/forget`: "Forget" of the UI, as `memory_forget` does it. A waiting browser capture is REJECTED: its file

@@ -92,6 +92,10 @@ impl UndoOutcome {
 pub trait UndoHandler: Send + Sync {
     /// The `action` this handler reverses.
     fn action(&self) -> &'static str;
+    /// Whether the undo takes a guard of the machine away: from a phone it is signed (remote.md section 9.2).
+    fn widens(&self) -> bool {
+        false
+    }
     /// Reverse it: whether it worked, and what to tell the owner.
     async fn undo(&self, undo: &Value) -> (bool, String);
     /// The same, knowing the call that asked (`undo_change` passes its context). A handler that must tell the owner's own window

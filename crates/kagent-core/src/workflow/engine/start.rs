@@ -149,6 +149,7 @@ impl Engine {
             worker_sandbox: None, pushes: vec![], push_address,
             desk: req.desk,
             started_by: remote::current(),
+            words: Vec::new(),
             created_at: now,
             updated_at: now,
         };
