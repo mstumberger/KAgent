@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use kagent_core::secrets::REMOVED;
-use regex::{Captures, Regex};
+use regex::Regex;
 
 #[derive(Default, Clone)]
 pub struct Identity {
@@ -29,41 +29,64 @@ impl Identity {
         Self { host, login, git }
     }
 
-    /// `text` without them.
-    pub fn without(&self, text: &str) -> String {
-        let mut out = text.to_string();
+    /// The rules of these values, built once for one export.
+    pub fn rules(&self) -> Rules {
+        let mut rules = Vec::new();
+        let mut add = |pattern: String, with: &str| {
+            // A pattern is built from an escaped value: one that is too long to compile is left out.
+            rules.extend(Regex::new(&pattern).ok().map(|p| (p, with.to_string())));
+        };
         let mut git: Vec<&String> = self.git.iter().filter(|v| v.chars().count() >= 3).collect();
         git.sort_by_key(|v| std::cmp::Reverse(v.len()));
         for value in git {
-            out = out.replace(value.as_str(), REMOVED);
+            add(regex::escape(value), REMOVED);
         }
         if let Some(login) = self.login.as_deref().filter(|l| !l.is_empty()) {
             let login = regex::escape(login);
-            out = replaced(&out, &format!(r"\b{login}@[A-Za-z0-9._-]+"), |_| REMOVED.into());
-            out = replaced(&out, &format!(r"-home-{login}-"), |_| format!("-home-{REMOVED}-"));
-            out = replaced(&out, &format!(r"(?i)(%2Fhome%2F){login}\b"), |c| format!("{}{REMOVED}", &c[1]));
+            add(format!(r"\b{login}@[A-Za-z0-9._-]+"), REMOVED);
+            add(format!(r"-home-{login}-"), &format!("-home-{REMOVED}-"));
+            add(format!(r"(?i)(%2Fhome%2F){login}\b"), &format!("${{1}}{REMOVED}"));
             // The owner and group columns of `ls -l`.
-            let listing = format!(r"(?m)^([-bcdlps][-rwxsStT]{{9}}[.+@]?[ \t]+\d+[ \t]+){login}(?:([ \t]+){login})?([ \t])");
-            out = replaced(&out, &listing, |c| {
-                let group = c.get(2).map_or_else(String::new, |gap| format!("{}{REMOVED}", gap.as_str()));
-                format!("{}{REMOVED}{group}{}", &c[1], &c[3])
-            });
+            let columns = r"(?m)^([-bcdlps][-rwxsStT]{9}[.+@]?[ \t]+\d+[ \t]+)";
+            add(format!(r"{columns}{login}([ \t]+){login}([ \t])"), &format!("${{1}}{REMOVED}${{2}}{REMOVED}${{3}}"));
+            add(format!(r"{columns}{login}([ \t])"), &format!("${{1}}{REMOVED}${{2}}"));
         }
         if let Some(host) = self.host.as_deref().filter(|h| h.len() >= 3) {
-            out = replaced(&out, &format!(r"(?i)\b{}\b", regex::escape(host)), |_| REMOVED.into());
+            add(format!(r"(?i)\b{}\b", regex::escape(host)), REMOVED);
+        }
+        Rules(rules)
+    }
+}
+
+/// The identity of one export, ready to be taken out of its texts.
+#[derive(Default)]
+pub struct Rules(Vec<(Regex, String)>);
+
+impl Rules {
+    /// `text` without them.
+    pub fn without(&self, text: &str) -> String {
+        let mut out = text.to_string();
+        for (pattern, with) in &self.0 {
+            if pattern.is_match(&out) {
+                out = pattern.replace_all(&out, with.as_str()).into_owned();
+            }
         }
         out
     }
 }
 
-fn replaced(text: &str, pattern: &str, with: impl Fn(&Captures) -> String) -> String {
-    // The pattern is built from an escaped value: one that is too long to compile leaves the text as it is.
-    Regex::new(pattern).map_or_else(|_| text.to_string(), |p| p.replace_all(text, |c: &Captures| with(c)).into_owned())
+/// Where a value is read: the global one from the root folder, so that a project whose `.git` looks wrong does not lose it.
+fn folder_of<'a>(project: &'a Path, scope: Option<&str>) -> &'a Path {
+    if scope.is_none() && project.is_dir() {
+        project
+    } else {
+        Path::new("/")
+    }
 }
 
 /// Read the one hardened way (`gitsafe`, workflows.md section 29.9); a project that is gone is read from the root folder.
 fn git_config(project: &Path, scope: Option<&str>, key: &str) -> Option<String> {
-    let dir = if project.is_dir() { project } else { Path::new("/") };
+    let dir = folder_of(project, scope);
     let args: Vec<&str> = scope.into_iter().chain(["--get", key]).collect();
     let mut git = kagent_core::gitsafe::command(dir, "config", &args).ok()?;
     let out = git.stdin(std::process::Stdio::null()).output().ok().filter(|o| o.status.success())?;
@@ -80,4 +103,16 @@ pub fn without_account(url: &str) -> String {
     let path = path.split_once('/').map_or_else(|| path.to_string(), |(_, repo)| format!("{REMOVED}/{repo}"));
     let scheme = if scheme.is_empty() { String::new() } else { format!("{scheme}://") };
     format!("{scheme}{authority}{split}{path}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_global_value_is_read_from_the_root_folder() {
+        let project = tempfile::tempdir().unwrap();
+        assert_eq!(folder_of(project.path(), Some("--global")), Path::new("/"));
+        assert_eq!(folder_of(project.path(), None), project.path());
+    }
 }

@@ -18,9 +18,17 @@ pub fn without(text: &str) -> String {
     static USER: OnceLock<Regex> = OnceLock::new();
     static PORT: OnceLock<Regex> = OnceLock::new();
     static ADDRESS: OnceLock<Regex> = OnceLock::new();
-    let hooks = pattern(&HOOKS, r#"(?:https?://)?(?:hooks\.slack\.com/services|(?:ptb\.|canary\.)?discord(?:app)?\.com/api(?:/v\d+)?/webhooks)/[^\s"'<>]+"#);
+    static TELEGRAM: OnceLock<Regex> = OnceLock::new();
+    static PARAMETER: OnceLock<Regex> = OnceLock::new();
+    // A `/` as JSON may write it: `\/`.
+    let hooks = pattern(&HOOKS, r#"(?:https?:(?:\\?/){2})?(?:hooks\.slack\.com\\?/services|(?:ptb\.|canary\.)?discord(?:app)?\.com\\?/api(?:\\?/v\d+)?\\?/webhooks)\\?/[^\s"'<>]+"#);
     let out = hooks.replace_all(text, REMOVED);
+    let telegram = pattern(&TELEGRAM, r#"(api\.telegram\.org\\?/(?:file\\?/)?)bot[^/\\\s"'<>]+"#);
+    let out = telegram.replace_all(&out, |c: &Captures| format!("{}{REMOVED}", &c[1]));
     let out = pattern(&BOT, r"bot\d{5,}:[A-Za-z0-9_-]{20,}").replace_all(&out, REMOVED);
+    // A signature or a code in an address that is not written whole: a relative one, or with `\/`.
+    let parameter = pattern(&PARAMETER, r#"(?i)([?&](?:sig|signature|x-amz-signature|token|access_token|code)=)[^&#\s"'<>\\]+"#);
+    let out = parameter.replace_all(&out, |c: &Captures| format!("{}{REMOVED}", &c[1]));
     // `user:password@`, the password with a `/` of its own too; a number after the `:` and before a `/` is a port.
     let port = pattern(&PORT, r"^\d+(?:[/?#]|$)");
     let user = pattern(&USER, r#"([A-Za-z][A-Za-z0-9+.-]*://)[^/\s"'<>:@\[]*:([^\s"'<>]*)@"#);

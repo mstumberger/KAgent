@@ -147,3 +147,17 @@ fn a_count_of_tokens_stays() {
     let mut scrubber = Scrubber::new(None, Vec::new());
     assert_eq!(String::from_utf8(scrubber.text(text).bytes().to_vec()).unwrap(), text);
 }
+
+#[test]
+fn signatures_and_bots_outside_a_whole_address_are_removed() {
+    for written in [
+        "GET /blob?sv=1&sig=planted%2Fsig",
+        "https:\\/\\/example.test\\/cb?x=1&code=planted99",
+        "https:\\/\\/hooks.slack.com\\/services\\/T0\\/B0\\/planted99",
+        "https://api.telegram.org/botplanted9/getMe",
+    ] {
+        let mut scrubber = Scrubber::new(None, Vec::new());
+        let out = String::from_utf8(scrubber.text(written).bytes().to_vec()).unwrap();
+        assert!(!out.contains("planted"), "{written}: {out}");
+    }
+}
