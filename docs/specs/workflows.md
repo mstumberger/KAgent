@@ -3372,6 +3372,10 @@ are not checked. A profile that is gone or a model that cannot be used makes the
 
 A failed task of a replay is not retried (15): start a new backtest.
 
+A replay of a run that an event started carries that event as the source stored it, fenced and checked as in the first run, and no trigger.
+Known limit: the set's hashes cover the plan, the goal, the definition and the protections, not the event, so an event edited in the stored
+record is not noticed.
+
 **Once per item.** A replay is tagged with its backtest and its source. Before an item starts one, a run that already carries that tag
 is taken as the item's replay (the daemon can stop between the two saves). When the backtest's record cannot be saved after a replay
 started, the replay is stopped and the backtest halts: it starts nothing more by itself.
