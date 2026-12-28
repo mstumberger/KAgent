@@ -64,8 +64,8 @@ impl VoiceError {
     /// The error as a sentence naming the provider.
     pub fn plain(&self, provider: &str) -> String {
         match self {
-            Self::NoKey => format!("{provider} needs an API key: add it in Settings -> Voice."),
-            Self::WrongKey => format!("{provider} did not accept the key: check it in Settings -> Voice."),
+            Self::NoKey => format!("{provider} needs an API key: add it in Settings -> Voice -> Speech."),
+            Self::WrongKey => format!("{provider} did not accept the key: check it in Settings -> Voice -> Speech."),
             Self::Quota => format!("{provider}: the free quota or the balance is used up for now. Try later, or pick another provider."),
             Self::TooLong(why) => format!("{provider}: too long ({why})."),
             Self::Unreachable(why) => format!("{provider} is not reachable: {why}."),
@@ -214,7 +214,7 @@ mod tests {
             let said = VoiceError::from_status(status, "{}", "").plain("Groq");
             assert!(said.starts_with("Groq") && said.contains(has), "{status}: {said}");
         }
-        assert_eq!(VoiceError::NoKey.plain("OpenAI"), "OpenAI needs an API key: add it in Settings -> Voice.");
+        assert_eq!(VoiceError::NoKey.plain("OpenAI"), "OpenAI needs an API key: add it in Settings -> Voice -> Speech.");
         assert!(VoiceError::Unreachable("connection refused".into()).plain("A local server").contains("not reachable: connection refused"));
         let other = VoiceError::from_status(400, r#"{"error":{"message":"invalid model\nwhisper-9","type":"x"}}"#, "");
         assert_eq!(other, VoiceError::Other("400: invalid model whisper-9".into()));

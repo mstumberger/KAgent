@@ -1,4 +1,4 @@
-/* The Speech card of Settings -> Voice (voice-providers.md section 8). Shared controls keep their rules in controls.css. */
+/* The Speech card of Settings -> Voice -> Speech (voice-providers.md section 8). Shared controls keep their rules in controls.css. */
 .sp-list {
   display: flex;
   flex-direction: column;

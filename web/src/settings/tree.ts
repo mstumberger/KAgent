@@ -15,6 +15,7 @@ export const PARENTS: Parent[] = [
   { id: "desktop", title: "Desktop", group: "General", icon: "monitor" },
   { id: "about", title: "About", group: "General", icon: "info" },
   { id: "models", title: "Models", group: "Models and voice", icon: "box" },
+  { id: "voice", title: "Voice", group: "Models and voice", icon: "mic" },
   { id: "projects", title: "Projects", group: "Work", icon: "folder" },
 ];
 

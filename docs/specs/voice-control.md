@@ -69,7 +69,7 @@ always asks out loud. The audit record of the call holds the old and new values.
 
 - `voice.brain` defaults to `live` (was `routed`). A settings file without the key reads
   as `live`. `voice.md` section 1 is updated: the table order is `live`, `auto`, `routed`.
-- Settings -> Voice shows under `routed` and `auto`: "Every request waits for the Brain
+- Settings -> Voice -> Thinking shows under `routed` and `auto`: "Every request waits for the Brain
   (<model id>)." The daemon keeps the last 5 durations of `think` (memory only); when
   their median is over 4 s the line turns into a warning: "The Brain took <n> s on
   average: `live` answers faster." (`GET /api/state` gets `voice.thinkMedianMs`.)

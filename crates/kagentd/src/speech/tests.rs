@@ -57,7 +57,7 @@ async fn nothing_set_says_where_to_set_it_and_a_key_is_asked_for_by_name() {
     r.settings.write().unwrap().patch(json!({"voice": {"sttProvider": "groq"}})).unwrap();
     let e = r.speech.transcribe(vec![1], "audio/wav", None, None).await.unwrap_err();
     assert_eq!(e, SpeechError::Failed("Groq".into(), VoiceError::NoKey));
-    assert_eq!(e.plain(), "Groq needs an API key: add it in Settings -> Voice.");
+    assert_eq!(e.plain(), "Groq needs an API key: add it in Settings -> Voice -> Speech.");
     r.settings.write().unwrap().patch(json!({"voice": {"sttProvider": "local", "sttUrl": ""}})).unwrap();
     assert!(r.speech.transcribe(vec![1], "audio/wav", None, None).await.unwrap_err().plain().contains("needs its address"));
     assert_eq!(r.speech.missing(Kind::Tts), "", "text to speech is still set");
@@ -156,7 +156,7 @@ async fn a_local_engine_is_refused_until_it_is_installed() {
         let heard = r.speech.transcribe(vec![1, 2], "audio/wav", None, None).await.unwrap_err();
         let said = r.speech.speak("hello", AudioFormat::Pcm).await.unwrap_err();
         for e in [heard, said] {
-            assert!(matches!(e, SpeechError::NotSet(_)) && e.plain().contains("is not installed") && e.plain().contains("Settings -> Voice (Speech)"), "{e}");
+            assert!(matches!(e, SpeechError::NotSet(_)) && e.plain().contains("is not installed") && e.plain().contains("Settings -> Voice -> Speech"), "{e}");
         }
     }
     assert!(r.fake.requests().is_empty(), "nothing was asked of any server");

@@ -111,7 +111,7 @@ export default function Voice() {
         {engine === "pipeline" && (
           <details className="voice-details">
             <summary>Details</summary>
-            <div>{v.providers.stt || v.providers.tts ? `Speech to text: ${v.providers.stt}. Text to speech: ${v.providers.tts}.` : "Speech to text and text to speech: set in Voice settings."}</div>
+            <div>{v.providers.stt || v.providers.tts ? `Speech to text: ${v.providers.stt}. Text to speech: ${v.providers.tts}.` : "Speech to text and text to speech: set in Voice settings, under Speech."}</div>
             <div>{t ? `Last answer: stt ${t.sttMs} ms, Brain ${t.brainMs} ms, tts ${t.ttsMs} ms, ${(t.totalMs / 1000).toFixed(1)} s to the first sound.` : "No answer yet."}</div>
           </details>
         )}

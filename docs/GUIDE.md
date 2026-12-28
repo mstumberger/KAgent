@@ -60,11 +60,11 @@ You speak, KAgent answers aloud, and the conversation is written on the right.
 
 Voice is off until you choose a voice model. Open Settings, then Voice: pick a **Live model** (a Gemini live model, so add a Gemini
 provider first) or choose the pipeline, where speech services you pick turn your speech to text and read the answer aloud. Under
-Thinking you choose who thinks: the live model, the live model that hands the hard questions on, or the chat model.
+Voice, then Thinking, you choose who thinks: the live model, the live model that hands the hard questions on, or the chat model.
 
 ![Settings, Voice](images/settings-voice.png)
 
-For the pipeline, pick a provider under Speech to text and one under Text to speech (local and free ones are listed first), save a key where
+For the pipeline, open Voice, then Speech: pick a provider under Speech to text and one under Text to speech (local and free ones are listed first), save a key where
 one is needed, and press **Test**: it records 3 seconds and shows the words it heard.
 
 ![The Test of speech to text shows what it heard](../web/public/whats-new/voice-speech-services-1.png)

@@ -14,6 +14,9 @@ import ModelSettingsSection from "./sections/models/ModelSettingsSection";
 import RoutesSection from "./sections/models/RoutesSection";
 import MediaSection from "./sections/models/MediaSection";
 import VoiceSection from "./sections/Voice";
+import VoiceAudio from "./sections/VoiceAudio";
+import Speech from "./sections/Speech";
+import VoiceThinking from "./sections/VoiceThinking";
 import BrowserSection from "./sections/Browser";
 import Desktop from "./sections/Desktop";
 import ProjectRules from "./sections/ProjectRules";
@@ -255,10 +258,41 @@ export const SECTIONS: Section[] = [
     id: "voice",
     title: "Voice",
     group: "Models and voice",
-    description: "The live model, the voice and the look of a voice session.",
-    keywords: ["live model", "Gemini live", "orb", "pause media", "microphone"],
+    parent: "voice",
+    description: "The live model, the voice, the look of the orb and what starts by itself.",
+    keywords: ["live model", "Gemini live", "orb", "pause media", "volume", "listen on start", "greeting"],
     icon: "mic",
     component: VoiceSection,
+  },
+  {
+    id: "voice-audio",
+    title: "Audio",
+    group: "Models and voice",
+    parent: "voice",
+    description: "Where the microphone and the speaker of a voice session are.",
+    keywords: ["audio", "microphone", "speaker", "echo cancellation", "PipeWire"],
+    icon: "mic",
+    component: VoiceAudio,
+  },
+  {
+    id: "speech",
+    title: "Speech",
+    group: "Models and voice",
+    parent: "voice",
+    description: "Speech to text and text to speech: the providers, their keys and the voice engine.",
+    keywords: ["speech to text", "text to speech", "pipeline", "engine", "whisper", "Piper", "ElevenLabs", "API key"],
+    icon: "mic",
+    component: Speech,
+  },
+  {
+    id: "voice-thinking",
+    title: "Thinking",
+    group: "Models and voice",
+    parent: "voice",
+    description: "Who understands what you say and acts on it.",
+    keywords: ["thinking", "brain", "tools", "context", "vocabulary", "chat model"],
+    icon: "mic",
+    component: VoiceThinking,
   },
   {
     id: "usage",

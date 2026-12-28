@@ -260,7 +260,7 @@ pub async fn start(st: &Arc<AppState>, _owner: OwnerStart, session: Option<Strin
     // The microphone and the speaker are named by the owner's settings: checked again here, not only where they are saved.
     for (what, name) in [("microphone", &cfg.mic_device), ("speaker", &cfg.speaker_device)] {
         if let Err(why) = kagent_core::platform::audio::check_device(name) {
-            return Err(StartError::Programs(format!("The {what} name in Settings -> Voice is not usable: {why}")));
+            return Err(StartError::Programs(format!("The {what} name in Settings -> Voice -> Audio is not usable: {why}")));
         }
     }
     // The slot first, before anything is loaded or started: a second start is busy at once. A page session open now is busy too.

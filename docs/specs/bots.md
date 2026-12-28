@@ -85,7 +85,7 @@ FLAC, WAV), or a document whose type is `audio/*`. All three are the same thing 
    crate is added for it (there is no transcoder in the codebase, and `ffmpeg` is not assumed). Another format (AAC, AMR, WMA, AIFF, an unknown
    one) is refused with a sentence that names it: "That audio is <format>, which the speech-to-text providers do not take. Send it as Ogg, MP3,
    M4A, FLAC or WAV, or type instead."
-4. A speech-to-text provider must be set (`voice.sttProvider`), else "Voice notes need a speech-to-text provider: Settings -> Voice (Speech)."
+4. A speech-to-text provider must be set (`voice.sttProvider`), else "Voice notes need a speech-to-text provider: Settings -> Voice -> Speech."
    Only a voice note (Ogg) may still go to the Gemini chat model of S29 (`generateContent` with `inlineData`, `bots/voice.rs`) when no provider
    is set, because an owner who has a Gemini model should not lose it; an audio file never does.
 5. The download: `getFile`, then the path Telegram gives (a plain relative path only, section 8) from api.telegram.org. The bytes stay in memory
@@ -116,7 +116,7 @@ buttons. No text-to-speech provider: the text stands. A failed request or a file
 the line says so.
 
 **Settings.** `telegram.voiceReplies` is one of the Telegram keys, in the protected `telegram` section: the `settings` tool cannot change it
-(section 10). The providers, models and voices are Settings -> Voice (Speech); the limits (20 MB, 300 s) are fixed.
+(section 10). The providers, models and voices are Settings -> Voice -> Speech; the limits (20 MB, 300 s) are fixed.
 
 **Tests** (`bots/telegram/voice_tests.rs`, a fake Bot API and a fake speech provider on no network; invented bytes; fixtures of the `audio`
 update are from documentation, not recorded): a voice note, an audio file and an audio document are heard, echoed and handled; the format

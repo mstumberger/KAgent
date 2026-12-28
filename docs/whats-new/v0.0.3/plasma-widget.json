@@ -5,7 +5,7 @@
  "steps": [
   "Install the widget with kpackagetool6 from the project folder.",
   "Add KAgent Voice to a panel.",
-  "Click it and press Listen (Settings -> Voice must use the daemon for audio)."
+  "Click it and press Listen (Settings -> Voice -> Audio must use the daemon for audio)."
  ],
  "pictures": [],
  "notTried": true

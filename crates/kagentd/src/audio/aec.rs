@@ -128,7 +128,7 @@ impl Drop for Aec {
 /// The module and the echo state a session starts with: `enabled` is `voice.echoCancel`, `program` the `pactl` found, if any.
 pub(super) async fn begin(program: Option<&Path>, enabled: bool, mic: &str, speaker: &str) -> (Option<Aec>, Echo) {
     if !enabled {
-        return (None, Echo::HalfDuplex { why: "turned off in Settings -> Voice".into() });
+        return (None, Echo::HalfDuplex { why: "turned off in Settings -> Voice -> Audio".into() });
     }
     let Some(program) = program else {
         return (None, Echo::HalfDuplex { why: "pactl is not installed".into() });

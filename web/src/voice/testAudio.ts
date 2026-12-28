@@ -1,4 +1,4 @@
-// The audio of the Test rows of Settings -> Voice (voice-providers.md section 8): a short recording of the microphone as 16 kHz PCM16, and the
+// The audio of the Test rows of Settings -> Voice -> Speech (voice-providers.md section 8): a short recording of the microphone as 16 kHz PCM16, and the
 // playback of the PCM16 a text-to-speech provider returned. Only a click of the owner starts either.
 
 const RATE = 16000;

@@ -1291,7 +1291,7 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 2. **[auto]** The answer comes back as a voice note after a clip (and after `always`), never instead of the text, never for `never` or a typed message under `whenSpoken`; only the answer is spoken, not the echo or the bot's own lines.
 3. **[auto]** `bots/tests/voice.rs`: the bot token in a provider's sentence is `[redacted]` in every message; nothing of a clip is written under the bot's folder. `bots/voice_io.rs`: the format table.
 4. **[auto]** `scripts/test-telegram-web.py`: the Voice card: the two "not set" lines, the link to the Speech card, the limits and the privacy line, `voiceReplies` saved.
-5. The owner (not verified here: no real Telegram, provider or audio): set a speech-to-text and a text-to-speech provider in Settings -> Voice, send the bot a voice note, then an MP3 from the phone's player: the transcript
+5. The owner (not verified here: no real Telegram, provider or audio): set a speech-to-text and a text-to-speech provider in Settings -> Voice -> Speech, send the bot a voice note, then an MP3 from the phone's player: the transcript
    `heard: ...` comes first, then the answer, then a playable voice note; send an `.aac` file and read the sentence that names it.
 
 ## W6 Settings -> Workflows and schedules (workflows.md section 12)

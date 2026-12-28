@@ -44,7 +44,7 @@ impl CreateAudio {
     pub fn new(cell: MediaCell) -> Self {
         let contract = ToolContract::read_only(
             "create_audio",
-            "Say a text aloud and keep it as an audio file of this conversation, with the text-to-speech provider the owner set (Settings -> Voice). The file is shown in the chat as a player with Save; it is not played by itself. Up to 1500 characters. A cloud provider receives the text.",
+            "Say a text aloud and keep it as an audio file of this conversation, with the text-to-speech provider the owner set (Settings -> Voice -> Speech). The file is shown in the chat as a player with Save; it is not played by itself. Up to 1500 characters. A cloud provider receives the text.",
             json!({"type":"object","properties":{
                 "text":{"type":"string","description":"What to say (1 to 1500 characters)."},
                 "voice":{"type":"string","description":"One of the provider's voices; leave out for the voice that is set."}
@@ -60,7 +60,7 @@ impl Transcribe {
     pub fn new(cell: MediaCell) -> Self {
         let contract = ToolContract::read_only(
             "transcribe",
-            "Turn an audio file of this conversation (one the owner attached, or one made with create_audio) into text with the speech-to-text provider the owner set (Settings -> Voice). Answers the text, its language and, when the provider heard little, a note to check it. A cloud provider receives the audio.",
+            "Turn an audio file of this conversation (one the owner attached, or one made with create_audio) into text with the speech-to-text provider the owner set (Settings -> Voice -> Speech). Answers the text, its language and, when the provider heard little, a note to check it. A cloud provider receives the audio.",
             json!({"type":"object","properties":{
                 "audio":{"type":"string","description":"The id of an audio file of this conversation."},
                 "language":{"type":"string","description":"A language code such as sl or en; leave out to let the provider detect it."}
@@ -109,8 +109,8 @@ fn estimate_lines(media: &Media, e: &Estimate) -> String {
 
 fn not_done_of(e: &SpeechError) -> ToolOutput {
     let next = match e {
-        SpeechError::NotSet(_) => "ask the owner to set the provider in Settings -> Voice",
-        SpeechError::Failed(_, VoiceError::NoKey | VoiceError::WrongKey) => "tell the owner to fix the key in Settings -> Voice",
+        SpeechError::NotSet(_) => "ask the owner to set the provider in Settings -> Voice -> Speech",
+        SpeechError::Failed(_, VoiceError::NoKey | VoiceError::WrongKey) => "tell the owner to fix the key in Settings -> Voice -> Speech",
         SpeechError::Failed(_, VoiceError::Quota) => "tell the owner; try later or pick another provider",
         SpeechError::Failed(_, VoiceError::TooLong(_)) => "send less",
         SpeechError::Failed(_, VoiceError::Unreachable(_)) => "try again in a minute",

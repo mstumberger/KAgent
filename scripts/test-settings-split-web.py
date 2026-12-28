@@ -92,8 +92,28 @@ async def desktop(env, results, theme):
     await sent(results, f"{t}: Storage and power: a switch saves at once", 'PUT /api/settings {"footprint": {"batterySaver": %s}}' % battery)
 
 
-PARTS = [general, desktop]
-PAGES = ["general", "root", "desktop", "window", "screen-watch", "footprint"]
+async def voice(env, results, theme):
+    page, t = env.page, theme
+    await cards(env, results, theme, "voice", ["Live session", "At start"], t)
+    lib.CALLS.clear()
+    await page.js(f"{CARD('Live session')}.querySelector('input[type=checkbox]').click()")
+    await sent(results, f"{t}: Voice: a switch of Live session saves voice.pauseMedia", 'PUT /api/settings {"voice": {"pauseMedia": %s}}' % ("false" if theme == "dark" else "true"))
+    await cards(env, results, theme, "voice-audio", ["Audio"], t)
+    lib.CALLS.clear()
+    await page.js("[...document.querySelectorAll('[aria-label=Audio] button')][%d].click()" % (1 if theme == "dark" else 0))
+    await sent(results, f"{t}: Audio: the place saves voice.audio", 'PUT /api/settings {"voice": {"audio": "%s"}}' % ("daemon" if theme == "dark" else "page"))
+    await cards(env, results, theme, "speech", ["Speech"], t)
+    lib.CALLS.clear()
+    await page.js("[...document.querySelectorAll('[aria-label=\"Voice engine\"] button')][%d].click()" % (1 if theme == "dark" else 0))
+    await sent(results, f"{t}: Speech: the engine saves voice.engine", 'PUT /api/settings {"voice": {"engine": "%s"}}' % ("pipeline" if theme == "dark" else "live"))
+    await cards(env, results, theme, "voice-thinking", ["Thinking"], t)
+    lib.CALLS.clear()
+    await page.js("[...document.querySelectorAll('[aria-label=Thinking] button')][%d].click()" % (1 if theme == "dark" else 0))
+    await sent(results, f"{t}: Thinking: the choice saves voice.brain", 'PUT /api/settings {"voice": {"brain": "%s"}}' % ("auto" if theme == "dark" else "live"))
+
+
+PARTS = [general, desktop, voice]
+PAGES = ["general", "root", "desktop", "window", "screen-watch", "footprint", "voice", "voice-audio", "speech", "voice-thinking"]
 
 
 async def main():

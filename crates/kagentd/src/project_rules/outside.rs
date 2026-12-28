@@ -52,7 +52,7 @@ pub fn model_refusal(providers: &ProviderStore, project: &str, model_ref: &str) 
     }
 }
 
-/// The name and address of speech provider `id` for `kind`: its catalog address, else the one typed in Settings -> Voice.
+/// The name and address of speech provider `id` for `kind`: its catalog address, else the one typed in Settings -> Voice -> Speech.
 fn speech_place(settings: &RwLock<Settings>, id: &str, kind: Kind) -> (String, String) {
     let v = settings.read().unwrap().voice_config();
     let typed = if kind == Kind::Stt { v.stt_url } else { v.tts_url };

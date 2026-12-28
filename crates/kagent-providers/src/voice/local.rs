@@ -224,7 +224,7 @@ impl TextToSpeech for LocalPiper {
         // A voice asked for by a caller is never an argument: it must be the one set (and installed), else it is refused.
         let asked = request.voice.trim();
         if !asked.is_empty() && asked != self.voice {
-            return Err(VoiceError::Other(format!("only the voice set in Settings -> Voice is installed for Piper here ({})", self.voice)));
+            return Err(VoiceError::Other(format!("only the voice set in Settings -> Voice -> Speech is installed for Piper here ({})", self.voice)));
         }
         let work = self.run.work()?;
         let input = work.put("in.txt", text.as_bytes()).map_err(|e| VoiceError::Other(format!("the text could not be written ({e})")))?;

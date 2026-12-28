@@ -5,7 +5,7 @@ import asyncio
 # The menu as it is meant: the groups in their order, their entries, the sub-pages of the parents.
 MENU = [
     ("General", ["General>", "Appearance", "Desktop>", "About>"]),
-    ("Models and voice", ["Models>", "Voice", "Usage", "Training"]),
+    ("Models and voice", ["Models>", "Voice>", "Usage", "Training"]),
     ("Agent", ["Skills", "Memory", "Tools and permissions", "Subagents", "Coding agents", "Workflows", "Automations", "Hooks", "MCP servers", "Import"]),
     ("Work", ["Projects>", "Time tracker", "Calendar"]),
     ("Watching", ["Watchers", "Network", "Markets"]),
@@ -17,7 +17,8 @@ SUB = {"models": ("Models", "Providers"), "model-settings": ("Models", "Model se
        "projects": ("Projects", "Projects"), "project-rules": ("Projects", "Project rules"), "about": ("About", "About"),
        "whats-new": ("About", "What's new"), "general": ("General", "General"), "root": ("General", "Root access"),
        "desktop": ("Desktop", "Desktop and apps"), "window": ("Desktop", "Window"), "screen-watch": ("Desktop", "Screen watch"),
-       "footprint": ("Desktop", "Storage and power")}
+       "footprint": ("Desktop", "Storage and power"), "voice": ("Voice", "Voice"), "voice-audio": ("Voice", "Audio"), "speech": ("Voice", "Speech"),
+       "voice-thinking": ("Voice", "Thinking")}
 
 SHAPE = """[...document.querySelectorAll('aside#sidebar .settings-nav-group')].map(g => [g.querySelector('.settings-nav-heading').textContent,
   [...g.children].slice(1).map(c => c.classList.contains('settings-nav-branch') ? c.querySelector('.settings-nav-parent').textContent.trim() + '>' : c.textContent.trim())])"""

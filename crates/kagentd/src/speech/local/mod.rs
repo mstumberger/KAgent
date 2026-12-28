@@ -27,7 +27,7 @@ use crate::local_models::root::ModelsLink;
 
 /// What a model or a caller reads when an engine is not installed: it can only point to the owner's card.
 pub fn not_installed(name: &str) -> String {
-    format!("{name} is not installed: the owner installs it in Settings -> Voice (Speech).")
+    format!("{name} is not installed: the owner installs it in Settings -> Voice -> Speech.")
 }
 
 /// An engine ready to run: its program, the files of the model or voice set.
@@ -130,7 +130,7 @@ impl LocalSpeech {
         }
         let program = self.program_setting(&e.id);
         if program.is_empty() {
-            return Err(format!("{name} needs its program: install {} and type its path in Settings -> Voice (Speech).", e.program));
+            return Err(format!("{name} needs its program: install {} and type its path in Settings -> Voice -> Speech.", e.program));
         }
         // The files the program reads: asked of the models folder's guard, by their real paths (a link out of the folder is refused).
         let root = self.models_root()?;
@@ -221,7 +221,7 @@ pub(crate) mod tests {
         let l = local(dir.path());
         for (p, c) in [("local-whisper", "base"), ("local-piper", "sl_SI-artur-medium")] {
             let why = l.ready(p, c).unwrap_err();
-            assert!(why.contains("is not installed") && why.contains("Settings -> Voice (Speech)"), "{why}");
+            assert!(why.contains("is not installed") && why.contains("Settings -> Voice -> Speech"), "{why}");
         }
         assert!(l.ready("local-whisper", "large-v3").unwrap_err().contains("not one of the choices"));
         let v = l.view();

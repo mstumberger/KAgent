@@ -176,7 +176,7 @@ impl Recipe {
                     return Err("settings.size and settings.n are for create_image".into());
                 }
                 if !self.model.is_empty() {
-                    return Err("model is for create_image: speech uses the provider set in Settings -> Voice".into());
+                    return Err("model is for create_image: speech uses the provider set in Settings -> Voice -> Speech".into());
                 }
                 if s.voice.as_deref().is_some_and(|v| v.chars().count() > 64 || v.chars().any(char::is_control)) {
                     return Err("settings.voice is a voice name of at most 64 characters".into());
