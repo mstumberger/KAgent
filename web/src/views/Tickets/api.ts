@@ -187,6 +187,13 @@ export interface DeskQueueView {
   unsaved: string | null;
 }
 
+/** `POST /api/tickets/:key/move`: out of the Inbox (factory.md section 12.11). */
+export interface MoveBody {
+  project: string;
+  kind: Kind;
+  doneWhen?: string[];
+}
+
 export interface ModelRun {
   asked: string | null;
   /** Null: the tool did not report one. */
@@ -242,6 +249,7 @@ export const ticketsApi = {
   check: (body: { kind?: Kind; project?: string | null; doneWhen?: string[] }) => api.post<Check>("/api/tickets/check", body),
   create: (body: NewTicket) => api.post<Ticket>("/api/tickets", body),
   change: (key: string, body: Change) => api.put<Ticket>(`/api/tickets/${encodeURIComponent(key)}`, body),
+  move: (key: string, body: MoveBody) => api.post<{ ticket: Ticket; from: Ticket }>(`/api/tickets/${encodeURIComponent(key)}/move`, body),
   align: (key: string, mark: string, action: "accept" | "dismiss") => api.post<Ticket>(`/api/tickets/${encodeURIComponent(key)}/align`, { mark, action }),
   signals: () => api.get<Signals>("/api/tickets/signals"),
   answerProposal: (id: string, action: "accept" | "refuse") => api.post<{ ok: boolean }>("/api/tickets/proposals", { id, action }),

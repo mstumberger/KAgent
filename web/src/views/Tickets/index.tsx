@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../../api";
 import { patch, setPlace, useStore } from "../../store";
-import { errorMessage, ticketsApi, type Change, type Kind, type Listing, type Missing, type NewTicket as NewBody, type Ticket, type TState } from "./api";
+import { type MoveBody, errorMessage, ticketsApi, type Change, type Kind, type Listing, type Missing, type NewTicket as NewBody, type Ticket, type TState } from "./api";
 import Board from "./Board";
 import Detail from "./Detail";
 import List from "./List";
@@ -177,6 +177,13 @@ export default function Tickets() {
     setData((d) => ({ ...d, tickets: [...d.tickets, t] }));
     setAnnounce(`${t.key} added to ${STATE_LABEL[state]}`);
   };
+  const moveOut = async (key: string, body: MoveBody) => {
+    const { ticket, from } = await ticketsApi.move(key, body);
+    apply(from);
+    setData((d) => ({ ...d, tickets: [...d.tickets.filter((t) => t.key !== ticket.key), ticket] }));
+    setSelected(ticket.key);
+    setAnnounce(`${key} moved: it is ${ticket.key} now`);
+  };
   const remove = async (key: string) => {
     await ticketsApi.remove(key);
     setData((d) => ({ ...d, tickets: d.tickets.filter((t) => t.key !== key) }));
@@ -245,7 +252,7 @@ export default function Tickets() {
         )}
         <div className="tk-live" role="status" aria-live="polite">{announce}</div>
       </div>
-      {open && <Detail key={open.key} ticket={open} siblings={siblings} projectName={projectLabel(open)} isSelf={pick.isSelf(open)} onChange={change} onDelete={remove} onAlign={align} onOpenTicket={setSelected} onClose={() => { setSelected(null); setNeed(null); }} need={need && need.key === open.key ? need : null} onNeedDone={() => setNeed(null)} />}
+      {open && <Detail key={open.key} ticket={open} siblings={siblings} projectName={projectLabel(open)} isSelf={pick.isSelf(open)} projects={projects.filter((p) => p.value !== "" && p.value !== "inbox")} onMoveOut={moveOut} onChange={change} onDelete={remove} onAlign={align} onOpenTicket={setSelected} onClose={() => { setSelected(null); setNeed(null); }} need={need && need.key === open.key ? need : null} onNeedDone={() => setNeed(null)} />}
     </div>
   );
 }

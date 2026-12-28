@@ -152,7 +152,7 @@ fn nobody_else_uses_the_windows_functions_or_names_a_mover() {
     }
     mover.sort();
     assert!(window.is_empty(), "{window:?}: this caller counts as the owner in the window: decide in factory.md section 12.1");
-    assert_eq!(mover, ["live/hand_off/interview.rs", "tickets/desk/doors.rs", "tickets/http.rs", "tickets/ops.rs"], "a new place that names a mover: decide in factory.md section 12.1");
+    assert_eq!(mover, ["live/hand_off/interview.rs", "tickets/desk/doors.rs", "tickets/http.rs", "tickets/ops.rs", "tickets/out_of_inbox.rs"], "a new place that names a mover: decide in factory.md section 12.1");
 }
 
 #[test]

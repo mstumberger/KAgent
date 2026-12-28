@@ -53,7 +53,7 @@ fn only_the_window_and_the_hand_off_name_a_mover_and_only_the_window_may_start()
         }
     }
     named.sort();
-    let want = [("live/hand_off/interview.rs", "OwnerVoice"), ("tickets/http.rs", "OwnerWindow"), ("tickets/http.rs", "OwnerWindow")];
+    let want = [("live/hand_off/interview.rs", "OwnerVoice"), ("tickets/http.rs", "OwnerWindow"), ("tickets/http.rs", "OwnerWindow"), ("tickets/out_of_inbox.rs", "OwnerWindow")];
     assert_eq!(named, want.map(|(f, m)| (f.to_string(), m.to_string())), "a new caller that names a mover: decide in factory.md section 12.1 whether it may start work");
     assert!(Mover::OwnerWindow.may_start() && !Mover::OwnerVoice.may_start() && !Mover::Other.may_start());
     assert_eq!(Mover::default(), Mover::Other, "a caller nobody thought of");

@@ -16,6 +16,7 @@ pub const NO_KIND: &str = "No kind: will not start.";
 pub const NOTE: &str = "A note: a reminder for you, nothing starts for it.";
 pub const INBOX: &str = "In the Inbox: a move starts a plan only in a project.";
 pub const NOT_MOVED: &str = "Not started: it got to To do without your move in this window (a phone, KAgent or an agent moved it, or it was there before the switch was on). Click Start.";
+pub const ON_PHONE: &str = "Not started: the ticket was made or rewritten on a phone. Read it, then click Start.";
 pub const DROPPED: &str = "Dropped at the desk: move it to the backlog and back to To do to start again.";
 
 /// One thing that keeps the owner's move from starting a ticket.
@@ -170,6 +171,7 @@ impl Desk {
             (Some(Phase::Dropped), _) => DROPPED.into(),
             (_, Some(o)) => o.words(t),
             _ if !reason.is_empty() => reason,
+            _ if t.from_phone => ON_PHONE.into(),
             _ => {
                 let kind = t.kind.unwrap_or(Kind::Note);
                 let blocked = look.blocked.entry((project, kind)).or_insert_with(|| self.blocked(t)).clone();

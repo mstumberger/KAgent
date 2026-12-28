@@ -4,6 +4,7 @@ stepUp POST /runs/{id}/pushes/{task}
 stepUp POST /runs/{id}/pulls/{task}
 stepUp POST /tickets/{key}/jira/create
 stepUp POST /tickets/{key}/jira/update
+stepUp POST /tickets/{key}/move
 stepUp POST /time/day/{date}/log
 stepUp POST /coders/test
 stepUp POST /coders/terminal

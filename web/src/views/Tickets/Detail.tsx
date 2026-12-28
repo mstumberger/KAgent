@@ -9,6 +9,8 @@ import { errorMessage, ticketsApi, type Change, type Kind, type Link, type LinkK
 import TicketChanges from "./TicketChanges";
 import { KINDS, PRIORITIES, PRIORITY_LABEL, STATES, STATE_LABEL, needsText } from "./model";
 import Needs from "./Needs";
+import MoveOut, { type MoveProject } from "./MoveOut";
+import type { MoveBody } from "./api";
 import DeskMark from "./DeskMark";
 import KindPick, { noKind } from "./KindPick";
 import Select from "../../settings/Select";
@@ -25,6 +27,9 @@ interface Props {
   projectName: string;
   /** The ticket is of KAgent's own project. */
   isSelf: boolean;
+  /** Where a ticket of the Inbox may be moved. */
+  projects: MoveProject[];
+  onMoveOut: (key: string, body: MoveBody) => Promise<void>;
   /** A change; it rejects with the daemon's message. */
   onChange: (key: string, change: Change) => Promise<void>;
   onDelete: (key: string) => Promise<void>;
@@ -81,7 +86,7 @@ const LINK_KINDS: { id: LinkKind; label: string; hint: string }[] = [
   { id: "blocks", label: "Blocks", hint: "the key of the ticket it blocks" },
 ];
 
-export default function Detail({ ticket: t, siblings, projectName, isSelf, onChange, onDelete, onAlign, onOpenTicket, onClose, need, onNeedDone, children }: Props) {
+export default function Detail({ ticket: t, siblings, projectName, isSelf, projects, onMoveOut, onChange, onDelete, onAlign, onOpenTicket, onClose, need, onNeedDone, children }: Props) {
   const [error, setError] = useState("");
   // A change the daemon refused as not ready: what it would need, from the daemon's check of that draft.
   const [pending, setPending] = useState<{ kind?: Kind; state?: TState; missing: Missing[] } | null>(null);
@@ -166,6 +171,7 @@ export default function Detail({ ticket: t, siblings, projectName, isSelf, onCha
           {t.desk.phase !== "held" && t.desk.reason && <span>{t.desk.reason}</span>}
         </p>
       )}
+      {t.project === null && t.state !== "done" && t.state !== "dropped" && <MoveOut key={t.key} ticket={t} projects={projects} onMove={onMoveOut} />}
       <Desk ticket={t} onUnqueue={() => save({ state: "backlog" })} />
       <TimeToday ticketKey={t.key} />
       <Related ticketKey={t.key} stamp={t.updatedAt} />

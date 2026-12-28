@@ -3,7 +3,7 @@ column's line, Start and Stop, and out of the Inbox."""
 import asyncio
 import json
 from picker_web_lib import ROUTES, calls, dd_set, ticket
-from picker_fixtures_web_lib import CALLS
+from picker_fixtures_web_lib import CALLS, TICKETS
 from tickets_web_lib import CFG, HASH, P1, P2
 
 SET = "(el, v) => { const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v); el.dispatchEvent(new Event('input', {bubbles: true})); }"
@@ -87,7 +87,20 @@ def stop_routes(method, path, body):
     return None
 
 
+def move_route(method, path, body):
+    """The stand-in of Move to project (factory.md section 12.11; the daemon's rules are tested in tickets/tests_move.rs)."""
+    if method != "POST" or not path.endswith("/move"):
+        return None
+    CALLS.append(f"POST {path} {json.dumps(body)}")
+    old = next(t for t in TICKETS["tickets"] if t["key"] == path.split("/")[3])
+    new = dict(old, key="KA-20", project=body["project"], kind=body["kind"], doneWhen=body.get("doneWhen") or old["doneWhen"])
+    old["state"] = "dropped"
+    TICKETS["tickets"].append(new)
+    return 201, {"ticket": new, "from": old}
+
+
 ROUTES.append(stop_routes)
+ROUTES.append(move_route)
 
 
 async def board_states(env, results, theme, w, h):
@@ -158,8 +171,36 @@ async def todo_hint(env, results, theme, w, h):
     results[f"{t}: the link opens Settings, Projects"] = "projects" in await page.js("location.pathname + location.hash")
 
 
+async def move_out(env, results, theme, w, h):
+    page = env.page
+    t = f"{theme} {w}x{h} out of the Inbox"
+    await env.size(w, h)
+    await open_board(env, theme, tickets=board_tickets(), ticket_desk={k: desk_view(k) for k in ("KA-1", "KA-20", "IN-1")})
+    open_ = lambda key: page.js(f"document.querySelector('.tk-item[data-key={key}]').click()")
+    await open_("KA-1")
+    await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-1'", "a ticket in a project")
+    results[f"{t}: a ticket in a project has no Move"] = not await page.js("!!document.querySelector('.tk-moveout')")
+    await open_("IN-1")
+    await page.until("!!document.querySelector('.tk-moveout')", "the move block")
+    button = "[...document.querySelectorAll('.tk-moveout button')].find(b => b.textContent === 'Move')"
+    results[f"{t}: Move is off until a project is picked and there is a done-when line"] = await page.js(f"{button}.disabled")
+    await dd_set(page, "#tk-move-project", P1)
+    results[f"{t}: with no done-when line on the ticket Move stays off"] = await page.js(f"{button}.disabled")
+    await type_in(page, "#tk-move-done", "the parser test passes")
+    await page.until(f"!{button}.disabled", "Move on")
+    results[f"{t}: the block fits the pane and the page does not scroll sideways"] = await page.js("(() => { const d = document.querySelector('.tk-moveout').getBoundingClientRect(), a = document.querySelector('aside.tk-detail').getBoundingClientRect(); return d.right <= a.right + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
+    await page.shot(f"move-out-{theme}-{w}")
+    await page.js(f"{button}.focus()")
+    await enter(page)
+    await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-20'", "the new ticket")
+    sent = [c for c in calls() if c.endswith("}") and "/api/tickets/IN-1/move" in c]
+    results[f"{t}: Move sends the project, the kind and the line once, and opens the new ticket"] = len(sent) == 1 and json.loads(sent[0].split(" ", 2)[2]) == {"project": P1, "kind": "project", "doneWhen": ["the parser test passes"]}
+    results[f"{t}: the Inbox ticket leaves the backlog"] = await page.js("!document.querySelector('.tk-column[data-state=backlog] .tk-item[data-key=IN-1]')")
+
+
 async def autowork(env, results, theme, w, h):
     await quick_add(env, results, theme, w, h)
     await board_states(env, results, theme, w, h)
     await start_stop(env, results, theme, w, h)
     await todo_hint(env, results, theme, w, h)
+    await move_out(env, results, theme, w, h)
