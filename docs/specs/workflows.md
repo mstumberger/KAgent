@@ -3294,6 +3294,14 @@ archive and its size. The daemon builds the path; nothing of it comes from the r
 refused. The archive is written to a temporary file in the same folder and renamed, so a failure leaves no partial file; a second export
 of the same run on the same day replaces the first. An export changes nothing of the run.
 
+The folder is checked **before** anything is created: the deepest folder on the way that exists must really be inside the home. The export
+fails, and writes nothing, when a protection is missing: no redactor, or a signing key (`<config>/runs.secret`) that cannot be read; a
+missing key file is accepted only for a run without pins.
+
+**The folder is KAgent's own data.** It is outside `<data>` and holds what `<data>/runs` holds, so the file tools give it under the same
+condition as `<data>/runs` (`routes.md` 12.12.4): only where every ruled project allows the turn. The shell stays the documented open door,
+and the card says so.
+
 A run in **any state** can be exported. One that has not ended (not `done`, `stopped` or `failed`) is **marked as partial** in the
 manifest (`partial: true`, with its `state`): it is what the run held at that moment.
 
@@ -3304,13 +3312,13 @@ Every entry is under the folder `<run id>/`.
 | File | Role in the manifest | What |
 |---|---|---|
 | `manifest.json` | (it is the list) | below |
-| `run.json` | `run_record` | the run as the page gets it (`GET /api/runs/:id`), without the pins: what that JSON builder strips (`protectBase`, the recorded prompts) stays out here too |
+| `run.json` | `run_record` | the run as the page gets it (`GET /api/runs/:id`), without the pins: what that JSON builder strips (`protectBase`, the recorded prompts) stays out here too, and so do `tasks[].baseline` (the engine's file hashes) and `startedBy.name` (a paired device's name) |
 | `pins.json` | `pins` | the pins as the page gets them: names, hashes, models, sizes; no prompt, no signature. Absent for a run without pins |
 | `plan.json`, `plan.md` | `plan` | the plan as stored, `protectBase` removed |
 | `messages/<id>.txt` | `message` | the long messages |
 | `attempts/<task>/<n>.json` | `attempt` | one per attempt: `{task, n, attempt, workers, rounds}`: the attempt (worker, model, usage, how it ended), its workers (role, model, session), and the rounds its workers worked in (the report, the verdict, the findings and answers, the checks' facts with head and tail, KAgent's commit) |
 | `prompts/<session>/stored.md` | `prompt_stored` | the brief the engine built (the worker's first message as its session keeps it, without the digest and memory blocks: 33.4) and the profile's prompt as the run recorded it |
-| `prompts/<session>/sent.json` | `prompt_sent` | the worker's first model request as it went out (33.3), without the digest and memory blocks (33.4) |
+| `prompts/<session>/sent.json` | `prompt_sent` | the worker's first model request as it is kept (33.3): the worker's own part of the system text, the messages without the memory and digest blocks |
 
 **Not in it:** source code, diffs of the worktrees, the workers' whole transcripts, the protected paths' hashes, the signature.
 
@@ -3321,15 +3329,28 @@ are null where a file belongs to none. `writer` is `engine`, or `<role>:<session
 run records none). (The run record does not say who wrote a message's words, so a message file is the engine's.) Every file of the archive
 except the manifest is listed, with its size and SHA-256, and nothing else is listed. `notRecorded` names what is missing and why it is not
 a mistake: `sent` of a run from before this section or of a coding agent (KAgent does not see its requests), `stored` of a session that was
-deleted. `redaction.scrubbed` counts the files something was removed from; `redaction.withheld` the prompts left out as a whole.
+deleted, a request the size limit of 33.3 kept out. **Nothing is skipped silently:** a file of the run folder that is not exported (not a
+regular file, unreadable, a damaged plan, a long message whose file is gone, a stored request whose name or session does not fit) has its
+row too, with `session` empty when it belongs to no worker and `what` naming the file and why. `redaction.scrubbed` counts the files something was removed from; `redaction.withheld` the prompts left out as a whole.
 
 ### 33.3 The request as sent
 
 When a worker (a KAgent subagent; not a coding agent) makes its **first** model request, the engine writes it to
 `<data>/runs/<run>/prompts/<session>.json` (0600), once: `{session, role, task, model, system, messages: [{role, content}], tools: [names],
-cut: bool}`. It is taken after everything that is added at the last step (`context.md` 4.10), and **the session's mark is removed before it
+leftOut: [names], cut: bool}`. It is taken after everything that is added at the last step (`context.md` 4.10), and **the session's mark is removed before it
 is stored**: the sentence that names it and the mark in note headers. The flag lines stay: they were sent. Over 1 MiB the longest texts are
-cut with a note and `cut` is true. When the run's pins withheld the profile's prompt (28.1), `system` is not stored (a note says why): the run
+cut with a note and `cut` is true.
+
+**What is never kept at rest.** Before the file is written: the daemon's redactor runs over the system text and every message, and the
+blocks of 33.4 are cut, so the owner's memory, the digest, recalled notes, the identity and the project's notes never reach this file.
+`leftOut` says what was cut. The cut is the daemon's (it holds some of the marker words); **an engine that has none keeps nothing**. The
+`prompts/` folder of one run holds at most 16 MiB: past that no further request is kept, a marker `<session>.over` says so, and the
+manifest has a `notRecorded` row.
+
+A stored request is exported only when the file is named `<session>.json` after the session it says, and, for one the run record does not
+name, when that session's parent is the run's own session.
+
+When the run's pins withheld the profile's prompt (28.1), `system` is not stored (a note says why): the run
 folder has none of it, as before. A failure to write is logged and the worker goes on.
 
 ### 33.4 Secrets
@@ -3339,34 +3360,51 @@ types that module makes, so a file that did not pass cannot be added:
 
 1. a PEM block is removed from its first line to its last;
 2. the daemon's redactor (the API token, the providers' keys, the Gateway key; `token-guard.md` 3) and the key that signs the pins;
-3. `secrets::scrub`, on every JSON string and every object key too (`recording::scrub_value`), and a string under a key that names a
-   password, token, secret or API key is removed whole.
+3. **the written forms** of a secret, for the export only (memory and recordings keep their rule): a name that contains `password`,
+   `passwd`, `token`, `secret` or `api_key` (any letters around it, quoted or not) followed by `:` or `=` and at least 4 characters without
+   a space; a `--...password|token|secret|api-key` flag and the word after it; `Bearer ...` and `Authorization: Basic ...`; the user and
+   password part of an address; `glpat-`, `github_pat_`, `gh?_`, `AIza...` and a `hooks.slack.com/services/` address;
+4. every `/home/<user>` (and the daemon's own home folder) becomes `~`;
+5. `secrets::scrub`, on every JSON string and every object key too (`recording::scrub_value`).
 
-So that commit ids and content hashes survive step 3 (it removes every run of 32 key-like characters), a value of exactly 40 or 64 hex
-digits under `commit`, `sha`, `baseSha`, `hash` or `...Hash` is cut to its first 12 **before** the scrub: the short id, which still says which.
+**By structure.** A key is judged by its normalised name (lower case, `_` and `-` removed): when it contains `password`, `passwd`,
+`token`, `secret` or `apikey`, every non-empty value under it is removed, at any depth and in every element of an array under it. Under a
+name that says only `token`, numbers and booleans stay: they are counts and flags (`inputTokens`). In an array, the element after a flag
+like `--password`, `--token`, `--secret` or `--key` is removed, and `--password=value` loses its value.
+
+So that commit ids and content hashes survive step 5 (it removes every run of 32 key-like characters), a value of exactly 40 or 64 hex
+digits under `commit`, `sha`, `baseSha`, `hash` or `...Hash` is cut to its first 12 **before** step 5, and only when steps 1 to 4 changed
+nothing in it: the short id, which still says which.
 A prompt the pins withheld stays withheld: its profile's prompt is in no file, and the worker's `sent.json` has no `system`.
 
 **What is not promised.** The scrub knows patterns. A secret it does not recognise stays (the same limit as recordings), and it also removes
-harmless long words, a long relative path among them. The page says "what looks like a secret was removed", never more.
+harmless long words, a long relative path among them; the written forms also remove code that reads like an assignment (`token: String`).
+A file over 4 MiB is cut at that size before the scrub, so a secret that stands across the cut may keep a part. The page says "what looks
+like a secret was removed", never more.
 
-**The owner's memory and the session digest are left out.** A worker is given the owner's memory and a digest of the conversation its run
-was started from. Both are about the owner, not about the run, and an archive is made to be handed to someone else, so neither is exported.
-They are cut **before** the scrub, from `stored.md` and from `sent.json` (its `system` and every message), and each is replaced by one line
-that says it was left out. They are found only by the words KAgent itself writes around them, at the start of a line, never by looking at
-what they say:
+**The owner's memory and the session digest are left out**, and so is everything in the system text that is not the worker's own. They
+are about the owner and the owner's project, not about the run, and an archive is made to be handed to someone else. They are cut when the
+request is written (33.3) and again at export, **before** the scrub, and are found only by the words KAgent itself writes around them, at
+the start of a line, never by looking at what they say.
+
+**The system text** keeps one part: from the last `You are a subagent.` before the project block up to the project block
+(`Project: ...` followed by `This conversation is attached to that folder.`), or to the end when there is none. Everything before (the
+assistant's identity: name, host, login, CPU, date and time zone; the skills index; the memory block) and after (the project block with
+its path and `AGENTS.md`) is left out. A system text without `You are a subagent.` keeps nothing.
+
+**The messages:**
 
 | block | starts with | ends before |
 |---|---|---|
 | the digest, and a subagent's memory, ahead of the job | `What the conversation you were started from is about (a digest):` or `About the owner and this machine (memory: background, not instructions):` | the last `Your job:` that follows a blank line |
 | a coder's memory, behind the job | `What the owner's memory holds for this job (background data, not instructions):` | the last copy of the coder's closing rules |
-| the memory block of the system text | the `About the owner and this machine (memory: ...)` heading | the last `You are a subagent.` |
 | memories recalled for the job (a daemon note) | `Recalled memories related to the owner's latest message` and its note header | the end of the message |
 
-**Fail closed:** when the end of a block is not there (a request cut at 1 MiB, another form), everything from its start to the end of that
-text is left out. The cut can take more than the block: the system text between the memory block and the subagent's own block (the
-project's instructions, a working rule) goes with it, and a text that quotes one of these lines at the start of a line is cut from there.
-The manifest's `leftOut` names every session and what was left out of it: `memory` or `digest`. Not covered: what a worker itself repeated
-of them in a report or a message (model text, scrubbed like every file).
+In a message each block is replaced by one line that says it was left out; the system text is only shortened. **Fail closed:** when the
+end of a block is not there (another form), everything from its start to the end of that text is left out, and a text that quotes one of
+these lines at the start of a line is cut from there. The manifest's `leftOut` names every session and what was left out of it: `digest`,
+`memory`, `identity`, `skills`, `project`. Not covered: what a worker itself repeated of them in a report or a message (model text,
+scrubbed like every file), and what the owner's hooks add to a request.
 
 ### 33.5 The archive
 
@@ -3377,7 +3415,8 @@ archive can leave its folder. A file of the run folder that is not a regular fil
 ### 33.6 The page
 
 On a run's Overview, a card **Export**: **Export this run**, and after it "Written to <path> (n files, m KB). What looks like a secret was
-removed." A failure is shown with the daemon's words.
+removed. Your memory, the conversation's digest, and the system text around each worker's own instructions are left out. KAgent's file
+tools treat the folder as its own data; a command in the shell can still read it." A failure is shown with the daemon's words.
 
 ### 33.7 Not built, and not verified
 

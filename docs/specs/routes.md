@@ -541,6 +541,9 @@ there always asks, so a model cannot take the project, and its rule, off a conve
 take a path were checked: the media tools take ids of the conversation's own files, `open` and `open_in_editor` hand a file to a
 program without reading it into the conversation; only `read_text` reads a file, and it has this door.
 
+The export folder `~/Documents/KAgent/runs` (`workflows.md` 33.1) is KAgent's data too, under the same condition as `<data>/runs`; a search
+goes into it only when it exists.
+
 #### 12.12.5 Telegram
 
 Telegram is a place the rule does not name, so nothing of a ruled project goes there:
