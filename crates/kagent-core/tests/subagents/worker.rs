@@ -146,8 +146,11 @@ async fn a_childs_end_says_the_budget_left_today_when_its_model_has_a_price() {
         let id = children(&r).into_iter().find(|c| c.title == job_name).unwrap().id;
         wait_status(&r, &id, ChildStatus::Done).await;
     }
-    let told = notes(&r, &r.session).await;
-    let of = |job_name: &str| told.iter().find(|n| n.starts_with(&format!("[Agent \"{job_name}\""))).unwrap().clone();
+    let mut told = std::collections::HashMap::new();
+    for job_name in ["job-paid", "job-local", "job-unpriced"] {
+        told.insert(job_name, note_starting(&r, &r.session, &format!("[Agent \"{job_name}\"")).await);
+    }
+    let of = |job_name: &str| told[job_name].clone();
     assert!(of("job-paid").ends_with("\nSpend left today: 1.20 USD of 2.00 USD in this conversation, 3.10 USD of 5.00 USD in all.\n"), "{}", of("job-paid"));
     assert!(!of("job-local").contains("Spend left"), "a local model costs nothing: {}", of("job-local"));
     assert!(!of("job-unpriced").contains("Spend left"), "no price, no line: {}", of("job-unpriced"));
