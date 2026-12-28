@@ -56,6 +56,8 @@ export interface ModelRow {
   apiType?: string | null;
   effectiveApiType?: string;
   details?: ModelDetails | null;
+  /** The tags the server's list gives (models.md section 14.0): shown, never acted on. Absent from an older daemon. */
+  tags?: string[];
   /** Free only inside OpenCode, and not yet answered: cannot be picked. */
   locked?: boolean;
   config: ModelConfigPatch;
@@ -142,6 +144,8 @@ export interface ModelView {
   accepts?: Medium[];
   /** USD per image, when the provider's list says. */
   imagePrice?: number | null;
+  /** The model's tags (models.md section 14.0): shown, never acted on. */
+  tags?: string[];
 }
 
 export interface Template {

@@ -127,7 +127,7 @@ export function Toggle({ checked, onChange, label, disabled, title }: { checked:
   );
 }
 
-const TONES = ["neutral", "ok", "warn", "bad", "accent"] as const;
+const TONES = ["neutral", "ok", "warn", "bad", "accent", "caution"] as const;
 export type BadgeTone = (typeof TONES)[number];
 
 /** A small pill: a state, a source, a role. */

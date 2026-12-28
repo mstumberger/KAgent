@@ -1,6 +1,7 @@
 // The right column of the chooser: the models of the active provider (chooser.md section 3).
 import Icon from "../Icon";
 import { entryLabel } from "../../routes";
+import { warnsTag } from "../../settings/sections/models/present";
 import { contextLabel, modelLabel, priceLabel, type ChooserModel } from "./data";
 
 interface Props {
@@ -47,6 +48,15 @@ export default function ModelColumn({ models, value, cursor, focused, withProvid
               </span>
             )}
             {m.decision && <span className="mc-tag" title="Answers pick-one and yes-or-no questions; it never chats">Decision</span>}
+            {!!m.tags?.length && (
+              <span className="mc-tags" title={m.tags.join(", ")}>
+                {m.tags.map((t) => (
+                  <span key={t} className={`mc-tag${warnsTag(t) ? " warn" : ""}`}>
+                    {t}
+                  </span>
+                ))}
+              </span>
+            )}
             {m.free && <span className="mc-tag free">free</span>}
             {m.locked && <span className="mc-lock">{m.lockedReason ?? "not available"}</span>}
             {!m.free && m.price && (
