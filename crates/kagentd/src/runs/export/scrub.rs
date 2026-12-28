@@ -118,32 +118,54 @@ impl Scrubber {
     }
 
     pub fn json(&mut self, value: Value) -> serde_json::Result<Scrubbed> {
-        let before = self.prepare(value);
+        let before = self.prepare(value, Named::Plain);
         let mut after = before.clone();
         kagent_core::recording::scrub_value(&mut after);
         self.removed |= after != before;
         Ok(Scrubbed(serde_json::to_vec_pretty(&after)?))
     }
 
-    /// What `scrub_value` does not see: object keys, a value under a key that names a secret, what the daemon knows by value.
-    fn prepare(&mut self, value: Value) -> Value {
+    /// What `scrub_value` does not see: object keys, a value under a key that names a secret (at any depth and in an array under it), the
+    /// word after a flag that names one, what the daemon knows by value. `under` is what the keys above say.
+    fn prepare(&mut self, value: Value, under: Named) -> Value {
         match value {
+            Value::String(s) if under != Named::Plain && !s.is_empty() => self.gone(),
+            Value::Number(_) | Value::Bool(_) if under == Named::Secret => self.gone(),
             Value::String(s) => {
                 let out = self.known(&s);
                 self.removed |= out != s;
                 Value::String(out)
             }
-            Value::Array(a) => Value::Array(a.into_iter().map(|v| self.prepare(v)).collect()),
+            Value::Array(a) => {
+                let mut after_flag = false;
+                Value::Array(
+                    a.into_iter()
+                        .map(|v| {
+                            let secret = std::mem::replace(&mut after_flag, v.as_str().is_some_and(forms::is_flag));
+                            match v.as_str() {
+                                Some(_) if secret => self.gone(),
+                                Some(s) => match forms::flag_with_value(s) {
+                                    Some(out) => {
+                                        self.removed = true;
+                                        Value::String(out)
+                                    }
+                                    None => self.prepare(v, under),
+                                },
+                                None => self.prepare(v, under),
+                            }
+                        })
+                        .collect(),
+                )
+            }
             Value::Object(o) => Value::Object(
                 o.into_iter()
                     .map(|(k, v)| {
-                        let v = match &v {
-                            Value::String(s) if short_id(&k, s).is_some() => Value::String(short_id(&k, s).unwrap_or_default()),
-                            Value::String(s) if !s.is_empty() && forms::named(&k) != Named::Plain => {
-                                self.removed = true;
-                                Value::String(REMOVED.into())
-                            }
-                            _ => self.prepare(v),
+                        let under = under.max(forms::named(&k));
+                        // An id is cut short only when nothing known stands in it.
+                        let short = v.as_str().filter(|s| under == Named::Plain && self.known(s) == *s).and_then(|s| short_id(&k, s));
+                        let v = match short {
+                            Some(short) => Value::String(short),
+                            None => self.prepare(v, under),
                         };
                         (self.string(&k), v)
                     })
@@ -151,6 +173,11 @@ impl Scrubber {
             ),
             other => other,
         }
+    }
+
+    fn gone(&mut self) -> Value {
+        self.removed = true;
+        Value::String(REMOVED.into())
     }
 
     /// One part of a path: scrubbed, then only characters that cannot be a step out of the folder.

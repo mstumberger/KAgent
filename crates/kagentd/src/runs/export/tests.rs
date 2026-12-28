@@ -3,6 +3,7 @@
 
 mod left_out;
 mod real_prompt;
+mod structure;
 mod written_forms;
 
 use std::collections::BTreeMap;

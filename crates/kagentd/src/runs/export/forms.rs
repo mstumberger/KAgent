@@ -50,8 +50,23 @@ fn without_home(text: &str) -> String {
     HOMES.get_or_init(|| Regex::new(r"(?:/var)?/home/[A-Za-z0-9._-]+").expect("a valid pattern")).replace_all(&out, "~").into_owned()
 }
 
+fn flag() -> &'static Regex {
+    static FLAG: OnceLock<Regex> = OnceLock::new();
+    FLAG.get_or_init(|| Regex::new(r"(?i)^(--?[^=\s]*(?:password|token|secret|key))(=.+)?$").expect("a valid pattern"))
+}
+
+/// Whether the argument `word` is a flag whose value is the next argument.
+pub fn is_flag(word: &str) -> bool {
+    flag().captures(word).is_some_and(|c| c.get(2).is_none())
+}
+
+/// `--name=value` of such a flag without its value.
+pub fn flag_with_value(word: &str) -> Option<String> {
+    flag().captures(word).filter(|c| c.get(2).is_some()).map(|c| format!("{}={REMOVED}", &c[1]))
+}
+
 /// What the name of a key says about its value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Named {
     Plain,
     /// The name says only `token`: a number or a boolean under it is a count or a flag.
