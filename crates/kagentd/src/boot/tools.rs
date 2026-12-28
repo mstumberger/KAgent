@@ -9,7 +9,7 @@ use kagent_core::session::SessionStore;
 use kagent_core::tools::builtin_registry;
 
 use super::stores::Stores;
-use crate::{allow_list, api, appwin, browser, calendar, code_graph, home, hooks, local_models, markets, mcp_client, media, memory, net};
+use crate::{allow_list, api, appwin, browser, calendar, code_graph, home, hooks, kube, local_models, markets, mcp_client, media, memory, net};
 use crate::{ocr, paths, project_rules, routes, screen, screen_watch, seams, secrets, settings, settings_tool, speech, tasks, tickets};
 use crate::{tracker, ui, usage, watch, web, widgets};
 
@@ -34,6 +34,7 @@ pub(super) struct Tools {
     pub(super) time_cell: tracker::tool::TimeCell,
     pub(super) market_cell: markets::tool::MarketCell,
     pub(super) home: Arc<home::Home>,
+    pub(super) kube: Arc<kube::Kube>,
     pub(super) usage_cell: usage::tool::UsageCell,
     pub(super) tickets_cell: tickets::tool::TicketsCell,
     pub(super) screen_watch_cell: screen_watch::tool::WatchCell,
@@ -148,6 +149,9 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
     // Home Assistant (home-assistant.md): reads `settings.home` from the same cell; the token from its keyring slot.
     let home = home::Home::new(settings_cell.clone(), secrets::TokenStore::slot(&paths.config, secrets::HOME_ASSISTANT));
     registry.register(Arc::new(home::tool::HomeTool::new(home.clone()).with_sessions(SessionStore::new(paths.sessions())?)));
+    // Kubernetes clusters (kubernetes.md): the tool reads `settings.kube` from the same cell and runs the owner's kubectl.
+    let kube = kube::Kube::new(settings_cell.clone());
+    registry.register(Arc::new(kube::tool::KubeTool::new(kube.clone())));
     let usage_cell: usage::tool::UsageCell = Default::default();
     registry.register(Arc::new(usage::tool::UsageTool::new(usage_cell.clone())));
     // Tickets (tickets.md): the tool finds the store once it exists.
@@ -343,6 +347,7 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
         time_cell,
         market_cell,
         home,
+        kube,
         usage_cell,
         tickets_cell,
         screen_watch_cell,

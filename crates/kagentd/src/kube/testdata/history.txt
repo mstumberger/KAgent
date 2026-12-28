@@ -1,0 +1,4 @@
+deployment.apps/web 
+REVISION  CHANGE-CAUSE
+1         <none>
+2         kubectl set image deployment/web app=shop/web:1.2 --token=MARKER-never-shown-7f3a

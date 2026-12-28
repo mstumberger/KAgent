@@ -48,6 +48,7 @@ async fn every_tool(dir: &std::path::Path) -> (ToolRegistry, crate::home::tool_t
     let mut tools = crate::tool_catalog::full_registry(dir);
     let house = crate::home::tool_tests::rig(true).await;
     tools.register(Arc::new(crate::home::tool::HomeTool::new(house.home.clone())));
+    tools.register(Arc::new(crate::kube::tool::KubeTool::new(crate::kube::Kube::new(Default::default()))));
     tools.register(Arc::new(crate::tracker::tool::TimeTool::new(Default::default())));
     tools.register(Arc::new(crate::markets::tool::MarketTool::new(Default::default())));
     (tools, house)

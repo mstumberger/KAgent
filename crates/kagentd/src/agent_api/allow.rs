@@ -26,6 +26,8 @@ pub const NEVER: &[&str] = &[
     "focus_context", "net_capture",
     // home-assistant.md section 1: an outside agent never reads or changes the owner's home.
     "home",
+    // kubernetes.md section 1: nor the owner's clusters.
+    "kube",
     // media.md section 9.3: a paid media job asks the owner every time, and an outside agent's run (a pre-approved proposal included)
     // is never where he answers (review 2 of media jobs, SH4).
     "create_video", "create_music",
