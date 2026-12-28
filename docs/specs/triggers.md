@@ -60,7 +60,7 @@ or `"source": {"type": "run", "workflows": ["plan-implement-review"], "outcomes"
 ## 3. The event is a closed record
 
 - GitHub: `repository`, `number`, `event`, `branch`, `commit`, `review` (only of a review), `author`, `bot`, `draft`, `fork`,
-  `labels`, `title`.
+  `stranger`, `labels`, `title`.
 - Run: `run`, `workflow`, `outcome`, `project`, `title`.
 
 No other field exists: bodies, comments and logs are not asked for and not read. Each field is checked before anything uses it: the branch by
@@ -68,7 +68,8 @@ the rules of `workflows.md` 30.5, the commit as 40 hex, a login (letters, digits
 (1 to 100, at most 20) without control, line-separator or direction characters, ids by their own class. An event with a field that fails is
 dropped (`invalid_event`; the reason names the field, never its value). `author` is who made the event: of a review the reviewer; `bot` is true
 when the reviewer or the pull request's author is one. `fork` is true unless GitHub said that the head branch is in the repository itself; a
-record without the field is one of a fork.
+record without the field is one of a fork. `stranger` is true for a review unless GitHub said that the reviewer has write access (section 7),
+and false for the other events, which are the pull request's own; a record without the field is one of a stranger.
 
 **Key**: `github:<repo>#<n>:<event>:<commit, or the review's id>`; `run:<id>:<outcome>`. **Payload hash**: SHA-256 of the record as JSON with
 its fields in fixed order.
@@ -124,6 +125,18 @@ at most 20 labels and the last 10 reviews of each.
 - **A pull request from a fork never fires** (the owner's decision; there is no option): a stranger must not start a workflow by opening one.
   Every event of it, a review too, is dropped before the receipt, as the first of the filters, and is a decision `filtered` with the reason
   "from a fork". GitHub says it with `isCrossRepository`; when the answer does not, the pull request counts as one from a fork.
+- **A review fires only from someone with write access** (no option): anyone may review a pull request of a public repository. Dropped before the
+  receipt, right after the fork test, as a decision `filtered` with the reason "not from someone with write access". Both of these must hold,
+  and a missing or null field is a no:
+  - `authorAssociation` of the review is `OWNER` ("Author is the owner of the repository"), `MEMBER` ("a member of the organization that owns
+    the repository") or `COLLABORATOR` ("has been invited to collaborate on the repository"). Every other value is dropped: `CONTRIBUTOR`
+    ("has previously committed to the repository", which is no right), `FIRST_TIMER`, `FIRST_TIME_CONTRIBUTOR`, `MANNEQUIN`, `NONE`, and one
+    KAgent does not know.
+  - `authorCanPushToRepository` is true ("whether the author of this review has push access to the repository"). The association alone does not
+    say that: by its description a member or an invited collaborator may have read access only.
+  - Known limits: both are what GitHub says at the reading, so a reviewer who lost the access before it is dropped and one who got it after the
+    review passes. The other events need no such test: the head branch is in the repository itself, so whoever pushed to it could write
+    to it. A source with another event whose actor is not the pull request's author (a comment) needs the same test.
 - **Known limit: 30 pull requests.** A repository where more than 30 changed between two readings loses the events of the ones that changed
   first. A shorter `pollMinutes` helps; there are no further pages.
 
