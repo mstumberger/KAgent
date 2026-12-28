@@ -18,6 +18,7 @@ pub async fn follow(st: &Arc<AppState>) {
     st.remote.answers_cards_of(st.agent.broker().clone());
     st.remote.works_through(Arc::new(Daemon(Arc::downgrade(st))));
     let stopped = st.runs.engine.adopt(|device| st.remote.stay_of(device)).await;
+    st.desk.adopt(|device| st.remote.stay_of(device));
     if stopped > 0 {
         tracing::info!("{stopped} workflow run(s) of phones that are not paired any more stopped");
     }
@@ -30,6 +31,8 @@ impl Work for Daemon {
             st.socket_tickets.forget(whose);
             let pick = |by: Option<&_>| whose.is(by);
             st.agent.permissions().forget_session_rules_of(pick);
+            // Before the runs: a plan of the desk's queue that is stopped below is not tried again.
+            st.desk.withdraw_started_by(&pick);
             // Runs before turns: a run stops its workers itself, so their turns are not counted again.
             let mut runs = st.runs.engine.stop_started_by(&pick).await + st.training.stop_started_by(&pick) + st.screen_watch.stop_started_by(&pick);
             // Named before the turns stop: a task's run ends by itself when its turn does.

@@ -133,6 +133,7 @@ plain | settings | {"action": "set", "changes": {"voice.volume": 60}} | a settin
 plain | settings | {"action": "set", "changes": {"vision.images": "textOnly"}} | a setting whose route needs none
 plain | sessions | {"action": "export"} | the owner's content; the export is a new file
 plain | sessions | {"action": "archive"} | the owner's content; the export is a new file
+plain | ack_alerts | {"all": true} | as POST /alerts/{id}/ack; one that is high or can be an intruder's trace is for the owner only, and signed (watch/ack/tests_guard.rs)
 plain | skill_delete | {"name": "x"} | it takes an instruction away, as DELETE /skills/{name}
 plain | tasks | {"action": "cancel", "id": "t_1"} | it ends something
 plain | task_stop | {"task_id": "bg_1a2b3c4d"} | it ends something
@@ -142,9 +143,10 @@ plain | memory_save | {"name": "x", "description": "d", "content": "c", "type": 
 plain | memory_forget | {"name": "x"} | as POST /memory/{name}/forget
 plain | tickets | {"action": "add", "key": "KA-1", "title": "t"} | as the ticket routes; it writes nothing to Jira
 plain | tickets | {"action": "update", "key": "KA-1", "title": "t"} | as the ticket routes; it writes nothing to Jira
+plain | tickets | {"action": "update", "key": "KA-1", "state": "todo"} | a move of the agent is not the owner's (Mover::Other): it leaves no record in the desk's queue and starts no plan, so it is not POST /tickets/{key}/desk/start
 plain | tickets | {"action": "close", "key": "KA-1", "title": "t"} | as the ticket routes; it writes nothing to Jira
 plain | tickets | {"action": "review"} | as POST /review/start and the desk: it runs what exists, within the owner's caps
-plain | tickets | {"action": "plan_todo"} | as POST /review/start and the desk: it runs what exists, within the owner's caps
+plain | tickets | {"action": "plan_todo"} | as POST /tickets/{key}/desk/plan, one plan of each ready self ticket within the day's cap: it ends no pause and queues nothing
 plain | workflow_run | {"workflow": "w", "goal": "g"} | as POST /runs in a known project; any other folder is refused
 plain | workflow_answer | {"run": "run_x", "question": "q", "text": "t"} | words to a worker, never the owner's approval
 plain | workflow_message | {"run": "run_x", "task": "T1", "text": "t"} | words to a worker

@@ -256,6 +256,23 @@ async fn from_voice_the_card_comes_first() {
     }
 }
 
+/// From a Paired phone (remote.md section 9.2): the turn is the owner's, and the card of an alert that always asks is signed there. An
+/// ordinary one is as `POST /alerts/{id}/ack`: plain.
+#[tokio::test]
+async fn from_a_phone_what_always_asks_is_signed() {
+    use kagent_core::audit::remote::{scope, RemoteOrigin};
+    let phone = || Some(RemoteOrigin { device: "d_1a2b3c4d".into(), name: "Pixel".into(), ..Default::default() });
+    for mode in [PermissionMode::Ask, PermissionMode::Trusted, PermissionMode::Full] {
+        let r = rig(mode).await;
+        r.typical();
+        open_doors(&r);
+        let (cards, _) = scope(phone(), r.turn(&r.session, "ack the hermes one", Via::Text, json!({"text": "hermes"}))).await;
+        assert!(cards.len() == 1 && kagent_core::permission::needs_step_up(&cards[0], &YES), "{mode:?}: {cards:?}");
+        let (cards, results) = scope(phone(), r.turn(&r.session, "ack the disk one", Via::Text, json!({"text": "disk"}))).await;
+        assert!(cards.is_empty() && results.last().unwrap().starts_with("Acknowledged 1 of 1 alert."), "{mode:?}: {results:?}");
+    }
+}
+
 /// The only places that say "this is the owner's message" (rule 3). One more is a decision about security: it belongs in the spec too.
 #[test]
 fn only_these_doors_mark_a_turn_as_the_owners() {

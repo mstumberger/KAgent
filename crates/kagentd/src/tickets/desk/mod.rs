@@ -4,6 +4,7 @@
 //! `auto.rs`, `queue.rs`, `pump.rs` and `doors.rs` start the plan of a ticket the owner moved to todo (section 12), `limit.rs` holds unattended work.
 
 pub mod auto;
+mod behind;
 pub mod brief;
 mod built;
 pub mod doors;

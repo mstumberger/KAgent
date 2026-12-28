@@ -4,9 +4,11 @@
 //! write, so an older copy put back, or a file taken away, is refused the same way.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
+use kagent_core::audit::remote::{self, RemoteOrigin};
 use kagent_core::workflow::pins::hmac_hex;
 use serde::{Deserialize, Serialize};
 
@@ -46,11 +48,15 @@ pub struct Item {
     pub not_before: Option<DateTime<Utc>>,
     #[serde(default)]
     pub tries: u32,
+    /// The Paired device whose signed Start left this record: its plan is the device's, and the record goes when the device is out
+    /// (remote.md section 10.2). Not written for the window's, so the seal of an older file holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_by: Option<RemoteOrigin>,
 }
 
 impl Item {
     pub fn new(key: &str, mover: Mover, brief_hash: String, round: u32) -> Self {
-        Self { key: key.into(), mover, at: Utc::now(), brief_hash, round, state: ItemState::Queued, reason: String::new(), not_before: None, tries: 0 }
+        Self { key: key.into(), mover, at: Utc::now(), brief_hash, round, state: ItemState::Queued, reason: String::new(), not_before: None, tries: 0, started_by: remote::current() }
     }
 }
 
@@ -127,6 +133,8 @@ pub struct Queue {
     data: Mutex<Data>,
     /// Why the last write failed; the file is behind the memory until one goes through.
     unsaved: Mutex<Option<String>>,
+    /// The devices of the records read from the disk are known (`Desk::adopt`): before that none of a device starts.
+    adopted: AtomicBool,
 }
 
 fn read(path: &Path, key: &[u8]) -> Result<Data, String> {
@@ -160,7 +168,7 @@ impl Queue {
                 (Data { paused: true, why: REFUSED.into(), ..Default::default() }, true)
             }
         };
-        let q = Self { path, key, data: Mutex::new(data), unsaved: Mutex::new(None) };
+        let q = Self { path, key, data: Mutex::new(data), unsaved: Mutex::new(None), adopted: AtomicBool::new(false) };
         if refused {
             q.write(&mut q.data.lock().unwrap());
         }
@@ -186,6 +194,15 @@ impl Queue {
             tracing::warn!("the desk's queue was not written ({}): {e}", self.path.display());
         }
         *self.unsaved.lock().unwrap() = saved.err();
+    }
+
+    pub(super) fn adopt(&self) {
+        self.adopted.store(true, Ordering::SeqCst);
+    }
+
+    /// May this record start, as far as the device behind it goes?
+    pub(super) fn may_start(&self, item: &Item) -> bool {
+        item.started_by.is_none() || (self.adopted.load(Ordering::SeqCst) && !remote::is_out(&item.started_by))
     }
 
     /// Why the file is behind the queue in memory, when it is.

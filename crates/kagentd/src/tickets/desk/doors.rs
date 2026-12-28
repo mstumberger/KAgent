@@ -1,11 +1,12 @@
 //! The owner's doors to the queue (factory.md section 12.6, security work): the pause of the kill switch, Pause, Resume, Start and the view.
 //! Every caller is the owner: his routes, or `Agent::stop_all`.
 
+use kagent_core::audit::remote;
 use kagent_core::protocol::AgentEvent;
 use serde_json::{json, Value};
 
 use super::auto::{self, Check};
-use super::queue::{Item, ItemState};
+use super::queue::{Item, ItemState, Queue};
 use super::{store::Phase, Desk, DeskError};
 use crate::tickets::{Mover, State, Ticket};
 
@@ -60,12 +61,26 @@ impl Desk {
         }
         let item = Item::new(key, Mover::OwnerWindow, Self::brief_hash(&t), e.round);
         match self.check_item(&item, Some(&t), &e) {
-            Check::Ok => q.put(item),
+            Check::Ok if item.started_by.is_some() && Self::is_the_windows(q, &item) => {}
+            Check::Ok => {
+                let by = item.started_by.clone();
+                q.put(item);
+                // Asked after the record is where a revoke looks for it: one of the two sees the other.
+                if remote::is_out(&by) {
+                    q.remove(key);
+                    return Err(DeskError::Conflict(remote::REVOKED.into()));
+                }
+            }
             Check::Drop(why) => return Err(DeskError::Conflict(why)),
             _ => return Err(DeskError::Invalid(format!("{key} is not a ready ticket of kind project, self or machine"))),
         }
         self.wake();
         Ok(())
+    }
+
+    /// Queued already, as the ticket is now, by the owner at the machine: a phone's Start does not make that record its own.
+    fn is_the_windows(q: &Queue, item: &Item) -> bool {
+        q.get().items.iter().any(|i| i.key == item.key && i.state == ItemState::Queued && i.started_by.is_none() && i.brief_hash == item.brief_hash && i.round == item.round)
     }
 
     /// `GET /api/desk/queue`.
