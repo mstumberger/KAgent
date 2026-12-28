@@ -232,6 +232,9 @@ pub struct Run {
     /// The paths no worker of the run may change (workflows.md section 31): only ever added to (`Engine::protect_add`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub protected: Vec<super::protect::Protected>,
+    /// The protected paths of the project's folder when the run started: the one base of every task without a worktree (section 31.3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protect_base: Option<super::protect_walk::Snapshot>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

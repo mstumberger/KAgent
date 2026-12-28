@@ -219,7 +219,7 @@ async fn an_ignored_protected_file_changed_by_the_shell_is_caught_without_git_st
     asked(&w, 2).await;
     let t = w.task(&id, "T1");
     assert_eq!(t.rounds[0].findings[0].file, ".env");
-    let kept = serde_json::to_string(&t).unwrap();
+    let kept = serde_json::to_string(&w.run(&id)).unwrap();
     assert!(!kept.contains("KEY=") && kept.contains("protectBase"), "a hash is kept, never the content");
     w.engine.stop_run(&id).await.unwrap();
 }

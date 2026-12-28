@@ -102,6 +102,7 @@ async fn a_definition_keeps_its_protected_paths_through_a_save_and_a_read() {
 fn the_runs_json_leaves_the_hashes_out() {
     let mut run = sample("/p", RunState::Working, vec![super::tests::task("T1", &[], kagent_core::workflow::TaskState::Implementing)]);
     run.tasks[0].protect_base = Some(Default::default());
-    assert!(serde_json::to_string(&run).unwrap().contains("protectBase"));
+    run.protect_base = Some(Default::default());
+    assert_eq!(serde_json::to_string(&run).unwrap().matches("protectBase").count(), 2);
     assert!(!http::run_json(&run).to_string().contains("protectBase"));
 }

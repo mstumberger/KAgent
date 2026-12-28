@@ -51,3 +51,58 @@ async fn a_retry_after_a_failed_review_goes_back_to_the_review() {
     w.until_task(&id, "T1", TaskState::Done).await;
     assert_eq!(w.model.of(IMPL).len(), 1, "an accepted round is not made again");
 }
+
+/// A plan with two tasks that both work in the project's folder, one after the other.
+async fn two_tasks() -> Wf {
+    let w = wf().await;
+    files(&w);
+    let planned = format!("name: prot\ndescription: d\nsteps:\n  - id: plan\n    role: planner\n    worker: {{kind: subagent, profile: planner}}\n{}", def("[scripts/gate.sh]", "", "").split_once("steps:\n").unwrap().1);
+    w.defs.lock().unwrap().insert("prot".into(), planned);
+    w.model.script("Plan: build it", vec![plan(&[("T1", &[], &[]), ("T2", &[], &[])])]);
+    w
+}
+
+#[tokio::test]
+async fn what_a_failed_task_left_in_the_project_is_not_the_base_of_the_next_one() {
+    let w = two_tasks().await;
+    let (one, two) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    w.model.script("Implement T1: Title T1", vec![gate(&one, ""), say("")]);
+    w.model.script("Implement T2: Title T2", vec![gate(&two, "report"), Step::Hold]);
+    let id = w.start("prot", "build it").await.id;
+    let started = w.run(&id).protect_base.expect("the start keeps what it read");
+    assert!(started.entries.contains_key("scripts/gate.sh"), "{started:?}");
+    until(10, "T1 works", || w.model.of("Implement T1: Title T1").len() == 1).await;
+    std::fs::write(w.project.join("scripts/gate.sh"), "exit 0\n").unwrap();
+    one.notify_one();
+    w.until_task(&id, "T1", TaskState::Failed).await;
+    until(10, "T2 works", || w.model.of("Implement T2: Title T2").len() == 1).await;
+    two.notify_one();
+    until(10, "T2's round is refused", || !w.task(&id, "T2").rounds.is_empty()).await;
+    let t = w.task(&id, "T2");
+    assert_eq!((t.rounds[0].findings[0].file.as_str(), t.rounds[0].accepted), ("scripts/gate.sh", false), "{:?}", t.rounds);
+    let run = w.run(&id);
+    assert!(run.protect_base == Some(started) && run.tasks.iter().all(|t| t.protect_base.is_none()), "one base, and it is the start's");
+    w.engine.stop_run(&id).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_added_protection_joins_the_base_of_the_run() {
+    let w = two_tasks().await;
+    let (one, two) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    w.model.script("Implement T1: Title T1", vec![gate(&one, ""), say("")]);
+    w.model.script("Implement T2: Title T2", vec![gate(&two, "report"), Step::Hold]);
+    let id = w.start("prot", "build it").await.id;
+    until(10, "T1 works", || w.model.of("Implement T1: Title T1").len() == 1).await;
+    // Before the owner adds it: not blamed on anybody. After it: a violation of whoever works there, also of the next task.
+    std::fs::write(w.project.join("src/a.rs"), "// before\n").unwrap();
+    w.engine.protect_add(&id, &list(&["src/a.rs", "src/b.rs"])).await.unwrap();
+    std::fs::write(w.project.join("src/b.rs"), "// after\n").unwrap();
+    one.notify_one();
+    w.until_task(&id, "T1", TaskState::Failed).await;
+    until(10, "T2 works", || w.model.of("Implement T2: Title T2").len() == 1).await;
+    two.notify_one();
+    until(10, "T2's round is refused", || !w.task(&id, "T2").rounds.is_empty()).await;
+    let files: Vec<String> = w.task(&id, "T2").rounds[0].findings.iter().map(|f| f.file.clone()).collect();
+    assert_eq!(files, ["src/b.rs"]);
+    w.engine.stop_run(&id).await.unwrap();
+}

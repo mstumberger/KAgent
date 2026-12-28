@@ -19,9 +19,9 @@ async fn read(dir: String, patterns: Vec<String>) -> Result<Snapshot, String> {
     tokio::task::spawn_blocking(move || snapshot(&PathBuf::from(dir), &patterns)).await.unwrap_or_else(|e| Err(format!("the reading was cut short: {e}")))
 }
 
-/// Refuses patterns that cover too much of `project`, or something that cannot be read.
-pub(super) async fn readable(project: &str, patterns: &[String]) -> Result<(), EngineError> {
-    read(project.to_string(), patterns.to_vec()).await.map(|_| ()).map_err(|why| EngineError::Invalid(format!("protect: {why}")))
+/// What `patterns` match in `project` now. Refuses patterns that cover too much of it, or something that cannot be read.
+pub(super) async fn readable(project: &str, patterns: &[String]) -> Result<Snapshot, EngineError> {
+    read(project.to_string(), patterns.to_vec()).await.map_err(|why| EngineError::Invalid(format!("protect: {why}")))
 }
 
 fn not_read(why: String) -> Stop {
@@ -61,18 +61,26 @@ impl Engine {
         }
         readable(&run.project, &protect::patterns(&all)).await?;
         let mut fresh: Vec<(String, Snapshot)> = Vec::new();
-        for t in run.tasks.iter().filter(|t| t.round > 0 && !matches!(t.state, TaskState::Done | TaskState::Dropped)) {
+        for t in run.tasks.iter().filter(|t| t.round > 0 && t.worktree.is_some() && !matches!(t.state, TaskState::Done | TaskState::Dropped)) {
             // A task's folder that cannot be read does not hold up the owner's protection: without its base the round is not accepted.
             if let Ok(s) = read(Self::task_folder(&run, t), added.clone()).await {
                 fresh.push((t.id.clone(), s));
             }
         }
+        // The project's folder: the base every task without a worktree shares.
+        let shared = match run.protect_base {
+            Some(_) => Some(readable(&run.project, &added).await?),
+            None => None,
+        };
         let applied = self.modify(id, |r| {
             // Stopped or done while the folders were read.
             if r.state.is_final() {
                 return false;
             }
             r.protected = all;
+            if let (Some(base), Some(s)) = (r.protect_base.as_mut(), shared) {
+                grow(base, &old, s);
+            }
             for (task, s) in fresh {
                 if let Some(t) = r.task_mut(&task) {
                     grow(t.protect_base.get_or_insert_with(Snapshot::default), &old, s);
@@ -84,19 +92,20 @@ impl Engine {
         if applied { Ok(run) } else { Err(ended(&run)) }
     }
 
-    /// Before the task's first implementer round: the base. A task that has one keeps it.
+    /// Before the task's first implementer round: the base of a task with a worktree, which keeps the one it has. A task in the project's
+    /// folder never gets one of its own: what a failed task left there must not become the next one's normal.
     pub(super) async fn protect_round_start(&self, run_id: &str, task_id: &str) -> Result<(), Stop> {
         let _one = self.protect_lock.lock().await;
         let run = self.get(run_id).ok_or(Stop::Interrupted)?;
         let task = run.task(task_id).ok_or(Stop::Interrupted)?;
-        if run.protected.is_empty() || task.protect_base.is_some() {
+        let known = if task.worktree.is_some() { &task.protect_base } else { &run.protect_base };
+        if run.protected.is_empty() || known.is_some() {
             return Ok(());
         }
         let base = read(Self::task_folder(&run, task), protect::patterns(&run.protected)).await.map_err(not_read)?;
-        self.modify(run_id, |r| {
-            if let Some(t) = r.task_mut(task_id) {
-                t.protect_base = Some(base);
-            }
+        self.modify(run_id, |r| match r.task_mut(task_id) {
+            Some(t) if t.worktree.is_some() => t.protect_base = Some(base),
+            _ => r.protect_base = Some(base),
         })
         .map_err(|e| not_read(e.to_string()))
     }
@@ -109,7 +118,8 @@ impl Engine {
             return Ok(Vec::new());
         }
         let task = run.task(task_id).ok_or("the task is gone")?;
-        let base = task.protect_base.as_ref().ok_or("nothing was recorded when the task started")?;
+        let base = if task.worktree.is_some() { &task.protect_base } else { &run.protect_base };
+        let base = base.as_ref().ok_or("nothing was recorded when the task started")?;
         Ok(changed(base, &read(Self::task_folder(&run, task), protect::patterns(&run.protected)).await?))
     }
 

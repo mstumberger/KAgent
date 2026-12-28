@@ -97,7 +97,8 @@ impl Engine {
         self.check_rule_at_start(&def, &project, Some(&pins))?;
         // The protected paths, copied now: the run enforces this copy, and it does not start when they cannot be read (section 31).
         let protected = super::super::protect::at_start(&def, carried, Utc::now());
-        super::super::protect_run::readable(&project, &super::super::protect::patterns(&protected)).await?;
+        let base = super::super::protect_run::readable(&project, &super::super::protect::patterns(&protected)).await?;
+        let protect_base = (!def.isolated()).then_some(base);
         // `isolation: worktree` needs a repository with a commit: nothing runs without worktrees behind the owner's back (section 13.6).
         if def.isolated() {
             let p = project.clone();
@@ -176,6 +177,7 @@ impl Engine {
             started_by: remote::current(),
             words: Vec::new(),
             protected,
+            protect_base,
             created_at: now,
             updated_at: now,
         };

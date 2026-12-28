@@ -276,7 +276,8 @@ pub struct Task {
     /// The shared folder when the task's first round started, for the diff check (section 25.6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseline: Option<super::super::writeset_check::Baseline>,
-    /// The run's protected paths when the task's first round started (section 31.3); kept for every round, so nothing not undone is accepted.
+    /// The run's protected paths when the first round of a task with a worktree started (section 31.3); kept for every round, so nothing not
+    /// undone is accepted. A task in the project's folder has none: its base is the run's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protect_base: Option<super::super::protect_walk::Snapshot>,
     /// The member a task of a team belongs to and its team history (workflows.md section 26.2); none without a team.
