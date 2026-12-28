@@ -762,4 +762,3 @@ recipes (`model-media`), Local models (`local-models`). Each page reads only wha
   said in the page header. The templates are read once; the providers are read again only after an action that changes them.
 - **Model settings**: the card "Text" (default chat model, fallback, fast, vision, decision model, temperature) and the card "Pictures, video
   and music". A line with a link says that the live voice model is set in Voice.
-
