@@ -447,6 +447,7 @@ be stopped. Web: `scripts/test-workflows-web.py` (dark, light, 700 px); the Task
 A workflow can also start from an event: another run ended, or a pull request changed on GitHub. `triggers.md` has the trigger, the closed
 event record, the receipt that is written before a start, and what a worker is told of the event. `Run.trigger` is `{id, key, depth}` and
 `Run.event` the record; both are absent on every other run. The policy is the one of a schedule (`automations.md` section 10).
+The approval cards of the tools of such a run are denied at once unless its trigger says `wait` (`triggers.md` section 2, rule 7).
 
 ## 13. Park and continue, worktrees and the stacked report (W5, v0.0.3)
 

@@ -1306,12 +1306,12 @@ Owner token only (an agent token gets 403). Every answer passes the redactor; th
 
 | Route | Body | Answer |
 |---|---|---|
-| GET `/api/triggers` | | `{triggers: [TriggerView], workflows: [{name, hash}], problem: string \| null}`, `hash` the approval hash (`triggers.md` section 2, rule 4); a TriggerView is the trigger with `definitionChanged`, `changed` (what changed since the approval, in words, or null), `workflowProblem`, `sourceText`, `lastStart {at, run} \| null`, `unstarted: [Receipt]`, `mismatch {key, at} \| null`, `queued {key, at} \| null`, `poll {at, problem} \| null` |
-| POST `/api/triggers` | `{name, workflow, definitionHash, project, goal, source, policy?}` | `201` the view, `enabled: false` always; 400 naming the field; 409 a taken name, more than 50, a hash that is not the approval hash now |
-| PUT `/api/triggers/:id` | any of the fields above and `enabled` | the view; a new `workflow` needs its `definitionHash`; the approval stays unless `definitionHash` is given; 404; 409 |
+| GET `/api/triggers` | | `{triggers: [TriggerView], workflows: [{name, hash}], permissionMode, problem: string \| null}`, `hash` the hash of the workflow and its profiles, to send back as `definitionHash` (`triggers.md` section 2, rule 3), `permissionMode` the one now; a TriggerView is the trigger without `mac`, with `problem` (its signature fails, in words, or null), `definitionChanged`, `changed` (why the approval does not hold now, in words, or null), `workflowProblem`, `sourceText`, `lastStart {at, run} \| null`, `unstarted: [Receipt]`, `mismatch {key, at} \| null`, `queued {key, at} \| null`, `poll {at, problem} \| null` |
+| POST `/api/triggers` | `{name, workflow, definitionHash, project, goal, source, policy?, onApproval?}` | `201` the view, `enabled: false` always; 400 naming the field; 409 a taken name, more than 50, a hash that is not the workflow's now |
+| PUT `/api/triggers/:id` | any of the fields above and `enabled` | the view; a new `workflow` or `project` needs the `definitionHash`; the approval stays unless `definitionHash` is given; a trigger with a `problem` needs `name`, `workflow`, `definitionHash`, `project`, `goal`, `source`, `policy` and `onApproval` together (409 else); 404; 409 |
 | DELETE `/api/triggers/:id` | | 204: the trigger with its receipts and decisions |
-| GET `/api/triggers/:id/decisions` | | `{decisions: [{at, slot, decision, reason, key?, run?}]}`, oldest first |
-| POST `/api/triggers/:id/receipts/:hash/start` | | `{run}`: Start now of a receipt that is `claimed` or `refused`; 404; 409 when it has started, or the workflow or a profile of it changed since it was approved, or the engine refuses |
+| GET `/api/triggers/:id/decisions` | | `{decisions: [{at, slot, decision, reason, count?, key?, run?}]}`, oldest first |
+| POST `/api/triggers/:id/receipts/:hash/start` | | `{run}`: Start now of a receipt that is `claimed` or `refused`; 404; 409 when it has started, the trigger is off, its filters or the chain limit say no, the approval does not hold, or the engine refuses |
 | POST `/api/triggers/:id/mismatch/dismiss` | | the view, `mismatch: null` |
 
 The Run's JSON has `trigger {id, key, depth}` and `event` when a trigger started it.

@@ -117,10 +117,10 @@ query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$n
 ```
 
 The pulls query, verbatim (a constant too, pinned the same way; every field, argument and enum value is in GitHub's GraphQL reference, read
-2026-12-28; it asks for no body, comment, log or check name):
+2026-12-28; it asks for no body, comment, log or check name; a test compares both queries here with the constants):
 
 ```
-query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(states:[OPEN],first:30,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title isDraft headRefName headRefOid createdAt updatedAt author{__typename login} labels(first:20){nodes{name}} statusCheckRollup{state} reviews(last:10){nodes{id submittedAt author{__typename login}}}}}} rateLimit{remaining resetAt cost}}
+query($owner:String!,$name:String!){repository(owner:$owner,name:$name){id pullRequests(states:[OPEN],first:30,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number title isDraft isCrossRepository headRefName headRefOid createdAt updatedAt author{__typename login} authorAssociation labels(first:20){nodes{name}} statusCheckRollup{state} reviews(last:10){nodes{id submittedAt authorAssociation authorCanPushToRepository author{__typename login}}}}}} rateLimit{remaining resetAt cost}}
 ```
 
 - Every field of the two `--json` lists is on the documented lists of `gh pr view` and `gh pr checks`. `statusCheckRollup` is left out
