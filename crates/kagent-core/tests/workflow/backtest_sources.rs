@@ -26,7 +26,7 @@ async fn finished_elsewhere(w: &Wf, goal: &str) -> (std::path::PathBuf, String) 
     w.model.script(&format!("Plan: {goal}"), vec![plan(&[("T1", &[], &[])])]);
     w.model.script("Implement T1: Title T1", vec![say(REPORT)]);
     w.model.script("Review T1: Title T1", vec![pass()]);
-    let req = StartRequest { workflow: "iso".into(), project: other.to_string_lossy().into(), goal: goal.into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true, desk: false };
+    let req = StartRequest { workflow: "iso".into(), project: other.to_string_lossy().into(), goal: goal.into(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true, desk: false, trigger: None, event: None };
     let id = w.engine.start_run(req).await.unwrap().id;
     w.until_state(&id, RunState::Done).await;
     (other, id)
@@ -173,7 +173,7 @@ async fn finished_with_models(w: &Wf, implementer: &str) -> SetRun {
     w.model.script("Plan: one", vec![plan(&[("T1", &[], &[])])]);
     script_replay(w, say(REPORT));
     let models = HashMap::from([("planner".to_string(), "x::planner".to_string()), ("implementer".to_string(), implementer.to_string())]);
-    let req = StartRequest { workflow: "iso".into(), project: w.project.to_string_lossy().into(), goal: "one".into(), origin_session: None, ticket: None, models, schedule: None, attended: true, desk: false };
+    let req = StartRequest { workflow: "iso".into(), project: w.project.to_string_lossy().into(), goal: "one".into(), origin_session: None, ticket: None, models, schedule: None, attended: true, desk: false, trigger: None, event: None };
     let id = w.engine.start_run(req).await.unwrap().id;
     w.until_state(&id, RunState::Done).await;
     w.engine.can_join(&id).unwrap()
