@@ -2826,7 +2826,7 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 
 ### S-remote-23 Voice
 
-1. **[auto]** A remote `/live` with `voice.audio = daemon`: the daemon starts no recorder and no player (the fake programs are not run); `/api/voice/start` from a device is `machine_only`; a second voice session is "busy".
+1. **[auto]** A remote `/live` with `voice.audio = daemon`, live and pipeline: it reaches `live`, the daemon starts no recorder, no player and no echo module (the fake programs are not run) and `/api/voice/state` says not running; `/api/voice/start` from a device is `machine_only`. A call beside a page's voice session, the daemon's own or another phone's is "busy", and of two phones that call at once one gets in; a page at the desktop beside a call is not refused, a start of the daemon's audio is "busy".
 2. **[auto]** Live and pipeline voice with fake audio in the app: the indicator is there while the microphone is open, one tap closes it at once, nothing is written to storage.
 3. **[auto]** In the background without a call no recording; with a call the notification with Stop; when the phone locks the call ends.
 4. **[auto]** "Restart nginx" and "yes" spoken from a device, in `full`: the card waits, nothing runs without the Step-up.

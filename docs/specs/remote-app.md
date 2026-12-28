@@ -58,7 +58,7 @@ the session and joins `/ws`. A write is never sent twice by itself: after a brea
 
 Voice is the last view to be built. The phone is the "page" of `/live` (`api.md` section 5): its microphone and speaker, live and pipeline voice alike.
 
-- **The desktop's microphone is never opened by a Remote session**: `voice.audio = daemon` is ignored for a remote `/live`, and `/api/voice/start` is refused (`remote.md` 6.4). `voice.pauseMedia` does nothing for it. One voice session at a time, as today: "busy".
+- **The desktop's microphone is never opened by a Remote session**: `voice.audio = daemon` is ignored for a remote `/live`, and `/api/voice/start` is refused (`remote.md` 6.4). `voice.pauseMedia` does nothing for it. One voice session at a time: a call beside any other voice session is "busy" (`remote.md` 6.6).
 - The desktop's lock does not count for a remote voice session (the rule of `voice.md` 15.3 protects a microphone near the desktop); the phone's lock takes its place. The `screen` tool still refuses while the desktop is locked.
 - The microphone rules of `voice-audio.md` section 4, on the phone: only the owner's tap opens it; a waveform and "KAgent is listening" are on the screen all the time; one tap stops it, at once; nothing is recorded to storage. In the background it records only during a call the owner started, with
   a foreground service of the type microphone and a notification that stays, with Stop. **When the phone locks, the call ends.** Another app taking the audio (a phone call) ends it too.
