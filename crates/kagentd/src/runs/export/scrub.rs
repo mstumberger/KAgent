@@ -95,11 +95,15 @@ fn scrub_keeping_paths(text: &str) -> String {
         kept.push(path.to_string());
         format!("\u{1}kept-path-{}\u{1}{}", kept.len() - 1, &whole[path.len()..])
     });
-    let mut out = scrub(&marked);
-    for (n, path) in kept.iter().enumerate() {
-        out = out.replace(&format!("\u{1}kept-path-{n}\u{1}"), path);
-    }
-    out
+    put_back(&scrub(&marked), &kept)
+}
+
+/// The kept paths in the places of their marks, in one pass over the text: one pass per path would be quadratic.
+pub(super) fn put_back(marked: &str, kept: &[String]) -> String {
+    static MARK: OnceLock<Regex> = OnceLock::new();
+    let mark = MARK.get_or_init(|| Regex::new("\u{1}kept-path-([0-9]+)\u{1}").expect("a valid pattern"));
+    let path = |c: &Captures| c[1].parse().ok().and_then(|n: usize| kept.get(n)).cloned().unwrap_or_else(|| c[0].to_string());
+    mark.replace_all(marked, path).into_owned()
 }
 
 /// The scrub over every string of a JSON value (object keys are done in `prepare`).

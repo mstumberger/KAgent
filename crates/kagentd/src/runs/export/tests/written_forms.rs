@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 
-use super::super::scrub::Scrubber;
+use super::super::scrub::{put_back, Scrubber};
 
 /// (what is written, the part that must not stay)
 const IN_A_TEXT: [(&str, &str); 59] = [
@@ -127,6 +127,23 @@ fn a_relative_path_stays_and_one_with_a_secret_part_does_not() {
 #[test]
 fn a_word_that_only_holds_pass_and_a_user_and_group_stay() {
     let text = "compass: northward; tests bypass: enabled; curl -s x && docker run -u 1000:1000 img";
+    let mut scrubber = Scrubber::new(None, Vec::new());
+    assert_eq!(String::from_utf8(scrubber.text(text).bytes().to_vec()).unwrap(), text);
+}
+
+#[test]
+fn many_kept_paths_go_back_in_one_pass() {
+    let kept: Vec<String> = (0..60_000).map(|n| format!("crates/kagentd/src/runs/export/file{n}.rs")).collect();
+    let marked: String = (0..kept.len()).map(|n| format!("\u{1}kept-path-{n}\u{1}\n")).collect();
+    let started = std::time::Instant::now();
+    let out = put_back(&marked, &kept);
+    assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+    assert!(out.ends_with("file59999.rs\n") && !out.contains('\u{1}'));
+}
+
+#[test]
+fn a_count_of_tokens_stays() {
+    let text = r#"inputTokens: 1200, "inputTokens": 1200 and max_tokens=4096"#;
     let mut scrubber = Scrubber::new(None, Vec::new());
     assert_eq!(String::from_utf8(scrubber.text(text).bytes().to_vec()).unwrap(), text);
 }

@@ -70,8 +70,16 @@ pub async fn post(State(st): State<Arc<AppState>>, UrlPath(id): UrlPath<String>)
     let (secrets, redact) = guards(&Paths::resolve().config, run.pins.is_some(), redact).map_err(failed)?;
     let project = std::path::PathBuf::from(&run.project);
     let identity = tokio::task::spawn_blocking(move || super::identity::Identity::read(&project)).await.map_err(failed)?;
-    let sources = Sources { run_dir: &st.runs.engine.run_folder(&run.id), sessions: st.agent.store(), redact: Some(redact), secrets, identity, now };
-    let entries = build(&run, sources).await.map_err(failed)?;
+    // The scrub of up to 64 MiB is work of its own thread, not of the runtime's.
+    let (state, runtime) = (st.clone(), tokio::runtime::Handle::current());
+    let (entries, run) = tokio::task::spawn_blocking(move || {
+        let sources = Sources { run_dir: &state.runs.engine.run_folder(&run.id), sessions: state.agent.store(), redact: Some(redact), secrets, identity, now };
+        let entries = runtime.block_on(build(&run, sources));
+        (entries, run)
+    })
+    .await
+    .map_err(failed)?;
+    let entries = entries.map_err(failed)?;
     let run_id = run.id.clone();
     let (path, files, bytes) = tokio::task::spawn_blocking(move || archive(&home, &run_id, now, entries)).await.map_err(failed)?.map_err(failed)?;
     Ok(redacted(&st, StatusCode::OK, json!({"path": path.to_string_lossy(), "files": files, "bytes": bytes})))
