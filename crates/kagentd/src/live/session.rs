@@ -124,7 +124,8 @@ mod tests {
             }
         }
         let list = open(&[]);
-        assert!(!enter(&list, "a", Kind::Phone, || true), "the daemon's audio has its slot and is not in the list yet");
+        let daemon_records = true;
+        assert!(!enter(&list, "a", Kind::Phone, || daemon_records), "the daemon's audio has its slot and is not in the list yet");
         assert!(list.lock().unwrap().is_empty());
         assert!(enter(&list, "a", Kind::Phone, || false));
     }
