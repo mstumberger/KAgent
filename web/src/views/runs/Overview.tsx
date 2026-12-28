@@ -10,6 +10,7 @@ import { ChecksCard } from "./Checks";
 import { UsageLine } from "./Usage";
 import { RunBudget } from "./Budget";
 import { JoinedBranch } from "./Team";
+import { ExportCard } from "./Export";
 import { PinsCard } from "./Pins";
 import { ProtectCard } from "./Protect";
 import StartedBy from "./StartedBy";
@@ -86,6 +87,7 @@ export default function Overview({ run, onError, onChanged, onOpen }: { run: Run
       <Pushes run={run} onError={onError} onChanged={onChanged} />
       <JoinedBranch run={run} />
       <PinsCard run={run} onError={onError} onOpen={onOpen} />
+      <ExportCard key={`export-${run.id}`} run={run} onError={onError} />
       {run.report && (
         <>
           <h3>Report</h3>

@@ -64,6 +64,7 @@
 .rn-protect-add input { flex: 1 1 180px; min-width: 0; }
 .rn-pins-why { color: var(--dim); margin: 6px 0 0; }
 .rn-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.rn-export-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .rn-overview h3, .rn-plan h3, .rn-side h3 { margin: 14px 0 6px; font-size: 13px; font-weight: 600; }
 .rn-side h3:first-child, .rn-side section:first-child h3 { margin-top: 0; }
 .rn-goal { white-space: pre-wrap; margin: 0; }

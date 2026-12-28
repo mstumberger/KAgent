@@ -2,7 +2,7 @@
 import { api, ApiError } from "../../api";
 import type { Diff } from "../../components/diff/model";
 import type { Choice, Limits, RunRow } from "./apiTypes";
-import type { NewRun, PinsFull, Run, TaskEdit, WorkflowInfo } from "./apiTypesRun";
+import type { Exported, NewRun, PinsFull, Run, TaskEdit, WorkflowInfo } from "./apiTypesRun";
 
 export * from "./apiTypes";
 export * from "./apiTypesRun";
@@ -19,6 +19,8 @@ export const runsApi = {
   protect: (id: string, patterns: string[]) => api.post<Run>(`/api/runs/${enc(id)}/protect`, { patterns }),
   rerun: (id: string) => api.post<Run>(`/api/runs/${enc(id)}/rerun`, {}),
   pins: (id: string) => api.get<PinsFull>(`/api/runs/${enc(id)}/pins`),
+  /** Export (workflows.md section 33): the daemon writes the archive on its machine and says where. */
+  exportRun: (id: string) => api.post<Exported>(`/api/runs/${enc(id)}/export`, {}),
   stop: (id: string) => api.post<Run>(`/api/runs/${enc(id)}/stop`, {}),
   pause: (id: string) => api.post<Run>(`/api/runs/${enc(id)}/pause`, {}),
   resume: (id: string) => api.post<Run>(`/api/runs/${enc(id)}/continue`, {}),

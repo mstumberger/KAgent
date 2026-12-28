@@ -82,6 +82,13 @@ export interface RerunView {
   why?: string;
 }
 
+/** `POST /api/runs/:id/export`: the archive that was written. */
+export interface Exported {
+  path: string;
+  files: number;
+  bytes: number;
+}
+
 /** `GET /api/runs/:id/pins`: the recorded profiles with their prompts (opened by the owner only). */
 export interface PinsFull {
   pins: { profiles: { kind: string; name: string; subagent?: { prompt: string; model: string; description: string } | null; coder?: { tool: string; mode: string; model: string } | null; withheld?: string | null }[] };
