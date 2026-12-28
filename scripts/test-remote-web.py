@@ -23,10 +23,16 @@ BASE = f"http://127.0.0.1:{PORT}"
 ACK = "I understand that anyone on the internet can reach this Gateway"
 FINGERPRINT = "Zm9yLXRoZS10ZXN0LW9ubHktbm90LWEtcmVhbC1rZXk"
 # Keeps the answer that made a code, so the picture can be compared with the daemon's matrix; `__ends` counts the page's requests that end
-# a code; `__down` makes the view unreadable; `__candidates` replaces the daemon's suggested addresses.
+# a code; `__down` makes the view unreadable; `__candidates` replaces the daemon's suggested addresses; `__revoked` lists the revokes the page
+# sends, `__refuse` answers them with an error instead, and `__hold` keeps them back until it is resolved.
 SPY = """(() => { const real = window.fetch; window.fetch = async (url, init) => {
   if (window.__down && String(url).endsWith('/api/remote')) return new Response(JSON.stringify({error: {code: 'internal', message: 'the daemon is busy'}}), {status: 500});
   if (String(url).endsWith('/api/remote/pairing-code') && init && init.method === 'DELETE') window.__ends = (window.__ends || 0) + 1;
+  if (String(url).includes('/api/remote/devices/') && init && init.method === 'DELETE') {
+    (window.__revoked = window.__revoked || []).push(String(url).slice(String(url).indexOf('/api/')));
+    if (window.__hold) await window.__hold;
+    if (window.__refuse) return new Response(JSON.stringify({error: {code: 'internal', message: window.__refuse}}), {status: 500});
+  }
   const answer = await real(url, init);
   if (window.__candidates && String(url).endsWith('/api/remote') && answer.ok) return new Response(JSON.stringify({...(await answer.json()), candidates: window.__candidates}), {status: 200, headers: {'Content-Type': 'application/json'}});
   if (String(url).endsWith('/api/remote/pairing-code') && init && init.method === 'POST' && answer.ok) window.__made = await answer.clone().json();
@@ -500,6 +506,63 @@ async def suggestions(page, home, token, results):
     results["no address found: the field is empty and there is no list"] = await page.js(FIELD) == "" and not await page.js("!!document.querySelector('.remote-choices')")
 
 
+async def revoke(page, token, results):
+    """Revoke a Paired device from the window (ui-settings.md section 28): the two devices the checks above left."""
+    await load(page, token, "dark")
+    devices = (await call("GET", "/api/remote", token))["devices"]
+    ids = [d["id"] for d in devices]
+    old, new = "d_1a2b3c4d", next(i for i in ids if i != "d_1a2b3c4d")
+    row = lambda i: f"document.querySelector('[data-device={i}] button')"
+    rows = "[...document.querySelectorAll('[data-device]')].map(l => l.dataset.device)"
+    dialog = "document.querySelector('[role=alertdialog]')"
+    revokes = lambda: page.js("window.__revoked || []")
+    confirm = lambda: page.js(f"{dialog}.querySelector('button.danger').click()")
+
+    async def ask(i):
+        await page.js(f"(() => {{ const b = {row(i)}; b.focus(); b.click(); }})()")
+        await page.until(f"!!{dialog}", "the question")
+
+    results["each device has its Revoke in the danger style, named with the device"] = len(ids) == 2 and await page.js(
+        "[...document.querySelectorAll('[data-device] button')].map(b => [b.textContent.trim(), b.className, b.getAttribute('aria-label')])") == [["Revoke", "danger", f"Revoke {d['name']}"] for d in devices]
+    await ask(old)
+    words = await page.js(f"{dialog}.innerText")
+    results["Revoke asks first, names the device, says its sessions end and it is paired again, and opens on Cancel"] = (
+        "Revoke Old tablet?" in words and "sessions of Old tablet end at once" in words and "paired again" in words
+        and await page.js("document.activeElement.textContent.trim()") == "Cancel")
+    await press(page, "Cancel")
+    results["Cancel sends nothing, keeps the row and gives the focus back to its button"] = (
+        await revokes() == [] and await page.js(rows) == ids and await page.js(f"!{dialog} && document.activeElement === {row(old)}"))
+
+    refused = "the list of phones could not be written"
+    await page.js(f"window.__refuse = {q(refused)}")
+    await ask(old)
+    await confirm()
+    await page.until("!!document.querySelector('[data-error=revoke]')", "the refusal")
+    await asyncio.sleep(0.5)
+    results["a refused revoke keeps the row, shows the daemon's sentence and leaves the button usable and focused"] = (
+        await page.js(TEXT("[data-error=revoke]")) == refused and await page.js(rows) == ids and await page.js(f"!{row(old)}.disabled && document.activeElement === {row(old)}"))
+
+    await page.js("window.__refuse = null; window.__revoked = []; window.__hold = new Promise(done => { window.__go = done; }); window.__loaded = true")
+    await ask(old)
+    await confirm()
+    await page.until(f"{row(old)}.disabled", "the revoke running")
+    await page.js(f"{row(old)}.click()")
+    results["while a revoke runs its button is disabled, the other one is not, and no second question opens"] = await page.js(f"!{dialog} && !{row(new)}.disabled && !document.querySelector('[data-error=revoke]')")
+    await page.js("window.__go(); window.__hold = null")
+    await page.until("document.querySelectorAll('[data-device]').length === 1", "the row gone")
+    left = (await call("GET", "/api/remote", token))["devices"]
+    results["confirm calls the device's route once, and the row goes without a reload"] = (
+        await revokes() == [f"/api/remote/devices/{old}"] and await page.js(rows) == [new] and [d["id"] for d in left] == [new] and await page.js("window.__loaded === true"))
+    results["the page says who was revoked, and the focus is on the next device's button"] = (
+        "Revoked Old tablet" in await page.js(PAGE_TEXT + " + document.querySelector('.ui-section-head').innerText") and await page.js(f"document.activeElement === {row(new)}"))
+
+    await ask(new)
+    await call("DELETE", f"/api/remote/devices/{new}", token)
+    await page.until(f"!{dialog} && !document.querySelector('[data-device]')", "revoked elsewhere")
+    results["a device revoked elsewhere takes its question with it, and the empty list says no phone is paired"] = (
+        "No phone is paired." in await page.js(PAGE_TEXT) and await revokes() == [f"/api/remote/devices/{old}"])
+
+
 async def main():
     shutil.rmtree(SHOTS, ignore_errors=True)
     os.makedirs(SHOTS)
@@ -543,6 +606,7 @@ async def main():
         try:
             await checks(page, home, token, results)
             await suggestions(page, home, token, results)
+            await revoke(page, token, results)
             # The refusals asked for above are answers with an error status; the browser logs each.
             errors = [e for e in page.errors if not any(f"status of {s}" in e for s in (400, 409))]
             results["no console errors"] = not errors

@@ -33,7 +33,7 @@ export default function RemoteAccess({ title, description }: SectionProps) {
           <SettingsForm view={view} reload={reload} />
           <KeyCard view={view} reload={reload} />
           <PairingCard view={view} seq={seq} reload={reload} />
-          <DevicesCard view={view} />
+          <DevicesCard view={view} reload={reload} />
         </>
       )}
     </SectionPage>

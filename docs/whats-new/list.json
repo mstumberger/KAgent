@@ -859,6 +859,19 @@
      "notTried": true
     },
     {
+     "id": "revoke-paired-device",
+     "area": "Settings and safety",
+     "title": "Revoke a paired phone from this machine",
+     "text": "Settings -> Remote access now has a Revoke button on every paired phone. After you confirm, its sessions end at once, the work it started is stopped, and it has to be paired again.",
+     "steps": [
+      "Open Settings and choose Remote access.",
+      "Under Paired devices, press Revoke on the phone.",
+      "Read the question and press Revoke again."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "subagent-overwrite",
      "area": "Settings and safety",
      "title": "A subagent that replaces existing files says so",
