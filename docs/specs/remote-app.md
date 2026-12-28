@@ -195,13 +195,15 @@ A test loads a fragment that tries `fetch`, an image, a form, a link and `window
 | Route (Paired devices only, answered by the Gateway) | Answer |
 |---|---|
 | GET `/gateway/health` | `{"ok": true}`, nothing else. A stranger does not get this far |
-| GET `/gateway/version` | `{commit, daemonVersion, minApp, apk: {versionCode, versionName, sha256, bytes} \| null}` |
+| GET `/gateway/version` | `{commit, daemonVersion, minApp, apk: {versionCode, versionName, bytes, sha256, signerSha256} \| null}` |
 | GET `/gateway/apk` | the file, `application/vnd.android.package-archive`, `Range` allowed; 404 `not_found` without one |
+
+The exact answers, headers and limits of the two are in `remote.md` section 8.5. Built there: both routes. Not built yet: the 426 below and everything of the app.
 
 - **Handshake**: the app sends `X-KAgent-App: <versionCode>` with every request (the Gateway reads it and does not forward it) and reads `/gateway/version` at each connection. `minApp` is a constant of the Gateway, raised when an older app would break. Below it, or without the header, every route but `/gateway/*` and
   `DELETE /api/remote/devices/:id` answers 426 `app_too_old`, and the app shows only "This app is too old for your KAgent" with the update. A newer app than the Gateway works and says "KAgent on the machine is older than this app" on "This phone".
-- **The file**: `scripts/install.sh --with-apk <file>` puts it into the release as `apk/kagent.apk` with `apk/kagent.json` (`{versionCode, versionName, commit, sha256}`). It is refused unless `commit` is the release's commit. The Gateway checks commit and hash at its start and otherwise offers nothing (`apk: null`) with a line in the log.
-- **Signing** is the owner's: a release APK is built from a pushed commit and signed with the owner's key, which is never in the repository, in a script or on a command line. Agents build unsigned debug APKs for tests, with another application id suffix (`.debug`).
+- **The file**: `scripts/install.sh --with-apk <file>` puts it into the release as `apk/kagent.apk` with `apk/kagent.json` (`{versionCode, versionName, commit, bytes, sha256, signerSha256}`, made by `scripts/describe-apk.py`). It is refused unless `commit` is the release's commit. The Gateway checks commit, size and hash at its start and otherwise offers nothing (`apk: null`) with a line in the log.
+- **Signing** is the owner's: a release APK is built from a pushed commit and signed with the owner's key, which is never in the repository, in a script or on a command line. Agents build unsigned debug APKs for tests, with another application id suffix (`.debug`). The owner's commands: `remote.md` section 14.1. Every published APK needs a higher `versionCode`.
 - **The app checks before it offers the install**: the SHA-256 is that of `/gateway/version`; the package name is its own; the version code is higher than its own; the signing certificate is **the same as its own** (`GET_SIGNING_CERTIFICATES`). Any miss: the file is deleted and "The update was refused: <it is damaged|it is not signed with the
   key of this app|it is not newer>." Then Android's own installer asks the owner; the app installs nothing by itself.
 - The first install is by hand (a cable or a file), from the owner's own build.

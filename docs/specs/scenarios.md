@@ -2832,11 +2832,12 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 4. **[auto]** "Restart nginx" and "yes" spoken from a device, in `full`: the card waits, nothing runs without the Step-up.
 5. **[owner]** Real audio on a real phone.
 
-### S-remote-24 The APK from the Gateway (`remote-app.md` section 6)
+### S-remote-24 The APK from the Gateway (`remote.md` sections 8.5 and 14.1, `remote-app.md` section 6)
 
 1. **[auto]** `install.sh --with-apk` refuses a file of another commit; a changed byte after the install makes `apk: null`; a stranger does not reach `/gateway/apk`.
+   A paired phone gets the description and bytes with its hash; a revoked one gets nothing and a download on its way ends; over 200 MiB, another size, hash or commit, or no file: `apk: null` and 404; the eleventh download in an hour: 429; one audit line each.
 2. **[auto]** The app refuses a wrong hash, another package name, another signing certificate and a version that is not newer, each with its sentence, and deletes the file.
-3. **[auto]** An app below `minApp` gets 426 on every route but `/gateway/*` and the revoke.
+3. **[auto]** An app below `minApp` gets 426 on every route but `/gateway/*` and the revoke. (Not built yet.)
 4. **[auto]** No key store, password or signing setting with a value is in the repository (a source test).
 5. **[owner]** Sign a release, install it, update it from the Gateway.
 
