@@ -60,3 +60,7 @@
 .cd-review-path { overflow-wrap: anywhere; }
 .cd-review-count { font-variant-numeric: tabular-nums; opacity: 0.8; white-space: nowrap; }
 .cd-review-diff { min-height: 240px; }
+/* The queue of plans (factory.md section 12.6). */
+.desk-queue { margin-top: 12px; min-width: 0; overflow-wrap: anywhere; }
+.desk-queue h4 { margin: 0 0 4px; font-size: 13px; }
+.desk-queue ul { margin: 4px 0; padding-left: 18px; font-size: 12.5px; }

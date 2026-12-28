@@ -128,7 +128,7 @@ async def desk(env, results, theme, w, h):
     await page.click_text_when(".tk-desk-actions", "button", "Go", "the Go button")
     await page.until("document.querySelector('.tk-desk .tk-phase')?.textContent === 'Building'", "the build")
     results[f"{t}: Go posts the hash of the plan it shows and the owner's choice, and the block links the build run"] = 'POST /api/tickets/KA-7/desk/go {"planHash": "h7", "build": "team"}' in calls() and await page.js("document.querySelector('.tk-desk a.tk-desk-link').getAttribute('href')") == "/runs/run_b1"
-    results[f"{t}: while it builds there is no Go and no Drop"] = await page.js("[...document.querySelectorAll('.tk-desk-actions button')].map(b => b.textContent).join()") == ""
+    results[f"{t}: while it builds there is Stop, no Go and no Drop"] = await page.js("[...document.querySelectorAll('.tk-desk-actions button')].map(b => b.textContent).join()") == "Stop"
     await page.shot(f"desk-building-{theme}-{w}")
     # A stale plan of a security ticket: no Go, Plan again, the security mark and why.
     await page.click_when("button[aria-label=\"Close the ticket\"]", "button[aria-label=\"Close the ticket\"]")

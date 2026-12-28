@@ -9,6 +9,7 @@ import { errorMessage, ticketsApi, type Change, type Kind, type Link, type LinkK
 import TicketChanges from "./TicketChanges";
 import { KINDS, PRIORITIES, PRIORITY_LABEL, STATES, STATE_LABEL, needsText } from "./model";
 import Needs from "./Needs";
+import DeskMark from "./DeskMark";
 import KindPick, { noKind } from "./KindPick";
 import Select from "../../settings/Select";
 import OutOfLine from "./OutOfLine";
@@ -159,7 +160,13 @@ export default function Detail({ ticket: t, siblings, projectName, isSelf, onCha
           <KindPick ticket={t} isSelf={isSelf} onPick={(_, kind) => void save({ kind })} />
         </div>
       )}
-      <Desk ticket={t} />
+      {t.desk && !noKind(t) && (
+        <p className="tk-desk-why" role="status" aria-label="What the desk does with it">
+          <DeskMark desk={t.desk} />
+          {t.desk.phase !== "held" && t.desk.reason && <span>{t.desk.reason}</span>}
+        </p>
+      )}
+      <Desk ticket={t} onUnqueue={() => save({ state: "backlog" })} />
       <TimeToday ticketKey={t.key} />
       <Related ticketKey={t.key} stamp={t.updatedAt} />
       <div className="tk-grid">
