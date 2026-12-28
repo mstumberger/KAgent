@@ -182,7 +182,7 @@ web/src/settings/ui.tsx             section 4
 web/src/settings/settings.css       shell, menu, list-detail, form controls
 web/src/settings/sections/          one file per section, < 300 lines each
   General.tsx  Appearance.tsx  Voice.tsx  Browser.tsx  Desktop.tsx  Watchers.tsx  Tools.tsx
-  models/ModelsSection.tsx  models/ProviderDetail.tsx  models/AddProvider.tsx  models/Catalog.tsx
+  models/ProvidersSection.tsx  models/ProviderCard.tsx  models/AddProvider.tsx  models/Catalog.tsx
 ```
 - `views/Settings.tsx`, `views/Tools.tsx` and `views/Providers.tsx` are deleted once
   their content lives in the sections (413-line `Providers.tsx` split in four).

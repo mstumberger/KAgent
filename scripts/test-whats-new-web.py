@@ -109,7 +109,7 @@ async def main():
             results[f"{t}: no picture of the page comes from outside the shipped set"] = await page.js("[...document.querySelectorAll('.wn-version img')].every(i => new URL(i.src).origin === location.origin && new URL(i.src).pathname.startsWith('/whats-new/'))")
             results[f"{t}: a hostile line is text too"] = await page.js("[...document.querySelectorAll('[data-version=\"v0.0.4\"] [data-also] [data-plain-text]')].map(e => e.textContent)") == ["Visit https://evil.example today."]
             # ui show
-            await env.open(theme, hash="&view=settings&section=models", ready=".ui-row")
+            await env.open(theme, hash="&view=settings&section=model-settings", ready=".ui-row")
             await page.js("window.__emit({type: 'uiCommand', command: 'show', args: {view: 'settings', section: 'whats-new'}})")
             await ready(page)
             results[f"{t}: `ui show settings whats-new` opens the page"] = await page.js("location.pathname") == "/settings/whats-new"

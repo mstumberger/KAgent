@@ -1,6 +1,6 @@
 // What the Providers page reads: the templates (once while the window is open: they ship with the daemon) and the
 // providers, which only an action that changes them reads again. A switch changes its own row at once.
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api, type ProviderView, type Template } from "../../../api";
 import { useLoad } from "../../useLoad";
 import { useSettingPatch } from "../../useSettingPatch";
@@ -19,7 +19,7 @@ function readTemplates(): Promise<Template[]> {
   return templates;
 }
 
-const readProviders = () => api.get<{ providers: ProviderView[] }>("/api/providers").then((r) => r.providers);
+export const readProviders = () => api.get<{ providers: ProviderView[] }>("/api/providers").then((r) => r.providers);
 
 export function useProviders() {
   const load = useLoad(async () => {
@@ -27,15 +27,14 @@ export function useProviders() {
     return { templates: list, providers };
   }, []);
   const { report } = useSettingPatch();
-  // The rows as shown: what was read, with what was done to it since.
-  const [rows, setRows] = useState<ProviderView[] | null>(null);
+  // The rows as shown: what was read, with what was done to it since. A new read takes their place while the page is drawn.
+  const [shown, setShown] = useState<{ read: unknown; rows: ProviderView[] }>({ read: null, rows: [] });
+  if (load.data && shown.read !== load.data) setShown({ read: load.data, rows: load.data.providers });
   const [switching, setSwitching] = useState<string[]>([]);
-  useEffect(() => {
-    if (load.data) setRows(load.data.providers);
-  }, [load.data]);
-  const providers = rows ?? load.data?.providers ?? [];
+  const providers = shown.rows;
 
-  const change = (id: string, next: (p: ProviderView) => ProviderView) => setRows((cur) => cur && cur.map((p) => (p.id === id ? next(p) : p)));
+  const setRows = (next: (rows: ProviderView[]) => ProviderView[]) => setShown((cur) => ({ ...cur, rows: next(cur.rows) }));
+  const change = (id: string, next: (p: ProviderView) => ProviderView) => setRows((rows) => rows.map((p) => (p.id === id ? next(p) : p)));
 
   /** One `PUT`, this row alone; a refusal puts the switch back and is said in the header. */
   const setEnabled = async (id: string, enabled: boolean) => {
@@ -63,8 +62,8 @@ export function useProviders() {
     switching,
     setEnabled,
     /** A provider that was just added, shown before the next read answers. */
-    append: (p: ProviderView) => setRows((cur) => cur && [...cur.filter((x) => x.id !== p.id), p]),
-    drop: (id: string) => setRows((cur) => cur && cur.filter((x) => x.id !== id)),
+    append: (p: ProviderView) => setRows((rows) => [...rows.filter((x) => x.id !== p.id), p]),
+    drop: (id: string) => setRows((rows) => rows.filter((x) => x.id !== id)),
   };
 }
 

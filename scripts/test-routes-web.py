@@ -14,6 +14,8 @@ from models_web_lib import open_provider
 
 SHOTS = tempfile.gettempdir() + "/kagent-v003-routes-shots"
 HASH_MODELS = "&view=settings&section=models"
+HASH_SETTINGS = "&view=settings&section=model-settings"
+HASH_ROUTES = "&view=settings&section=model-routes"
 G, A = "gemini::models/gemini-3.8-flash", "anthropic::claude-haiku-4-5"
 M = [model("anthropic", "Anthropic", "claude-opus-4-6", ["low", "medium", "high"], True), model("anthropic", "Anthropic", "claude-haiku-4-5"), model("gemini", "Google Gemini", "models/gemini-3.8-flash", [], True)]
 ROUTES = {
@@ -56,7 +58,7 @@ async def chooser_checks(env, results, theme, w, h):
     await page.click_when(".mc-model", ".mc-model")
     await asyncio.sleep(0.4)
     results[f"{t}: picking a route sets the conversation's model to route::main"] = any(c == 'PUT /api/sessions/s1/model {"model": "route::main"}' for c in calls())
-    await env.open(theme, ready=".ui-section-head", hash=HASH_MODELS, **cfg())
+    await env.open(theme, ready=".ui-section-head", hash=HASH_SETTINGS, **cfg())
     await page.until("!!document.querySelector('.mc-trigger[aria-label=\"Vision\"]')", "Defaults")
     await page.click_when(".mc-trigger[aria-label=\"Vision\"]", ".mc-trigger[aria-label=\"Vision\"]")
     await page.until("!!document.querySelector('.mc-pop .mc')", "the Vision chooser")
@@ -76,7 +78,7 @@ async def chooser_checks(env, results, theme, w, h):
 async def card_checks(env, results, theme, w, h):
     page = env.page
     t = f"{theme} {w}x{h}"
-    await env.open(theme, ready=".ui-section-head", hash=HASH_MODELS, **cfg())
+    await env.open(theme, ready=".ui-section-head", hash=HASH_ROUTES, **cfg())
     await page.until("document.querySelectorAll('.rt').length === 2", "the routes")
     results[f"{t}: the Routes card has a block for each route, with its job"] = await page.js("[...document.querySelectorAll('.rt')].map(r => r.dataset.route + ':' + r.querySelector('.ui-badge, [class*=badge]').textContent).join()") == "main:chat,eyes:vision"
     results[f"{t}: the entries are in their order, each with the provider and the key it names"] = await page.js(ENTRIES) == ["gemini-3.8-flash (Gemini, work)", "gemini-3.8-flash (Gemini)", "claude-haiku-4-5 (Anthropic)"]

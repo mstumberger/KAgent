@@ -160,7 +160,7 @@ export default function RoutesCard({ routes, chat, providers, reload }: { routes
       title="Routes"
       description="A route is an ordered list of models for a job. The first one that can answer answers; when a limit is reached or a provider fails, the next takes over, and it comes back by itself. It is for reliability and for keys that are yours to use: KAgent does not create accounts or rotate identities to multiply a free quota."
     >
-      {routes.length === 0 && <p className="hint rt-empty">No route yet. Make one, then choose it in Defaults like a model.</p>}
+      {routes.length === 0 && <p className="hint rt-empty">No route yet. Make one, then choose it in Model settings like a model.</p>}
       {routes.map((r) => (
         <RouteBlock key={r.name} r={r} chat={chat} providers={providers} reload={reload} />
       ))}

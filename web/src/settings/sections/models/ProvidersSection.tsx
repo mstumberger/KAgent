@@ -1,6 +1,6 @@
 // Models -> Providers (ui-settings.md section 29): the list of the owner's providers, and at
 // `/settings/models/<id>` one of them as a screen of its own.
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import Icon from "../../../components/Icon";
 import { api, type NewProvider, type ProviderView } from "../../../api";
 import { quiet } from "../../../router/quiet";
@@ -17,7 +17,7 @@ import ProviderList from "./ProviderList";
 import { useProviders } from "./useProviders";
 import type { Run } from "./present";
 
-export default function ProvidersSection({ title, description, below }: SectionProps & { below?: ReactNode }) {
+export default function ProvidersSection({ title, description }: SectionProps) {
   const { state, placeId } = useStore();
   const { report } = useSettingPatch();
   const { load, templates, providers, switching, setEnabled, append, drop } = useProviders();
@@ -122,7 +122,6 @@ export default function ProvidersSection({ title, description, below }: SectionP
           </GroupCard>
         )}
       </CardState>
-      {below}
     </SectionPage>
   );
 }

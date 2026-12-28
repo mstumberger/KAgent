@@ -27,7 +27,7 @@ ROWS = "[...document.querySelectorAll('.mc-model')].map(r => r.querySelector('.m
 PROVIDERS = "[...document.querySelectorAll('.mc-provider')].map(r => r.querySelector('.mc-pname').textContent)"
 ACTIVE = "document.activeElement"
 TRIGGER = "[...document.querySelectorAll('.mm-trigger .mm-name, .mm-trigger .mm-effort-tag')].map(e => e.textContent).join(' ')"
-HASH_MODELS = "&view=settings&section=models"
+HASH_MODELS = "&view=settings&section=model-settings"
 HASH_AGENTS = "&view=settings&section=agents"
 
 

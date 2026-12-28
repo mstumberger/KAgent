@@ -48,6 +48,8 @@ def route(method, path, body):
         added = provider("acme", "Acme AI", 0, 0)
         STATE["providers"].append(added)
         return 201, added
+    if method == "POST" and path.endswith("/fetch-models"):
+        return 200, {}
     if path.startswith("/api/providers/") and path.count("/") == 3 and method in ("PUT", "DELETE"):
         pid = path.rsplit("/", 1)[1]
         p = next((p for p in STATE["providers"] if p["id"] == pid), None)
@@ -189,8 +191,8 @@ async def main():
             await switch_checks(env, results, theme)
             await narrow_checks(env, results, theme)
             await page_checks(env, results, theme)
-        # The refusal the switch check asks for is the browser's own console line.
-        errors = [e for e in env.page.errors if "status of 409" not in e]
+        # The refusals the checks ask for (a switch, a read of the routes) are the browser's own console lines.
+        errors = [e for e in env.page.errors if "status of 409" not in e and "status of 500" not in e]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

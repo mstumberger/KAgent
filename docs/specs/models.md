@@ -266,7 +266,7 @@ Over the page with `settings/dialog.tsx` (`wide`). Title "Edit model" or "Add mo
 
 ```
 web/src/settings/sections/models/
-  ModelsSection.tsx   the section: header actions, the two columns, Defaults
+  ProvidersSection.tsx  the page Providers: the list, or the screen of one provider
   ProviderList.tsx    7.1
   AddProvider.tsx     7.2 (changed)
   Catalog.tsx         unchanged
@@ -274,6 +274,8 @@ web/src/settings/sections/models/
   ModelList.tsx       7.4
   ModelDialog.tsx     7.5
   Defaults.tsx        7.6
+  ModelSettingsSection.tsx, RoutesSection.tsx, MediaSection.tsx   the other pages (`ui-settings.md` section 29)
+  useProviders.ts     the templates and providers of the pages
   shared.ts           unchanged
 ```
 
@@ -285,7 +287,7 @@ one at the end of 7.8. `Tools.tsx` gets the card of section 6.
 ### 7.8 Dropdown (`web/src/settings/Dropdown.tsx`)
 
 Every picker of this section is `Dropdown`, not a native `<select>`: the four of the
-Defaults card, the API format of the provider card and the provider list under 900 px.
+Model settings page and the API format of the provider card.
 The popup of a native select is drawn by the browser, and in Brave on Linux it is a
 white list, also in the dark theme; the owner rejected it on 2026-11-27 ("fix dropdown
 styles": the Fallback picker, pale text on white and `gemini::models/...` as labels).

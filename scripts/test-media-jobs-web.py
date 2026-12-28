@@ -14,7 +14,7 @@ import picker_web_lib as lib
 from picker_web_lib import Env, report, setting_puts
 
 SHOTS = tempfile.gettempdir() + "/kagent-media-jobs-shots"
-HASH = "&view=settings&section=models"
+HASH = "&view=settings&section=model-settings"
 
 # Not a playable film: the page only needs a blob behind the player (the box and the controls are checked, not the playback).
 MP4 = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2" + b"\x07" * 240
@@ -105,7 +105,7 @@ def route(method, path, body):
             return 200, METAS[rest[0]]
         if method == "GET" and len(rest) == 1 and rest[0] in FILES:
             return 200, FILES[rest[0]][0], FILES[rest[0]][1]
-    # What the Models page reads beside (the Media and Recipes cards): empty answers, not a 404 of the stand-in.
+    # What the pages of Models read beside (the Media and Recipes cards): empty answers, not a 404 of the stand-in.
     if path == "/api/media/budget" and method == "GET":
         return 200, {"budgets": [], "unpriced": {"today": 0, "month": 0}, "day": "2026-12-19", "month": "2026-12"}
     if path == "/api/media/recipes" and method == "GET":

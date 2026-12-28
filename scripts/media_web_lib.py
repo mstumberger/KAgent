@@ -5,6 +5,8 @@ import picker_web_lib as lib
 
 SHOTS = tempfile.gettempdir() + "/kagent-media-shots"
 HASH = "&view=settings&section=models"
+HASH_SETTINGS = "&view=settings&section=model-settings"
+HASH_MEDIA = "&view=settings&section=model-media"
 
 
 def png(w, h, rgb):
