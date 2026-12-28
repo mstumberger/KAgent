@@ -11,7 +11,7 @@ use super::UsageHub;
 
 fn with_models(hub: &UsageHub) {
     let row = |id: &str, price: Option<TokenPrice>| {
-        let mut m = ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec![], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None };
+        let mut m = ModelEntry { id: id.into(), name: String::new(), enabled: true, roles: vec![], smart: true, config: Default::default(), api_type: None, details: None, capabilities: Default::default(), roles_pinned: false, router_wrote: None, tags: Default::default() };
         m.capabilities.token_price = price;
         m
     };
