@@ -29,3 +29,14 @@ fn the_account_of_a_push_address_is_replaced() {
     assert_eq!(without_account("ssh://git@example.test/dana/app.git"), "ssh://[removed]@example.test/[removed]/app.git");
     assert_eq!(without_account("git@example.test:dana/app.git"), "[removed]@example.test:[removed]/app.git");
 }
+
+#[test]
+fn the_projects_git_identity_is_read_and_one_that_is_not_set_is_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let git = |args: &[&str]| assert!(std::process::Command::new("git").arg("-C").arg(dir.path()).args(args).status().unwrap().success(), "{args:?}");
+    git(&["init", "-q"]);
+    git(&["config", "user.name", "Zed Planted"]);
+    let identity = Identity::read(dir.path());
+    assert!(identity.git.iter().any(|v| v == "Zed Planted"), "{:?}", identity.git);
+    assert!(identity.git.iter().all(|v| !v.is_empty()));
+}
