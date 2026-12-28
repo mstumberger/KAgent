@@ -1,12 +1,5 @@
-// The state of market watch for the settings page: read once, and again when the page asks (after a switch or a key).
-import { useEffect, useState } from "react";
-import { getState, type MarketState } from "../../markets";
+// The state of market watch for the News and prices page: read on the page, and again when it asks (after a key).
+import { getState } from "../../markets";
+import { useLoad } from "../useLoad";
 
-export function useMarketState() {
-  const [state, setState] = useState<MarketState | null>(null);
-  const reload = () => void getState().then(setState);
-  useEffect(() => {
-    void getState().then(setState);
-  }, []);
-  return [state, reload] as const;
-}
+export const useMarketState = () => useLoad(() => getState(), []);

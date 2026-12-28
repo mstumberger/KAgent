@@ -15,6 +15,7 @@ from picker_web_lib import Env, calls, report
 NOW = int(time.time())
 HASH_ALERTS = "&view=alerts"
 HASH_SET = "&view=settings&section=markets"
+HASH_FEEDS, HASH_ALERT_RULES = "&view=settings&section=market-feeds", "&view=settings&section=market-alerts"
 FEEDS = [
     {"id": "fed-press", "name": "Federal Reserve press releases", "url": "https://www.federalreserve.gov/feeds/press_all.xml", "kind": "central_bank", "note": "Published by the Federal Reserve Board; public information.", "enabled": True, "custom": False, "lastFetch": NOW - 60, "lastOk": NOW - 60, "failures": 0, "error": "", "items": 20, "title": "FRB"},
     {"id": "decrypt", "name": "Decrypt", "url": "https://decrypt.co/feed", "kind": "crypto", "note": "Published RSS feed; headline and link only.", "enabled": True, "custom": False, "lastFetch": NOW - 90, "lastOk": 0, "failures": 2, "error": "the feed answered 503 Service Unavailable", "items": 0, "title": ""},
@@ -270,7 +271,16 @@ async def settings_checks(env, results, theme):
     await go(env, theme, 1200, 820, HASH_SET, enabled=False)
     await page.until("!!document.querySelector('[data-testid=boundary]')", "the page")
     results[f"{t}: it is off by default and the boundary is on the page"] = await page.js("!document.querySelector('input[aria-label=\"Watch my markets\"]').checked") and "no orders" in await page.js("document.querySelector('[data-testid=boundary]').innerText") and "Not advice" in await page.js("document.querySelector('[data-testid=boundary]').innerText")
-    results[f"{t}: there is no field for an exchange or a trading key, only the stock data key"] = await page.js("[...document.querySelectorAll('input')].map(i => (i.getAttribute('aria-label') || '') + (i.placeholder || '')).filter(x => /key|secret|token/i.test(x)).join('|')") == "Stock data keydata key"
+    keys = lambda: page.js("[...document.querySelectorAll('.ui-section input')].map(i => (i.getAttribute('aria-label') || '') + (i.placeholder || '')).filter(x => /key|secret|token/i.test(x)).join('|')")
+    no_key = await keys() == ""
+    await go(env, theme, 1200, 820, HASH_ALERT_RULES)
+    await page.until("!!document.querySelector('[data-testid=rules]')", "the alerts page")
+    no_key = no_key and await keys() == ""
+    await go(env, theme, 1200, 820, HASH_FEEDS)
+    await page.until("!!document.querySelector('input[aria-label=\"Stock data key\"]')", "the key field")
+    results[f"{t}: there is no field for an exchange or a trading key, only the stock data key"] = no_key and await keys() == "Stock data keydata key"
+    await go(env, theme, 1200, 820, HASH_SET, enabled=False)
+    await page.until("!!document.querySelector('[data-testid=boundary]')", "the page again")
     await page.click_when("input[aria-label=\"Watch my markets\"]", "input[aria-label=\"Watch my markets\"]")
     await asyncio.sleep(0.4)
     results[f"{t}: the switch saves enabled and nothing else"] = 'PUT /api/settings {"markets": {"enabled": true}}' in calls()
@@ -284,6 +294,8 @@ async def settings_checks(env, results, theme):
     await page.until("document.querySelectorAll('[data-testid=watchlist] li[data-ticker]').length === 3", "SOL removed")
     results[f"{t}: Remove drops it"] = True
     # Feeds
+    await go(env, theme, 1200, 820, HASH_FEEDS)
+    await page.until("!!document.querySelector('[data-feed=fed-press]')", "the feeds page")
     results[f"{t}: the starter feeds are listed with their terms, switches and what happened"] = await page.js("(() => { const f = document.querySelector('[data-feed=fed-press]'); const d = document.querySelector('[data-feed=decrypt]'); return f.innerText.includes('Published by the Federal Reserve Board') && f.innerText.includes('20 items') && d.innerText.includes('failing: the feed answered 503'); })()")
     await page.click_when("[data-feed=decrypt] input[type=checkbox]", "[data-feed=decrypt] input[type=checkbox]")
     await asyncio.sleep(0.4)
@@ -306,13 +318,14 @@ async def settings_checks(env, results, theme):
     await page.click_text_when("", "button", "Save key", "the Save key button")
     await page.until("document.querySelector('[data-testid=source-stock]').innerText.includes('key set')", "key set")
     results[f"{t}: saving the key calls its own route and the page never shows it"] = "PUT /api/markets/stocks-key" in calls() and "ABCDEF1234567890" not in await page.js("document.body.innerText + [...document.querySelectorAll('input')].map(i => i.value).join()")
+    results[f"{t}: no forbidden word is in the feeds page's own words"] = not FORBIDDEN.search(await page.js("document.querySelector('.ui-section').innerText.replace(/Published by[^\\n]*/g, '')"))
     await page.shot(f"settings-{theme}")
 
 
 async def settings_more(env, results, theme):
     page = env.page
     t = f"{theme} settings"
-    await go(env, theme, 1200, 820, HASH_SET)
+    await go(env, theme, 1200, 820, HASH_ALERT_RULES)
     await page.until("!!document.querySelector('[data-testid=rules]')", "the rules table")
     results[f"{t}: the urgency table shows the six shipped rules in order, first match wins"] = await page.js("[...document.querySelectorAll('[data-testid=rules] tbody tr')].map(r => r.dataset.rule).join()") == "noise,severe,price-threshold,severe-single,relevant,other"
     await page.click_when("[aria-label=\"Move other up\"]", "[aria-label=\"Move other up\"]")
@@ -343,6 +356,10 @@ async def settings_more(env, results, theme):
     await asyncio.sleep(0.3)
     results[f"{t}: allowing a cloud model for headlines is saved, and the page says only the headline is sent"] = 'PUT /api/settings {"markets": {"cloudHeadlines": true}}' in calls() and "only the headline is sent" in await page.js("document.body.innerText")
     # The total in one currency (markets.md section 14.11): off, switched on by the owner, a currency of three capital letters
+    results[f"{t}: no forbidden word is in the alerts page's own words"] = not FORBIDDEN.search(await page.js("document.querySelector('.ui-section').innerText"))
+    await page.shot(f"settings-more-{theme}")
+    await go(env, theme, 1200, 820, HASH_SET)
+    await page.until("!!document.querySelector('input[aria-label=\"Show a total in one currency\"]')", "the currency card")
     results[f"{t}: the total in one currency is off by default and the card says it fetches the ECB rates only when on"] = await page.js("!document.querySelector('input[aria-label=\"Show a total in one currency\"]').checked && document.body.innerText.includes('Nothing is fetched while it is off')")
     await page.click_when("input[aria-label=\"Show a total in one currency\"]", "input[aria-label=\"Show a total in one currency\"]")
     await asyncio.sleep(0.3)
@@ -354,7 +371,6 @@ async def settings_more(env, results, theme):
     await page.js("document.querySelector('input[aria-label=\"Total currency\"]').scrollIntoView({block: 'center'})")
     await page.shot(f"settings-currency-{theme}")
     results[f"{t}: no forbidden word is in the page's own words"] = not FORBIDDEN.search(await page.js("document.querySelector('.ui-section').innerText.replace(/Published by[^\\n]*/g, '')"))
-    await page.shot(f"settings-more-{theme}")
 
 
 async def narrow(env, results, theme):
@@ -364,7 +380,7 @@ async def narrow(env, results, theme):
     await page.until("document.querySelectorAll('.mk-event').length === 4", "events")
     await lib.in_themes(page, results, f"700x500 {theme}: the Markets tab does not scroll sideways", "document.documentElement.scrollWidth <= innerWidth + 1")
     await page.shot(f"narrow-{theme}")
-    await go(env, theme, 700, 500, HASH_SET)
+    await go(env, theme, 700, 500, HASH_ALERT_RULES)
     await page.until("!!document.querySelector('[data-testid=rules]')", "settings at 700")
     await lib.in_themes(page, results, f"700x500 {theme}: Settings -> Markets does not scroll sideways (the table scrolls inside its card)", "document.documentElement.scrollWidth <= innerWidth + 1")
 

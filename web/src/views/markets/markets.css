@@ -31,6 +31,7 @@
 /* Settings -> Markets */
 .mkset-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .mkset-item { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid var(--border); }
+div.mkset-item { border-bottom: 0; }
 .mkset-item input[type="text"], .mkset-item input:not([type]) { min-width: 0; flex: 1 1 120px; }
 .mkset-item .grow { flex: 1 1 200px; overflow-wrap: anywhere; }
 .mkset-num { width: 72px; }

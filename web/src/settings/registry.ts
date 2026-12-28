@@ -29,6 +29,8 @@ import TrackerBreaks from "./sections/TrackerBreaks";
 import TrackerEvidence from "./sections/TrackerEvidence";
 import TrackerJira from "./sections/TrackerJira";
 import MarketsSection from "./sections/Markets";
+import MarketFeeds from "./sections/MarketFeeds";
+import MarketAlerts from "./sections/MarketAlerts";
 import WebSection from "./sections/Web";
 import Skills from "./sections/Skills";
 import Memory from "./sections/Memory";
@@ -532,10 +534,31 @@ export const SECTIONS: Section[] = [
     id: "markets",
     title: "Markets",
     group: "Watching",
+    parent: "markets",
     description: "Optional: a watchlist of coins and stocks with prices and news, told at once or in a digest, with the evidence. No orders, no forecasts.",
-    keywords: ["stocks", "crypto", "news", "feeds", "RSS", "prices", "watchlist", "finance", "alerts", "urgency"],
+    keywords: ["stocks", "crypto", "watchlist", "finance", "currency", "holdings"],
     icon: "bell",
     component: MarketsSection,
+  },
+  {
+    id: "market-feeds",
+    title: "News and prices",
+    group: "Watching",
+    parent: "markets",
+    description: "The news feeds that are read and where the prices come from.",
+    keywords: ["news", "feeds", "RSS", "prices", "Kraken", "Alpha Vantage", "stock data key"],
+    icon: "bell",
+    component: MarketFeeds,
+  },
+  {
+    id: "market-alerts",
+    title: "Alerts",
+    group: "Watching",
+    parent: "markets",
+    description: "What makes an event, how urgent it is and how you are told of it.",
+    keywords: ["alerts", "urgency", "thresholds", "delivery", "headlines", "market rules"],
+    icon: "bell",
+    component: MarketAlerts,
   },
   {
     id: "browser",

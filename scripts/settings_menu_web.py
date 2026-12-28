@@ -8,7 +8,7 @@ MENU = [
     ("Models and voice", ["Models>", "Voice>", "Usage", "Training"]),
     ("Agent", ["Skills", "Memory", "Tools and permissions", "Subagents", "Coding agents", "Workflows", "Automations", "Hooks", "MCP servers", "Import"]),
     ("Work", ["Projects>", "Time tracker>", "Calendar>"]),
-    ("Watching", ["Watchers", "Network", "Markets"]),
+    ("Watching", ["Watchers", "Network", "Markets>"]),
     ("Connections", ["Browser", "Web", "Telegram>", "Remote access", "Agents", "Home Assistant"]),
 ]
 SUB = {"models": ("Models", "Providers"), "model-settings": ("Models", "Model settings"), "model-routes": ("Models", "Routes"),
@@ -22,7 +22,8 @@ SUB = {"models": ("Models", "Providers"), "model-settings": ("Models", "Model se
        "morning-report": ("Calendar", "Morning report"), "telegram": ("Telegram", "Telegram"), "telegram-notices": ("Telegram", "What is sent"),
        "telegram-voice": ("Telegram", "Voice notes"), "time-tracker": ("Time tracker", "Time tracker"),
        "tracker-hours": ("Time tracker", "Work hours"), "tracker-breaks": ("Time tracker", "Tickets and breaks"),
-       "tracker-evidence": ("Time tracker", "Evidence"), "tracker-jira": ("Time tracker", "Jira")}
+       "tracker-evidence": ("Time tracker", "Evidence"), "tracker-jira": ("Time tracker", "Jira"), "markets": ("Markets", "Markets"),
+       "market-feeds": ("Markets", "News and prices"), "market-alerts": ("Markets", "Alerts")}
 
 SHAPE = """[...document.querySelectorAll('aside#sidebar .settings-nav-group')].map(g => [g.querySelector('.settings-nav-heading').textContent,
   [...g.children].slice(1).map(c => c.classList.contains('settings-nav-branch') ? c.querySelector('.settings-nav-parent').textContent.trim() + '>' : c.textContent.trim())])"""
