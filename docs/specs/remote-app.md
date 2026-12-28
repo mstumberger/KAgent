@@ -6,8 +6,8 @@ security rules. This file: what the app is, what it keeps, voice, push, updates,
 ## 1. What it is
 
 - Android, **Kotlin and Compose, fully native**. No web frame, not as a stopgap either. The one exception is a widget of a conversation, whose content *is* HTML (section 5.3).
-- Minimum **Android 13 (API 33)**, target SDK 36. In the repository under `android/`; application id `org.kagent.app`. The gate gets a step `android` (`scripts/gate.sh --only android`): build, lint and unit tests with no device and no
-  network; it says "skipped: no Android SDK" where there is none, never "passed".
+- Minimum **Android 13 (API 33)**, target SDK 36. The app lives in its own repository, `KAgent-android`; application id `si.system.interface.agent` (debug: `si.system.interface.agent.debug`), the
+  name the phone and Play know it by. Its check is that repository's `scripts/check.sh`: build, lint and unit tests with no device and no network. KAgent's gate has no `android` step.
 - It serves **one owner and one machine**. A second pairing replaces the first, after "This removes the pairing with <name>".
 - It is a client of the API that exists: no route is added for a view. The routes made for the app are push, attention and Step-up (`api.md` section 34) and `/gateway/*` (section 6).
 - The look and the words follow `brand.md` and the web UI: the same names, the same sentences, the same order of actions.
