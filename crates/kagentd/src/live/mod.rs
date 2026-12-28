@@ -55,7 +55,7 @@ use crate::AppState;
 use crate::usage::live_meter::{self, LiveMeter};
 use peer::{Kind, Peer, PeerMsg};
 use protocol::{ServerEvent, SetupParams};
-use session::{flush_transcripts, resolve_target, send_up, status, BusyGuard};
+use session::{flush_transcripts, may_enter, resolve_target, send_up, status, BusyGuard};
 
 const MAX_ROLLS: u32 = 30;
 
@@ -133,30 +133,23 @@ async fn run(st: Arc<AppState>, socket: WebSocket, session: Option<String>, phon
 /// One voice session of `kind`: the engines read `peer` and write their frames to `out` (the page's socket writer, or the daemon's
 /// audio, `audio/session.rs`). The session ends when `peer` says `Stop` or `Closed`, or ends.
 pub(crate) async fn run_session(st: Arc<AppState>, session: Option<String>, mut peer: Peer, out: mpsc::UnboundedSender<Value>, kind: Kind) -> anyhow::Result<()> {
+    let busy = json!({"type": "status", "status": "error", "detail": "busy"});
     let session = match session {
         Some(s) => s,
+        // Looked at before the conversation is made: a refused call of a phone leaves none behind. `enter` decides.
+        None if !may_enter(&st.live_sessions.lock().unwrap(), "", kind, || st.voice_audio.running()) => {
+            let _ = out.send(busy);
+            return Ok(());
+        }
         None => st.agent.store().create_with("Voice session", kagent_core::session::SessionOrigin::Voice, None).await?.id,
     };
-    let busy = {
-        let mut open = st.live_sessions.lock().unwrap();
-        let busy = open.contains_key(&session);
-        if !busy {
-            open.insert(session.clone(), kind);
-        }
-        busy
-    };
-    if busy {
-        let _ = out.send(json!({"type": "status", "status": "error", "detail": "busy"}));
+    let Some(_guard) = BusyGuard::enter(&st, &session, kind) else {
+        let _ = out.send(busy);
         return Ok(());
-    }
-    let _guard = BusyGuard(st.clone(), session.clone());
+    };
     // One microphone at a time: a page's socket is refused while the daemon's own audio runs (the daemon refuses the other way round).
     if kind == Kind::Page && st.voice_audio.running() {
         let _ = out.send(json!({"type": "status", "status": "error", "detail": "KAgent's own microphone is in use by a voice session of the daemon; stop it first (the tray's Stop listening)"}));
-        return Ok(());
-    }
-    if kind == Kind::Phone && st.voice_audio.running() {
-        let _ = out.send(json!({"type": "status", "status": "error", "detail": "busy"}));
         return Ok(());
     }
     // The session started at login (voice.md section 14): it ends by itself after a time without speech of the owner.
