@@ -3322,8 +3322,8 @@ The row binds what a replay takes from the run and the run's signature does not 
 (the summary and each task's planned fields) and `protectedHash` over the run's protected paths.
 
 **A run that is in any revision of any set cannot be deleted, and its record folder is never trimmed.** `Engine::deletable(run)` is the
-one test every delete or trim of a run's folder calls; today nothing deletes a run, and a test fails when a new function removes a run
-folder without calling it. A set file that cannot be read makes every run not deletable.
+one test every delete or trim of a run's folder calls; today nothing deletes a run. A test holds the exact list of the calls that remove a
+file or folder in the workflows' and the runs' code, so a new one fails until it has been read. A set file that cannot be read makes every run not deletable.
 
 ### 32.3 A backtest and its variant
 
