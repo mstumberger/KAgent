@@ -1,7 +1,9 @@
 // `settings.remote` (remote.md section 3.1) as a form: a draft that is saved by one button. The daemon runs the Gateway's own check and
-// saves nothing it refuses. The acknowledgement of mode public starts empty every time: only the owner types it.
+// saves nothing it refuses. The acknowledgement of mode public starts empty every time: only the owner types it. Before the first save the
+// address is the one the daemon suggests for the mode; it is stored by Save only.
 import { useRef, useState, type FormEvent } from "react";
 import Select from "../Select";
+import AddressField, { suggested } from "./AddressField";
 import { GroupCard, Row } from "../ui";
 import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
@@ -11,7 +13,6 @@ import { ACKNOWLEDGEMENT, fieldOf, NO_KEY, publicWarning, type FieldName } from 
 
 const draftOf = (s: RemoteSettings) => ({
   mode: s.mode,
-  address: s.address,
   port: String(s.port),
   advertise: s.advertise,
   pairingAddress: s.pairingAddress,
@@ -26,8 +27,8 @@ type Draft = ReturnType<typeof draftOf>;
 const whole = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : 0);
 
 /** The part of the section a save sends. A mode other than public clears the acknowledgement, so it is typed again the next time. */
-function patchOf(draft: Draft, saved: Mode, typed: string): Partial<RemoteSettings> {
-  const patch: Partial<RemoteSettings> = { ...draft, port: whole(draft.port), pairingPort: whole(draft.pairingPort) };
+function patchOf(draft: Draft, address: string, saved: Mode, typed: string): Partial<RemoteSettings> {
+  const patch: Partial<RemoteSettings> = { ...draft, address, port: whole(draft.port), pairingPort: whole(draft.pairingPort) };
   if (draft.mode !== "public") patch.publicAcknowledgement = "";
   else if (saved !== "public" || typed) patch.publicAcknowledgement = typed;
   return patch;
@@ -35,6 +36,15 @@ function patchOf(draft: Draft, saved: Mode, typed: string): Partial<RemoteSettin
 
 export default function SettingsForm({ view, reload }: { view: RemoteView; reload: () => void }) {
   const [draft, setDraft] = useDraft(draftOf(view.settings));
+  const [kept, setKept] = useDraft(view.settings.address);
+  // Typed, chosen or cleared by the owner: from then on the field is theirs.
+  const [touched, setTouched] = useState(false);
+  const candidates = view.candidates ?? [];
+  const address = touched || view.settings.address ? kept : suggested(candidates, draft.mode);
+  const setAddress = (value: string) => {
+    setTouched(true);
+    setKept(value);
+  };
   const [typed, setTyped] = useState("");
   const [refusal, setRefusal] = useState<{ sentence: string; field: FieldName | null } | null>(null);
   const saving = useRef(false);
@@ -59,7 +69,7 @@ export default function SettingsForm({ view, reload }: { view: RemoteView; reloa
     saving.current = true;
     setRefusal(null);
     try {
-      await save(patchOf(draft, view.settings.mode, typed));
+      await save(patchOf(draft, address, view.settings.mode, typed));
       setTyped("");
       report("Saved");
     } catch (e) {
@@ -90,7 +100,7 @@ export default function SettingsForm({ view, reload }: { view: RemoteView; reloa
           <div className="remote-public">
             {view.settings.mode !== "public" && (
               <p className="remote-warning" role="alert">
-                {publicWarning(draft.address, draft.port)}
+                {publicWarning(address, draft.port)}
               </p>
             )}
             <FormField
@@ -104,7 +114,7 @@ export default function SettingsForm({ view, reload }: { view: RemoteView; reloa
           </div>
         )}
         <div className="ui-form-grid">
-          {field("address", "Address the Gateway listens on", "An IP address of this machine.")}
+          <AddressField mode={draft.mode} candidates={candidates} value={address} onChange={setAddress} error={errorOf("address")} />
           {field("port", "Port", "For the phone's connections.", true)}
           {field("advertise", "Address the phone connects to", "A name or an IP address. Empty: the address above.")}
           {field("pairingAddress", "Pairing address", "A private address. Empty: the address above in lan, none in vpn and public.")}

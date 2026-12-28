@@ -5,7 +5,8 @@ phone's side of one exchange with keys it computes itself (test keys, private nu
 
 The state sentences, a refusal under its field, mode public and its acknowledgement, the Gateway key issued and revoked, the QR code module
 for module against the daemon's matrix with its countdown, how a code ends (stopped, 5 wrong codes, used, expired, the page left or reloaded, the Gateway gone), the
-device list from the device file, dark and light. Screenshots go to <temp>/kagent-remote-web-shots/. Run from the repo root after
+device list from the device file, dark and light, and the form filled in before the first save from suggested addresses (the daemon's list
+is replaced by a made-up one, so the machine that runs the suite does not matter). Screenshots go to <temp>/kagent-remote-web-shots/. Run from the repo root after
 `cargo build -p kagentd` and `pnpm build` in web/; KAGENT_TEST_PORT and KAGENT_TEST_CDP choose the ports."""
 import asyncio, base64, hashlib, hmac, json, os, shutil, subprocess, sys, tempfile, time, traceback, urllib.error, urllib.request
 
@@ -22,11 +23,12 @@ BASE = f"http://127.0.0.1:{PORT}"
 ACK = "I understand that anyone on the internet can reach this Gateway"
 FINGERPRINT = "Zm9yLXRoZS10ZXN0LW9ubHktbm90LWEtcmVhbC1rZXk"
 # Keeps the answer that made a code, so the picture can be compared with the daemon's matrix; `__ends` counts the page's requests that end
-# a code; `__down` makes the view unreadable.
+# a code; `__down` makes the view unreadable; `__candidates` replaces the daemon's suggested addresses.
 SPY = """(() => { const real = window.fetch; window.fetch = async (url, init) => {
   if (window.__down && String(url).endsWith('/api/remote')) return new Response(JSON.stringify({error: {code: 'internal', message: 'the daemon is busy'}}), {status: 500});
   if (String(url).endsWith('/api/remote/pairing-code') && init && init.method === 'DELETE') window.__ends = (window.__ends || 0) + 1;
   const answer = await real(url, init);
+  if (window.__candidates && String(url).endsWith('/api/remote') && answer.ok) return new Response(JSON.stringify({...(await answer.json()), candidates: window.__candidates}), {status: 200, headers: {'Content-Type': 'application/json'}});
   if (String(url).endsWith('/api/remote/pairing-code') && init && init.method === 'POST' && answer.ok) window.__made = await answer.clone().json();
   return answer; }; })()"""
 
@@ -35,6 +37,20 @@ BUTTON = lambda label: f"[...document.querySelectorAll('.settings-detail button,
 TEXT = lambda sel: f"(document.querySelector({q(sel)})?.textContent.trim() ?? null)"
 PAGE_TEXT = "document.querySelector('.ui-section').innerText"
 SVG = "document.querySelector('svg.remote-qr')"
+
+
+# ---- suggested addresses, made up: one card, one VPN
+def candidate(address, interface, kind, preferred, modes=("lan", "vpn", "public")):
+    return {"address": address, "interface": interface, "kind": kind, "preferred": preferred, "modes": list(modes)}
+
+
+LAN = candidate("192.168.0.45", "enp5s0", "lan", True)
+WIFI = candidate("192.168.1.20", "wlp6s0", "lan", False)
+WG = candidate("10.8.0.2", "wg0", "vpn", True)
+TAIL = candidate("100.101.102.103", "tailscale0", "vpn", False, ("vpn", "public"))
+FIELD = "document.querySelector('input[name=address]').value"
+CHOICES = "[...document.querySelectorAll('.remote-choices button')].map(b => b.textContent.trim())"
+PRESSED = "[...document.querySelectorAll('.remote-choices button[aria-pressed=true]')].map(b => b.textContent.trim())"
 
 
 # ---- the daemon
@@ -186,9 +202,10 @@ async def size(page, w, h):
     await page.send("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
 
 
-async def load(page, token, theme):
+async def load(page, token, theme, candidates=None):
     await page.send("Page.navigate", url="about:blank")
-    init = f"try {{ localStorage.setItem('kagent.token', {q(token)}); localStorage.setItem('kagent.theme', {q(theme)}); }} catch (e) {{}} {SPY}"
+    fake = "" if candidates is None else f"window.__candidates = {q(candidates)};"
+    init = f"try {{ localStorage.setItem('kagent.token', {q(token)}); localStorage.setItem('kagent.theme', {q(theme)}); }} catch (e) {{}} {fake} {SPY}"
     added = await page.send("Page.addScriptToEvaluateOnNewDocument", source=init)
     await page.send("Page.navigate", url=f"{BASE}/#view=settings&section=remote-access")
     await page.until("!!document.querySelector('.remote-state')", f"the page ({theme})", 20)
@@ -427,6 +444,62 @@ async def checks(page, home, token, results):
     await gateway.close()
 
 
+async def suggestions(page, home, token, results):
+    """The form before the first save (remote.md section 6.5)."""
+    real = (await call("GET", "/api/remote", token))["candidates"]
+    results["the daemon's view holds a list of addresses, each with its interface, kind and modes"] = isinstance(real, list) and all(
+        set(c) == {"address", "interface", "kind", "preferred", "modes"} and c["modes"] for c in real)
+
+    async def fresh(candidates):
+        await call("PUT", "/api/remote/settings", token, {"mode": "off", "address": ""})
+        await load(page, token, "dark", candidates)
+
+    await load(page, token, "dark", [LAN, WIFI])
+    results["a saved address is not replaced by a suggestion, and the others are there to choose"] = (
+        stored(home).get("address") == "127.0.0.1" and await page.js(FIELD) == "127.0.0.1" and await page.js(CHOICES) == ["192.168.0.45 (enp5s0)", "192.168.1.20 (wlp6s0)"] and await page.js(PRESSED) == [])
+
+    await fresh([LAN, WIFI, WG])
+    before = stored(home)
+    values = "[...document.querySelectorAll('.ui-form input')].map(i => [i.name, i.value])"
+    await set_mode(page, "lan")
+    filled = dict(await page.js(values))
+    results["first open, mode lan: the address and both ports are filled and the rest is empty"] = filled == {
+        "address": "192.168.0.45", "port": "7443", "advertise": "", "pairingAddress": "", "pairingPort": "7444", "certFile": "", "keyFile": ""}
+    results["each address stands with its interface, the filled one marked"] = (
+        await page.js(CHOICES) == ["192.168.0.45 (enp5s0)", "192.168.1.20 (wlp6s0)", "10.8.0.2 (wg0)"] and await page.js(PRESSED) == ["192.168.0.45 (enp5s0)"])
+    results["opening the page and choosing a mode stores nothing"] = stored(home) == before and before["address"] == ""
+    await size(page, 1200, 1400)
+    await page.shot("suggested")
+    await size(page, 1200, 820)
+    await press(page, "Save")
+    await page.until(f"{TEXT('.remote-state')}.includes('192.168.0.45:7443')", "the suggestion saved")
+    results["one Save sends the filled address"] = stored(home).get("mode") == "lan" and stored(home).get("address") == "192.168.0.45" and await page.js(FIELD) == "192.168.0.45"
+
+    await fresh([LAN, WIFI, WG])
+    await set_mode(page, "vpn")
+    results["mode vpn with one VPN interface: its address is filled"] = await page.js(FIELD) == "10.8.0.2" and await page.js(PRESSED) == ["10.8.0.2 (wg0)"]
+    await set_mode(page, "public")
+    results["mode public: no address and no acknowledgement is filled in, the addresses are only offered"] = (
+        await page.js(FIELD) == "" and await page.js("document.querySelector('input[name=publicAcknowledgement]').value") == "" and len(await page.js(CHOICES)) == 3 and await page.js(PRESSED) == [])
+    await set_mode(page, "lan")
+    await page.js("[...document.querySelectorAll('.remote-choices button')].find(b => b.textContent.includes('wlp6s0')).click()")
+    await asyncio.sleep(0.2)
+    await set_mode(page, "vpn")
+    results["a chosen address stays when the mode changes"] = await page.js(FIELD) == "192.168.1.20"
+    await set_field(page, "address", "")
+    results["a field the owner cleared is not filled again"] = await page.js(FIELD) == ""
+
+    await fresh([dict(WG, preferred=False), TAIL, LAN])
+    await set_mode(page, "vpn")
+    results["mode vpn with two VPN interfaces: the field is empty with a list to choose from"] = await page.js(FIELD) == "" and len(await page.js(CHOICES)) == 3
+    await set_mode(page, "lan")
+    results["an address that lan does not take is not offered in lan"] = await page.js(CHOICES) == ["10.8.0.2 (wg0)", "192.168.0.45 (enp5s0)"]
+
+    await fresh([])
+    await set_mode(page, "lan")
+    results["no address found: the field is empty and there is no list"] = await page.js(FIELD) == "" and not await page.js("!!document.querySelector('.remote-choices')")
+
+
 async def main():
     shutil.rmtree(SHOTS, ignore_errors=True)
     os.makedirs(SHOTS)
@@ -469,6 +542,7 @@ async def main():
             await page.send(f"{domain}.enable")
         try:
             await checks(page, home, token, results)
+            await suggestions(page, home, token, results)
             # The refusals asked for above are answers with an error status; the browser logs each.
             errors = [e for e in page.errors if not any(f"status of {s}" in e for s in (400, 409))]
             results["no console errors"] = not errors
