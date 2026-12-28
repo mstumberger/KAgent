@@ -951,6 +951,19 @@
      "notTried": true
     },
     {
+     "id": "settings-subpages",
+     "area": "Settings and safety",
+     "title": "Settings with sub-pages and search",
+     "text": "The settings menu is sorted into six groups, pages that belong together fold under Models, Projects and About, and a search field finds a page by any word about it.",
+     "steps": [
+      "Open Settings from the side menu.",
+      "Press Models to see its pages, Providers and Local models.",
+      "Type a word such as quiet hours in Search settings and press Enter."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "subagent-overwrite",
      "area": "Settings and safety",
      "title": "A subagent that replaces existing files says so",
