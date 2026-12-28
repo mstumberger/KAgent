@@ -23,6 +23,7 @@ what only a real `gh` can show.
 
 ```json
 {"id": "trg_1a2b3c4d", "name": "pr-ready", "enabled": false, "workflow": "implement-review", "definitionHash": "<sha256>",
+ "approved": {"workflow/implement-review": "<sha256>", "subagent/implementer": "<sha256>", "subagent/reviewer": "<sha256>"},
  "project": "/home/me/src/app", "goal": "Look at this pull request. Never merge.",
  "source": {"type": "github", "repositories": ["me/app"], "events": ["pr_updated", "checks_failed"], "labels": [], "branches": ["kagent/*"],
             "ignoreBots": true, "ignoreDrafts": true, "pollMinutes": 10},
@@ -33,12 +34,24 @@ or `"source": {"type": "run", "workflows": ["plan-implement-review"], "outcomes"
 1. The file is `{"triggers": [...]}`, written only by the owner's routes (mode 0600, atomic). An unknown field fails. A file that cannot be read
    means no trigger fires and no route writes it; the page says so. At most 50 triggers; a name is unique and follows the rule of workflow names.
 2. A new trigger is off, whatever the request says. The owner switches it on.
-3. It names ONE workflow and holds the SHA-256 of that definition as the owner saw it: the request carries `definitionHash`, and one that is not
-   the hash of the definition now is refused (409). Switching on or off, or changing another field, never renews the approval.
-4. A definition whose hash differs when an event comes starts nothing (`definition_changed`). The engine tests the hash again on the very
-   definition the run starts with. The hash covers the definition; a profile it names is the owner's own file and not part of it.
-5. Source `run`: a run reached `done`, `failed` or `stopped`. `workflows` empty = any; `outcomes` at least one; `project` null = any.
-6. Source `github`: `repositories` 1 to 10 `owner/name` on github.com; `events` at least one of `pr_opened`, `pr_updated` (a new head commit),
+3. It names ONE workflow and holds the **approval hash** of what the owner saw: the request carries `definitionHash`, and one that is not the
+   approval hash now is refused (409). Switching on or off, or changing another field, never renews the approval.
+4. **The approval covers the workflow and the profiles of its workers** (`workflow/approval.rs`). Its parts are the hash of the definition and
+   of every profile a worker of it can have: the steps', the hard one's, the team's and the ones a team's members review with. A profile is
+   hashed whole, in the serialised form the pins of a run use (`workflows.md` section 28): prompt, model, tool groups, read-only, iterations,
+   output contract; of a coding agent its tool, mode and model. The approval hash is the SHA-256 of the parts. `approved` keeps the parts,
+   written by the daemon and only used to say what changed: the hash alone decides.
+   - When an event comes and the hash differs, nothing starts until the owner approves again (opens the trigger and saves it). The decision is
+     `definition_changed` and names what changed: the workflow, or the profile by its name.
+   - The engine tests the hash again on the very definition the run starts with, and that the profiles it recorded for the run are the ones
+     it tested.
+   - Not covered: the model of a profile that names none (the conversation's), a route's order, and the profiles of subagents that a worker
+     starts by itself. As in every run, a worker started later takes its rights from the profile as it is then (`workflows.md` 28).
+   - A new version of KAgent that changes a built-in profile changes the hash too, and asks for one new approval.
+   - **An approval of before this rule** (the hash of the definition alone, no `approved`) matches nothing: the trigger starts nothing, says that
+     its approval does not cover the profiles, and needs one new approval.
+5. Source `run`: a real run reached `done`, `failed` or `stopped` (section 7). `workflows` empty = any; `outcomes` at least one; `project` null = any.
+6. Source `github`: never a pull request from a fork (section 7); `repositories` 1 to 10 `owner/name` on github.com; `events` at least one of `pr_opened`, `pr_updated` (a new head commit),
    `checks_failed`, `review_submitted`; `labels` any of (empty = all); `branches` patterns over the head branch, `*` = any characters, `/`
    included (empty = all); `ignoreBots` and `ignoreDrafts` default true; `pollMinutes` 5 to 1440.
 7. Policy: `overlap`, `cooldownSec`, `cooldownFrom`, `failedCounts` as `automations.md` section 10 has them, decided by the same `decide`, plus
@@ -46,14 +59,16 @@ or `"source": {"type": "run", "workflows": ["plan-implement-review"], "outcomes"
 
 ## 3. The event is a closed record
 
-- GitHub: `repository`, `number`, `event`, `branch`, `commit`, `review` (only of a review), `author`, `bot`, `draft`, `labels`, `title`.
+- GitHub: `repository`, `number`, `event`, `branch`, `commit`, `review` (only of a review), `author`, `bot`, `draft`, `fork`,
+  `labels`, `title`.
 - Run: `run`, `workflow`, `outcome`, `project`, `title`.
 
 No other field exists: bodies, comments and logs are not asked for and not read. Each field is checked before anything uses it: the branch by
 the rules of `workflows.md` 30.5, the commit as 40 hex, a login (letters, digits, `-`, `_`, 1 to 60), a title (1 to 300 characters) and a label
 (1 to 100, at most 20) without control, line-separator or direction characters, ids by their own class. An event with a field that fails is
 dropped (`invalid_event`; the reason names the field, never its value). `author` is who made the event: of a review the reviewer; `bot` is true
-when the reviewer or the pull request's author is one.
+when the reviewer or the pull request's author is one. `fork` is true unless GitHub said that the head branch is in the repository itself; a
+record without the field is one of a fork.
 
 **Key**: `github:<repo>#<n>:<event>:<commit, or the review's id>`; `run:<id>:<outcome>`. **Payload hash**: SHA-256 of the record as JSON with
 its fields in fixed order.
@@ -97,10 +112,20 @@ of such a run carries the record, not the trigger. The tools that report on runs
 ## 7. The sources
 
 **A run ended** (`source_run.rs`): `runUpdated`, as the tickets of a run listen to it. Runs that had ended before the daemon started are not events.
+Only a **real run** counts. The end of a run that a comparison made (`compare` is set) or that replays an old one (a run record with a
+`backtest` mark) is no event at all: no trigger fires and no decision is written, so a backtest does not fill the lists. One predicate on the
+run's record decides (`source_run.rs::real`). It reads `backtest` from the record as JSON, because the field comes with another change: a
+record without it is a real run, and any value but `false` or `null` is a backtest.
 
 **GitHub** (`source_github.rs`): one call per repository, the fifth shape of the guard `readiness/gh.rs` (`pr-readiness.md` 5.2): a GraphQL
 query that is a constant pinned by its hash, `owner` and `name` the only values. It asks for the 30 open pull requests that changed last, with
 at most 20 labels and the last 10 reviews of each.
+
+- **A pull request from a fork never fires** (the owner's decision; there is no option): a stranger must not start a workflow by opening one.
+  Every event of it, a review too, is dropped before the receipt, as the first of the filters, and is a decision `filtered` with the reason
+  "from a fork". GitHub says it with `isCrossRepository`; when the answer does not, the pull request counts as one from a fork.
+- **Known limit: 30 pull requests.** A repository where more than 30 changed between two readings loses the events of the ones that changed
+  first. A shorter `pollMinutes` helps; there are no further pages.
 
 - The first reading of a repository records what is there and is no event. So does the first after the trigger was switched on or its source
   changed: what happened meanwhile is not replayed.
@@ -132,5 +157,4 @@ in `triggers/tests/`, `workflow/event.rs`, `agent_api/tests_workflows.rs` and `s
 Not shown by any test: a real `gh` and a real repository. The answers the tests use are written from GitHub's GraphQL reference (read
 2026-12-28), not recorded. The first poll of a real repository is the owner's check.
 
-Not built: webhooks, other forges, more than 30 changed pull requests between two readings, a filter for forks (a title from a fork is as
-untrusted as any), a shipped readiness workflow.
+Not built: webhooks, other forges, more than 30 changed pull requests between two readings (section 7), a shipped readiness workflow.
