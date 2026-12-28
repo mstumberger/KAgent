@@ -7,6 +7,7 @@ import { openSession, setSection, setView, useStore } from "../store";
 import { errorMessage, rel, tasksApi, type Task, type TaskTemplate } from "./tasks/api";
 import TaskForm from "./tasks/TaskForm";
 import TaskHistory from "./tasks/TaskHistory";
+import { PolicyEditor } from "./tasks/PolicyFields";
 import "./tasks/tasks.css";
 import { Page, PageHeader } from "../components/page/Page";
 import { countRender } from "../perfCount";
@@ -118,6 +119,7 @@ export default function Tasks() {
           <div className="task-detail">
             <p className="task-what">{t.what}</p>
             <div className="hint">{policy(t)}</div>
+            {t.schedule && !t.builtin && !t.workflow && !t.done && <PolicyEditor task={t} onSave={(p) => void act(() => tasksApi.update(t.id, { policy: p }))} />}
             <TaskHistory task={t} onCancel={() => void act(() => tasksApi.cancel(t.id))} />
             {t.lastResult && (
               <div className="task-last">

@@ -61,6 +61,9 @@ impl TaskStore {
                     done: false,
                     builtin: Some(b.key.into()),
                     workflow: None,
+                    policy: Default::default(),
+                    decisions: Vec::new(),
+                    queued_slot: None,
                 });
                 true
             }

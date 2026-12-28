@@ -91,6 +91,7 @@
 /tasks/{id}/run | POST |
 /tasks/{id}/runs | GET |
 /tasks/{id}/cancel | POST |
+/tasks/{id}/decisions | GET |
 /tasks/templates | GET |
 /tasks/templates/{id} |  | POST
 /tasks/preview | GET |

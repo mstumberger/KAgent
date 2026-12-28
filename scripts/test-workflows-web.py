@@ -11,6 +11,7 @@ import tempfile
 import asyncio, copy, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
+from picker_page_web_lib import dd_set
 from workflows_checks_web import checks_checks
 from workflows_budget_web import budget_checks
 from workflows_push_web import push_card_checks
@@ -42,7 +43,12 @@ def fresh():
                        "nightly-check": (definition("nightly-check", "My nightly dependency check."), False)},
               "invalid": [{"file": "broken.yaml", "reason": "steps[0].worker.profile: no profile 'ghost'"}],
               "schedules": {}, "fail": None})
+    S["tasks"] = [{"id": "task_note", "title": "Water the plants", "what": "Water them", "kind": "remind", "schedule": {"type": "cron", "expr": "0 8 * * *"}, "deliver": ["desktop"], "onApproval": "deny", "session": "new", "timeoutMin": 30, "enabled": True,
+                   "createdAt": NOW, "nextRun": "2026-12-01T08:00:00Z", "lastRun": None, "lastStatus": None, "lastResult": None, "lastSession": None, "sessionId": None, "runs": [], "done": False, "scheduleText": "cron 0 8 * * *",
+                   "policy": {"missed": "catch_up_one", "overlap": "skip", "cooldownSec": 1800, "cooldownFrom": "finish", "failedCounts": False},
+                   "decisions": [{"at": "2026-11-30T08:00:10Z", "slot": "2026-11-30T08:00:00Z", "decision": "cooldown", "reason": "less than 30 min since the last run finished"}]}]
     S["schedules"]["nightly-check"] = {"id": "task_wf_nightly-check", "enabled": True, "scheduleText": "weekdays at 02:00", "goal": "Check the dependencies and report.", "project": "/home/me/code/kagent", "nextRun": "2026-12-01T02:00:00Z", "problem": None,
+                                       "decisions": [{"at": "2026-11-29T02:00:10Z", "slot": "2026-11-29T02:00:00Z", "decision": "overlap", "reason": "run_99999999 of this schedule is still going (working)", "run": "run_99999999"}],
                                        "runs": [{"at": "2026-11-30T02:00:00Z", "status": "ok", "result": "started run_ab12cd34", "runId": "run_ab12cd34", "runState": "working"},
                                                 {"at": "2026-11-29T02:00:00Z", "status": "ok", "result": "skipped: run_99999999 of this schedule is still going (working)", "runId": None, "runState": None}]}
 
@@ -105,14 +111,24 @@ def route(method, path, body):
             lib.CALLS.append(f"PUT {path} {json.dumps(body)}")
             if not body["schedule"].strip():
                 return err(400, "invalid_input", "schedule: say when")
-            S["schedules"][name] = {"id": f"task_wf_{name}", "enabled": body.get("enabled", True), "scheduleText": body["schedule"], "goal": body["goal"], "project": body["project"], "nextRun": "2026-12-01T08:30:00Z", "problem": None, "runs": []}
+            S["schedules"][name] = {"id": f"task_wf_{name}", "enabled": body.get("enabled", True), "scheduleText": body["schedule"], "goal": body["goal"], "project": body["project"], "nextRun": "2026-12-01T08:30:00Z", "problem": None, "runs": [],
+                                    # a save keeps the log, as the daemon does
+                                    "decisions": S["schedules"].get(name, {}).get("decisions", []), "policy": body.get("policy")}
             return 200, {"schedule": S["schedules"][name]}
         if rest[1:] == ["schedule"] and method == "DELETE":
             lib.CALLS.append(f"DELETE {path}")
             S["schedules"].pop(name, None)
             return 200, {}
     if path == "/api/tasks" and method == "GET":
-        return 200, {"tasks": task_row()}
+        return 200, {"tasks": task_row() + S["tasks"]}
+    if path.startswith("/api/tasks/preview") and method == "GET":
+        return 200, {"schedule": {"type": "cron", "expr": "0 9 * * *"}, "scheduleText": "daily at 09:00", "nextRun": "2026-12-01T09:00:00Z"}
+    if path == "/api/tasks" and method == "POST":
+        lib.CALLS.append(f"POST {path} {json.dumps(body)}")
+        return 201, {"tasks": task_row() + S["tasks"]}
+    if path == "/api/tasks/task_note" and method == "PUT":
+        lib.CALLS.append(f"PUT {path} {json.dumps(body)}")
+        return 200, {"tasks": task_row() + S["tasks"]}
     if path.startswith("/api/tasks/task_wf_") and method == "PUT":
         lib.CALLS.append(f"PUT {path} {json.dumps(body)}")
         S["schedules"]["nightly-check"]["enabled"] = body["enabled"]
@@ -249,6 +265,14 @@ async def schedule_checks(env, results, theme):
     await asyncio.sleep(0.3)
     sent = next((json.loads(c.split(" ", 2)[2]) for c in reversed(calls()) if c.startswith("PUT /api/workflows/nightly-check/schedule ")), {})
     results[f"{t}: Save schedule puts when, goal, folder and the switch"] = sent.get("schedule") == "weekdays 08:30" and sent.get("goal") == "Review what changed overnight." and sent.get("project") == "/home/me/code/kagent"
+    decided = await page.js("document.querySelector('[aria-label=\"Times that did not run\"]').textContent")
+    results[f"{t}: the card lists the times that did not run, with the run"] = "overlap" in decided and "still going" in decided and "Open run_99999999" in decided
+    await dd_set(page, "button[aria-label=\"If a time is missed\"]", "catch_up_one")
+    await put(page, "input[aria-label=\"Minutes to wait after the last run\"]", "15")
+    await click(page, "Save schedule")
+    await asyncio.sleep(0.3)
+    sent = next((json.loads(c.split(" ", 2)[2]) for c in reversed(calls()) if c.startswith("PUT /api/workflows/nightly-check/schedule ")), {})
+    results[f"{t}: Save schedule puts the policy too"] = sent.get("policy") == {"missed": "catch_up_one", "overlap": "skip", "cooldownSec": 900, "cooldownFrom": "start", "failedCounts": True}
     # a schedule on a definition without one: made
     await pick(page, "implement-review")
     await asyncio.sleep(0.2)
@@ -309,6 +333,23 @@ async def tasks_checks(env, results, theme):
     await asyncio.sleep(0.3)
     results[f"{t}: Pause is the task's switch"] = "PUT /api/tasks/task_wf_nightly-check {\"enabled\": false}" in calls()
     await page.shot(f"tasks-{theme}")
+    results[f"{t}: the task form has no policy rows without a schedule"] = await page.js("!document.querySelector('.task-form .schedule-policy')")
+    await put(page, "input[aria-label=\"When\"]", "daily 09:00")
+    await put(page, "input[aria-label=\"What\"]", "Stretch")
+    await dd_set(page, "button[aria-label=\"If the last run still goes\"]", "queue_one")
+    await click(page, "Add task")
+    added = next((json.loads(c.split(" ", 2)[2]) for c in reversed(calls()) if c.startswith("POST /api/tasks ")), {})
+    results[f"{t}: a task with a schedule is added with its policy"] = added.get("policy", {}).get("overlap") == "queue_one"
+    await page.click_when(".task[data-task=\"task_note\"] .task-main", ".task[data-task=\"task_note\"] .task-main")
+    await asyncio.sleep(0.2)
+    decided = await page.js("document.querySelector('.task-detail [aria-label=\"Times that did not run\"]').textContent")
+    results[f"{t}: the row lists why a time did not run"] = "cooldown" in decided and "less than 30 min" in decided
+    await page.js("document.querySelector('.schedule-policy-editor summary').click()")
+    await click(page, "Save policy")
+    results[f"{t}: Save policy puts the task's policy"] = any(c.startswith("PUT /api/tasks/task_note ") and "catch_up_one" in c for c in calls())
+    # one row is open at a time: back to the workflow's
+    await page.click_when(".task[data-task=\"task_wf_nightly-check\"] .task-main", ".task[data-task=\"task_wf_nightly-check\"] .task-main")
+    await page.until(f"!!{BTN('Open Workflows')}", "the workflow's row again")
     await page.js(f"{BTN('Open Workflows')}.click()")
     await page.until("!!document.querySelector('.settings[data-section=workflows]')", "the Workflows page")
     results[f"{t}: Open Workflows opens the page"] = True

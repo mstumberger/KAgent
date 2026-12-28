@@ -3,6 +3,7 @@
 // is going.
 import { openSession, setView } from "../../store";
 import { moment, type Task, type TaskRun } from "./api";
+import Decisions from "./Decisions";
 
 const HOW_MANY = 10;
 
@@ -46,6 +47,7 @@ export default function TaskHistory({ task, onCancel }: { task: Task; onCancel: 
           </div>
         ))
       )}
+      <Decisions list={task.decisions ?? []} />
     </div>
   );
 }

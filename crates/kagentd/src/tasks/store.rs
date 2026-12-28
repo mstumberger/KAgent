@@ -17,12 +17,17 @@ use super::templates;
 use crate::sections::TasksSection;
 
 #[cfg(test)]
+mod policy_claim_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_remote;
 
 mod builtin;
+mod error;
 pub(crate) mod claim;
+mod decisions;
+pub mod policy;
 mod record;
 mod workflow;
 
@@ -30,7 +35,8 @@ mod workflow;
 pub use builtin::Builtin;
 
 use record::from_stored;
-pub use record::{RunStatus, SessionPolicy, Task, TaskError, TaskInput, TaskRun, What, WorkflowJob};
+pub use error::TaskError;
+pub use record::{RunStatus, SessionPolicy, Task, TaskInput, TaskRun, What, WorkflowJob};
 pub(crate) use record::chars;
 
 /// How many runs a task remembers.
@@ -61,6 +67,8 @@ struct Running {
     agent: bool,
     /// The Paired device that ran it by hand: behind the run.
     by: Option<RemoteOrigin>,
+    /// The scheduled time this run is for; none for "run now".
+    slot: Option<DateTime<Local>>,
 }
 
 pub struct TaskStore {

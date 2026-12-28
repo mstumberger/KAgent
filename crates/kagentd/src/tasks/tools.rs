@@ -10,11 +10,14 @@ use chrono::{DateTime, Local};
 use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 use serde_json::{json, Value};
 
+use super::store::policy::Decision;
 use super::store::{chars, Task, TaskError, TaskInput, TaskRun, TaskStore};
+
+mod policy;
 
 type Clock = Arc<dyn Fn() -> DateTime<Local> + Send + Sync>;
 
-const DESCRIPTION: &str = "The user's scheduled tasks and to-dos. add: {title, what, kind, schedule}. kind agent: KAgent runs `what` as a prompt when the schedule says, without the owner watching (a step that needs approval is skipped unless the permission mode allows it; the result is reported). kind remind: `what` is shown as a notification (prefer it for a plain reminder). schedule: words or cron, e.g. 'in 20m', '14:30', 'tomorrow 07:00', 'weekdays 08:30', 'every 30m', 'every 2 hours', 'every day at 09:00', 'mon,fri 18:00', '0 9 * * 1-5'; left out = a to-do, run on demand. For 'in N minutes' give delay_minutes instead of a schedule (KAgent computes the time). update: id and the fields to change. run: now. cancel: the running run. history: the last 10 runs. pause, resume, done, delete.";
+const DESCRIPTION: &str = "The user's scheduled tasks and to-dos. add: {title, what, kind, schedule}. kind agent: KAgent runs `what` as a prompt when the schedule says, without the owner watching (a step that needs approval is skipped unless the permission mode allows it; the result is reported). kind remind: `what` is shown as a notification (prefer it for a plain reminder). schedule: words or cron, e.g. 'in 20m', '14:30', 'tomorrow 07:00', 'weekdays 08:30', 'every 30m', 'every 2 hours', 'every day at 09:00', 'mon,fri 18:00', '0 9 * * 1-5'; left out = a to-do, run on demand. For 'in N minutes' give delay_minutes instead of a schedule (KAgent computes the time). update: id and the fields to change. run: now. cancel: the running run. history: the last 10 runs and the times that did not run. pause, resume, done, delete. policy (add, update): only when the user asks for it, what to do with a missed time, with a time that comes while the last run goes, and a pause between runs; the user is asked to confirm it.";
 
 /// `what` is one text or its lines: Ollama drops a call with a long text in a plain
 /// string (S20).
@@ -34,7 +37,14 @@ pub fn schema() -> Value {
         "deliver":{"type":"array","items":{"type":"string","enum":["desktop","session","telegram"]},"description":"where a reminder or a result goes; left out = settings.tasks"},
         "on_approval":{"type":"string","enum":["deny","wait"],"description":"a step that needs approval: deny (skipped, the default) or wait (the card stays until it is answered)"},
         "session":{"type":"string","enum":["new","reuse"],"description":"a new session per run (the default), or one session for the task"},
-        "timeout_min":{"type":"integer","minimum":1,"maximum":1440,"description":"how long a run may take (default 30)"}
+        "timeout_min":{"type":"integer","minimum":1,"maximum":1440,"description":"how long a run may take (default 30)"},
+        "policy":{"type":"object","description":"replaces the whole policy of the schedule; a key left out has its default. The user is asked to confirm","properties":{
+            "missed":{"type":"string","enum":["skip","catch_up_one"],"description":"a missed time: skip (default), or run once if it is under 24 hours old"},
+            "overlap":{"type":"string","enum":["skip","queue_one"],"description":"a time while the last run goes: skip (default), or run once after it"},
+            "cooldown_sec":{"type":"integer","minimum":0,"maximum":604800,"description":"the pause after the last run, 0 = none"},
+            "cooldown_from":{"type":"string","enum":["start","finish"]},
+            "failed_counts":{"type":"boolean","description":"whether a failed run starts the pause (default true)"}
+        }}
     }})
 }
 
@@ -69,6 +79,8 @@ fn render(task: &Task) -> String {
     let one_line = |text: &str| chars(text, 80).replace('\n', " ");
     let last = task.last_result.as_ref().map(|r| format!(" | last: {}", chars(r, 120))).unwrap_or_default();
     let runs = task.total_runs();
+    let policy = if task.policy.is_default() { String::new() } else { format!(" | policy: {}", task.policy.describe()) };
+    let last = format!("{last}{policy}");
     format!("{} [{}] {} ({}): {} | {} | next {} | {runs} run{}{last}", task.id, task.kind, one_line(&task.title), state, one_line(&task.what), task.schedule_text(), next, if runs == 1 { "" } else { "s" })
 }
 
@@ -87,6 +99,15 @@ fn history(runs: &[TaskRun]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// The last 5 times that did not run (or were only kept), under the runs.
+fn decisions(all: &[Decision]) -> String {
+    if all.is_empty() {
+        return String::new();
+    }
+    let lines: Vec<String> = all[all.len().saturating_sub(5)..].iter().map(|d| format!("{} {}: {}", d.slot.format("%a %d %b %H:%M"), d.decision, d.reason)).collect();
+    format!("\ntimes that did not run:\n{}", lines.join("\n"))
 }
 
 /// The input without the keys that name the action and the task: what changes a task.
@@ -108,13 +129,19 @@ impl Tool for TasksTool {
     fn assess(&self, input: &Value) -> CallAssessment {
         let action = input.get("action").and_then(Value::as_str).unwrap_or("");
         let assessment = CallAssessment::from_contract(&self.contract, format!("tasks {action}"), format!("tasks {action}"));
-        match action {
-            "list" | "history" => assessment.as_read_only(),
+        let mut assessment = match action {
+            "list" | "history" => return assessment.as_read_only(),
             // It only ends a run.
             "cancel" => assessment,
             // What runs unattended: the routes `/api/tasks` need a Step-up from a phone (remote.md section 9.2).
             _ => assessment.widening(),
-        }
+        };
+        policy::mark(&mut assessment, &self.store, input);
+        assessment
+    }
+
+    async fn precheck(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {
+        policy::refusal(&self.store, input)
     }
 
     async fn call(&self, input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -136,7 +163,10 @@ impl Tool for TasksTool {
                 let text = if tasks.is_empty() { "no tasks".to_string() } else { tasks.iter().map(render).collect::<Vec<_>>().join("\n") };
                 return Ok(ToolOutput::ok(text))
             }
-            "history" => return Ok(self.store.runs(&id()).map(|runs| ToolOutput::ok(history(&runs))).unwrap_or_else(|e| ToolOutput::error(e.to_string()))),
+            "history" => {
+                let text = self.store.runs(&id()).and_then(|runs| Ok(format!("{}{}", history(&runs), decisions(&self.store.decisions(&id())?))));
+                return Ok(text.map(ToolOutput::ok).unwrap_or_else(|e| ToolOutput::error(e.to_string())));
+            }
             "run" => {
                 return Ok(match self.store.request_run(&id()) {
                     Ok(()) => ToolOutput::ok(format!("\"{}\" runs at the next pass, within 15 seconds", title(&id()))),

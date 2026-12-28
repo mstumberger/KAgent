@@ -19,10 +19,13 @@ policy, delivery channels and a run history.
   "enabled": true, "createdAt": "2026-11-24T10:00:00+01:00", "nextRun": "2026-11-25T08:00:00+01:00",
   "lastRun": null, "lastStatus": null, "lastResult": "", "lastSession": "sess_...", "sessionId": null,
   "runs": [{"at": "2026-11-25T08:00:12+01:00", "status": "ok", "durationSec": 42, "sessionId": "sess_...", "result": ""}],
+  "policy": {"missed": "catch_up_one", "overlap": "queue_one", "cooldownSec": 1800, "cooldownFrom": "finish", "failedCounts": false},
+  "decisions": [], "queuedSlot": null,
   "done": false
 }
 ```
 
+- `policy`, `decisions` and `queuedSlot` are section 10; each is left out of the file when it is the default or empty.
 - `kind`: `remind` (a notification) or `agent` (a prompt run unattended).
 - `schedule` variants, `deny_unknown_fields` on each:
   - `{"type": "once", "at": "<RFC 3339 with offset>"}`
@@ -63,7 +66,7 @@ policy, delivery channels and a run history.
   the run is recorded `missed` and the task is `done`.
 - A scheduled run more than 5 minutes late (the daemon was down or busy) is recorded
   `missed` (one entry, for the slot that was due) and skipped; the schedule goes on
-  from now. Missed runs are never replayed. "Run now" on a task whose slot is late
+  from now. Missed runs are never replayed, unless the task's policy says `catch_up_one` (section 10). "Run now" on a task whose slot is late
   runs it.
 - Text that does not parse -> 400 with three examples.
 
@@ -107,12 +110,12 @@ policy, delivery channels and a run history.
 - Actions unchanged: list, add, update, delete, run, pause, resume, done. New: `cancel`
   (a running run) and `history` (the last 10 runs).
 - `add`: `{title, what, kind: remind|agent, schedule?: string | delay_minutes?:
-  integer, deliver?, on_approval?, session?, timeout_min?}`; `what` is one text or its
+  integer, deliver?, on_approval?, session?, timeout_min?, policy?}` (`policy`: section 10, rule 9); `what` is one text or its
   lines (`anyOf`, joined; the S20 trap); `timeout_min` 1..1440; `delay_minutes`
   1..525600; `update` takes the same fields; a key that is not a field is refused.
   `list` is one line per task; `history` the last 10 runs, oldest first.
-- Assessment unchanged: list and history are read-only; the rest is MUT low without
-  approval.
+- Assessment: list and history are read-only; the rest is MUT low without approval,
+  except `add` and `update` with a `policy`, which ask every time (section 10, rule 9).
 - The description tells the model: give the schedule in words or as cron; for "in N
   minutes" use `delay_minutes`; tasks run without the owner, so a change that needs
   approval is skipped unless the permission mode allows it; prefer `remind` for plain
@@ -122,7 +125,7 @@ policy, delivery channels and a run history.
 
 The existing routes (`GET`/`POST /api/tasks`, `PUT`/`DELETE /api/tasks/:id`,
 `POST /api/tasks/:id/run`) plus `GET /api/tasks/:id/runs` (`{runs: TaskRun[]}`) and
-`POST /api/tasks/:id/cancel`. Every route answers the whole list `{tasks}` (201 for
+`POST /api/tasks/:id/cancel`, and `GET /api/tasks/:id/decisions` (`{decisions}`, section 10). `POST /api/tasks` and `PUT` accept `policy`. Every route answers the whole list `{tasks}` (201 for
 `POST /api/tasks`), 404 for an unknown id, 409 for a run on a running task. Each task
 in a response also carries `scheduleText` (human summary from the parser, for example
 "every 30 minutes" or "weekdays at 08:30") and `nextRun`. `when` is still accepted as
@@ -145,6 +148,9 @@ template, paused).
   `settings.tasks`.
 - Settings: the defaults of `settings.tasks` have the page Automations (`tasks`,
   `ui-settings.md` section 3).
+- Form, under the schedule (only when there is one; section 10): "If a time is missed: skip it / run once when possible", "If the last run
+  still goes: skip this time / run once after it", "Wait at least N minutes after the last run started / finished", "A failed run counts".
+- Row detail also lists "Times that did not run": the last 10 decisions with time, decision, reason and the run when there is one.
 - Row detail: history of the last 10 runs (time, status, duration, result, open
   session) and Cancel while a run is active.
 - Status pills: running, ok, failed, missed, timeout, cancelled.
@@ -180,7 +186,7 @@ template, paused).
 
 A task of kind `workflow` starts a run of a workflow definition at its time: no model turn, it ends when the run has started (`started run_x`, or
 `skipped: ...` while a run of the same schedule still goes, or `failed` with the reason). It has a `workflow {name, project}` field, `what` is the goal,
-the id is `task_wf_<name>`. Only the owner's routes of Settings -> Workflows make, change and remove it; the Tasks routes and the `tasks` tool change its
+the id is `task_wf_<name>`. A skipped time also writes a decision (section 10). Only the owner's routes of Settings -> Workflows make, change and remove it; the Tasks routes and the `tasks` tool change its
 switch only (the tool cannot even resume or run it), and the Tasks page lists it with "Open Workflows". It does not count against `tasks.maxConcurrent`.
 
 ## 9. Kind `self`: the self queue (v0.0.3, `factory.md` section 10)
@@ -189,3 +195,51 @@ One built-in task, `task_self_queue` (key `self-queue`), kept from `settings.sel
 the daemon's self queue (the week's session review, then plans of the accepted `self` tickets; nothing is built) and ends with its one-line
 result. It is OFF by default. Unlike every other task, a slot that is late is run while the weekend of that slot lasts (Saturday 00:00 to
 Monday 00:00), not recorded `missed`; the queue's own file makes sure a weekend runs once. It does not count against `tasks.maxConcurrent`.
+
+## 10. Policy and decisions (`tasks/store/policy.rs`)
+
+A task says what to do with a time that cannot simply start a run, and every time that was due and did not start one is kept with the reason.
+
+1. A task may carry `policy {missed, overlap, cooldownSec, cooldownFrom, failedCounts}`. A field that is left out has its default:
+   `skip`, `skip`, `0`, `start`, `true`, which is the behaviour of a task without a policy. A policy that is given replaces the whole policy.
+   An unknown field or value is refused. A built-in task has no policy (a policy on one is refused). A to-do may carry one; it has no effect.
+2. `missed` (a time more than 5 minutes late, a `once` more than 60 seconds): `skip` records it and does not run it; `catch_up_one` starts ONE
+   run at the next pass, however many times were missed, if the oldest missed time is at most 24 hours old (the constant `CATCH_UP_WINDOW`;
+   there is no setting). Older: nothing runs, the run history says `missed` as before and the decision is `too_old`. A caught-up run is a
+   normal run; its decision `caught_up` says in `count` how many times it stands for.
+3. `overlap` (a time that comes while the last run still goes): `skip` does not run it; `queue_one` keeps it (`queuedSlot`, at most one) and
+   starts it when the run has ended, however late. A further time that comes while one is kept is an `overlap`. For a task of kind `workflow`
+   "the last run" is the workflow run of this schedule that is not final; with `skip` the start is tried and skipped as section 8 says
+   (run status `ok`, result `skipped: ...`), and the decision is written beside it. There is no run status of its own for a skip.
+   A time that comes while a run of the task itself still goes is never `missed`. With a policy that is not the default it is decided at
+   once. A task without a policy behaves as before there were policies: the time waits while it is on time (section 2) and runs if the run
+   ends by then; when the run goes longer, the time is recorded as an `overlap` and used up. Such a time was recorded `missed` in the run history before; it is now only the `overlap` decision.
+4. `cooldownSec` (0 to 604800, 0 = none): a time that comes sooner than this after the last run is not run. `cooldownFrom` is the moment
+   counted from, `start` or `finish` of the last run (a run without a finish: `finish` means the time is not run). `failedCounts: false`: a
+   last run that ended `failed`, `timeout` or `cancelled` (a workflow run: `failed` or `stopped`) starts no cooldown. A kept (`queued`) time
+   waits for the end of the cooldown and is not dropped by it.
+5. The order of the tests for a due time: disabled or done (not due at all), missed, overlap, cooldown. The first that says no decides. The
+   decision is a pure function of the clock it is given (`decide`), and `TaskStore::claim`, the one place a scheduled run starts, asks it.
+6. Every due time that does not start a run is one decision record `{at, slot, decision, reason, count?, run?}`: `at` when it was decided,
+   `slot` the time that was due, `reason` at most 200 characters. `decision` is one of `missed`, `overlap`, `cooldown`, `too_old`,
+   `not_usable` (the workflow is gone or invalid), `refused` (the engine's own sentence, for example `workflows.maxRuns`), and, though a
+   run follows, `queued` and `caught_up`. The last 100 of a task are kept. A time is decided once: the next `nextRun` is set when the
+   decision is written.
+7. "Run now" ignores the policy and records no decision. A kept time is dropped when the task is paused or marked done, its schedule changes,
+   or `overlap` is no longer `queue_one`; a paused task keeps nothing to replay.
+8. `missed` stays a run status as before, and is also a decision.
+9. The `tasks` tool (section 4): `list` shows a policy that is not the default, `history` the last 5 decisions under the runs; both are
+   read-only. `add` and `update` may set `policy` (`{missed, overlap, cooldown_sec, cooldown_from, failed_counts}`), and every such call
+   asks the owner with an approval card that names the task and the whole policy it would have: in every permission mode, `full` included,
+   never covered by an "Always" rule or a session allowance (the card offers none). It is refused before any card where no owner can
+   answer (a scheduled task, a workflow, a subagent, an outside agent, Telegram); from voice it is asked out loud. A denied card changes
+   nothing. A call that would be refused anyway (bad policy, a built-in task, a workflow schedule) is refused before the card. The tool
+   cannot change a workflow schedule's policy: that is the owner's Schedule card.
+10. API: `GET /api/tasks/:id/decisions` answers `{decisions}`, oldest first. `POST /api/tasks` and `PUT /api/tasks/:id` accept `policy`.
+    `PUT /api/workflows/:name/schedule` accepts `policy` (left out: kept), and the schedule it answers carries `policy` and the last 10
+    `decisions`.
+
+Tests: the table of `decide` (every policy with a late and an on-time slot, the 24 hour edge, cooldown from start and finish, failed runs),
+the claim with a fixed clock (overlap recorded as overlap, one kept time, catch up for three missed times, one decision per time, the last
+100), the scheduled workflow (skip, not usable, refused), and in the real agent: the card is asked, an allowance does not cover it, an
+unattended call is refused, a denied card changes nothing.
