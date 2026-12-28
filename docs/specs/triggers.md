@@ -142,8 +142,8 @@ existing receipt, the definition, the policy, `maxPerDay`, the claim.
 - **Chains.** `Run.trigger` is `{id, key, depth}`; `depth` is 1, or the depth of the run that caused the event plus 1. An event caused by a run
   with depth 3 starts nothing (`chain_limit`). What caused it: for `run`, the run that ended. For `github`, the run that pushed the pull
   request's branch or commit, as the push records of the runs say (`workflows.md` 30.8), the deepest when there are several; a review counts by
-  its pull request's branch too. A run no trigger started has depth 0. A branch that begins with KAgent's push prefix (the one set now, or
-  `kagent/`) and whose run is not here any more, or was another machine's, counts as the end of a chain.
+  its pull request's branch too. A run no trigger started has depth 0. A branch named like one of a run (`run_` after the push
+  prefix set now, or after `kagent/`) whose run is not here any more, or was another machine's, counts as the end of a chain.
   What the limit does not see: a push that a worker or a person made without the push step to another branch, and a comment or a review made
   with the owner's login. `cooldownSec` and `maxPerDay` hold for those.
 

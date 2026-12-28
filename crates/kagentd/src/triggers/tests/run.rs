@@ -18,8 +18,17 @@ fn over(runs: &Arc<Runs>, dir: &std::path::Path) -> Arc<Triggers> {
 fn on(t: &Triggers, runs: &Arc<Runs>, dir: &std::path::Path, workflow: &str) -> String {
     let project = dir.join("proj");
     std::fs::create_dir_all(&project).unwrap();
+    make(t, runs, workflow, &project.to_string_lossy(), after_run())
+}
+
+/// The same for `plan-only`, with another source.
+pub(super) fn on_source(t: &Triggers, runs: &Arc<Runs>, project: &str, source: Source) -> String {
+    make(t, runs, "plan-only", project, source)
+}
+
+fn make(t: &Triggers, runs: &Arc<Runs>, workflow: &str, project: &str, source: Source) -> String {
     let now = EngineStarter(runs.clone()).approval(workflow).unwrap();
-    let made = t.store.create(Trigger { workflow: workflow.into(), definition_hash: now.hash, approved: now.parts, project: project.to_string_lossy().to_string(), ..trigger(after_run()) }).unwrap();
+    let made = t.store.create(Trigger { workflow: workflow.into(), definition_hash: now.hash, approved: now.parts, project: project.into(), ..trigger(source) }).unwrap();
     t.store.replace(Trigger { enabled: true, ..made.clone() }).unwrap();
     made.id
 }

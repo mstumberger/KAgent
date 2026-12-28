@@ -45,6 +45,9 @@ pub trait RunStarter: Send + Sync {
     fn approval(&self, workflow: &str) -> Result<Approval, String>;
     /// Start the trigger's workflow, unattended, only when it and its profiles still have the approved hash. An error: no run was made.
     async fn start(&self, trigger: &Trigger, event: &Event, depth: u32) -> Result<String, String>;
+    /// The depth of the run that pushed the branch or the commit of a pull request (0: none did, or one no trigger started). `None`: the
+    /// branch is one of a run that is not here.
+    fn pushed_by(&self, branch: &str, commit: &str) -> Option<u32>;
     /// The runs of a trigger.
     fn runs(&self, trigger: &str) -> Vec<Started>;
 }
@@ -170,7 +173,7 @@ impl Triggers {
         Fired::Not(word)
     }
 
-    /// An event of the source of trigger `id`; `cause` is the depth of the run whose end it is (0: a run no trigger started, or GitHub).
+    /// An event of the source of trigger `id`; `cause` is the depth of the run that caused it (0: none, or one no trigger started).
     /// `None`: the trigger is off or gone.
     pub async fn handle(&self, id: &str, event: &Event, cause: u32) -> Option<Fired> {
         let _one = self.one.lock().await;
@@ -185,7 +188,7 @@ impl Triggers {
             return Some(self.not(&t, Word::Filtered, why, key(), None));
         }
         if cause >= MAX_DEPTH {
-            return Some(self.not(&t, Word::ChainLimit, format!("{cause} runs in a row were started by triggers: the chain ends here"), key(), None));
+            return Some(self.not(&t, Word::ChainLimit, format!("it comes from a chain of {MAX_DEPTH} runs that triggers started, or from a run KAgent no longer has: the chain ends here"), key(), None));
         }
         if let Some(found) = self.receipts.found(id, event) {
             return Some(self.seen_before(&t, event, found));

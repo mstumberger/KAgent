@@ -13,6 +13,7 @@ use super::fire::{Fired, RunStarter, Started, Triggers};
 use super::{Source, Trigger, TriggerPolicy};
 use crate::tasks::store::policy::Word;
 
+mod chain;
 mod claim;
 mod filter;
 mod fire;
@@ -41,6 +42,8 @@ struct Fake {
     receipts: PathBuf,
     /// Every start found its receipt on the disk as `claimed`.
     claimed_first: AtomicBool,
+    /// What `pushed_by` says.
+    pushed_by: Mutex<Option<u32>>,
     now: Arc<Mutex<DateTime<Local>>>,
 }
 
@@ -70,6 +73,10 @@ impl RunStarter for Fake {
             std::future::pending::<()>().await;
         }
         Ok(id)
+    }
+
+    fn pushed_by(&self, _branch: &str, _commit: &str) -> Option<u32> {
+        *self.pushed_by.lock().unwrap()
     }
 
     fn runs(&self, _trigger: &str) -> Vec<Started> {
@@ -108,6 +115,7 @@ impl Rig {
             asked: Default::default(),
             receipts: dir.path().join("data/receipts"),
             claimed_first: AtomicBool::new(true),
+            pushed_by: Mutex::new(Some(0)),
             now: now.clone(),
         };
         Rig { dir, fake: Arc::new(fake), now }

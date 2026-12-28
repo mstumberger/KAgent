@@ -10,7 +10,7 @@ use crate::triggers::source_github::{compare, parse, Github};
 use serde_json::{json, Value};
 
 /// One pull request of a reply.
-fn pull(number: u32, head: char, more: Value) -> Value {
+pub(super) fn pull(number: u32, head: char, more: Value) -> Value {
     let mut p = json!({
         "number": number, "title": "Fix the parser", "isDraft": false, "isCrossRepository": false, "headRefName": "fix/parser", "headRefOid": head.to_string().repeat(40),
         "createdAt": "2026-06-01T08:00:00Z", "updatedAt": "2026-06-15T09:00:00Z", "author": {"__typename": "User", "login": "octocat"}, "authorAssociation": "OWNER",
@@ -20,7 +20,7 @@ fn pull(number: u32, head: char, more: Value) -> Value {
     p
 }
 
-fn reply(pulls: &[Value]) -> String {
+pub(super) fn reply(pulls: &[Value]) -> String {
     reply_of("R_app", pulls)
 }
 

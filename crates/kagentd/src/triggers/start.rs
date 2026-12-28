@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use chrono::Local;
 use kagent_core::workflow::approval::Approval;
 use kagent_core::workflow::event::{Event, RunTrigger};
+use kagent_core::workflow::push_names::DEFAULT_PREFIX;
 use kagent_core::workflow::{Run, RunState, StartRequest, TriggerStart};
 
 use super::fire::{RunStarter, Started};
@@ -20,6 +21,15 @@ fn started(run: Run) -> Option<Started> {
     let trigger = run.trigger?;
     let finished = run.state.is_final().then(|| run.updated_at.with_timezone(&Local));
     Some(Started { id: run.id, key: trigger.key, started: run.created_at.with_timezone(&Local), finished, failed: matches!(run.state, RunState::Failed | RunState::Stopped) })
+}
+
+/// `RunStarter::pushed_by` over the records of the runs: what the push step pushed, and the branches of their worktrees. The deepest counts.
+pub(super) fn pushed_by(runs: &[Run], prefix: &str, branch: &str, commit: &str) -> Option<u32> {
+    let pushed = |run: &Run| run.pushes.iter().any(|e| e.pushed.as_deref() == Some(commit) || e.facts.as_ref().is_some_and(|f| f.branch == branch || f.sha == commit));
+    let made = |run: &Run| run.tasks.iter().any(|t| t.worktree.as_ref().is_some_and(|w| w.branch == branch)) || run.joined.as_ref().is_some_and(|j| j.branch == branch);
+    let known = runs.iter().filter(|r| pushed(r) || made(r)).map(|r| r.trigger.as_ref().map_or(0, |t| t.depth)).max();
+    let of_a_run = [prefix, DEFAULT_PREFIX].iter().any(|p| branch.strip_prefix(p).is_some_and(|rest| rest.starts_with("run_")));
+    known.or((!of_a_run).then_some(0))
 }
 
 #[async_trait]
@@ -45,6 +55,10 @@ impl RunStarter for EngineStarter {
             event: Some(event.clone()),
         };
         self.0.engine.start_run(request).await.map(|run| run.id).map_err(|e| e.to_string())
+    }
+
+    fn pushed_by(&self, branch: &str, commit: &str) -> Option<u32> {
+        pushed_by(&self.0.engine.list(None), &self.0.engine.config().push.prefix, branch, commit)
     }
 
     fn runs(&self, trigger: &str) -> Vec<Started> {

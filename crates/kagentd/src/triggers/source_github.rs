@@ -11,7 +11,7 @@ use serde::Deserialize;
 
 use super::fire::{Poll, Triggers};
 use super::state::{PullSeen, RepoSeen};
-use super::{Source, Trigger};
+use super::{Source, Trigger, MAX_DEPTH};
 use crate::readiness::gh::{Failure, GhCall, Runner};
 use crate::readiness::poll::Pace;
 use crate::readiness::values::Repo;
@@ -246,11 +246,12 @@ impl Github {
 }
 
 impl Triggers {
-    fn due(&self, t: &Trigger) -> DateTime<Local> {
+    /// `now` is given: a clock read again here is later, and a trigger that is due at once would never be.
+    fn due(&self, t: &Trigger, now: DateTime<Local>) -> DateTime<Local> {
         let Source::Github { poll_minutes, .. } = &t.source else { return DateTime::<Utc>::MAX_UTC.into() };
         match self.polls.lock().unwrap().get(&t.id) {
             Some(p) => p.again,
-            None => self.states.get(&t.id).polled_at.map_or_else(|| self.now(), |at| at.with_timezone(&Local) + Duration::minutes((*poll_minutes).into())),
+            None => self.states.get(&t.id).polled_at.map_or(now, |at| at.with_timezone(&Local) + Duration::minutes((*poll_minutes).into())),
         }
     }
 
@@ -258,7 +259,7 @@ impl Triggers {
     pub(super) fn rest(&self) -> Option<std::time::Duration> {
         let now = self.now();
         let on = self.store.list();
-        let poll = on.iter().filter(|t| t.polls()).map(|t| (self.due(t) - now).to_std().unwrap_or_default()).min();
+        let poll = on.iter().filter(|t| t.polls()).map(|t| (self.due(t, now) - now).to_std().unwrap_or_default()).min();
         let kept = on.iter().any(|t| t.enabled && self.states.get(&t.id).queued.is_some()).then_some(std::time::Duration::from_secs(60));
         // At most ten minutes: after a suspend the clock has moved and a timer has not.
         poll.into_iter().chain(kept).min().map(|d| d.clamp(std::time::Duration::from_secs(1), std::time::Duration::from_secs(600)))
@@ -267,7 +268,7 @@ impl Triggers {
     /// Read the repositories of every trigger that is due, each once, and handle what changed.
     pub(super) async fn poll(&self, gh: &Github) {
         let now = self.now();
-        let due: Vec<Trigger> = self.store.list().into_iter().filter(|t| t.polls() && self.due(t) <= now).collect();
+        let due: Vec<Trigger> = self.store.list().into_iter().filter(|t| t.polls() && self.due(t, now) <= now).collect();
         let mut read: BTreeMap<String, Result<Reading, &'static str>> = BTreeMap::new();
         let mut stopped: Option<&'static str> = None;
         for t in due {
@@ -310,6 +311,15 @@ impl Triggers {
         self.store.get(&t.id).is_ok_and(|now| now.enabled && now.source == t.source)
     }
 
+    /// The depth of the run whose push made the event, a review by its pull request's branch too: else the runs of a trigger could start each
+    /// other through GitHub for ever (triggers.md section 5). A run that is not here counts as the end of a chain.
+    fn cause(&self, event: &Event) -> u32 {
+        match event {
+            Event::Github { branch, commit, .. } => self.starter.pushed_by(branch, commit).unwrap_or(MAX_DEPTH),
+            Event::Run { .. } => 0,
+        }
+    }
+
     /// The events first, then what was seen: a crash between repeats the events, and their receipts start nothing twice. An error: it is not
     /// the repository that was read first, and nothing of the answer is used.
     async fn reading(&self, t: &Trigger, repo: &Repo, name: &str, reading: &Reading, now: DateTime<Local>) -> Result<(), &'static str> {
@@ -321,7 +331,7 @@ impl Triggers {
         }
         let (events, seen) = compare(repo, before, reading, at);
         for event in &events {
-            self.handle(&t.id, event, 0).await;
+            self.handle(&t.id, event, self.cause(event)).await;
         }
         if self.same(t) {
             self.states.change(&t.id, |s| {
