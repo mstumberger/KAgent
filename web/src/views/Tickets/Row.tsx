@@ -3,6 +3,8 @@ import type { KeyboardEvent } from "react";
 import type { Ticket, TState } from "./api";
 import { PRIORITY_LABEL, STATES, needsText } from "./model";
 import MoveMenu from "./MoveMenu";
+import KindPick, { noKind } from "./KindPick";
+import type { Pick } from "./model";
 
 interface Props {
   ticket: Ticket;
@@ -12,9 +14,11 @@ interface Props {
   project?: string;
   onOpen: (key: string) => void;
   onMove: (key: string, state: TState) => void;
+  /** The kind picker of a ticket that has none. */
+  pick: Pick;
 }
 
-export default function Row({ ticket: t, card = false, selected, project, onOpen, onMove }: Props) {
+export default function Row({ ticket: t, card = false, selected, project, onOpen, onMove, pick }: Props) {
   // `[` and `]` move the focused card or row to the previous or next state.
   const key = (e: KeyboardEvent) => {
     if (e.target !== e.currentTarget) return;
@@ -53,6 +57,7 @@ export default function Row({ ticket: t, card = false, selected, project, onOpen
       {(t.outOfLine?.length ?? 0) > 0 && <span className="tk-ool" title="A linked ticket changed">Out of line ({t.outOfLine?.length})</span>}
       {project && <span className="tk-project">{project}</span>}
       {t.assignee && <span className="tk-assignee" title="Assigned to the owner">me</span>}
+      {noKind(t) && <KindPick ticket={t} isSelf={pick.isSelf(t)} onPick={pick.choose} />}
       <MoveMenu ticket={t} onMove={onMove} />
     </div>
   );

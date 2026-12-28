@@ -24,6 +24,13 @@
 .tk-new-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .tk-new-reason { white-space: pre-line; flex: 1 1 200px; min-width: 0; font-size: 12.5px; color: var(--dim); overflow-wrap: anywhere; }
 .tk-needs { font-size: 11px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--signal); color: var(--signal); white-space: nowrap; flex-shrink: 0; }
+.tk-nokind { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; cursor: default; }
+.tk-nokind-why { font-size: 11.5px; color: var(--signal); overflow-wrap: anywhere; }
+.tk-nokind-pick { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.tk-nokind-pick button { font-size: 11.5px; padding: 1px 8px; border-radius: 999px; }
+.tk-item.card .tk-nokind { flex-basis: 100%; order: 3; }
+.tk-item.row { flex-wrap: wrap; }
+.tk-item.row .tk-title { flex: 1 1 160px; }
 .tk-needs-block { border: 1px solid var(--signal); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 12.5px; }
 .tk-needs-head { font-weight: 600; font-size: 12px; }
 .tk-needs-block ul { margin: 4px 0 6px; padding-left: 16px; }

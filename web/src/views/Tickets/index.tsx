@@ -3,14 +3,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../../api";
 import { patch, setPlace, useStore } from "../../store";
-import { errorMessage, ticketsApi, type Change, type Listing, type NewTicket as NewBody, type Ticket, type TState } from "./api";
+import { errorMessage, ticketsApi, type Change, type Kind, type Listing, type Missing, type NewTicket as NewBody, type Ticket, type TState } from "./api";
 import Board from "./Board";
 import Detail from "./Detail";
 import List from "./List";
 import NewTicket from "./NewTicket";
 import Review from "./Review";
 import Signals from "./Signals";
-import { MODES, STATE_LABEL, addTarget, inProject, isMine, matches, readMode, storeMode, type Filters, type Mode } from "./model";
+import { KINDS, MODES, STATE_LABEL, addTarget, inProject, isMine, matches, readMode, storeMode, type Filters, type Mode } from "./model";
 import "./tickets.css";
 import Select from "../../settings/Select";
 import { countRender } from "../../perfCount";
@@ -46,8 +46,8 @@ export default function Tickets() {
   const setSelected = (key: string | null) => setPlace(key);
   const [adding, setAdding] = useState(false);
   const [announce, setAnnounce] = useState("");
-  // A move the daemon refused as not ready: the pane of that ticket opens with its questions (factory.md section 8.4).
-  const [need, setNeed] = useState<{ key: string; state: TState } | null>(null);
+  // A move or a kind the daemon refused as not ready: the pane of that ticket opens with its questions (factory.md section 8.4).
+  const [need, setNeed] = useState<{ key: string; state?: TState; kind?: Kind; missing?: Missing[] } | null>(null);
 
   // Read again whenever a ticket changed; an answer that arrives after a newer one is dropped.
   useEffect(() => {
@@ -133,6 +133,30 @@ export default function Tickets() {
       },
     );
   };
+  const chooseKind = (t: Ticket, kind: Kind) => {
+    void ticketsApi.change(t.key, { kind }).then(
+      (next) => {
+        apply(next);
+        setAnnounce(`${t.key} is now: ${KINDS.find((k) => k.id === kind)?.label ?? kind}`);
+        setError("");
+      },
+      (e) => {
+        if (!(e instanceof ApiError && e.code === "not_ready")) {
+          setError(errorMessage(e));
+          return;
+        }
+        // The questions are the daemon's, asked for this draft.
+        void ticketsApi.check({ kind, project: t.project, doneWhen: t.doneWhen }).then(
+          (c) => {
+            setNeed({ key: t.key, kind, missing: c.missing });
+            setSelected(t.key);
+            setError("");
+          },
+          (e2) => setError(errorMessage(e2)),
+        );
+      },
+    );
+  };
   const make = async (body: NewBody) => {
     const t = await ticketsApi.create(body);
     setData((d) => ({ ...d, tickets: [...d.tickets, t] }));
@@ -151,6 +175,7 @@ export default function Tickets() {
   function projectNameOf(t: Ticket): string {
     return data.projects.find((p) => p.path === t.project)?.name ?? "Inbox";
   }
+  const pick = { isSelf: (t: Ticket) => /^kagent$/i.test(projectNameOf(t)), choose: chooseKind };
   const choose = (m: Mode) => {
     setMode(m);
     storeMode(m);
@@ -198,13 +223,13 @@ export default function Tickets() {
         {mode === "review" ? (
           <Review joinable={joinable} onOpenTicket={setSelected} onTickets={() => patch({ ticketsTick: s.ticketsTick + 1 })} />
         ) : mode === "board" ? (
-          <Board tickets={shown} selected={selected} projectName={nameOf} onOpen={setSelected} onMove={move} onAdd={add} />
+          <Board tickets={shown} selected={selected} projectName={nameOf} onOpen={setSelected} onMove={move} onAdd={add} pick={pick} />
         ) : (
-          <List tickets={shown} only={mode === "mine" ? ["in_progress", "in_review"] : undefined} selected={selected} projectName={nameOf} onOpen={setSelected} onMove={move} onAdd={add} />
+          <List tickets={shown} only={mode === "mine" ? ["in_progress", "in_review"] : undefined} selected={selected} projectName={nameOf} onOpen={setSelected} onMove={move} onAdd={add} pick={pick} />
         )}
         <div className="tk-live" role="status" aria-live="polite">{announce}</div>
       </div>
-      {open && <Detail key={open.key} ticket={open} siblings={siblings} projectName={projectLabel(open)} onChange={change} onDelete={remove} onAlign={align} onOpenTicket={setSelected} onClose={() => { setSelected(null); setNeed(null); }} need={need && need.key === open.key ? need : null} onNeedDone={() => setNeed(null)} />}
+      {open && <Detail key={open.key} ticket={open} siblings={siblings} projectName={projectLabel(open)} isSelf={pick.isSelf(open)} onChange={change} onDelete={remove} onAlign={align} onOpenTicket={setSelected} onClose={() => { setSelected(null); setNeed(null); }} need={need && need.key === open.key ? need : null} onNeedDone={() => setNeed(null)} />}
     </div>
   );
 }
