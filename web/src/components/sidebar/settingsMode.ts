@@ -32,7 +32,7 @@ export function useSettingsEscape() {
       if (e.key !== "Escape" || e.defaultPrevented || !latest.current || overlayCount() > 0) return;
       const t = e.target as HTMLElement | null;
       if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-      if (document.querySelector(".dd-list, [role=dialog], .menu")) return;
+      if (document.querySelector(".dd-list, [role=dialog], [role=alertdialog], .menu")) return;
       leaveSettings();
     };
     window.addEventListener("keydown", key);

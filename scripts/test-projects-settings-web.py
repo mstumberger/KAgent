@@ -75,7 +75,7 @@ def projects_route(method, path, body):
         return 200, m
     if path == "/api/coders" and method == "GET":
         return 200, {"tools": [], "profiles": [{"name": "claude-edit"}, {"name": "opencode-edit"}], "invalid": [], "tables": {}, "skipSentence": "", "running": [], "defaultProfile": "claude-edit", "timeoutMin": 60}
-    if path == "/api/settings" and method == "PUT" and "desktop" in (body or {}):
+    if path == "/api/settings" and method == "PUT" and ("desktop" in (body or {}) or "desk" in (body or {})):
         lib.CALLS.append(f"PUT {path} {json.dumps(body)}")
     return None
 
@@ -98,6 +98,42 @@ async def fill(page, sel, value):
     await page.js(f"""(() => {{ const e = document.querySelector({json.dumps(sel)}); const proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
         Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, {json.dumps(value)}); e.dispatchEvent(new Event('input', {{bubbles: true}})); }})()""")
     await asyncio.sleep(0.1)
+
+
+async def start_work(env, results, t):
+    """"Start work when I move a ticket to todo" (factory.md section 12.11): off by default, switched on only after it said what it means,
+    by the keyboard alone; off again without a question. It also fits 360 px."""
+    page = env.page
+    box = "document.querySelector('.pj-detail .ui-toggle input')"
+    desk = lambda: [json.loads(c.split(" ", 2)[2]) for c in calls() if c.startswith("PUT /api/settings") and '"desk"' in c]
+    space = lambda: page.key(" ", "Space", 32, text=" ")
+    await page.until(f"!!{box}", "the switch")
+    named = await page.js(f"document.getElementById({box}.getAttribute('aria-labelledby'))?.textContent")
+    results[f"{t}: the switch is named Start work when I move a ticket to todo"] = named == "Start work when I move a ticket to todo"
+    results[f"{t}: the start switch is off by default and says a move starts nothing"] = not await page.js(f"{box}.checked") and "a move starts nothing" in await page.js("document.querySelector('.pj-detail').textContent")
+    await page.js(f"{box}.focus()")
+    await space()
+    await page.until("!!document.querySelector('.ui-confirm')", "what it means")
+    words = await page.js("document.querySelector('.ui-confirm').textContent")
+    results[f"{t}: switching on first says which model plans, how many a day, that only the plan starts and that Fable may cost credits"] = all(x in words for x in ("the model fable", "at most 10 plans a day", "Only the PLAN starts", "waits for your Go", "Fable may be billed as usage credits")) and desk() == []
+    await page.key("Escape", "Escape", 27)
+    results[f"{t}: Escape leaves it off and writes nothing"] = not await page.js("!!document.querySelector('.ui-confirm')") and not await page.js(f"{box}.checked") and desk() == []
+    await page.js(f"{box}.focus()")
+    await space()
+    await page.until("!!document.querySelector('.ui-confirm')", "the question again")
+    await click_text(page, "Switch on", "document.querySelector('.ui-confirm')")
+    await page.until(f"{box}.checked", "on")
+    results[f"{t}: Switch on writes desk.auto for that folder only"] = desk() == [{"desk": {"auto": {KA: {"on": True}}}}]
+    await env.size(360, 740)
+    await asyncio.sleep(0.3)
+    results[f"{t}: at 360 px the page does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await page.shot(f"start-work-360-{t}")
+    await env.size(1200, 820)
+    await asyncio.sleep(0.3)
+    await page.js(f"{box}.focus()")
+    await space()
+    await page.until(f"!{box}.checked", "off")
+    results[f"{t}: off again needs no question"] = desk()[-1] == {"desk": {"auto": {KA: {"on": False}}}} and not await page.js("!!document.querySelector('.ui-confirm')")
 
 
 async def main():
@@ -137,6 +173,7 @@ async def main():
             await page.until("document.querySelector('.pj-detail').dataset.project === 'KAgent'", "KAgent again")
             MEMS[1]["reviewed"] = False
             results[f"{t}: the provider rule line says No rule and the tickets line says 2 tickets"] = await TXT_js(page, "[data-testid=pj-rule]") == "No rule: any provider." and await TXT_js(page, "[data-testid=pj-tickets]") == "2 tickets"
+            await start_work(env, results, t)
             # Add an available folder
             await page.js("document.querySelector('[aria-label=\"Add extra\"]').click()")
             await page.until(f"{ROWS}.includes('extra')", "extra added")
