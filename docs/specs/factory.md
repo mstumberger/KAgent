@@ -1626,4 +1626,3 @@ other's key, and the Inbox one is closed (`dropped`). The answer is `{ticket, fr
   before this have no mark.
 
 Tests: `desk/tests_why.rs` (the reasons and the list), `tickets/tests_move.rs` (the move, each refusal, the origin).
-
