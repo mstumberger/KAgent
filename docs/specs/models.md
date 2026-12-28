@@ -11,7 +11,7 @@ on while the list is small. And a fallback whose provider is switched off turns 
 of quota" into "provider 'ollama' is disabled".
 
 From S40 on the section follows ZCode's Model settings: a provider card that saves as
-you leave a field, a row per model with a pencil that opens a per-model dialog with a
+you leave a field, a row per model whose menu's Edit opens a per-model dialog with a
 "Smart configuration" switch, and one card for what KAgent needs beyond ZCode (the
 default model of each role).
 
@@ -212,8 +212,12 @@ two columns, the provider list on the left and the detail on the right (KAgent's
 - Badges: the effective context window (`1M`, `128k`, `4096`), an image icon with the
   title "Reads images" when `effective.supportsImage`, and the roles in use (`chat`,
   `fallback`, `fast`, `vision`, `voice`), as today.
-- Buttons: Test (not for a model whose only role is `live`; it spins and is disabled while its own test runs, the result is the toast and the
-  mark of section 17), the pencil, the trash (a `Confirm`; a 409 is shown as the reason). "Test all" of the provider is in the head (section 17.4).
+- Buttons: Test (not for a model whose only role is `live`, nor for an embedding model; it spins and is disabled while its own test runs, the
+  result is the toast and the mark of section 17) and "..." (`aria-label` "More for <id>", `aria-haspopup="menu"`). "..." opens the menu of
+  `components/Menu.tsx` below it, right-aligned, with **Edit** (pencil: the dialog of 7.5), **Usage** (chart: the usage of this model,
+  `usage.md` section 18) and **Delete** (trash, in the colour of a destructive action, under a line: the same `Confirm` as before; a 409 is
+  shown as the reason). One menu is open at a time; Escape closes it and gives the focus back to "...". "Test all" of the provider is in the
+  head (section 17.4).
 - The buttons "Use for chat", "Fallback" and "Use for voice" go: roles are given in
   the Defaults card.
 
