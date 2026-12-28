@@ -3,9 +3,10 @@
 use super::*;
 use crate::runs::tests::{rig_seeded, rig_with, sample, task, Hang};
 use crate::runs::Runs;
-use crate::triggers::source_run::event_of;
+use crate::triggers::source_run::{event_of, real};
 use crate::triggers::start::EngineStarter;
 use kagent_core::protocol::AgentEvent;
+use kagent_core::workflow::compare::CompareTag;
 use kagent_core::workflow::event::RunTrigger;
 use kagent_core::workflow::{Run, RunState};
 
@@ -161,4 +162,28 @@ async fn an_approval_of_the_definition_alone_starts_nothing() {
     assert_eq!((said.len(), said[0].decision), (1, Word::DefinitionChanged));
     assert!(said[0].reason.contains("does not cover the profiles"), "{}", said[0].reason);
     assert!(runs.engine.list(None).is_empty());
+}
+
+#[tokio::test]
+async fn a_run_of_a_comparison_or_a_backtest_never_fires() {
+    let (runs, d) = rig_with(Arc::new(Hang)).await;
+    let t = over(&runs, d.path());
+    let id = on(&t, &runs, d.path(), "plan-only");
+    let mut run = ended("run_0000000f", None);
+    run.compare = Some(CompareTag { comparison: "cmp_1".into(), label: "A".into() });
+    t.run_ended(&run).await;
+    assert!(runs.engine.list(None).is_empty() && t.log.list(&id).is_empty() && t.receipts.list(&id).is_empty(), "no event at all");
+    // The record says the same when the mark is there, whatever its shape; today's record has none.
+    run.compare = None;
+    let record = serde_json::to_value(&run).unwrap();
+    assert!(real(&record));
+    for (mark, is_real) in [(serde_json::json!(true), false), (serde_json::json!({"set": "s"}), false), (serde_json::json!(false), true), (serde_json::Value::Null, true)] {
+        let mut marked = record.clone();
+        marked["backtest"] = mark.clone();
+        assert_eq!(real(&marked), is_real, "{mark}");
+    }
+    t.run_ended(&run).await;
+    let made = runs.engine.list(None);
+    assert_eq!(made.len(), 1, "a real one does");
+    runs.engine.stop_run(&made[0].id).await.unwrap();
 }

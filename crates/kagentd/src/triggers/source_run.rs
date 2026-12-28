@@ -7,12 +7,20 @@ use std::sync::Arc;
 use kagent_core::protocol::AgentEvent;
 use kagent_core::workflow::event::{Event, Outcome};
 use kagent_core::workflow::{worktree::clean_line, Engine, Run, RunState};
+use serde_json::Value;
 use tokio::sync::broadcast;
 
 use super::fire::Triggers;
 use super::Source;
 
-/// The record of a run that ended. Its title can come from a model: one line, cut.
+/// Whether the record of a run is one of a real run: not a candidate of a comparison, and not a replay. `backtest` is read from the JSON because
+/// the field comes with another change (triggers.md section 7); any value of it but `false` or `null` counts.
+pub(super) fn real(record: &Value) -> bool {
+    let set = |field: &str| !matches!(record.get(field), None | Some(Value::Null | Value::Bool(false)));
+    !set("compare") && !set("backtest")
+}
+
+/// The record of a real run that ended. Its title can come from a model: one line, cut.
 pub(super) fn event_of(run: &Run) -> Option<Event> {
     let outcome = match run.state {
         RunState::Done => Outcome::Done,
@@ -20,6 +28,9 @@ pub(super) fn event_of(run: &Run) -> Option<Event> {
         RunState::Stopped => Outcome::Stopped,
         _ => return None,
     };
+    if !serde_json::to_value(run).is_ok_and(|r| real(&r)) {
+        return None;
+    }
     let title = Some(clean_line(&run.title, 300)).filter(|t| !t.is_empty()).unwrap_or_else(|| "no title".into());
     Some(Event::Run { run: run.id.clone(), workflow: run.workflow.clone(), outcome, project: run.project.clone(), title })
 }
