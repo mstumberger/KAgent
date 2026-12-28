@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use super::super::collect::collect;
+use super::super::collect::{collect, Body};
 use super::rig;
 
 #[tokio::test]
@@ -47,4 +47,23 @@ async fn a_fifo_in_the_run_folder_does_not_hold_the_export() {
     });
     let rows = got.recv_timeout(Duration::from_secs(20)).expect("the export waits on the FIFO");
     assert!(rows.iter().any(|w| w == "plan.md: not a regular file"), "{rows:?}");
+}
+
+/// The account of the repository in the record as `collect` gives it.
+#[tokio::test]
+async fn the_account_of_a_push_leaves_the_run_record() {
+    let mut rig = rig("").await;
+    let url = "https://github.com/planted-account/app.git";
+    rig.run.push_address = Some(serde_json::from_value(json!({"remote": "origin", "url": url, "urlHash": "h"})).unwrap());
+    let facts = json!({"remote": "origin", "host": "github.com", "path": "planted-account/app.git", "branch": "b", "sha": "s", "commits": [], "commitCount": 0, "files": 0, "urlHash": "h"});
+    let request = json!({"base": "main", "head": "b", "title": "t", "body": "b"});
+    let pull = json!({"state": "opened", "request": request, "url": "https://github.com/planted-account/app/pull/3"});
+    rig.run.pushes = vec![serde_json::from_value(json!({"task": "T1", "n": 1, "state": "pushed", "facts": facts, "pullRequest": pull})).unwrap()];
+    let got = collect(&rig.run, &rig.run_dir(), &rig.sessions, u64::MAX).await;
+    let record = got.items.into_iter().find(|i| i.role == "run_record").map(|i| match i.body {
+        Body::Json(v) => v.to_string(),
+        Body::Text(t) => t,
+    });
+    let record = record.expect("the run record");
+    assert!(record.contains("/app.git") && record.contains("/pull/3") && !record.contains("planted-account"), "{record}");
 }

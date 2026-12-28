@@ -4,7 +4,7 @@
 use std::sync::OnceLock;
 
 use kagent_core::secrets::REMOVED;
-use regex::Regex;
+use regex::{Captures, Regex};
 
 use super::urls;
 
@@ -14,9 +14,13 @@ static RULES: OnceLock<Vec<(Regex, String)>> = OnceLock::new();
 const NAMES: &str = "password|passwd|passphrase|pwd|token|secret|api[_-]?key|private[_-]?key|credential|authorization|cookie";
 /// The names of a flag whose value is a secret.
 const FLAGS: &str = "password|passwd|passphrase|pwd|token|secret|key|credential|cookie|authorization";
+/// The names whose unquoted value may hold spaces.
+const PASSWORDS: &str = "password|passwd|passphrase|pwd";
 
 /// A value in quotes, up to its closing quote: escaped JSON (`\"...\"`), double, single and back quotes.
 const QUOTED: &str = r#"(?:\\"[^"\n]*?\\"|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`[^`\n]*`)"#;
+/// `user:password` after `-u` or `--user`, quoted or not.
+const USER_AND_PASSWORD: &str = r#""[^"\n]*:[^"\n]*"|'[^'\n]*:[^'\n]*'|[^\s:"']*[^\s:"'0-9][^\s:"']*:[^\s"']+"#;
 /// What may stand between a name and its separator: the end of a quoted key, of a markdown mark or of an index.
 const CLOSING: &str = r#"(?:[\\"'`*\]]|%22)*"#;
 /// The separator of a name and its value; a type may stand before the `=` (`password: str = ...`).
@@ -33,16 +37,50 @@ fn rules() -> &'static [(Regex, String)] {
             rule(r#"(?i)\bauthorization[\\"'`*]*\s*[:=]\s*[\\"'`*]*[A-Za-z][A-Za-z0-9_-]*[ \t]+[^\s"'`\\]+"#.into(), REMOVED.into()),
             rule(r"(?i)\bbearer\s+\S+".into(), REMOVED.into()),
             rule(r#"(?i)\b(?:set-)?cookie[\\"'`*]*\s*:[ \t]*[\\"']*[^=\s"'\\]+=[^\n"'\\]+"#.into(), REMOVED.into()),
-            // `{"name": "DB_PASSWORD", "value": "..."}`.
-            rule(format!(r#"(?i)(?:name|key)[\\"']*\s*:\s*[\\"']*[A-Za-z0-9_.-]*(?:{NAMES})[A-Za-z0-9_.-]*[\\"']*\s*,\s*[\\"']*value[\\"']*\s*:\s*(?:{QUOTED}|[^\s,}}\]\\"']+)"#), REMOVED.into()),
+            // `pass` as a whole part of a name: `DB_PASS=...`, `pass: ...`, not `compass`.
+            rule(format!(r#"(?im)(^|[^a-z0-9])pass(?:[_-][a-z0-9_-]*)?{CLOSING}\s*{SEPARATOR}\s*(?:{QUOTED}|\S{{4,}})"#), format!("${{1}}{REMOVED}")),
+            // `curl -u user:password` and `--user user:password`; two numbers are a user and group.
+            rule(format!(r#"(\bcurl\b[^\n]*?[ \t]-u[ \t]*|--user(?:[ \t]+|=))(?:{USER_AND_PASSWORD})"#), format!("${{1}}{REMOVED}")),
             // `<password>...</password>`.
             rule(format!(r"(?i)<[a-z0-9_:.-]*(?:{NAMES})[a-z0-9_:.-]*(?:\s[^<>\n]*)?>[^<]*[^<\s][^<]*</[a-z0-9_:.-]*>"), REMOVED.into()),
             // A flag of a command and the word, or the quoted text, after it.
             rule(format!(r"(?i)--[a-z0-9_-]*(?:{FLAGS})(?:\s+(?:{QUOTED}|[^\s-]\S*)|={QUOTED})"), REMOVED.into()),
-            // A name and its value: `DB_PASSWORD=...`, `SECRET_KEY_BASE: ...`, `{\"password\":\"...\"}`, `?access_token=...`.
-            rule(format!(r#"(?i)(?:{NAMES})[a-z0-9_-]*{CLOSING}\s*{SEPARATOR}\s*(?:{QUOTED}[^\s,;)}}\]&<>"'`\\]*|\S{{4,}})"#), REMOVED.into()),
+            // The password names: an unquoted value is the rest of the line.
+            rule(format!(r#"(?i)(?:{PASSWORDS})[a-z0-9_-]*{CLOSING}\s*{SEPARATOR}[ \t]*(?:{QUOTED}[^\s,;)}}\]&<>"'`\\]*|[^\s"'`\\\[|>]\S{{3,}}(?:[ \t]+[^\s"'`&<>\\]+)*)"#), REMOVED.into()),
         ]
     })
+}
+
+/// A name and its value: `DB_PASSWORD=...`, `SECRET_KEY_BASE: ...`, `{\"password\":\"...\"}`, `?access_token=...`. A count under a
+/// token name (`inputTokens: 1200`, `max_tokens=4096`) stays.
+fn without_named(text: &str) -> String {
+    static NAMED: OnceLock<Regex> = OnceLock::new();
+    let named_value = NAMED.get_or_init(|| {
+        let pattern = format!(r#"(?i)([a-z0-9_-]*?)((?:{NAMES})[a-z0-9_-]*){CLOSING}\s*{SEPARATOR}\s*({QUOTED}[^\s,;)}}\]&<>"'`\\]*|\S{{4,}})"#);
+        Regex::new(&pattern).expect("a valid pattern")
+    });
+    let replaced = named_value.replace_all(text, |c: &Captures| {
+        let value = c[3].trim_matches(|x: char| !x.is_ascii_alphanumeric());
+        let count = !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) && named(&format!("{}{}", &c[1], &c[2])) == Named::Token;
+        if count {
+            c[0].to_string()
+        } else {
+            format!("{}{REMOVED}", &c[1])
+        }
+    });
+    replaced.into_owned()
+}
+
+/// `{"name": "DB_PASSWORD", "value": "..."}` as text, in either order, the two on one line or on two.
+fn without_pairs(text: &str) -> String {
+    static PAIRS: OnceLock<[Regex; 2]> = OnceLock::new();
+    let pairs = PAIRS.get_or_init(|| {
+        let name = format!(r#"(?:name|key)[\\"']*[ \t]*:\s*[\\"']*[A-Za-z0-9_.-]*(?:{NAMES}|_pass\b)[A-Za-z0-9_.-]*[\\"']*"#);
+        let value = format!(r#"value[\\"']*[ \t]*:\s*(?:{QUOTED}|[^\s,}}\]\\"']+)"#);
+        let between = r#"(?:\s*,\s*|[ \t]*\r?\n[ \t]*)[\\"']*"#;
+        [format!("(?i){name}{between}{value}"), format!("(?i){value}{between}{name}")].map(|p| Regex::new(&p).expect("a valid pattern"))
+    });
+    pairs.iter().fold(text.to_string(), |out, p| p.replace_all(&out, REMOVED).into_owned())
 }
 
 /// The YAML block form: a name, `|` or `>`, and the value on the deeper lines under it.
@@ -75,13 +113,13 @@ fn without_blocks(text: &str) -> String {
 
 /// `text` without the written forms.
 pub fn without(text: &str) -> String {
-    let mut out = without_blocks(&urls::without(&without_home(text)));
+    let mut out = without_pairs(&without_blocks(&urls::without(&without_home(text))));
     for (pattern, with) in rules() {
         if pattern.is_match(&out) {
             out = pattern.replace_all(&out, with.as_str()).into_owned();
         }
     }
-    out
+    without_named(&out)
 }
 
 /// A home folder becomes `~`: the login name is the owner's.
@@ -122,7 +160,8 @@ pub enum Named {
 pub fn named(key: &str) -> Named {
     let name: String = key.chars().filter(|c| !matches!(c, '_' | '-')).collect::<String>().to_lowercase();
     let secret = ["password", "passwd", "passphrase", "pwd", "secret", "apikey", "privatekey", "credential", "authorization", "cookie"];
-    if secret.iter().any(|n| name.contains(n)) || name.ends_with("token") {
+    let pass = key.to_lowercase().split(['_', '-']).any(|part| part == "pass");
+    if pass || secret.iter().any(|n| name.contains(n)) || name.ends_with("token") {
         Named::Secret
     } else if name.contains("token") {
         Named::Token

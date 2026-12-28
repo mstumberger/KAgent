@@ -8,6 +8,7 @@ use std::path::Path;
 
 use kagent_core::platform::open_flags::{O_NOFOLLOW, O_NONBLOCK};
 use kagent_core::protocol::Role as MessageRole;
+use kagent_core::secrets::REMOVED;
 use kagent_core::session::SessionStore;
 use kagent_core::workflow::prompt_log::{self, SentPrompt};
 use kagent_core::workflow::{Role, Run, Task};
@@ -123,6 +124,23 @@ fn without_private(record: &mut Value) {
     if let Some(url) = record.pointer_mut("/pushAddress/url") {
         if let Some(account_less) = url.as_str().map(super::identity::without_account) {
             *url = Value::String(account_less);
+        }
+    }
+    // The account of the repository, in what a push showed and in the address of its pull request.
+    for push in record.get_mut("pushes").and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some(path) = push.pointer_mut("/facts/path") {
+            let account_less = path.as_str().map(|p| {
+                let (root, rest) = p.strip_prefix('/').map_or(("", p), |rest| ("/", rest));
+                rest.split_once('/').map_or_else(|| p.to_string(), |(_, repo)| format!("{root}{REMOVED}/{repo}"))
+            });
+            if let Some(account_less) = account_less {
+                *path = Value::String(account_less);
+            }
+        }
+        if let Some(url) = push.pointer_mut("/pullRequest/url") {
+            if let Some(account_less) = url.as_str().map(super::identity::without_account) {
+                *url = Value::String(account_less);
+            }
         }
     }
     if let Some(tasks) = record.get_mut("tasks").and_then(Value::as_array_mut) {

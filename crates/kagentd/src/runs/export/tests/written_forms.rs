@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use super::super::scrub::Scrubber;
 
 /// (what is written, the part that must not stay)
-const IN_A_TEXT: [(&str, &str); 52] = [
+const IN_A_TEXT: [(&str, &str); 59] = [
     ("DB_PASSWORD=hunter22", "hunter22"),
     ("export GITHUB_TOKEN=abcd1234", "abcd1234"),
     (r#"the body was {"password": "hunter22"} and"#, "hunter22"),
@@ -58,6 +58,13 @@ const IN_A_TEXT: [(&str, &str); 52] = [
     ("https://example.test/hook/Ab3dEf6hIj9lMn2pQr5tUv8x-Yz1_Cd4fGh7j", "Ab3dEf6hIj9lMn2p"),
     ("https://example.test/d/0123456789abcdef0123456789abcdef", "0123456789abcdef0123"),
     ("MIIEowIBAAKC\nAQEA0\n-----END RSA PRIVATE KEY-----\n", "MIIEowIBAAKC"),
+    ("- name: DB_PASSWORD\n  value: hunter22", "hunter22"),
+    (r#"{"value":"hunter22","name":"DB_PASSWORD"}"#, "hunter22"),
+    ("DB_PASS=hunter22", "hunter22"),
+    ("pass: hunter22", "hunter22"),
+    ("curl -u bob:hunter22 https://example.test/x", "hunter22"),
+    ("wget --user bob:hunter22 x", "hunter22"),
+    ("password: correct horse battery", "horse battery"),
 ];
 
 const UNDER_A_KEY: [&str; 15] = ["password", "dbPassword", "DB_PASSWORD", "accessToken", "access-token", "client_secret", "clientSecret", "apiKey", "passwd", "passphrase", "pwd", "private_key", "privateKey", "credential", "Set-Cookie"];
@@ -115,4 +122,11 @@ fn a_relative_path_stays_and_one_with_a_secret_part_does_not() {
     assert_eq!(String::from_utf8(scrubber.text(&text).bytes().to_vec()).unwrap(), text);
     let out = exported(json!({"a": text, "b": format!("see {secret}")}));
     assert!(out.contains(path) && !out.contains("aB3dE6gH9jK2"), "{out}");
+}
+
+#[test]
+fn a_word_that_only_holds_pass_and_a_user_and_group_stay() {
+    let text = "compass: northward; tests bypass: enabled; curl -s x && docker run -u 1000:1000 img";
+    let mut scrubber = Scrubber::new(None, Vec::new());
+    assert_eq!(String::from_utf8(scrubber.text(text).bytes().to_vec()).unwrap(), text);
 }
