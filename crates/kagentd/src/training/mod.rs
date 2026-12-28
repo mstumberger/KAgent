@@ -73,6 +73,8 @@ pub struct Live {
     /// Why the worker was halted: the pause it ends in. None with `cancelled` set is a cancel.
     pub why: Mutex<Option<Pause>>,
     pub cancelled: AtomicBool,
+    /// The Paired device that started or resumed it (remote.md section 10.2).
+    pub by: Option<kagent_core::audit::remote::RemoteOrigin>,
 }
 
 pub struct Training {
@@ -219,6 +221,8 @@ mod tests_eval;
 mod tests_generate;
 #[cfg(test)]
 mod tests_pipeline;
+#[cfg(test)]
+mod tests_remote;
 #[cfg(test)]
 mod tests_sandbox;
 #[cfg(test)]

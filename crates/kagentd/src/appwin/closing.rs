@@ -35,13 +35,30 @@ impl AppWindows {
     }
 
     /// The mode went from `previous` to `mode`: hiding starts the count, showing ends it.
-    pub(super) fn note_hidden(&self, previous: Mode, mode: Mode) {
-        let mut since = self.hidden_since.lock().unwrap();
-        *since = match (mode, previous) {
-            (Mode::Hidden, Mode::Hidden) => since.or(Some(Instant::now())),
-            (Mode::Hidden, _) => Some(Instant::now()),
-            _ => None,
-        };
+    pub(crate) fn note_hidden(&self, previous: Mode, mode: Mode) {
+        {
+            let mut since = self.hidden_since.lock().unwrap();
+            *since = match (mode, previous) {
+                (Mode::Hidden, Mode::Hidden) => since.or(Some(Instant::now())),
+                (Mode::Hidden, _) => Some(Instant::now()),
+                _ => None,
+            };
+        }
+        if mode == Mode::Hidden && previous != Mode::Hidden {
+            self.went_out_of_sight();
+        }
+    }
+
+    /// `f` is called each time the window goes from shown to hidden, or ends while it was shown. A hidden page is not unloaded, so it says
+    /// nothing itself: what may stand only while the owner looks at it ends here (remote.md section 7.6).
+    pub fn when_out_of_sight(&self, f: impl Fn() + Send + Sync + 'static) {
+        let _ = self.out_of_sight.set(Box::new(f));
+    }
+
+    pub(super) fn went_out_of_sight(&self) {
+        if let Some(f) = self.out_of_sight.get() {
+            f();
+        }
     }
 
     /// Close the window's browser: the window manager is asked first (the page saves what it keeps while it ends), the process is

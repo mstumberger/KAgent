@@ -164,6 +164,23 @@ async fn work_on_your_todo_plans_the_ready_self_tickets_at_once_with_one_outcome
     assert_eq!(r.starts(), ["plan"]);
 }
 
+#[tokio::test]
+async fn work_on_your_todo_from_a_phone_plans_for_that_phone() {
+    use kagent_core::audit::remote::{scope, RemoteOrigin};
+    let r = rig().await;
+    let (q, _outcomes) = queue_at(&r, at(16, 15), Built::default());
+    accepted(&r, "one");
+    r.tool("exec sleep 60\n");
+    let phone = RemoteOrigin { device: "d_a".into(), name: "Pixel".into(), ..Default::default() };
+    scope(Some(phone), async { q.plan_now() }).await.unwrap();
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    while r.starts().is_empty() {
+        assert!(std::time::Instant::now() < end, "the plan was not started");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(r.agent.stop_started_by(&|by| by.is_some_and(|by| by.device == "d_a")).await.runs, 1);
+}
+
 #[test]
 fn the_weekend_of_a_slot_is_its_saturday_and_sunday() {
     use crate::tasks::store::claim::same_weekend;

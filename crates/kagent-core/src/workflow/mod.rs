@@ -3,6 +3,7 @@
 
 pub mod answers;
 pub mod attempts;
+pub mod behind;
 pub mod budget;
 pub mod budget_view;
 pub mod budget_warn;

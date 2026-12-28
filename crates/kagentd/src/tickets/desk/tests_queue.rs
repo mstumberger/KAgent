@@ -330,7 +330,7 @@ async fn a_go_that_waits_ends_when_the_ticket_is_put_away() {
 }
 
 fn phone() -> Option<kagent_core::audit::remote::RemoteOrigin> {
-    Some(kagent_core::audit::remote::RemoteOrigin { device: "d_1".into(), name: "Pixel".into(), remote_session: Some("rs_1".into()) })
+    Some(kagent_core::audit::remote::RemoteOrigin { device: "d_1".into(), name: "Pixel".into(), remote_session: Some("rs_1".into()), ..Default::default() })
 }
 
 /// remote.md section 9.2: Start needs a Step-up from a phone, so neither its drag nor its new ticket may leave a record; nor may it say

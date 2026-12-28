@@ -3,12 +3,12 @@ use chrono::TimeZone;
 use crate::sections::TaskApproval;
 use crate::tasks::schedule::{self, Schedule, Unit};
 
-fn now() -> DateTime<Local> {
+pub(super) fn now() -> DateTime<Local> {
     Local.with_ymd_and_hms(2026, 11, 23, 10, 0, 0).unwrap()
 }
 
 /// `now` plus `n` minutes.
-fn minutes(n: i64) -> DateTime<Local> {
+pub(super) fn minutes(n: i64) -> DateTime<Local> {
     now() + Duration::minutes(n)
 }
 
@@ -16,23 +16,23 @@ fn at(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> DateTime<Local
     Local.with_ymd_and_hms(year, month, day, hour, minute, 0).unwrap()
 }
 
-fn input(body: Value) -> TaskInput {
+pub(super) fn input(body: Value) -> TaskInput {
     TaskInput::parse(body).unwrap()
 }
 
-struct Rig {
-    store: Arc<TaskStore>,
+pub(super) struct Rig {
+    pub store: Arc<TaskStore>,
     events: broadcast::Receiver<AgentEvent>,
     _dir: tempfile::TempDir,
 }
 
-fn rig() -> Rig {
+pub(super) fn rig() -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let (events, receiver) = broadcast::channel(256);
     Rig { store: TaskStore::load(dir.path(), events, TasksSection::default()), events: receiver, _dir: dir }
 }
 
-fn ids(tasks: &[Task]) -> Vec<&str> {
+pub(super) fn ids(tasks: &[Task]) -> Vec<&str> {
     tasks.iter().map(|t| t.id.as_str()).collect()
 }
 

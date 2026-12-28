@@ -233,6 +233,9 @@ impl AppWindows {
         }
         *self.mode.lock().unwrap() = Mode::Hidden;
         *self.hidden_since.lock().unwrap() = None;
+        if wanted != Mode::Hidden {
+            self.went_out_of_sight();
+        }
         self.open_gate();
         self.forget_id();
         self.bump();

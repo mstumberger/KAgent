@@ -59,9 +59,9 @@ impl Remote {
         self.control.live.lock().unwrap().as_ref().map(|l| Running { hello: l.hello.clone(), since: l.since })
     }
 
-    /// Say something to the Gateway. `false`: there is none.
-    pub fn tell_gateway(&self, message: ToGateway) -> bool {
-        self.control.live.lock().unwrap().as_ref().is_some_and(|l| l.out.send(message).is_ok())
+    /// Say something to the Gateway: the id of its connection. `None`: there is none.
+    pub fn tell_gateway(&self, message: ToGateway) -> Option<u64> {
+        self.control.live.lock().unwrap().as_ref().filter(|l| l.out.send(message).is_ok()).map(|l| l.id)
     }
 
     /// The list changed: the Gateway lets in who is on it now.
@@ -128,7 +128,11 @@ impl Remote {
             ToDaemon::PairingState { open, error } => self.listener_is(open, error),
             ToDaemon::RemoteSession { device, id, state, requests, .. } => self.session(&device, &id, state, requests),
             // Its answer to a `drop`, which the end of a device sends (section 10).
-            ToDaemon::Dropped { device, connections } => tracing::info!("{connections} connections of {} were closed", one_line(&device)),
+            ToDaemon::Dropped { device, connections } => {
+                tracing::info!("{connections} connections of {} were closed", one_line(&device));
+                // Nobody may wait for it any more.
+                let _ = self.dropped.send(device);
+            }
         }
     }
 

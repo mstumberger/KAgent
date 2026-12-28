@@ -81,6 +81,19 @@ impl TaskStore {
         self.inner.lock().unwrap().running.contains_key(id)
     }
 
+    /// The Paired device that ran the task by hand.
+    pub fn started_by(&self, id: &str) -> Option<RemoteOrigin> {
+        self.inner.lock().unwrap().running.get(id)?.by.clone()
+    }
+
+    /// The runs a device `pick` names started by hand (remote.md section 10.2): what cancels each. One that was asked for and has not begun
+    /// never begins. The task itself and its schedule stay.
+    pub fn runs_started_by(&self, pick: remote::Pick<'_>) -> Vec<CancellationToken> {
+        let mut inner = self.inner.lock().unwrap();
+        inner.requested.retain(|_, by| !pick(by.as_ref()));
+        inner.running.values().filter(|r| pick(r.by.as_ref()) && !r.token.is_cancelled()).map(|r| r.token.clone()).collect()
+    }
+
     /// The kill switch: cancel every running task of this kind. How many were running.
     pub fn stop_kind(&self, kind: &str) -> usize {
         let inner = self.inner.lock().unwrap();

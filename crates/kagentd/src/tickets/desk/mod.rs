@@ -35,11 +35,14 @@ mod tests_hold;
 #[cfg(test)]
 mod tests_queue;
 #[cfg(test)]
+mod tests_remote;
+#[cfg(test)]
 mod tests_team;
 
 use std::sync::{Arc, RwLock, Weak};
 
 use kagent_core::agent::Agent;
+use kagent_core::audit::remote;
 use serde::Serialize;
 
 use super::{By, Kind, Ticket, Tickets, Update};
@@ -190,11 +193,12 @@ pub fn ticket_ready(hub: &Tickets, ticket: &Ticket) {
     };
     let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
     let key = ticket.key.clone();
-    rt.spawn(async move {
+    // The plan belongs to the Paired device that made the ticket ready (remote.md section 10.2).
+    rt.spawn(remote::scope(remote::current(), async move {
         if let Err(e) = desk.start(&key, Trigger::Ready, None).await {
             tracing::info!(key = %key, "the desk did not plan: {}", e.message());
         }
-    });
+    }));
 }
 
 impl Desk {

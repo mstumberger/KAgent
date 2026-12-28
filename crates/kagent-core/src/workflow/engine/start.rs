@@ -1,6 +1,7 @@
 //! Starting a run: plain, self build and candidate (moved from engine.rs).
 
 use super::*;
+use crate::audit::remote;
 
 impl Engine {
     /// Start a run (workflows.md section 3).
@@ -147,6 +148,7 @@ impl Engine {
             pins: Some(pins),
             worker_sandbox: None, pushes: vec![], push_address,
             desk: req.desk,
+            started_by: remote::current(),
             created_at: now,
             updated_at: now,
         };
@@ -158,6 +160,11 @@ impl Engine {
         self.store.save(&run).map_err(|e| EngineError::Failed(format!("the run cannot be saved: {e}")))?;
         let out = run.clone();
         self.insert_cell(run);
+        // In the list first, asked then: a revoke in between is seen here, or finds the run there (behind.rs).
+        if remote::is_out(&out.started_by) {
+            let _ = self.stop_run_for(&out.id, remote::REVOKED).await;
+            return Err(EngineError::Conflict(remote::REVOKED.into()));
+        }
         self.announce(&out);
         if out.state == RunState::AwaitingChecks {
             self.needs_owner(&out.id, "approve its check commands for this project: they run after each round, as you, without a sandbox");

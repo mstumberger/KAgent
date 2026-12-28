@@ -49,6 +49,7 @@ mod tests {
             coder: None,
             watch: Default::default(),
             rows: Default::default(),
+            remote: None,
         }
     }
 

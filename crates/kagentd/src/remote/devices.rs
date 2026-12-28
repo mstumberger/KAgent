@@ -55,11 +55,14 @@ pub struct DeviceFile {
     pub devices: Vec<Device>,
     #[serde(default)]
     pub revoked: Vec<RevokedDevice>,
+    /// Every key of a device that was revoked: none of them is paired again (section 7.5). Never shortened, unlike `revoked`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revoked_keys: Vec<String>,
 }
 
 impl Default for DeviceFile {
     fn default() -> Self {
-        Self { schema_version: SCHEMA, machine: String::new(), devices: Vec::new(), revoked: Vec::new() }
+        Self { schema_version: SCHEMA, machine: String::new(), devices: Vec::new(), revoked: Vec::new(), revoked_keys: Vec::new() }
     }
 }
 
@@ -91,6 +94,7 @@ pub struct Devices {
     path: PathBuf,
     file: RwLock<DeviceFile>,
 }
+
 
 impl Devices {
     /// A file that cannot be read is moved to `.damaged` and nobody is paired.
@@ -154,16 +158,31 @@ impl Devices {
         self.file.read().unwrap().devices.len()
     }
 
+    fn write(&self, file: &DeviceFile) -> Result<(), String> {
+        file.check()?;
+        let bytes = serde_json::to_vec_pretty(file).map_err(|e| e.to_string())?;
+        kagent_core::atomic::write_with(&self.path, &bytes, kagent_core::atomic::Options::PRIVATE_SYNCED).map_err(|e| format!("{}: {e}", self.path.display()))
+    }
+
     /// Change the list and write it (0600, whole); nothing changes when `change` refuses or it cannot be written.
     pub fn update<T, E: From<String>>(&self, change: impl FnOnce(&mut DeviceFile) -> Result<T, E>) -> Result<T, E> {
         let mut file = self.file.write().unwrap();
         let mut next = file.clone();
         let done = change(&mut next)?;
-        next.check().map_err(|why| E::from(why.to_string()))?;
-        let bytes = serde_json::to_vec_pretty(&next).map_err(|e| E::from(e.to_string()))?;
-        kagent_core::atomic::write_with(&self.path, &bytes, kagent_core::atomic::Options::PRIVATE_SYNCED).map_err(|e| E::from(format!("{}: {e}", self.path.display())))?;
+        self.write(&next)?;
         *file = next;
         Ok(done)
+    }
+
+    /// `update` for a change that takes something away from a device: it is in force also when it cannot be written, and the reason comes
+    /// back beside it. The next change that is written writes it too.
+    pub fn update_anyway<T, E>(&self, change: impl FnOnce(&mut DeviceFile) -> Result<T, E>) -> Result<(T, Option<String>), E> {
+        let mut file = self.file.write().unwrap();
+        let mut next = file.clone();
+        let done = change(&mut next)?;
+        let why = self.write(&next).err();
+        *file = next;
+        Ok((done, why))
     }
 
     /// The id of this machine, `m_` and 16 hex: made once, then kept.
@@ -190,6 +209,9 @@ impl Devices {
             let new = [&request.device_key, &request.step_up_key];
             if f.devices.iter().any(|d| new.contains(&&d.tls_key) || new.contains(&&d.step_up_key)) {
                 return Err(NotPaired::Conflict("this phone's key is known already".into()));
+            }
+            if f.revoked_keys.iter().any(|k| new.contains(&k)) {
+                return Err(NotPaired::Conflict("this phone's key was revoked: it needs a new one".into()));
             }
             let taken = |id: &String| f.devices.iter().any(|d| d.id == *id) || f.revoked.iter().any(|r| r.id == *id);
             let id = std::iter::repeat_with(|| format!("d_{}", hex(4))).find(|id| !taken(id)).unwrap_or_default();

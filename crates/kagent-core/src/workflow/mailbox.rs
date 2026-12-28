@@ -10,6 +10,7 @@ use super::engine::{Engine, EngineError};
 use super::model::{Delivery, Message, ProgressStep, Question, QuestionState, StepStatus};
 use super::prompts;
 use super::{relay, talk};
+use crate::audit::remote;
 use crate::protocol::{AgentEvent, Via};
 
 /// At most this many messages wait for one worker, and this many bytes of text in all.
@@ -130,9 +131,9 @@ impl Engine {
             Some(origin) if hears => {
                 let note = prompts::question_for_brain(&run_id, &run.title, &role, &task, &qid, text, &options);
                 let (agent, origin) = (self.agent.clone(), origin.clone());
-                tokio::spawn(async move {
+                tokio::spawn(remote::scope(run.started_by.clone(), async move {
                     let _ = agent.notify(&origin, &note).await;
-                });
+                }));
                 let (this, run_id, qid) = (self.clone(), run_id.clone(), qid.clone());
                 let wait = self.config().answer_wait;
                 tokio::spawn(async move {
@@ -314,9 +315,9 @@ impl Engine {
                     self.agent.relayed_to(session, &text); // sent with the worker's note mark (agent-loop.md I.6)
                 }
                 let s = session.clone();
-                tokio::spawn(async move {
+                tokio::spawn(remote::scope(run.started_by.clone(), async move {
                     let _ = agent.send(&s, text, Via::Agent).await;
-                });
+                }));
                 delivered.push(m.id.clone());
             } else if now - m.at > expiry {
                 expired.push(m.id.clone());

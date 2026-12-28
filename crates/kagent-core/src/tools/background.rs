@@ -26,6 +26,7 @@ mod views;
 pub use views::{BackgroundTaskView, TaskEventSink};
 
 use super::exec::kill_group;
+use crate::audit::remote::{self, RemoteOrigin};
 use crate::tool::Redactor;
 use output::copy;
 
@@ -100,7 +101,8 @@ impl TaskInfo {
     }
 }
 
-/// Who tells a session something (the agent stores it and may start a turn).
+/// Who tells a session something (the agent stores it and may start a turn). Called with the device behind the task in scope: a sink that
+/// goes on in a task of its own takes it along.
 pub type Sink = Arc<dyn Fn(String, String) + Send + Sync>;
 
 struct State {
@@ -132,6 +134,8 @@ struct Task {
     /// Opened for appending: a cut back to the cap leaves it at the end.
     out: tokio::sync::Mutex<tokio::fs::File>,
     state: Mutex<State>,
+    /// The Paired device whose turn started it (remote.md section 10.2): behind the turn its end wakes.
+    remote: Option<RemoteOrigin>,
 }
 
 impl Task {
@@ -243,7 +247,13 @@ impl Background {
         self.emit(&task, TaskStatus::Running);
         let sink = self.0.sink.lock().unwrap().clone();
         let inner = self.0.clone();
+        let by = task.remote.clone();
         tokio::spawn(async move { supervise(inner, task, child, sink).await });
+        // In the registry first, asked then: a revoke in between is seen here, or finds the task there.
+        if remote::is_out(&by) {
+            self.stop(&info.id);
+            return Err(remote::REVOKED.into());
+        }
         Ok(info)
     }
 
@@ -290,21 +300,6 @@ impl Background {
         self.emit(&task, TaskStatus::Killed);
         true
     }
-
-    /// The kill switch: every running task. How many.
-    pub fn stop_all(&self) -> usize {
-        let running: Vec<String> = self
-            .0
-            .tasks
-            .lock()
-            .unwrap()
-            .values()
-            .filter(|t| t.state.lock().unwrap().status == TaskStatus::Running)
-            .map(|t| t.id.clone())
-            .collect();
-        running.iter().filter(|id| self.stop(id)).count()
-    }
-
 }
 
 /// Spawn the command and make its record. The caller enters it in the registry.
@@ -338,6 +333,7 @@ async fn spawn(dir: &Path, session: &str, command: &str, cwd: Option<String>) ->
         file,
         out: tokio::sync::Mutex::new(out),
         state: Mutex::new(State { status: TaskStatus::Running, started: Instant::now(), ended: None, pid: child.id(), exit_code: None, counted: true }),
+        remote: remote::current(),
     });
     Ok((task, child))
 }
@@ -397,7 +393,8 @@ async fn supervise(inner: Arc<Inner>, task: Arc<Task>, mut child: tokio::process
     if info.status != TaskStatus::Killed {
         if let Some(sink) = sink {
             let tail = task.tail(MAX_OUTPUT_CHARS).await;
-            sink(task.session.clone(), info.notice(&redact.map_or(tail.clone(), |r| r(&tail))));
+            let tail = redact.map_or(tail.clone(), |r| r(&tail));
+            remote::scope(task.remote.clone(), async { sink(task.session.clone(), info.notice(&tail)) }).await;
         }
     }
 }

@@ -23,7 +23,7 @@ impl TaskStore {
             if inner.running.contains_key(&id) {
                 continue;
             }
-            let requested = inner.requested.contains(&id);
+            let requested = inner.requested.contains_key(&id);
             let due = task.next_run.filter(|_| task.enabled && !task.done).filter(|slot| *slot <= now);
             if !requested && due.is_none() {
                 continue;
@@ -47,11 +47,12 @@ impl TaskStore {
             if agent && free == 0 {
                 continue;
             }
-            inner.requested.remove(&id);
+            // What was due anyway is the schedule's run, whoever asked for it too.
+            let by = inner.requested.remove(&id).flatten().filter(|_| due.is_none());
             if agent {
                 free -= 1;
             }
-            if let Some(task) = self.start(&mut inner, i, now, due) {
+            if let Some(task) = self.start(&mut inner, i, now, due, by) {
                 claimed.push(task);
             }
         }
@@ -65,7 +66,7 @@ impl TaskStore {
     }
 
     /// Claim a task: marked running, a run record opened, and the next `nextRun` set.
-    fn start(&self, inner: &mut Inner, i: usize, now: DateTime<Local>, slot: Option<DateTime<Local>>) -> Option<Task> {
+    fn start(&self, inner: &mut Inner, i: usize, now: DateTime<Local>, slot: Option<DateTime<Local>>, by: Option<RemoteOrigin>) -> Option<Task> {
         let task = &mut inner.tasks[i];
         task.last_run = Some(now);
         task.last_status = Some(RunStatus::Running);
@@ -94,7 +95,7 @@ impl TaskStore {
         let token = CancellationToken::new();
         let agent = task.kind == "agent";
         let claimed = task.clone();
-        inner.running.insert(claimed.id.clone(), Running { token, agent });
+        inner.running.insert(claimed.id.clone(), Running { token, agent, by });
         Some(claimed)
     }
 

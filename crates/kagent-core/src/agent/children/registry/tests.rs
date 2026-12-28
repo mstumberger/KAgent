@@ -15,6 +15,7 @@ mod clash_tests {
             coder: None,
             watch: Watch::default(),
             rows: Default::default(),
+            remote: None,
         }
     }
 

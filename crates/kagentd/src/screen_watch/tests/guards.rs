@@ -239,3 +239,22 @@ async fn the_events_between_states_are_at_most_every_five_seconds() {
     // The start, one every 5 s of 60 s at most, and the end.
     assert!((3..=15).contains(&n), "{n} events");
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_watch_a_revoked_phone_started_ends_and_one_of_the_window_goes_on() {
+    use kagent_core::audit::remote::{scope, RemoteOrigin, REVOKED};
+    let r = rig();
+    let phone = RemoteOrigin { device: "d_a".into(), name: "Pixel".into(), ..Default::default() };
+    let of_phone = |by: Option<&RemoteOrigin>| by.is_some_and(|by| by.device == "d_a");
+    r.sw.start(args("of the window")).await.unwrap();
+    assert_eq!(r.sw.stop_started_by(&of_phone), 0);
+    assert!(r.sw.current().is_some());
+    r.sw.stop();
+    scope(Some(phone.clone()), r.sw.start(args("of the phone"))).await.unwrap();
+    assert_eq!((r.sw.stop_started_by(&of_phone), r.sw.stop_started_by(&of_phone)), (1, 0));
+    let last = r.sw.last_ended().unwrap();
+    assert_eq!((last.state, last.reason.as_deref()), (State::Stopped, Some(REVOKED)));
+    phone.stay.end();
+    assert_eq!(scope(Some(phone), r.sw.start(args("late"))).await.unwrap_err(), REVOKED);
+    assert!(r.sw.current().is_none());
+}

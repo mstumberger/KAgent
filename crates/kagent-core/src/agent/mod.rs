@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 use crate::model::{ModelDelta, ModelOptions, ModelRequest};
 use crate::protocol::{AgentEvent, Message, ToolCall, Usage};
 mod base;
+pub mod behind;
 pub use base::Agent;
 mod send;
 pub mod cache;
@@ -162,7 +163,7 @@ impl Agent {
             }
             // Model-request boundary: drain steering input queued while we worked.
             let mut late = String::new();
-            let queued: Vec<TurnInput> = state.pending.lock().unwrap().drain(..).collect();
+            let queued: Vec<TurnInput> = state.take_queued();
             let mut steering: Vec<Message> = Vec::new();
             for queued in queued {
                 pause.queued(state, &queued);

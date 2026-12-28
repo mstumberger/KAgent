@@ -125,16 +125,16 @@ fn the_key_is_in_the_gateways_file_only_and_the_daemon_keeps_its_hash() {
 }
 
 
-#[test]
-fn a_second_key_ends_the_first_and_a_revoke_ends_all() {
+#[tokio::test]
+async fn a_second_key_ends_the_first_and_a_revoke_ends_all() {
     let r = rig();
     let first = r.issue();
     let second = r.issue();
     assert!(first != second && !r.remote.key.matches(&first) && r.remote.key.matches(&second));
     assert!(!r.remote.key.matches("") && !r.remote.key.matches("gk_") && !r.remote.key.matches(&second[..66]) && !r.remote.key.matches(&second.to_uppercase()));
-    assert_eq!(r.remote.revoke_key(), Ok(true));
+    assert_eq!(r.remote.revoke_key().await, Ok(Some(revoke::Stopped::default())));
     assert!(!r.remote.key.matches(&second) && !r.file("gateway-key.json").exists() && !r.file("gateway/gateway-key.secret").exists());
-    assert_eq!(r.remote.revoke_key(), Ok(false), "there is none any more");
+    assert_eq!(r.remote.revoke_key().await, Ok(None), "there is none any more");
     assert_eq!(r.remote.devices.standing(PHONE), Standing::Paired { name: "Pixel".into() }, "the devices stay listed");
     assert_eq!(r.notes().iter().map(|n| n["event"].as_str().unwrap().to_string()).collect::<Vec<_>>(), ["keyIssued", "keyIssued", "keyRevoked"]);
 }

@@ -257,7 +257,7 @@ fn a_folder_the_owner_approves_in_the_card_asks_in_every_mode_even_with_a_rule()
 async fn a_phone_cannot_allow_a_dangerous_card() {
     use crate::audit::remote::{scope, RemoteOrigin};
     use crate::permission::{ApprovalDecision as D, ApprovalKind, ApprovalRequest, ApprovalVia, PermissionBroker};
-    let phone = || Some(RemoteOrigin { device: "d_1a2b3c4d".into(), name: "Pixel".into(), remote_session: None });
+    let phone = || Some(RemoteOrigin { device: "d_1a2b3c4d".into(), name: "Pixel".into(), ..Default::default() });
     let card = |id: &str| ApprovalRequest {
         request_id: id.into(), session_id: "s".into(), call_id: "c".into(), tool: "shell".into(), kind: ApprovalKind::Tool, input: Value::Null, summary: String::new(), reason: String::new(),
         risk: Risk::High, privileged: false, destructive: false, can_remember: true, rule_key: String::new(), preview: None, agent: None, root_action: false, voice_ok: false, click_only: false,

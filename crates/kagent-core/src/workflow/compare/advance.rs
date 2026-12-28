@@ -6,6 +6,7 @@ use std::sync::Arc;
 use chrono::Utc;
 
 use super::{CandidateInit, CandidateState, CompareState, CompareTag, Comparison};
+use crate::audit::remote;
 use crate::workflow::engine::{Engine, EngineError, StartRequest};
 use crate::workflow::model::RunState;
 
@@ -82,7 +83,7 @@ impl Engine {
             let definition = super::start::candidate_definition(&c.definition, &cand.worker, &c.budget);
             let req = StartRequest { workflow: c.workflow.clone(), project: c.project.clone(), goal: c.goal.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended: true, desk: false };
             let init = CandidateInit { definition, base: c.base.clone(), tag: CompareTag { comparison: c.id.clone(), label: cand.label.clone() } };
-            match self.start_inner(req, Some(init)).await {
+            match remote::scope(c.started_by.clone(), self.start_inner(req, Some(init))).await {
                 Ok(run) => {
                     let (label, run_id) = (cand.label.clone(), run.id.clone());
                     let stopped = self.modify_comparison(id, |c| {
@@ -128,6 +129,10 @@ impl Engine {
 
     /// Stop every candidate (section 22.7): a queued one becomes `stopped` without ever having a run.
     pub async fn stop_comparison(self: &Arc<Self>, id: &str) -> Result<Comparison, EngineError> {
+        self.stop_comparison_for(id, "stopped by the owner").await
+    }
+
+    pub(in crate::workflow) async fn stop_comparison_for(self: &Arc<Self>, id: &str, why: &str) -> Result<Comparison, EngineError> {
         let c = self.comparison(id).ok_or_else(|| EngineError::NotFound(format!("no comparison '{id}'")))?;
         if !self.comparison_state(&c).is_open() {
             return Err(EngineError::Conflict("the comparison has ended already".into()));
@@ -136,13 +141,13 @@ impl Engine {
             c.stopped = true;
             c.awaiting_checks = false;
             c.pending_checks.clear();
-            c.reason = "stopped by the owner".into();
+            c.reason = why.into();
             for k in c.candidates.iter_mut().filter(|k| k.state == CandidateState::Queued) {
                 k.state = CandidateState::Stopped;
             }
         })?;
         for run in c.candidates.iter().filter_map(|k| k.run.clone()) {
-            let _ = self.stop_run(&run).await;
+            let _ = self.stop_run_for(&run, why).await;
         }
         self.comparison(id).ok_or_else(|| EngineError::NotFound(format!("no comparison '{id}'")))
     }

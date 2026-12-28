@@ -2,11 +2,12 @@
 //! in camelCase, written atomically. The store behind the tasks API, the `tasks` tool
 //! and the runner: every change is saved at once and said with `tasksChanged`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Duration, Local};
+use kagent_core::audit::remote::{self, RemoteOrigin};
 use kagent_core::protocol::AgentEvent;
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
@@ -17,6 +18,8 @@ use crate::sections::TasksSection;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_remote;
 
 mod builtin;
 pub(crate) mod claim;
@@ -46,7 +49,8 @@ type Defaults = Arc<dyn Fn() -> TasksSection + Send + Sync>;
 struct Inner {
     tasks: Vec<Task>,
     /// Asked to run now and not yet started (also paused tasks and to-dos).
-    requested: HashSet<String>,
+    /// With the Paired device that asked (remote.md section 10.2), `None` for the machine itself.
+    requested: HashMap<String, Option<RemoteOrigin>>,
     /// Each running task: what cancels it, and whether it holds a slot of the limit.
     running: HashMap<String, Running>,
 }
@@ -55,6 +59,8 @@ struct Inner {
 struct Running {
     token: CancellationToken,
     agent: bool,
+    /// The Paired device that ran it by hand: behind the run.
+    by: Option<RemoteOrigin>,
 }
 
 pub struct TaskStore {
@@ -225,7 +231,13 @@ impl TaskStore {
         if inner.running.contains_key(&id) {
             return Err(TaskError::Busy("the task is already running".into()));
         }
-        inner.requested.insert(id);
+        // Asked under the lock `stop_started_by` takes.
+        let by = remote::current();
+        if remote::is_out(&by) {
+            return Err(TaskError::Busy(remote::REVOKED.into()));
+        }
+        // What the window asked for too is not a device's alone.
+        inner.requested.entry(id).and_modify(|first| *first = first.take().filter(|_| by.is_some())).or_insert(by);
         Ok(())
     }
 
@@ -238,7 +250,7 @@ impl TaskStore {
             running.token.cancel();
             return Ok(true);
         }
-        Ok(inner.requested.remove(&id))
+        Ok(inner.requested.remove(&id).is_some())
     }
 
     /// What cancels the run of a claimed task.

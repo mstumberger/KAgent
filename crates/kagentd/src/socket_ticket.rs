@@ -16,6 +16,7 @@ use kagent_core::audit::remote::RemoteOrigin;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::remote::revoke::Whose;
 use crate::server::{bad_request, token_eq, ApiResult};
 
 /// How long a ticket is good for.
@@ -94,6 +95,15 @@ impl SocketTickets {
             Some(o) => o.purpose == *purpose && o.device.as_deref() == device,
             None => false,
         }
+    }
+
+    /// The devices of `whose` are out: their tickets with them.
+    pub fn forget(&self, whose: &Whose) {
+        self.open.lock().unwrap().retain(|o| match (&o.device, whose) {
+            (None, _) => true,
+            (Some(_), Whose::Every) => false,
+            (Some(device), Whose::Device(out)) => device != out,
+        });
     }
 
     /// How many tickets are still good (tests).

@@ -427,10 +427,11 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::capture::routes::routes(state.capture.clone()))
         // The window's one-time ticket is exchanged for the token here (shell.md section 10.4): no bearer, loopback only.
         .merge(crate::appwin::ticket::routes(crate::appwin::ticket::Door { tickets: state.windows.tickets().clone(), token: Arc::new(state.token.clone()), port: crate::paths::port() }))
-        // The routes of an outside agent (agent-integration.md section 3): their own door, an agent token only.
-        .merge(crate::agent_api::routes::routes(state.agent_api.clone()))
         // The Gateway's own door (remote.md section 6.3): the Gateway key and nothing else.
         .merge(crate::remote::gateway::routes(state.remote.clone()))
+        // The routes of an outside agent (agent-integration.md section 3): their own door, an agent token only. Merged last: without `web/dist`
+        // its door answers a path that matches no route.
+        .merge(crate::agent_api::routes::routes(state.agent_api.clone()))
         .nest("/api", api_routes)
         .route("/ws", any(ws::ws_handler))
         .route("/live", any(crate::live::ws_live));

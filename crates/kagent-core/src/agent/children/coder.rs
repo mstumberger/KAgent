@@ -9,6 +9,7 @@ use tokio::sync::watch;
 use super::super::Agent;
 use super::registry::{Child, Job};
 use super::*;
+use crate::audit::remote::{is_out, scope, Pick, REVOKED};
 use crate::protocol::AgentEvent;
 use crate::session::SessionOrigin;
 
@@ -121,7 +122,7 @@ impl Agent {
         let memory = self.child_memory().map(|m| m.coder_block((!research).then_some(project.as_ref()), &req.profile.name)).unwrap_or_default();
         let text = coder_job_text(&digest, prompt, &memory);
         let job = CoderJob { id: id.clone(), parent: req.parent.clone(), title: description.into(), profile: req.profile, project: folder, text, model: req.model.filter(|m| !m.trim().is_empty()), sandbox: None, resume };
-        let child = Child { parent: req.parent.clone(), view, job: Job { model_ref: String::new(), max_iterations: 1, block: String::new(), text: None, fixed_return: super::brief::wants_report(prompt), decisions: false, watched: false }, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: Some(job), watch: Default::default(), rows: Default::default() };
+        let child = Child { parent: req.parent.clone(), view, job: Job { model_ref: String::new(), max_iterations: 1, block: String::new(), text: None, fixed_return: super::brief::wants_report(prompt), decisions: false, watched: false }, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: Some(job), watch: Default::default(), rows: Default::default(), remote: crate::audit::remote::current() };
         let (run_now, view) = self.children.insert(child);
         if run_now {
             self.launch_coder(&id).await;
@@ -154,10 +155,22 @@ impl Agent {
                 self.child_event(&parent, &view);
             }
         }
+        let behind = self.children.behind(id);
         let outcome = match self.coder_launcher() {
+            _ if is_out(&behind) => Err(REVOKED.into()),
             Some(launcher) => launcher.start(job),
             None => Err("coding agents are not available in this process".into()),
         };
+        // Its device went out while the program started: the search for its work saw the run, and there was no program to stop yet.
+        if outcome.is_ok() && is_out(&behind) {
+            if let Some((parent, view, _)) = self.children.finish(id, ChildStatus::Cancelled, None, String::new()) {
+                self.child_event(&parent, &view);
+            }
+            if let Some(launcher) = self.coder_launcher() {
+                launcher.stop(id);
+            }
+            return;
+        }
         if let Err(error) = outcome {
             tracing::warn!(child = id, "coder run could not start: {error}");
             // As a subagent whose turn cannot start: no `pump_children` here, the caller loops.
@@ -178,7 +191,10 @@ impl Agent {
         }
         let Some((parent, view, report)) = self.children.finish_with(id, status, end.error, end.text.trim().to_string(), end.detail) else { return };
         self.pump_children().await;
-        let _ = self.notify(&parent, &render(&view, Some(&report), MAX_OUTPUT_CHARS)).await;
+        scope(self.children.behind(id), async {
+            let _ = self.notify(&parent, &render(&view, Some(&report), MAX_OUTPUT_CHARS)).await;
+        })
+        .await;
         self.child_event(&parent, &view);
     }
 
@@ -196,6 +212,17 @@ impl Agent {
     /// The kill switch: every running coder run ends as cancelled and is killed. How many.
     pub(crate) async fn cancel_running_coders(self: &Arc<Self>) -> usize {
         let running = self.children.running_coders();
+        for id in &running {
+            self.stop_coder(id).await;
+        }
+        running.len()
+    }
+
+    /// Remote access (remote.md section 10.2): the waiting children of a device `pick` names never start, first of all, so none of them does
+    /// when a running one ends; its coder runs end as cancelled. How many coder runs. The turns of its subagents are the caller's.
+    pub(crate) async fn stop_children_started_by(self: &Arc<Self>, pick: Pick<'_>) -> usize {
+        self.cancel_waiting(|id| pick(self.children.behind(id).as_ref()));
+        let running: Vec<String> = self.children.running_coders().into_iter().filter(|id| pick(self.children.behind(id).as_ref())).collect();
         for id in &running {
             self.stop_coder(id).await;
         }

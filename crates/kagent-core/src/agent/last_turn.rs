@@ -40,7 +40,7 @@ impl Agent {
         let pause = super::paused::Pause::at_start(state.meta.lock().await.last_turn.as_ref());
         *state.pause.lock().unwrap() = pause;
         // The owner's Stop mark is not cleared here: a Stop between the turn's token and this line still pauses; `turn_ended` takes it.
-        let last = LastTurn { turn_id: turn_id.into(), status: LastStatus::Running, error: None, class: None, model: String::new(), at: Utc::now(), paused: pause.carries(), by_owner };
+        let last = LastTurn { turn_id: turn_id.into(), status: LastStatus::Running, error: None, class: None, model: String::new(), at: Utc::now(), paused: pause.carries(), by_owner, started_by: state.started_by() };
         self.keep_last(session_id, state, last).await;
     }
 
@@ -61,7 +61,7 @@ impl Agent {
         let stopped = status == LastStatus::Cancelled && owner_stopped;
         let paused = state.pause.lock().unwrap().carries() || stopped;
         let by_owner = state.meta.lock().await.last_turn.as_ref().is_some_and(|l| l.turn_id == turn_id && l.by_owner);
-        self.keep_last(session_id, state, LastTurn { turn_id: turn_id.into(), status, error, class, model, at: Utc::now(), paused, by_owner }).await;
+        self.keep_last(session_id, state, LastTurn { turn_id: turn_id.into(), status, error, class, model, at: Utc::now(), paused, by_owner, started_by: state.started_by() }).await;
     }
 
     async fn keep_last(&self, session_id: &str, state: &SessionState, last: LastTurn) {

@@ -13,11 +13,11 @@ use serde_json::json;
 use super::rig::*;
 
 #[derive(Default)]
-struct Fake {
+pub struct Fake {
     asked: Mutex<Vec<(String, Option<PathBuf>)>>,
     project_error: Mutex<Option<String>>,
-    started: Mutex<Vec<CoderJob>>,
-    stopped: Mutex<Vec<String>>,
+    pub started: Mutex<Vec<CoderJob>>,
+    pub stopped: Mutex<Vec<String>>,
     refuse_start: AtomicBool,
 }
 
@@ -57,7 +57,7 @@ fn profile() -> CoderProfile {
     CoderProfile { name: "claude-edit".into(), description: String::new(), tool: CoderTool::Claude, mode: CoderMode::Edit, model: String::new(), skip_permissions: false }
 }
 
-fn req(parent: &str, description: &str) -> CoderRequest {
+pub fn req(parent: &str, description: &str) -> CoderRequest {
     CoderRequest { parent: parent.into(), description: description.into(), prompt: "add a test".into(), profile: profile(), project: "/tmp".into(), model: None, resume: None, isolation: Default::default() }
 }
 
@@ -65,7 +65,7 @@ fn done(text: &str) -> CoderEnd {
     CoderEnd { status: ChildStatus::Done, text: text.into(), detail: "claude sonnet in tmp, 5 turns, $0.12".into(), error: None, usage: Default::default() }
 }
 
-async fn with_launcher(scripts: &[(&str, Vec<Step>)]) -> (Rig, Arc<Fake>) {
+pub async fn with_launcher(scripts: &[(&str, Vec<Step>)]) -> (Rig, Arc<Fake>) {
     let r = rig(scripts, PermissionMode::Ask).await;
     let fake = Arc::new(Fake::default());
     r.agent.set_coder_launcher(fake.clone());

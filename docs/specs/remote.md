@@ -328,7 +328,7 @@ only: the sentence is made of it and of the settings now in force, and for 20 an
 
 1. The app asks `POST /api/socket-ticket` (it passes). The daemon binds the ticket to the **device** besides its socket and session.
 2. The app opens `/ws?ticket=` or `/live?ticket=&session=` at the Gateway, which forwards the upgrade with the Gateway key and the device headers.
-   From the daemon's 101 on the bytes go both ways as they are, pings too: the Gateway only measures the phone's frames (8.3). The socket ends at once with either side, with the device's place in the list and with the control connection.
+   From the daemon's 101 on the bytes go both ways as they are, pings too: the Gateway only measures the phone's frames (8.3). The socket ends at once with either side and with the control connection, and within 300 ms with the device's place in the list: that long the daemon's close frame (4003) has to pass.
 3. The daemon's gate: with a Gateway key the ticket must be bound to that device; without one it must be bound to none. Else 401, and the ticket is used up. A stale `?token=` socket is never accepted with a Gateway key: 401.
 
 **Until the Step-up exists** (section 9.4) `/live` is 403 `step_up_required` for a remote origin, whatever its ticket: a spoken yes can allow a card of 9.2 A.
@@ -372,7 +372,7 @@ After the checks the daemon sends `pairing open` and waits up to 3 s for `pairin
 The pairing listener is open **only while a code is valid**. TLS as in section 5 but **without a client certificate**. It takes one request, `POST /pair` (`application/json`, 8 KB at most), and closes the connection after the answer. At most 4 connections, 10 s each; more, and every other path or method, is closed without an answer. The source rule 4 of section 4.1 applies in every mode, `public` too: private sources only.
 
 1. The app scans the QR code, checks `k`, `v`, `t`, and connects to `ph:pp`, accepting only the fingerprint `f`.
-2. The app makes two P-256 keys in the hardware keystore, with StrongBox where the phone has it: the **device key** (TLS) and the **Step-up key** (use needs the owner every time, section 9.5). Private keys never leave the keystore. A key that is not in a trusted environment or StrongBox (`KeyInfo.securityLevel`) ends the pairing on the phone.
+2. The app makes two **new** P-256 keys for every pairing (the keys of a revoked phone are refused, 7.5) in the hardware keystore, with StrongBox where the phone has it: the **device key** (TLS) and the **Step-up key** (use needs the owner every time, section 9.5). Private keys never leave the keystore. A key that is not in a trusted environment or StrongBox (`KeyInfo.securityLevel`) ends the pairing on the phone.
 3. The app builds the pairing statement, UTF-8, lines ended by `\n`, keys as base64url of the 91-byte SubjectPublicKeyInfo:
 
 ```
@@ -404,17 +404,19 @@ A device that is not seen within 10 minutes after pairing (the answer was lost) 
 | the proof is wrong; also a proof with the code before, while a new one is in force | 403 `wrong_code` | yes |
 | the 5th wrong code | 403 `locked` | the code is discarded and the listener closes |
 | a signature is wrong | 403 `wrong_key` | yes |
-| a key that is known already (as either key of a device), 10 devices | 409 `conflict` | no; the code stays in force |
+| a key that is known already (as either key of a device), a key of a revoked device, 10 devices | 409 `conflict` | no; the code stays in force |
 
 **The lock**: after 5 wrong codes pairing stays shut until the owner makes a new code at the machine; no time opens it. The page says "Pairing was stopped after 5 wrong codes. Make a new code." Paired devices are not touched by any of this.
 
 ### 7.5 `remote-devices.json`
 
-`{schemaVersion: 1, machine, devices: [...], revoked: [{id, name, at, cause}]}` (0600, atomic; the last 50 revoked). `push` of a device is in `remote-app.md` section 4.2. `lastSeen` is written at most once a minute. A file that cannot be read is moved to `.damaged` and **nobody is paired**.
+`{schemaVersion: 1, machine, devices: [...], revoked: [{id, name, at, cause}], revokedKeys: [...]}` (0600, atomic; the last 50 revoked). `revokedKeys` holds both public keys of every device that was ever revoked, without a limit: none of them is paired again. `push` of a device is in `remote-app.md` section 4.2. `lastSeen` is written at most once a minute. A file that cannot be read is moved to `.damaged` and **nobody is paired**.
 
 ### 7.6 Who cannot start it
 
 A Remote session and the Gateway key (403 `machine_only`), an agent token (403), any tool (section 3.3), a program without KAgent's `Origin` (403 `not_the_window`; known limit in 15.2). `DELETE /api/remote/pairing-code` ends a code early; closing the page does so too.
+
+**The code ends when the window goes out of sight.** A window that is hidden is not unloaded, so its page says nothing: the daemon ends the code itself (cause `ended`) when KAgent's window goes from shown to hidden (its close button, the shortcut, the tray, Alt+F4 in the window of its own) or its host ends while it was shown. A code that is being made at that moment is not given. Known limit: the daemon does not learn that the owner minimised the window with the window manager, or closed a plain browser tab in a way that sends nothing; there the 120 s end it.
 
 ## 8. The Remote session
 
@@ -457,7 +459,7 @@ HTTP/1.1 and WebSocket only. `api.md` is the contract: status, headers and body 
 - Open connections are never touched by this count.
 - When the 4096 places are full, a source a Paired device came from is dropped after all others.
 
-**Per Paired device, in the daemon** (`failures` and `failedAt`, stored). A failure is: a Step-up answered `step_up_unknown`, `step_up_mismatch` or `step_up_bad_signature` (9.4), or a request answered `machine_only`. An expired challenge, a missing one, a fingerprint the phone refused and an ordinary 4xx do not count.
+**Per Paired device, in the daemon** (`failures` and `failedAt`, stored). A failure is: a Step-up answered `step_up_unknown`, `step_up_mismatch` or `step_up_bad_signature` (9.4), or a request answered `machine_only` for a row the table of 6.4 names (`PUT /api/settings` with `remote` is one). A wrong method on a known route, an unknown route and a route nobody decided about are refused as before and do not count: they come from an app of another version more often than from a thief. An expired challenge, a missing one, a fingerprint the phone refused and an ordinary 4xx do not count.
 
 - "In a row" ends with a Step-up that was accepted, or after 24 hours without a failure. Ordinary requests do not end it (else a thief could reset it at will).
 - From the 3rd on, Step-up challenges and requests that carry one answer 429 `slow_down` with `Retry-After`: 2 s, doubled each time, at most 5 minutes.
@@ -567,15 +569,28 @@ In this order:
 5. The work it started is stopped (10.2).
 6. The audit line, the event `remoteChanged`, and a notice in the window when it was not done there.
 
-Steps 1 to 4 take **less than a second** from the request. The answer is `{revoked: id, stoppedTurns, stoppedRuns}`; a device that revokes itself gets it before its connections close. If the Gateway does not confirm `drop` within a second, the control connection is closed, which lets nobody in (6.3). The cause is `window`, `device:<id>` or `failures`.
+Steps 1 to 4 take **less than a second** from the request. The answer is `{revoked: id, stoppedTurns, stoppedRuns}`. If the Gateway does not confirm `drop` within a second, the control connection is closed, which lets nobody in (6.3). The cause is `window`, `device:<id>` or `failures`.
+
+- **A device that revokes itself**, or is unpaired by its tenth failure, gets its answer first: steps 1 to 3 as above, then the work is stopped for at most 500 ms, then the Gateway is told. A connection of a device that is out has 300 ms at the Gateway to end the answer or the close frame that is on its way; no new request is taken on it.
+- **A request that is running** when its device goes out is dropped where it is and answered 403 `device_revoked` (401 `gateway_key_refused` when the key ended, 403 `remote_off` when the mode did): the daemon checks the device before the handler and holds the handler to the device's stay while it runs. The revoke waits for those handlers (500 ms at most) before it stops the work and answers, so nothing of that device changes state after the answer. Known limit: work a handler had already given to a thread or a task of its own, a file being written, ends by itself.
+- Whether the asking phone is still Paired is judged under the same lock that changes the list: of two phones that revoke each other at once, one does; the other gets 403 `device_revoked`.
+- The revoke goes on when the asker goes away in the middle.
+- **The list cannot be written** (a full disk): the device is out all the same, in memory, and steps 2 to 6 happen; the answer is 500 and says that the phone would be back after a restart, and to end the Gateway key. The next change of the list that is written writes it too.
+- `DELETE /api/remote/key` takes the same way for every device: the key first, then the stays, the connections and the work.
+- **Mode `off` is no revoke**: saving it closes the control connection and every connection and socket of every device at once (within a second), and stops nothing else. The turns and runs a device started go on and stay its own: a revoke, or the end of the key, stops them later. The devices stay paired.
 
 ### 10.2 Whose work it is
 
-New: a turn knows the device that started it. `startedBy: {device, name, remoteSession}` is set from the remote origin and is kept in memory with the running turn, in `lastTurn` of the session (so the app can show it) and in the audit records.
+New: a turn knows the device that started it. `startedBy: {device, name, remoteSession}` is set from the remote origin and is kept in memory with the running turn, in `lastTurn` of the session (so the app can show it) and in the audit records. A subagent, a coder run and a background command keep it too, and the turn that their end wakes has it. So do a workflow run and a comparison, on disk: behind their workers, their questions and the turn their report wakes.
 
-- **Started by a device**: a turn begun by its message, retry, investigate, comment or voice; what that turn starts in turn (subagents, background commands, the turn a finished background command wakes); a workflow run, comparison, desk plan or build, session review, training run or task run it started by hand; a tool call through `/api/ui/tools/:name/call`.
+- **Started by a device**: a turn begun by its message, retry, investigate, comment or voice; what that turn starts in turn (subagents, background commands, the turn a finished background command wakes); a workflow run, comparison, desk plan or build, session review, training run or task run it started by hand; the desk plan that begins because it made a ticket ready, changed a planned one or asked for the self queue; a screen watch; a tool call through `/api/ui/tools/:name/call`.
 - **Not**: a turn others started, also when the device wrote into it, answered its card or steered it. A message of the device that still waits in a queue is taken out.
-- Stopping a turn is `Agent::stop_by_owner` (the Stop button); runs, training and task runs get their own stop. What is stopped is told: `lastTurn` `cancelled` with the error "the phone that started this was revoked".
+- Stopping a turn is what the Stop button does (the work of the conversation is paused, agent-loop.md H.2a); runs, training and task runs get their own stop. What is stopped is told: `lastTurn` `cancelled` with the error "the phone that started this was revoked"; a run and a comparison end `stopped` with the same reason; a training run has it in its log.
+- **Counted**: `stoppedTurns` are the turns of a model that ran, a subagent's too. `stoppedRuns` are the workflow runs that were not over (a paused, parked or waiting one too), the comparisons (one each, with their candidates), the training run that is going, the task runs, the screen watch, the coder runs (a desk plan and a session review are one) and the background commands. The workers of a run are counted with it. A subagent or a coder run that waited for a slot never starts and is not counted. A tool call of `/api/ui/tools/:name/call` ends with its request (10.1) and is not counted.
+- **No work begins behind the revoke.** Whoever starts work for a device asks whether the device is out under the lock the search for its work takes, or after the work is in the list the search reads. The stay of the device ends before the search.
+- **A task**: the run that a device started by hand is stopped; the task, its schedule and the runs its schedule starts stay, also when the device made the task. "Run now" of the window and of a device before the task began: the window's; a task that was due at that moment: its schedule's.
+- **After a restart of the daemon** no turn runs. A workflow run or a comparison of a device that is not Paired any more, or without a Gateway key, is stopped at the start; the others belong to their device again.
+- A training run that a device started and that was paused, and then resumed at the window, is the window's. A media job (`media.md` section 9.2) is not attributed: its turn is stopped, a job that was queued goes on.
 - A Go of a device at `workflows.maxRuns` does not wait for a free run (`factory.md` section 12.7): the queue would start the build later, with no device behind it. It is refused with the engine's words.
 - What the device **left behind** (a task, a hook, a rule) is not undone: each needed a Step-up and has its audit line. The answer of a revoke at the window links to these lines.
 
@@ -593,7 +608,8 @@ One new `kind`, `remote` (`config.md` section 6), session `owner`. `data` has `e
 
 | `event` | More data | When |
 |---|---|---|
-| `keyIssued`, `keyRevoked` | | 6.1 |
+| `keyIssued` | | 6.1 |
+| `keyRevoked` | `stoppedTurns`, `stoppedRuns` | 6.1, 10 |
 | `settings` | `mode`, `address`, `port`, `changed: [key]` | a save of 3.2 |
 | `started` | `mode`, `address`, `port`, `fingerprint`, `public: bool` (true: the warning of 4.5 was logged) | each `hello` |
 | `stopped` | `status` (`null`: not known at that moment), `sentence` | the Gateway ended, was lost, or was cut off by a new key or new settings |
@@ -601,7 +617,7 @@ One new `kind`, `remote` (`config.md` section 6), session `owner`. `data` has `e
 | `paired` | `device`, `source` | 7.3 |
 | `pairingRefused` | `code`, `wrong` (how many so far), `source` | `wrong_code`, `wrong_key`, `locked`, `conflict` |
 | `pairingRefused` | `code`, `count` | `no_code`, `invalid_input`: at most one line a minute per code |
-| `pairingClosed` | `cause`: `paired`, `expired`, `ended` (by the owner), `replaced`, `locked`, `lost` (the Gateway or its listener) | a code ended |
+| `pairingClosed` | `cause`: `paired`, `expired`, `ended` (by the owner, or the window went out of sight), `replaced`, `locked`, `lost` (the Gateway or its listener) | a code ended |
 | `refusedHandshakes` | `count`, `sources`, `since` | at most one line a minute, never one per try |
 | `sessionOpened`, `sessionClosed` | `device`, `remoteSession`; on close `requests` (`null`: the Gateway went away before it said), `seconds` | 8.1 |
 | `request` | `device`, `remoteSession`, `method`, `route` (the pattern, `/api/tasks/:id`), `status` | each remote request that is not a `GET`; reads are only counted |

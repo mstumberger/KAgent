@@ -6,9 +6,6 @@ use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use kagent_core::audit::remote::RemoteOrigin;
-use kagent_core::protocol::AgentEvent;
-use kagent_core::remote::wire::ToGateway;
-use serde_json::json;
 use tokio::sync::watch;
 
 use super::devices::{Device, DeviceFile, Devices, RevokedDevice, Standing};
@@ -26,14 +23,15 @@ const FORGIVEN: TimeDelta = TimeDelta::hours(24);
 const MOST_REVOKED: usize = 50;
 
 impl DeviceFile {
-    /// Take a device off the list and remember it as revoked. `false`: it is not on the list.
-    pub fn revoke(&mut self, id: &str, cause: &str, now: DateTime<Utc>) -> bool {
-        let Some(at) = self.devices.iter().position(|d| d.id == id) else { return false };
-        let Device { id, name, .. } = self.devices.remove(at);
-        self.revoked.push(RevokedDevice { id, name, at: now, cause: cause.into() });
+    /// Take a device off the list and remember it and its keys as revoked: its name. `None`: it is not on the list.
+    pub fn revoke(&mut self, id: &str, cause: &str, now: DateTime<Utc>) -> Option<String> {
+        let at = self.devices.iter().position(|d| d.id == id)?;
+        let Device { id, name, tls_key, step_up_key, .. } = self.devices.remove(at);
+        self.revoked_keys.extend([tls_key, step_up_key]);
+        self.revoked.push(RevokedDevice { id, name: name.clone(), at: now, cause: cause.into() });
         let over = self.revoked.len().saturating_sub(MOST_REVOKED);
         self.revoked.drain(..over);
-        true
+        Some(name)
     }
 }
 
@@ -47,15 +45,21 @@ fn in_a_row(d: &Device, now: DateTime<Utc>) -> u32 {
 }
 
 impl Devices {
-    /// One more failure. `true`: it was the tenth in a row, and the device is off the list.
-    fn failed(&self, id: &str, now: DateTime<Utc>) -> Result<bool, String> {
-        self.update(|f| {
-            let Some(d) = f.devices.iter_mut().find(|d| d.id == id) else { return Ok(false) };
+    /// One more failure. `true`: it was the tenth in a row, and the device is off the list. The count is in force also when it could not
+    /// be written: a full disk gives nobody more tries.
+    fn failed(&self, id: &str, now: DateTime<Utc>) -> bool {
+        let counted = self.update_anyway(|f| {
+            let d = f.devices.iter_mut().find(|d| d.id == id).ok_or(())?;
             d.failures = in_a_row(d, now) + 1;
             d.failed_at = Some(now);
             // In one change with the count: ten at once unpair it once.
-            Ok(d.failures >= MOST_FAILURES && f.revoke(id, "failures", now))
-        })
+            Ok::<_, ()>(d.failures >= MOST_FAILURES && f.revoke(id, "failures", now).is_some())
+        });
+        let Ok((out, unwritten)) = counted else { return false };
+        if let Some(why) = unwritten {
+            tracing::warn!("a failure of a phone was not written down: {why}");
+        }
+        out
     }
 
     /// How long a Step-up of this device still waits.
@@ -70,13 +74,16 @@ impl Devices {
 }
 
 impl Remote {
-    /// A request of this device was answered `machine_only` or its Step-up was wrong. The request is refused already: a count that cannot
-    /// be written changes nothing for it.
-    pub(super) fn device_failed(&self, origin: &RemoteOrigin, now: DateTime<Utc>) {
-        match self.devices.failed(&origin.device, now) {
-            Ok(false) => {}
-            Ok(true) => self.is_out(&origin.device, &origin.name, "failures"),
-            Err(why) => tracing::warn!("a failure of a phone was not written down: {why}"),
+    /// A request of this device was answered `machine_only` or its Step-up was wrong.
+    pub(super) async fn device_failed(self: &Arc<Self>, origin: &RemoteOrigin, now: DateTime<Utc>) {
+        if !self.devices.failed(&origin.device, now) {
+            return;
+        }
+        // A task of its own: the phone that goes away now is out all the same.
+        let (remote, origin) = (self.clone(), origin.clone());
+        let out = tokio::spawn(async move { remote.is_out(&origin.device, &origin.name, "failures", Some(&origin)).await });
+        if out.await.is_err() {
+            tracing::warn!("the end of a phone did not end");
         }
     }
 
@@ -96,17 +103,6 @@ impl Remote {
         if let Err(why) = clear {
             tracing::warn!("the failures of a phone were not cleared: {why}");
         }
-    }
-
-    /// A device was just taken off the list: nothing it has stays open. Its work is stopped with ticket 06 (section 10.2).
-    fn is_out(&self, id: &str, name: &str, cause: &str) {
-        self.left.send_replace(());
-        self.send_devices();
-        self.tell_gateway(ToGateway::Drop { device: id.into() });
-        self.note(json!({"event": "revoked", "device": {"id": id, "name": name}, "cause": cause, "stoppedTurns": 0, "stoppedRuns": 0}));
-        let _ = self.events.send(AgentEvent::RemoteChanged);
-        let text = format!("The phone {name} was unpaired after {MOST_FAILURES} refused requests in a row. If it is yours, pair it again in Settings -> Remote access.");
-        let _ = self.events.send(AgentEvent::keyed_notice("warn", text, format!("remote:unpaired:{id}")));
     }
 
     /// Ends when a socket of `device` must close: the device is off the list, or `cut` (subscribed before the device was let in) changes.

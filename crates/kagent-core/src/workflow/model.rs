@@ -223,6 +223,9 @@ pub struct Run {
     /// The build of a ticket the owner said go to, recorded at its start (factory.md section 5.6). Absent in older run files.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub desk: bool,
+    /// The Paired device that started the run by hand (remote.md section 10.2): behind its workers; the run stops when the device is revoked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_by: Option<crate::audit::remote::RemoteOrigin>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

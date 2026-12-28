@@ -12,24 +12,24 @@ use super::*;
 const LONG: Duration = Duration::from_secs(20);
 
 /// A phone that is paired, and what it keeps of it.
-struct Paired {
+pub struct Paired {
     phone: Phone,
     cert: CertificateDer<'static>,
     pin: String,
     port: u16,
-    id: String,
+    pub id: String,
 }
 
 /// One answer as it came.
-struct Answer {
-    status: u16,
+pub struct Answer {
+    pub status: u16,
     /// The headers in lower case, sorted, without the time of day.
     headers: Vec<String>,
     body: Vec<u8>,
 }
 
 impl Answer {
-    fn of(bytes: &[u8]) -> Self {
+    pub fn of(bytes: &[u8]) -> Self {
         let end = bytes.windows(4).position(|w| w == b"\r\n\r\n").expect("a whole head");
         let head = std::str::from_utf8(&bytes[..end]).unwrap();
         let mut headers: Vec<String> = head.lines().skip(1).map(str::to_lowercase).filter(|l| !l.starts_with("date:") && !l.starts_with("connection:")).collect();
@@ -37,16 +37,16 @@ impl Answer {
         Self { status: head.split(' ').nth(1).unwrap().parse().unwrap(), headers, body: bytes[end + 4..].to_vec() }
     }
 
-    fn json(&self) -> Value {
+    pub fn json(&self) -> Value {
         serde_json::from_slice(&self.body).unwrap_or(Value::Null)
     }
 
-    fn code(&self) -> (u16, String) {
+    pub fn code(&self) -> (u16, String) {
         (self.status, self.json()["error"]["code"].as_str().unwrap_or("").to_string())
     }
 }
 
-fn request(line: &str, headers: &str, body: &[u8]) -> Vec<u8> {
+pub fn request(line: &str, headers: &str, body: &[u8]) -> Vec<u8> {
     request_to("x", line, headers, body)
 }
 
@@ -58,6 +58,8 @@ fn request_to(host: &str, line: &str, headers: &str, body: &[u8]) -> Vec<u8> {
 async fn exchange(mut io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin, request: &[u8]) -> Vec<u8> {
     let talk = async {
         io.write_all(request).await.unwrap();
+        // The TLS stream keeps the end of a large request until it is flushed, and reading does not send it: both sides would wait.
+        let _ = io.flush().await;
         let mut out = Vec::new();
         let _ = io.read_to_end(&mut out).await;
         out
@@ -66,7 +68,7 @@ async fn exchange(mut io: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Un
 }
 
 impl Paired {
-    async fn new(s: &Stage) -> Self {
+    pub async fn new(s: &Stage) -> Self {
         let qr = s.code().await;
         let phone = Phone::new();
         let (status, paired) = s.pair(&qr, &phone.request(&qr, qr["c"].as_str().unwrap())).await;
@@ -76,7 +78,7 @@ impl Paired {
     }
 
     /// A connection to the Gateway; TLS 1.3 lets the client finish before the server judged its certificate.
-    async fn connect(&self) -> std::io::Result<TlsStream<TcpStream>> {
+    pub async fn connect(&self) -> std::io::Result<TlsStream<TcpStream>> {
         let builder = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider())).with_protocol_versions(&[&rustls::version::TLS13]).unwrap();
         let builder = builder.dangerous().with_custom_certificate_verifier(Arc::new(Pin(self.pin.clone())));
         let config = builder.with_client_auth_cert(vec![self.cert.clone()], PrivatePkcs8KeyDer::from(self.phone.device_pkcs8.clone()).into()).unwrap();
@@ -84,16 +86,16 @@ impl Paired {
         tokio_rustls::TlsConnector::from(Arc::new(config)).connect(ServerName::try_from("gateway.test").unwrap(), tcp).await
     }
 
-    async fn ask(&self, line: &str, headers: &str, body: &[u8]) -> Answer {
+    pub async fn ask(&self, line: &str, headers: &str, body: &[u8]) -> Answer {
         Answer::of(&exchange(self.connect().await.unwrap(), &request(line, headers, body)).await)
     }
 
-    async fn ticket(&self, socket: &str) -> String {
+    pub async fn ticket(&self, socket: &str) -> String {
         let answer = self.ask("POST /api/socket-ticket", "Content-Type: application/json\r\n", json!({"socket": socket}).to_string().as_bytes()).await;
         answer.json()["ticket"].as_str().unwrap_or_else(|| panic!("no ticket: {:?}", answer.code())).to_string()
     }
 
-    async fn socket(&self, path: &str) -> Result<WebSocketStream<TlsStream<TcpStream>>, u16> {
+    pub async fn socket(&self, path: &str) -> Result<WebSocketStream<TlsStream<TcpStream>>, u16> {
         let request = format!("ws://gateway.test{path}").into_client_request().unwrap();
         match tokio_tungstenite::client_async(request, self.connect().await.unwrap()).await {
             Ok((ws, _)) => Ok(ws),
@@ -115,7 +117,7 @@ impl Stage {
         self.daemon.window(Method::POST, "/api/socket-ticket", json!({"socket": "events"})).await.1["ticket"].as_str().unwrap().to_string()
     }
 
-    fn audit(&self) -> Vec<Value> {
+    pub fn audit(&self) -> Vec<Value> {
         let text = std::fs::read_to_string(self.daemon.home.path().join("data/audit.jsonl")).unwrap();
         text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()).filter(|l| l["kind"] == "remote").map(|l| l["data"].clone()).collect()
     }

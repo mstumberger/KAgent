@@ -3,18 +3,56 @@
 
 use std::future::Future;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio_util::sync::CancellationToken;
 
 use super::AuditKind;
 
+/// Why work stopped, as its conversation and its run say it (remote.md section 10.2).
+pub const REVOKED: &str = "the phone that started this was revoked";
+
+/// Names the work that is stopped by who started it.
+pub type Pick<'a> = &'a (dyn Fn(Option<&RemoteOrigin>) -> bool + Send + Sync);
+
+/// How long a Paired device may be here (remote.md section 10): it ends once, when the device is revoked or the Gateway key ends, and never
+/// begins again. Whoever starts work for a device writes the work down first and asks `is_over` then: the end comes before the search for
+/// that work, so one of the two sees the other.
+#[derive(Debug, Clone, Default)]
+pub struct Stay(CancellationToken);
+
+impl Stay {
+    pub fn end(&self) {
+        self.0.cancel();
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.0.is_cancelled()
+    }
+
+    pub async fn over(&self) {
+        self.0.cancelled().await;
+    }
+}
+
+/// Who a device is does not depend on how long it may be here.
+impl PartialEq for Stay {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Stay {}
+
 /// A request that came through the Gateway: which Paired device, and in which Remote session.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteOrigin {
     pub device: String,
     pub name: String,
     pub remote_session: Option<String>,
+    #[serde(skip)]
+    pub stay: Stay,
 }
 
 tokio::task_local! {
@@ -24,6 +62,11 @@ tokio::task_local! {
 /// The device behind the running code; `None`: the machine itself.
 pub fn current() -> Option<RemoteOrigin> {
     BEHIND.try_with(Clone::clone).ok().flatten()
+}
+
+/// Whether work of `by` may not begin, or go on: its device is out. Never for the machine itself.
+pub fn is_out(by: &Option<RemoteOrigin>) -> bool {
+    by.as_ref().is_some_and(|by| by.stay.is_over())
 }
 
 /// Run `f` with `origin` behind it.
@@ -64,7 +107,7 @@ mod tests {
     use super::*;
 
     fn phone() -> RemoteOrigin {
-        RemoteOrigin { device: "d_1a2b3c4d".into(), name: "Pixel".into(), remote_session: Some("rs_5e6f7a8b".into()) }
+        RemoteOrigin { device: "d_1a2b3c4d".into(), name: "Pixel".into(), remote_session: Some("rs_5e6f7a8b".into()), ..Default::default() }
     }
 
     #[tokio::test]

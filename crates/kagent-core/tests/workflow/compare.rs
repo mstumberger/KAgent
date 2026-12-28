@@ -55,7 +55,7 @@ pub fn script_for(w: &Wf, model: &str, steps: Vec<Step>) {
     w.model.script(&format!("{IMPL}@{model}"), steps);
 }
 
-async fn until_comparison(w: &Wf, cid: &str, state: CompareState) {
+pub async fn until_comparison(w: &Wf, cid: &str, state: CompareState) {
     until_said(10, || format!("comparison {cid} is {:?}", w.engine.comparison(cid).map(|c| w.engine.comparison_state(&c))), || w.engine.comparison(cid).is_some_and(|c| w.engine.comparison_state(&c) == state)).await;
 }
 

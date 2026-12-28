@@ -401,3 +401,38 @@ async fn a_code_ends_by_time_by_the_owner_by_a_new_one_and_with_the_gateway() {
     r.remote.delete_code();
     assert_eq!(cause(&r), "expired");
 }
+
+#[tokio::test]
+async fn a_code_ends_when_the_window_goes_out_of_sight_also_one_that_is_being_made() {
+    use crate::appwin::{AppWindows, Mode};
+    let (r, key) = ready();
+    let windows = AppWindows::new(r.dir.path(), 7878);
+    r.remote.follow_window(&windows);
+    let g = gate(&r, &key, None).await;
+    let qr = code(&r).await;
+    windows.note_hidden(Mode::Compact, Mode::Full);
+    assert!(r.remote.code_in_force(), "another size is no end");
+    windows.note_hidden(Mode::Full, Mode::Hidden);
+    assert!(!r.remote.code_in_force());
+    told(&g, |m| m["type"] == "pairing" && m["open"] == false).await;
+    assert_eq!(events(&r, "pairingClosed").pop().unwrap()["cause"], "ended");
+    assert_eq!(pair(&r, &key, &Phone::new().right(&qr)).await.code(), (403, "no_code"));
+    drop(g);
+
+    let daemon = served(&r).await;
+    let mut ws = standing(&daemon, &key).await;
+    let remote = r.remote.clone();
+    let making = tokio::spawn(async move { remote.make_code().await.map(|made| made.expires_at) });
+    let opens = async |ws: &mut _, open: bool| loop {
+        let message = read(ws).await.expect("the control connection stands");
+        if message["type"] == "pairing" && message["open"] == open {
+            return;
+        }
+    };
+    opens(&mut ws, true).await;
+    windows.note_hidden(Mode::Full, Mode::Hidden);
+    say(&mut ws, json!({"type": "pairingState", "open": true, "error": null})).await;
+    assert_eq!(making.await.unwrap().unwrap_err(), "the code was ended before it was shown");
+    opens(&mut ws, false).await;
+    assert!(!r.remote.code_in_force());
+}

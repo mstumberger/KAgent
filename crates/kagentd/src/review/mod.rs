@@ -27,6 +27,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock, Weak};
 
+use kagent_core::audit::remote;
 use kagent_core::agent::Agent;
 use kagent_core::session::last_turn::LastStatus;
 use kagent_core::session::{SessionMeta, SessionOrigin};
@@ -172,10 +173,11 @@ impl Review {
             self.running.store(false, Ordering::SeqCst);
             return Err(ReviewError::Failed("the review is shutting down".into()));
         };
-        tokio::spawn(async move {
+        // The runs of the review belong to the Paired device that asked for it (remote.md section 10.2).
+        tokio::spawn(remote::scope(remote::current(), async move {
             let _flag = Running(&me.running);
             me.batch(ids, u32::MAX, force).await;
-        });
+        }));
         Ok(n)
     }
 
@@ -192,6 +194,9 @@ impl Review {
         let _ = self.files.save_last(&report);
         let mut sent = 0u32;
         for id in sessions {
+            if remote::is_out(&remote::current()) {
+                break;
+            }
             let row = self.one(&id, force, budget, &mut sent).await;
             report.sessions.push(row);
             let _ = self.files.save_last(&report);

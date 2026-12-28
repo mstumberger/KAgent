@@ -27,7 +27,7 @@ const HEALTH: &str = "GET /gateway/health HTTP/1.1\r\nHost: x\r\nConnection: clo
 /// One more connection that shares what `first` may use.
 fn beside(first: &Connection, port: u16) -> DuplexStream {
     let (io, ours) = tokio::io::duplex(64 * 1024);
-    tokio::spawn(converse(ours, daemon(port), first.seat().presence()));
+    tokio::spawn(converse(ours, daemon(port), first.seat().presence(), std::future::pending()));
     io
 }
 
