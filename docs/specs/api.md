@@ -1275,7 +1275,7 @@ everywhere here.
 
 `RemoteView`: `{settings, key: {issued, issuedAt: string|null}, gateway: {state: "off"|"starting"|"running"|"refused"|"lost", status: number|null, sentence: string|null, address, port,
 fingerprint: string|null, version: string|null, since: string|null}, devices: [{id, name, pairedAt, lastSeen: string|null, connected, failures, push: bool, thisDevice: bool}], pairing:
-{expiresAt, wrong} | null, pairingStopped: bool, push: {credential: bool, lastError: string|null}, limits: {devices: 10}}`. No key, hash, code, public key, credential or push address is in it.
+{expiresAt, wrong} | null, pairingStopped: bool, push: {credential: bool, lastError: string|null}, limits: {devices: 10}}`. No key, hash, code, public key, credential or push address is in it. A request without a Paired device also gets `candidates: [{address, interface, kind: "lan"|"vpn"|"other", preferred, modes: ["lan"|"vpn"|"public"]}]` (`remote.md` section 6.5); a Paired device's answer has no such key.
 
 The Gateway's own door (the Gateway key without a device; the owner's token is 401; never forwarded):
 

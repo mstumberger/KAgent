@@ -256,3 +256,21 @@ async fn a_socket_of_a_phone_needs_the_same_door_and_hears_of_the_end() {
     assert!(cut.has_changed().unwrap());
     assert_eq!(r.remote.authenticate_socket(&headers, "/ws").unwrap_err().1, "gateway_key_refused");
 }
+
+/// The addresses of this machine's interfaces are for the window: a phone's view has none, and an agent's token reads no view at all.
+#[tokio::test]
+async fn only_the_window_is_told_the_addresses() {
+    let r = rig();
+    let key = auth(&r.issue());
+    let owner = auth(OWNER);
+    let window = send(&r, "GET", "/api/remote", &[("authorization", &owner)], "").await;
+    assert_eq!(window.0, 200);
+    assert!(window.1["candidates"].is_array(), "{}", window.1);
+    let phone = send(&r, "GET", "/api/remote", &[("authorization", &key), ("x-kagent-device", PHONE)], "").await;
+    assert_eq!(phone.0, 200);
+    assert!(phone.1["settings"].is_object() && phone.1.get("candidates").is_none(), "{}", phone.1);
+    let agent = auth(&format!("kat_{}", "0".repeat(64)));
+    let refused = send(&r, "GET", "/api/remote", &[("authorization", &agent)], "").await;
+    assert_eq!(refused.0, 401);
+    assert!(refused.1.get("candidates").is_none());
+}

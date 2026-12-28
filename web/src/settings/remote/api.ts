@@ -17,6 +17,15 @@ export interface RemoteSettings {
   keyFile: string;
 }
 
+/** An address of this machine that the modes in `modes` accept. */
+export interface Candidate {
+  address: string;
+  interface: string;
+  kind: "lan" | "vpn" | "other";
+  preferred: boolean;
+  modes: Mode[];
+}
+
 export interface PairedDevice {
   id: string;
   name: string;
@@ -44,6 +53,8 @@ export interface RemoteView {
   pairing: { expiresAt: string; wrong: number } | null;
   pairingStopped: boolean;
   limits: { devices: number };
+  /** For the window only; a phone's view has none. */
+  candidates?: Candidate[];
 }
 
 /** The QR code as the daemon drew it: `rows[y][x]` is `1` for a dark module. */

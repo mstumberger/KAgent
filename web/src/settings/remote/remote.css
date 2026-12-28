@@ -21,6 +21,22 @@
   overflow-wrap: anywhere;
 }
 
+.remote-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.remote-choices button {
+  overflow-wrap: anywhere;
+}
+
+.remote-choices button[aria-pressed="true"] {
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
 .remote-public {
   display: flex;
   flex-direction: column;

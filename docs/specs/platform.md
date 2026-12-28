@@ -68,3 +68,11 @@ this order; the parsers are pure and tested on recorded output.
 - RAM is `MemTotal` of `/proc/meminfo`.
 - Tests: `nvidia-smi` output recorded on the owner's RTX 3060 (2026-11-28); the two-card, the `N/A` and
   the AMD cases are written from the documented formats and say so in the test.
+
+## 5. Network interfaces (`kagent_core::platform::interfaces`)
+
+The same on every distribution and desktop; no program is started.
+
+- The addresses of the interfaces that are up: `getifaddrs` (the C library). The files of `/proc/net` alone cannot say which interface holds an IPv4 address: `fib_trie` has no names and `route` shows no /32 address of a VPN.
+- The interfaces that hold a default route, lowest metric first: `/proc/net/route` (destination and mask `00000000`, flag up). IPv6 default routes are not read.
+- A read that fails gives an empty list.
