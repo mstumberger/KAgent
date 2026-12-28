@@ -267,6 +267,19 @@
      "notTried": false
     },
     {
+     "id": "decision-models",
+     "area": "Models and providers",
+     "title": "Decision models label market headlines",
+     "text": "KAgent knows a decision model of llama.cpp, which answers pick-one and yes or no questions and never chats. Pick one in the Models settings and it labels the headlines of market watch first. When it is not set or fails, the chat model labels them as before.",
+     "steps": [
+      "Add a llama.cpp provider that serves a decision model and fetch its models: the model shows the badge Decision.",
+      "Open Settings, then Models, and pick it in the row Decision model.",
+      "With market watch on, new headlines that matter are labelled by it."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "llama-callers",
      "area": "Models and providers",
      "title": "Screen watch, markets and training in llama.cpp",

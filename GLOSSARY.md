@@ -132,6 +132,11 @@ A folder the owner declared as work: everything under it is tracked as work, and
 
 ## Models
 
+**Decision model**:
+A model that writes no text: it reads a state and answers typed questions about it (pick one, yes or no, a level). It never chats
+(decision.md).
+_Avoid_: classifier, router
+
 **Route**:
 An ordered list of provider and model pairs for one job: the first that is usable and
 not out of quota answers, the next takes over when it is.
