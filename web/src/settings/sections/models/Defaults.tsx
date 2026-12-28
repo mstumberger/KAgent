@@ -13,7 +13,7 @@ import { useDraft } from "../../useDraft";
 import { useSettingPatch } from "../../useSettingPatch";
 import { unusableWhy } from "./present";
 
-type Pick = { label: string; key: "chatModel" | "fallbackModel" | "fastModel" | "visionModel" | "imageModel" | "videoModel" | "musicModel"; none: string; hint: string };
+type Pick = { label: string; key: "chatModel" | "fallbackModel" | "fastModel" | "visionModel" | "imageModel" | "videoModel" | "musicModel" | "decisionModel"; none: string; hint: string };
 
 const PICKS: Pick[] = [
   { label: "Default chat model", key: "chatModel", none: "(none)", hint: "Answers every conversation." },
@@ -23,17 +23,19 @@ const PICKS: Pick[] = [
   { label: "Image model", key: "imageModel", none: "(none)", hint: "Makes pictures for create_image. A model that makes images: switch on Makes image in its dialog. Speech uses the voice providers (Settings -> Voice)." },
   { label: "Video model", key: "videoModel", none: "(none)", hint: "Makes short videos for create_video, as a job in the background. A model that makes video: switch on Makes video in its dialog. Each video costs money: the card shows the estimate first." },
   { label: "Music model", key: "musicModel", none: "(none)", hint: "Makes music for create_music, as a job in the background. A model that makes audio and is no speech or live voice model." },
+  { label: "Decision model", key: "decisionModel", none: "(none)", hint: "Answers pick-one and yes-or-no questions for KAgent itself. It never chats." },
 ];
 
-/** The jobs that take a model from their own list (media.md sections 1 and 9.4), no route; the word of a model that is not in it. */
-const OWN_LIST: Partial<Record<Pick["key"], { list: "image" | "video" | "music"; not: string }>> = {
+/** The jobs that take a model from their own list (media.md sections 1 and 9.4, decision.md section 5), no route; the word of a model that is not in it. */
+const OWN_LIST: Partial<Record<Pick["key"], { list: "image" | "video" | "music" | "decision"; not: string }>> = {
   imageModel: { list: "image", not: "does not make images" },
   videoModel: { list: "video", not: "does not make video" },
   musicModel: { list: "music", not: "does not make music" },
+  decisionModel: { list: "decision", not: "is not a decision model" },
 };
 
-export default function Defaults({ chat, image = [], video = [], music = [], providers, routes = [] }: { chat: PickerModel[]; image?: PickerModel[]; video?: PickerModel[]; music?: PickerModel[]; providers: ProviderView[]; routes?: RouteListed[] }) {
-  const lists = { image, video, music };
+export default function Defaults({ chat, image = [], video = [], music = [], decision = [], providers, routes = [] }: { chat: PickerModel[]; image?: PickerModel[]; video?: PickerModel[]; music?: PickerModel[]; decision?: PickerModel[]; providers: ProviderView[]; routes?: RouteListed[] }) {
+  const lists = { image, video, music, decision };
   const settings = useStore().state?.settings;
   const { save } = useSettingPatch();
   const [temperature, setTemperature, temperatureDirty] = useDraft({ value: settings?.options?.temperature ?? null });
@@ -45,7 +47,7 @@ export default function Defaults({ chat, image = [], video = [], music = [], pro
   };
 
   return (
-    <GroupCard title="Defaults" description="Which model does which job. Only a model with the chat role can be chosen for the text jobs, and one that makes images, video or music for those jobs; one that cannot be used says why. A route (below) can be chosen like a model.">
+    <GroupCard title="Defaults" description="Which model does which job. Only a model with the chat role can be chosen for the text jobs, and one that makes images, video or music, or answers decisions, for those jobs; one that cannot be used says why. A route (below) can be chosen like a model.">
       {PICKS.map(({ label, key, none, hint }) => {
         const current = settings?.[key] ?? "";
         // The vision job offers only models that read images (the daemon refuses the others).

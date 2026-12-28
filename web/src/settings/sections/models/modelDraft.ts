@@ -107,7 +107,7 @@ export function draftOf(model: ModelRow): ModelDraft {
     supportsImage: model.effective.supportsImage,
     supportsToolCall: model.effective.supportsToolCall,
     supportsJsonSchema: schemaOf(model.effective),
-    roles: model.roles.filter((r) => r !== "image"),
+    roles: model.roles.filter((r) => r !== "image" && r !== "decision"),
     apiType: model.apiType ?? "",
     levels: [...model.effective.reasoningLevels],
     capInput: (model.effectiveCapabilities?.input ?? ["text"]).filter((k) => k !== "image"),

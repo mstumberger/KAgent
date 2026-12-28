@@ -143,7 +143,7 @@ def opencode_provider():
         row("big-pickle", api="openai-chat-completions", details=details(free=True, gated=True, inputPrice=0, outputPrice=0)),
         row("mimo-v2.6-flash-free", api="openai-chat-completions", details=details(free=True, gated=True, inputPrice=0, outputPrice=0)),
         row("text-embedding-3-small", roles=(), details=details("embedding", inputPrice=0.02, outputPrice=0)),
-        row("jev-1.13", roles=(), details=details("decision", inputPrice=0.042, outputPrice=0)),
+        row("jev-1.13", roles=(), details=details("decision", recommendedApi="systemone", inputPrice=0.042, outputPrice=0)),
         row("gpt-image-2.5-sunburst", roles=(), details=details("image", inputPrice=8, outputPrice=30)),
     ]
     for r in rows:

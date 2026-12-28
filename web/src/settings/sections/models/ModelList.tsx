@@ -10,7 +10,7 @@ import ModelDialog from "./ModelDialog";
 import NotUsed from "./NotUsed";
 import { testModel, useMarks, useRunning } from "./modelTest";
 import TestAll from "./TestAll";
-import { bareId, contextLabel, isNotUsed, priceLabel, rolesInUse, type Run } from "./present";
+import { bareId, contextLabel, decides, isNotUsed, priceLabel, rolesInUse, type Run } from "./present";
 
 export default function ModelList({
   p,
@@ -99,6 +99,11 @@ export default function ModelList({
               </span>
               <Badge tone="neutral">{contextLabel(m.effective.contextWindow)}</Badge>
               {m.details?.kind === "embedding" && <Badge tone="neutral">embedding</Badge>}
+              {decides(m) && (
+                <span title="Answers pick-one and yes-or-no questions. It never chats.">
+                  <Badge tone="neutral">Decision</Badge>
+                </span>
+              )}
               {m.details?.free && (
                 <Badge tone="ok">free</Badge>
               )}

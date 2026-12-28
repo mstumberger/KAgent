@@ -15,8 +15,11 @@ export function apiFormatOptions(): DropdownOption[] {
   return API_TYPE_ORDER.map((type) => ({ value: type, label: API_FORMATS[type] ?? type }));
 }
 
-/** A row that belongs in the group "Not used by KAgent": its provider's list says it is not a chat or an embedding model (models.md section 14.1). */
-export const isNotUsed = (m: ModelRow): boolean => !!m.details && m.details.kind !== "chat" && m.details.kind !== "embedding";
+/** A decision model KAgent can ask (decision.md section 2): one a llama.cpp server listed. A list with an API of its own for it (OpenCode's) is not used. */
+export const decides = (m: ModelRow): boolean => m.details?.kind === "decision" && !m.details.recommendedApi;
+
+/** A row that belongs in the group "Not used by KAgent": its provider's list says it is not a chat, an embedding or a decision model KAgent can use (models.md section 14.1). */
+export const isNotUsed = (m: ModelRow): boolean => !!m.details && m.details.kind !== "chat" && m.details.kind !== "embedding" && !decides(m);
 
 /** `$1.07 / $8.50`: USD per million tokens, input and output (below a cent: `<$0.01`). */
 export function priceLabel(price: { input: number; output: number }): string {
@@ -61,6 +64,7 @@ const ROLE_KEYS = [
   ["vision", "visionModel"],
   ["voice", "liveModel"],
   ["image", "imageModel"],
+  ["decision", "decisionModel"],
 ] as const;
 
 /** The jobs a model has in the settings, as the badges of its row. */
@@ -79,6 +83,7 @@ export function unusableWhy(ref: string, providers: ProviderView[], role: string
   if (!provider || !model) return "unknown model";
   if (!provider.enabled) return "provider switched off";
   if (!model.enabled) return "model switched off";
-  if (role !== null && !model.roles.includes(role)) return role === "chat" ? "not a chat model" : "does not make images";
+  // A decision model never chats, whatever roles are pinned on it (decision.md section 2).
+  if (role !== null && (model.details?.kind === "decision" || !model.roles.includes(role))) return role === "chat" ? "not a chat model" : "does not make images";
   return null;
 }

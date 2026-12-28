@@ -63,6 +63,7 @@ function haystack(m: ChooserModel): string {
   if (m.makes?.includes("image")) words.push("makes", "images", "picture");
   if (m.makes?.includes("video")) words.push("makes", "video", "film");
   if (makesMusic(m)) words.push("makes", "music", "song");
+  if (m.decision) words.push("decision");
   return words.join(" ").toLowerCase();
 }
 

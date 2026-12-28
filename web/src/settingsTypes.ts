@@ -11,6 +11,8 @@ export interface Settings {
   /** media.md section 9.4: the models of video and music jobs. */
   videoModel?: string;
   musicModel?: string;
+  /** decision.md section 5: the model that answers pick-one and yes-or-no questions for KAgent itself. */
+  decisionModel?: string;
   /** settings.media (media.md section 8.3): the budgets per currency, the prices of the speech providers. */
   media?: { budgets?: Record<string, { day?: string | null; month?: string | null; conversation?: string | null }>; speechPrices?: Record<string, MediaPrice>; maxPerConversation?: number | null };
   permissionMode: "read-only" | "ask" | "trusted" | "full";
