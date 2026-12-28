@@ -25,7 +25,7 @@ pub mod vectors;
 pub(crate) use guard::find_secret;
 #[cfg(test)]
 pub(crate) use guard::SECRET_IN_PROSE;
-pub use children::ChildMemorySource;
+pub use children::{ChildMemorySource, CODER_HEADING};
 pub use embedder::ProviderEmbedder;
 pub use entry::{is_core, today, Memory, Origin};
 pub use recalled::HubRecall;

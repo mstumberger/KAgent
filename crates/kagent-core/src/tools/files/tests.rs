@@ -59,3 +59,42 @@ fn search_rows_from_a_credential_file_are_recognised() {
     assert!(!credential_line("/etc/hostname:1:box"));
     assert!(!credential_line(&format!("{}/skills/x/SKILL.md:1:token", config.display())));
 }
+
+/// routes.md 12.12.4: a search from above runs and shows nothing of the exports, whatever glob the model gives.
+#[tokio::test]
+async fn a_search_from_above_leaves_the_exports_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let exports = dir.path().join("Documents/KAgent/runs");
+    std::fs::create_dir_all(&exports).unwrap();
+    std::fs::create_dir_all(dir.path().join("src/runs")).unwrap();
+    std::fs::write(exports.join("run_x.txt"), "needle in the export\n").unwrap();
+    std::fs::write(dir.path().join("src/runs/a.txt"), "needle in the project\n").unwrap();
+    let tool = SearchFiles::leaving_out(&exports);
+    let ctx = ToolContext::standalone(std::time::Duration::from_secs(20), 4_000);
+    for glob in [None, Some("*.txt")] {
+        let mut input = json!({"pattern": "needle", "path": dir.path().display().to_string()});
+        if let Some(glob) = glob {
+            input["glob"] = json!(glob);
+        }
+        let out = tool.call(input, ctx.clone()).await.unwrap();
+        assert!(!out.is_error && out.content.contains("needle in the project") && !out.content.contains("in the export"), "{}", out.content);
+    }
+}
+
+#[tokio::test]
+async fn a_search_names_its_rows_by_the_real_path_and_drops_the_cut_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let top = std::fs::canonicalize(dir.path()).unwrap().display().to_string();
+    for n in 0..40 {
+        std::fs::write(dir.path().join(format!("file-{n}.txt")), format!("needle {}\n", "x".repeat(37))).unwrap();
+    }
+    let tool = SearchFiles::new();
+    let rows = |out: &str| out.lines().skip(1).filter(|l| l.contains("xxx")).map(String::from).collect::<Vec<_>>();
+    let ctx = ToolContext::standalone(std::time::Duration::from_secs(20), 100_000);
+    let all = tool.call(json!({"pattern": "needle", "path": format!("{top}//")}), ctx).await.unwrap();
+    assert!(!rows(&all.content).is_empty() && rows(&all.content).iter().all(|l| l.starts_with(&format!("{top}/file-"))), "{}", all.content);
+    // 4 times the cap is what is kept of the output.
+    let ctx = ToolContext::standalone(std::time::Duration::from_secs(20), 250);
+    let cut = tool.call(json!({"pattern": "needle", "path": top}), ctx).await.unwrap();
+    assert!(!rows(&cut.content).is_empty() && rows(&cut.content).iter().all(|l| l.starts_with(&format!("{top}/file-"))), "{}", cut.content);
+}

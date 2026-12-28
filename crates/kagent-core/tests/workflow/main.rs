@@ -48,6 +48,7 @@ mod protect_add;
 mod protect_tools;
 mod protect_ways;
 mod plan_repair;
+mod prompt_log;
 mod run_control;
 mod briefs;
 mod event;

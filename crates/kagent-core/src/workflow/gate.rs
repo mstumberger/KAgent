@@ -79,6 +79,7 @@ impl Engine {
                 }
             }
         }));
+        self.install_prompt_log();
         self.agent.set_call_tap(Arc::new(move |session, tool, hash, touched| {
             if let Some(engine) = weak.upgrade() {
                 engine.call_made(session, tool, hash, touched);

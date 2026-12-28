@@ -193,6 +193,29 @@ async fn an_agent_token_cannot_approve_a_push_by_any_surface() {
     assert!(names.iter().all(|n| !n.contains("push") && !n.contains("pull")), "{names:?}");
 }
 
+/// workflows.md section 33: only the owner exports a run: no agent route, no tool of the Brain or an outside agent, no MCP tool.
+#[tokio::test]
+async fn an_agent_token_cannot_export_a_run_by_any_surface() {
+    let r = rig().await;
+    let t = r.token_with("w", json!({"read": ["files", "system"], "propose": ["files"]}));
+    let res = r.req(reqwest::Method::POST, "/api/agent/runs/run_x/export", &t).send().await.unwrap();
+    assert_eq!(res.status(), 404);
+    let res = r.req(reqwest::Method::POST, "/api/runs/run_x/export", &t).send().await.unwrap();
+    assert!(matches!(res.status().as_u16(), 401 | 403 | 404), "the owner's route takes no agent token, {}", res.status());
+    for tool in ["workflow_export", "export", "run_export"] {
+        let (s, b) = r.post(&t, "/api/agent/call", json!({"tool": tool, "input": {"run": "run_x"}})).await;
+        assert!((s == 403 || s == 404) && b["ok"] != true, "{tool}: {s} {b}");
+    }
+    let (d, (tx, _rx)) = (daemon(&r, &r.token("claude-code")), tokio::sync::mpsc::unbounded_channel());
+    let listed = crate::mcp::handle(&d, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &tx).await.unwrap();
+    assert!(listed["result"]["tools"].as_array().unwrap().iter().all(|t| !t["name"].as_str().unwrap().contains("export")));
+    // The tools of the group a model works with have no export action either.
+    let mut registry = kagent_core::tool::ToolRegistry::new();
+    kagent_core::tools::workflow::WorkflowAccess::default().register(&mut registry);
+    let specs = registry.specs();
+    assert!(!specs.is_empty() && specs.iter().all(|s| !s.name.contains("export") && !s.input_schema.to_string().contains("\"export\"")));
+}
+
 /// workflows.md section 31: only the owner protects a path, and nobody takes a protection away: no agent route, no tool (the Brain's, a
 /// worker's, an outside agent's), no MCP tool, no file an agent may write.
 #[tokio::test]

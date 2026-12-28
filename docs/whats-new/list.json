@@ -683,6 +683,19 @@
      "notTried": true
     },
     {
+     "id": "run-export",
+     "area": "Workflows and coding agents",
+     "title": "Export of a run",
+     "text": "A run can be exported as one archive with a list of every file, each attempt and each prompt; what looks like a secret is removed.",
+     "steps": [
+      "Open a run.",
+      "On its Overview, press Export this run.",
+      "Open the file at the path the page shows."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "runs-steering",
      "area": "Workflows and coding agents",
      "title": "Runs, and a word to a worker",

@@ -255,10 +255,15 @@ pub async fn wf_extra(approvals: bool, extra: super::protect_tools::Extra) -> Wf
     } else {
         tools.register(Arc::new(ProbeTool::mut_("shell", &spans)));
     }
-    let services = extra.hook_input.map(|input| {
+    let services = (extra.hook_input.is_some() || extra.redactor).then(|| {
         let journal = Arc::new(kagent_core::journal::ChangeJournal::new(dir.path().join("changes")).unwrap());
         let services = kagent_core::tool::ToolServices::new(journal, Arc::new(kagent_core::tools::privop::PrivClient::with_path("/nonexistent/kagent-priv")));
-        *services.hooks.write().unwrap() = Some(Arc::new(super::protect_tools::PutIn(input)));
+        if let Some(input) = extra.hook_input {
+            *services.hooks.write().unwrap() = Some(Arc::new(super::protect_tools::PutIn(input)));
+        }
+        if extra.redactor {
+            *services.redact.write().unwrap() = Some(Arc::new(|text: &str| text.to_string()));
+        }
         Arc::new(services)
     });
     access.register(&mut tools);

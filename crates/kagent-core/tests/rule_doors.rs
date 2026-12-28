@@ -95,7 +95,7 @@ async fn rig_in(dir: tempfile::TempDir, responses: Vec<ModelResponse>) -> Rig {
     let (etx, erx) = broadcast::channel(256);
     let spans = Arc::new(Mutex::new(Spans::default()));
     let mut tools = ToolRegistry::new();
-    for name in ["web_search", "screen", "a_tool_from_tomorrow", "write_file", "read_text"] {
+    for name in ["web_search", "screen", "a_tool_from_tomorrow", "write_file", "read_text", "search_files"] {
         tools.register(Arc::new(ProbeTool::ro(name, &spans)));
     }
     tools.register(Arc::new(Primed::new()));
@@ -321,4 +321,25 @@ async fn an_unreadable_record_is_ruled_and_the_project_is_found_through_every_pa
     assert!(r.agent.conversation_rule("no-such-session").await.is_some(), "a record that cannot be read is ruled");
     let free = r.store.create("free").await.unwrap().id;
     assert_eq!(r.agent.conversation_rule(&free).await, None, "no project: as before");
+}
+
+/// 12.12.4: a boxed worker's search without a path is judged as its own folder, not as the home folder.
+#[tokio::test]
+async fn a_boxed_workers_search_is_judged_on_its_own_folder() {
+    use kagent_core::sandbox::{checks::State, grants::Forbidden, worker::Commands, worker::StateSource, worker::WorkerBox};
+    for (folder, refused) in [("data", true), ("worktree", false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(folder);
+        std::fs::create_dir_all(&root).unwrap();
+        let r = rig_in(dir, vec![calls("search_files", json!({"pattern": "x"})), says("done")]).await;
+        let session = r.store.create("t").await.unwrap().id;
+        r.content.set_scope(&session, TurnScope { project: None, refs: vec!["remote::m".into()] });
+        let state: StateSource = Arc::new(|| Box::pin(async { State::unavailable("not used") }));
+        let wbox = WorkerBox { root: root.clone(), project: root.clone(), commands: Commands::Unsandboxed, coder_files: false, forbidden: Forbidden::new(&root, &[]), state, missing: None, protected: None };
+        r.agent.set_worker_box(&session, Some(wbox));
+        let SendOutcome::Started { handle, .. } = r.agent.send_with(&session, "look it up".into(), Via::Text, TurnOpts::default()).await.unwrap() else { panic!("a turn starts") };
+        handle.wait().await;
+        let result = r.store.load_messages(&session).await.unwrap().into_iter().find(|m| m.tool_call_id.is_some()).unwrap();
+        assert_eq!(result.content.contains("is KAgent's own data"), refused, "{folder}: {}", result.content);
+    }
 }

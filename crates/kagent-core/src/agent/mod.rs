@@ -265,6 +265,7 @@ impl Agent {
                 }
             }
             let request = self.marked(session_id, request); // the notes' mark and the flag lines (agent-loop.md I.6), sent only
+            self.log_request(session_id, &request); // a worker's first request is kept (workflows.md section 33.3)
             let (tx, mut rx) = mpsc::unbounded_channel::<ModelDelta>();
             let events = self.events.clone();
             let (sid, tid) = (session_id.to_string(), turn_id.to_string());

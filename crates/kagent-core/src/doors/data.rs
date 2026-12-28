@@ -7,13 +7,19 @@ use std::path::{Component, Path, PathBuf};
 use crate::content_rule::{ContentRules, TurnScope};
 
 /// The paths a file tool's call reads: `path` (with `~`), `image.file` for `read_text`; for `search_files` none is the home folder.
-pub fn paths_of(tool: &str, input: &serde_json::Value) -> Vec<String> {
+/// `own`: the folder of a boxed worker, which a relative path starts from and which its search without a path reads. `read_text` knows no
+/// box: it trims the path and opens it as the daemon does, and is judged the same way.
+pub fn paths_of(tool: &str, input: &serde_json::Value, own: Option<&Path>) -> Vec<String> {
     // `read_text` names its file as `image.file`; an empty one reads nothing.
     let path = if tool == "read_text" { input.pointer("/image/file") } else { input.get("path") };
     let path = path.and_then(serde_json::Value::as_str).filter(|p| !p.trim().is_empty());
+    let (path, own) = if tool == "read_text" { (path.map(str::trim), None) } else { (path, own) };
     match (tool, path) {
-        (_, Some(p)) => vec![crate::tools::files::expand(p)],
-        ("search_files", None) => vec![crate::tools::files::expand("~")],
+        (_, Some(p)) => {
+            let p = crate::tools::files::expand(p);
+            vec![own.map_or_else(|| p.clone(), |own| own.join(&p).display().to_string())]
+        }
+        ("search_files", None) => vec![own.map_or_else(|| crate::tools::files::expand("~"), |own| own.display().to_string())],
         _ => Vec::new(),
     }
 }
@@ -57,8 +63,18 @@ fn search_enters(top: &Path, inner: &Path, rg: bool) -> bool {
     !rg || !rest.components().any(|c| c.as_os_str().to_str().is_some_and(|n| n.starts_with('.')))
 }
 
+/// Where the exports of runs are written (workflows.md section 33.1): KAgent's data too, though outside `<data>`.
+pub const EXPORTS: &str = "~/Documents/KAgent/runs";
+
 /// Why the call may not read `path` (`None`: it may): `dirs` are KAgent's `(<config>, <data>)`, `search` says the call descends.
 pub fn refusal(rules: &ContentRules, scope: Option<&TurnScope>, dirs: &(PathBuf, PathBuf), path: &str, search: bool, rg: bool) -> Option<String> {
+    refusal_with(rules, scope, dirs, Path::new(&crate::tools::files::expand(EXPORTS)), path, search, rg)
+}
+
+/// `refusal` with the folder of the exports.
+pub(super) fn refusal_with(rules: &ContentRules, scope: Option<&TurnScope>, dirs: &(PathBuf, PathBuf), exports: &Path, path: &str, search: bool, rg: bool) -> Option<String> {
+    // Only a path in the exports: a search from above runs and leaves the folder out (`tools::files`).
+    let to_exports = real(Path::new(path)).starts_with(real(exports));
     let (config, data) = (real(&dirs.0), real(&dirs.1));
     let at = real(Path::new(path));
     let sessions = data.join("sessions");
@@ -67,7 +83,7 @@ pub fn refusal(rules: &ContentRules, scope: Option<&TurnScope>, dirs: &(PathBuf,
             Ok(project) => rules.may_receive(scope, project.as_deref()),
             Err(crate::content_rule::Untold) => rules.may_receive_all(scope),
         }
-    } else if at.starts_with(&data) || at.starts_with(&config) || (search && (search_enters(&at, &data, rg) || search_enters(&at, &config, rg))) {
+    } else if to_exports || at.starts_with(&data) || at.starts_with(&config) || (search && (search_enters(&at, &data, rg) || search_enters(&at, &config, rg))) {
         rules.may_receive_all(scope)
     } else {
         true

@@ -541,6 +541,11 @@ there always asks, so a model cannot take the project, and its rule, off a conve
 take a path were checked: the media tools take ids of the conversation's own files, `open` and `open_in_editor` hand a file to a
 program without reading it into the conversation; only `read_text` reads a file, and it has this door.
 
+The export folder `~/Documents/KAgent/runs` (`workflows.md` 33.1) is KAgent's data too: a path **in** it is given under the same condition as
+`<data>/runs`. A search from a folder **above** it is not refused for it: `search_files` leaves the folder out (an exclude glob after the
+model's own for `rg`, and the rows from it are dropped, which is what holds for `grep`, whose `--exclude-dir` takes only a bare folder
+name). A sandboxed worker's search without a path is judged as its own folder, not as `~`.
+
 #### 12.12.5 Telegram
 
 Telegram is a place the rule does not name, so nothing of a ruled project goes there:

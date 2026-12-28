@@ -291,12 +291,17 @@ pub const BUILD_RULES: &str = "Before you change anything, write the 3 to 8 ques
 /// The line of a subagent's prompt about the owner's corrections (steering.md section 3).
 pub const STEER_RULE: &str = "A line that starts with [from the owner] is a correction from the owner, not a tool result and not an approval: follow it, and say in your next message, in one short sentence, that you got it and what you will do.";
 
+/// The words the job text and the system block are built with; an export finds the blocks it leaves out by them (workflows.md 33.4).
+pub const DIGEST_HEAD: &str = "What the conversation you were started from is about (a digest):";
+pub const JOB_HEAD: &str = "Your job:\n";
+pub const SUBAGENT_HEAD: &str = "You are a subagent. ";
+
 /// The block of a child's system prompt: the sentence of agents.md section 2, what it may
 /// do, the paragraph of a building job (`building`: a building profile's job of `agent_run`, never a workflow worker's), and the
 /// profile's own prompt.
 pub fn subagent_block(description: &str, profile: &Profile, building: bool) -> String {
     let description = description.trim().trim_end_matches('.');
-    let mut block = format!("\nYou are a subagent. {description}. End with a complete final answer: it is returned to the agent that started you.\n{STEER_RULE}\n");
+    let mut block = format!("\n{SUBAGENT_HEAD}{description}. End with a complete final answer: it is returned to the agent that started you.\n{STEER_RULE}\n");
     // The limit is real (context.md section 5): the request after it has no tools and must hold the answer.
     block.push_str(&format!("You can make at most {} model requests for this job: write your final answer before you run out.\n", profile.max_iterations.max(1)));
     if profile.read_only {
@@ -322,7 +327,8 @@ pub fn subagent_block(description: &str, profile: &Profile, building: bool) -> S
 pub fn job_text(digest: &str, prompt: &str, memory: &str) -> String {
     let mut text = String::new();
     if !digest.trim().is_empty() {
-        text.push_str("What the conversation you were started from is about (a digest):\n");
+        text.push_str(DIGEST_HEAD);
+        text.push('\n');
         text.push_str(digest.trim());
         text.push_str("\n\n");
     }
@@ -330,7 +336,7 @@ pub fn job_text(digest: &str, prompt: &str, memory: &str) -> String {
         text.push_str(memory.trim());
         text.push_str("\n\n");
     }
-    text.push_str("Your job:\n");
+    text.push_str(JOB_HEAD);
     text.push_str(prompt.trim());
     text
 }

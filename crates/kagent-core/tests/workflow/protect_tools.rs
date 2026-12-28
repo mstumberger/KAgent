@@ -18,6 +18,8 @@ pub struct Extra {
     pub real_shell: bool,
     /// A hook of the owner's that puts this input in place of a `write_file` call's own.
     pub hook_input: Option<Value>,
+    /// The daemon's redactor (here one that leaves everything): without it no request is kept.
+    pub redactor: bool,
 }
 
 pub struct PutIn(pub Value);
