@@ -23,6 +23,9 @@ export interface ReportRow {
   inputTokens: number;
   outputTokens: number;
   costUsd: number | null;
+  /** The cost in the row's own currency (spend.md section 2.2); absent from a daemon of before, which has `costUsd` only. */
+  cost?: number | null;
+  currency?: string;
   /** Requests whose cost is an estimate from a price, and requests with no price (spend.md section 2.2); absent from a daemon of before. */
   estimated?: number;
   unpriced?: number;
@@ -141,17 +144,66 @@ export function totalsOf(table: TableRow[]): TableRow {
   return sum;
 }
 
-export type Metric = "requests" | "tokens";
+export type Metric = "requests" | "tokens" | "cost";
 
-/** The bars: for each day of the range, the requests (or tokens) by source. */
-export function perDay(rows: ReportRow[], days: string[], metric: Metric): { day: string; by: Record<Source, number>; total: number }[] {
-  const out = new Map(days.map((d) => [d, { day: d, by: zero(), total: 0 }]));
+/** A row's cost in its own currency, or null when no request of it has a known cost. */
+export const amountOf = (r: ReportRow): number | null => (r.cost !== undefined ? r.cost : r.costUsd);
+
+/** The currency of a row's cost. A free request of a local model has none. */
+export function currencyOf(r: ReportRow): string {
+  if (amountOf(r) === null) return "";
+  return r.currency !== undefined ? r.currency : "USD";
+}
+
+/** What was spent in one currency, and whether a part of it is an estimate from a price. */
+export interface Spent {
+  currency: string;
+  amount: number;
+  estimated: boolean;
+}
+
+/** The sums of the costs, one for each currency (in name order). Amounts of different currencies are never added. */
+export function spentOf(rows: ReportRow[]): Spent[] {
+  const by = new Map<string, Spent>();
+  for (const r of rows) {
+    const currency = currencyOf(r);
+    if (!currency) continue;
+    let s = by.get(currency);
+    if (!s) by.set(currency, (s = { currency, amount: 0, estimated: false }));
+    s.amount += amountOf(r) ?? 0;
+    if ((r.estimated ?? 0) > 0) s.estimated = true;
+  }
+  return [...by.values()].sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
+/** Two decimals, below a cent `<$0.01` (usage.md section 9); another currency is named after the number. */
+export function money(n: number, currency: string): string {
+  const small = n > 0 && n < 0.005;
+  const text = small ? "0.01" : n.toFixed(2);
+  const under = small ? "<" : "";
+  return currency === "USD" || currency === "" ? `${under}$${text}` : `${under}${text} ${currency}`;
+}
+
+export interface Bar {
+  day: string;
+  by: Record<Source, number>;
+  total: number;
+  /** Requests of the day whose cost is an estimate, and whose cost is unknown. */
+  estimated: number;
+  unpriced: number;
+}
+
+/** The bars: for each day of the range, the requests, tokens or cost by source. A cost of more than one currency is not drawn: ask `spentOf` first. */
+export function perDay(rows: ReportRow[], days: string[], metric: Metric): Bar[] {
+  const out = new Map(days.map((d) => [d, { day: d, by: zero(), total: 0, estimated: 0, unpriced: 0 }]));
   for (const r of rows) {
     const bar = out.get(r.day);
     if (!bar) continue;
-    const n = metric === "requests" ? r.requests : r.inputTokens + r.outputTokens;
+    const n = metric === "requests" ? r.requests : metric === "tokens" ? r.inputTokens + r.outputTokens : (amountOf(r) ?? 0);
     bar.by[r.source] += n;
     bar.total += n;
+    bar.estimated += r.estimated ?? 0;
+    bar.unpriced += r.unpriced ?? 0;
   }
   return [...out.values()];
 }

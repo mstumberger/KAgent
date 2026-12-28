@@ -1,7 +1,7 @@
 // The bars of the Usage page: one bar for each day of the range, stacked by who used it, drawn with plain SVG (no chart library).
-// A text alternative says the same in words; each bar has a title with its day and its numbers.
+// A text alternative says the same in words; each bar has a title with its day and its numbers. A cost is drawn in one currency only.
 import { count } from "../../usage";
-import { SOURCES, SOURCE_LABEL, niceMax, perDay, type Metric, type ReportRow } from "./report";
+import { SOURCES, SOURCE_LABEL, money, niceMax, perDay, spentOf, type Bar, type Metric, type ReportRow } from "./report";
 
 const W = 640;
 const H = 200;
@@ -9,7 +9,49 @@ const PAD = { top: 10, right: 8, bottom: 26, left: 40 };
 
 const dayLabel = (iso: string) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
+const METRICS: { id: Metric; label: string }[] = [
+  { id: "requests", label: "Requests" },
+  { id: "tokens", label: "Tokens" },
+  { id: "cost", label: "Cost" },
+];
+
+/** What the chart shows: the switch above it. */
+export function MetricSwitch({ metric, onChange }: { metric: Metric; onChange: (m: Metric) => void }) {
+  return (
+    <div className="up-range" role="group" aria-label="Chart shows">
+      {METRICS.map((m) => (
+        <button key={m.id} type="button" className={metric === m.id ? "primary" : ""} aria-pressed={metric === m.id} data-metric={m.id} onClick={() => onChange(m.id)}>
+          {m.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A day's cost in words: an estimate is marked, and requests of unknown cost are never shown as $0.00. */
+function costWords(b: Bar, currency: string): string {
+  const unknown = b.unpriced > 0 ? `${b.unpriced} request${b.unpriced === 1 ? "" : "s"} of unknown cost` : "";
+  if (b.total === 0 && unknown) return unknown;
+  return [`${b.estimated > 0 ? "≈ " : ""}${money(b.total, currency)}`, unknown].filter(Boolean).join(", plus ");
+}
+
 export default function Chart({ rows, days, metric }: { rows: ReportRow[]; days: string[]; metric: Metric }) {
+  const spent = metric === "cost" ? spentOf(rows.filter((r) => days.includes(r.day))) : [];
+  if (metric === "cost" && spent.length > 1) {
+    return (
+      <p className="hint" data-cost="currencies">
+        Costs in more than one currency are not drawn: {spent.map((s) => `${s.estimated ? "≈ " : ""}${money(s.amount, s.currency)}`).join(", ")}.
+      </p>
+    );
+  }
+  if (metric === "cost" && spent.length === 0) {
+    return (
+      <p className="hint" data-cost="none">
+        {rows.some((r) => (r.unpriced ?? 0) > 0) ? "No cost is known in this range." : "Nothing was spent in this range."}
+      </p>
+    );
+  }
+  const currency = spent[0]?.currency ?? "";
   const bars = perDay(rows, days, metric);
   const top = niceMax(Math.max(0, ...bars.map((b) => b.total)));
   const inner = { w: W - PAD.left - PAD.right, h: H - PAD.top - PAD.bottom };
@@ -17,9 +59,17 @@ export default function Chart({ rows, days, metric }: { rows: ReportRow[]; days:
   const bw = Math.max(2, Math.min(40, step * 0.7));
   const y = (v: number) => PAD.top + inner.h - (v / top) * inner.h;
   const every = Math.ceil(bars.length / 8);
-  const unit = metric === "requests" ? "requests" : "tokens";
+  const value = (b: Bar) => (metric === "cost" ? costWords(b, currency) : `${count(b.total)} ${metric}`);
+  // An axis label of a cost keeps the digits a small amount needs.
+  const tick = (v: number) => (metric !== "cost" ? count(Math.round(v)) : `${currency === "USD" ? "$" : ""}${Number(v.toPrecision(3))}`);
   const busiest = bars.reduce((a, b) => (b.total > a.total ? b : a), bars[0]);
-  const summary = `${metric === "requests" ? "Requests" : "Tokens"} per day, ${bars.length} day${bars.length === 1 ? "" : "s"}, ${count(bars.reduce((s, b) => s + b.total, 0))} in all; the busiest day is ${dayLabel(busiest.day)} with ${count(busiest.total)}.`;
+  const sum = bars.reduce((s, b) => s + b.total, 0);
+  const unknown = bars.reduce((s, b) => s + b.unpriced, 0);
+  const many = `${bars.length} day${bars.length === 1 ? "" : "s"}`;
+  const summary =
+    metric === "cost"
+      ? `Cost per day, ${many}, ${spent[0].estimated ? "≈ " : ""}${money(sum, currency)} in all; the busiest day is ${dayLabel(busiest.day)} with ${money(busiest.total, currency)}.${unknown > 0 ? ` ${unknown} requests of unknown cost are not in it.` : ""}`
+      : `${metric === "requests" ? "Requests" : "Tokens"} per day, ${many}, ${count(sum)} in all; the busiest day is ${dayLabel(busiest.day)} with ${count(busiest.total)}.`;
   return (
     <div className="up-chart">
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={summary} preserveAspectRatio="xMidYMid meet" data-bars={bars.length} data-metric={metric}>
@@ -27,7 +77,7 @@ export default function Chart({ rows, days, metric }: { rows: ReportRow[]; days:
           <g key={f}>
             <line className="up-grid" x1={PAD.left} x2={W - PAD.right} y1={y(top * f)} y2={y(top * f)} />
             <text className="up-axis" x={PAD.left - 6} y={y(top * f) + 4} textAnchor="end">
-              {count(Math.round(top * f))}
+              {tick(top * f)}
             </text>
           </g>
         ))}
@@ -36,7 +86,7 @@ export default function Chart({ rows, days, metric }: { rows: ReportRow[]; days:
           let acc = 0;
           return (
             <g key={b.day} className="up-bar" data-day={b.day} data-total={b.total}>
-              <title>{`${dayLabel(b.day)}: ${count(b.total)} ${unit}`}</title>
+              <title>{`${dayLabel(b.day)}: ${value(b)}`}</title>
               {SOURCES.filter((s) => b.by[s] > 0).map((s) => {
                 const from = acc;
                 acc += b.by[s];
