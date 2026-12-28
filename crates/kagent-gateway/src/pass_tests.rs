@@ -21,7 +21,7 @@ const OK: &str = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-l
 pub struct Phone {
     pub io: DuplexStream,
     seat: Seat,
-    _said: mpsc::UnboundedReceiver<ToDaemon>,
+    pub said: mpsc::UnboundedReceiver<ToDaemon>,
     pub task: JoinHandle<()>,
 }
 
@@ -41,7 +41,7 @@ pub fn connect_offering(port: u16, offer: Arc<Offer>) -> Phone {
     let seat = Sessions::new(say, LINGER).enter(ID).unwrap();
     let (io, ours) = tokio::io::duplex(64 * 1024);
     let task = tokio::spawn(converse(ours, daemon(port), seat.presence(), offer, std::future::pending()));
-    Phone { io, seat, _said: said, task }
+    Phone { io, seat, said, task }
 }
 
 impl Phone {

@@ -29,6 +29,8 @@ pub mod target;
 pub mod waits;
 
 #[cfg(test)]
+mod apk_tests;
+#[cfg(test)]
 mod daemon_tests;
 #[cfg(test)]
 mod door_tests;

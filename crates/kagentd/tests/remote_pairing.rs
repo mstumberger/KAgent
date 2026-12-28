@@ -29,6 +29,8 @@ use tokio::net::TcpStream;
 use tokio::task::JoinHandle;
 
 mod common;
+/// The app's APK, offered to a phone that is paired.
+mod remote_apk;
 /// What the phone does once it is paired: the same rig.
 mod remote_pass;
 /// The phone is revoked, and what it had open and running.
