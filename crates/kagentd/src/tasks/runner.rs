@@ -32,6 +32,7 @@ mod tests;
 
 pub use agent::AgentRunner;
 pub use check::CheckRunner;
+pub(crate) use children::above;
 pub use self_job::SelfJob;
 pub use workflow::{Started, WorkflowStarter};
 

@@ -16,6 +16,7 @@ use super::fire::Triggers;
 use super::store::TriggerError;
 use super::{Source, Trigger, TriggerPolicy};
 use crate::runs::http::redacted;
+use crate::sections::TaskApproval;
 use crate::server::{bad_request, ApiResult, HttpError};
 use crate::tasks::store::policy::Overlap;
 use crate::AppState;
@@ -42,6 +43,8 @@ struct NewTrigger {
     source: Source,
     #[serde(default)]
     policy: TriggerPolicy,
+    #[serde(default)]
+    on_approval: TaskApproval,
 }
 
 #[derive(Debug, Deserialize)]
@@ -55,6 +58,7 @@ struct Patch {
     goal: Option<String>,
     source: Option<Source>,
     policy: Option<TriggerPolicy>,
+    on_approval: Option<TaskApproval>,
 }
 
 fn body<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, HttpError> {
@@ -76,7 +80,7 @@ impl Triggers {
         let b: NewTrigger = body(value)?;
         let project = crate::project_api::check(b.project.trim()).await?.to_string_lossy().to_string();
         let (Approval { hash: definition_hash, parts: approved, .. }, permission_mode) = self.approve(&b.workflow, &project, &b.definition_hash)?;
-        let new = Trigger { id: String::new(), name: b.name, enabled: false, workflow: b.workflow, definition_hash, approved, permission_mode, project, goal: b.goal.trim().to_string(), source: b.source, policy: b.policy, mac: String::new(), problem: None };
+        let new = Trigger { id: String::new(), name: b.name, enabled: false, workflow: b.workflow, definition_hash, approved, permission_mode, project, goal: b.goal.trim().to_string(), source: b.source, policy: b.policy, on_approval: b.on_approval, mac: String::new(), problem: None };
         let made = self.store.create(new)?;
         self.audit(&made.id, "created", None);
         Ok(made)
@@ -99,7 +103,7 @@ impl Triggers {
             None => None,
         };
         // What is in the file may not be what the owner wrote: they read the whole form and save it, the switch alone signs nothing.
-        let whole = b.name.is_some() && b.workflow.is_some() && b.definition_hash.is_some() && b.project.is_some() && b.goal.is_some() && b.source.is_some() && b.policy.is_some();
+        let whole = b.name.is_some() && b.workflow.is_some() && b.definition_hash.is_some() && b.project.is_some() && b.goal.is_some() && b.source.is_some() && b.policy.is_some() && b.on_approval.is_some();
         let (old, new) = self.store.update(id, |old| {
             if let Some(why) = old.problem.as_ref().filter(|_| !whole) {
                 return Err(TriggerError::Conflict(format!("this trigger cannot be changed in part: {why}")));
@@ -123,6 +127,7 @@ impl Triggers {
                 goal: b.goal.map_or_else(|| old.goal.clone(), |g| g.trim().to_string()),
                 source: b.source.unwrap_or_else(|| old.source.clone()),
                 policy: b.policy.unwrap_or(old.policy),
+                on_approval: b.on_approval.unwrap_or(old.on_approval),
                 mac: String::new(),
                 problem: None,
             })

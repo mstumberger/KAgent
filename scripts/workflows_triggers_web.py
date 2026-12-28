@@ -16,7 +16,7 @@ def fresh_triggers():
     T.clear()
     T.update({"trg_1": {"id": "trg_1", "name": "look-at-pulls", "enabled": True, "workflow": "implement-review", "definitionHash": "old", "project": "/home/me/code/app", "goal": "Look at the pull request.",
                         "source": {"type": "github", "repositories": ["me/app"], "events": ["pr_updated"], "labels": [], "branches": [], "ignoreBots": True, "ignoreDrafts": True, "pollMinutes": 10},
-                        "policy": {"overlap": "skip", "cooldownSec": 600, "cooldownFrom": "finish", "failedCounts": True, "maxPerDay": 5},
+                        "policy": {"overlap": "skip", "cooldownSec": 600, "cooldownFrom": "finish", "failedCounts": True, "maxPerDay": 5}, "onApproval": "wait",
                         "problem": None, "definitionChanged": True, "changed": CHANGED, "workflowProblem": None, "sourceText": "pr_updated on me/app, read every 10 min", "lastStart": {"at": "2026-11-30T09:00:00Z", "run": "run_ab12cd34"},
                         "unstarted": [{"hash": "f" * 64, "key": KEY, "at": "2026-11-30T09:30:00Z", "state": "claimed", "event": event}],
                         "mismatch": {"key": KEY, "at": "2026-11-30T09:40:00Z"}, "queued": None, "poll": {"at": "2026-11-30T09:50:00Z", "problem": "gh is not logged in to github.com"}}})
@@ -88,7 +88,7 @@ async def trigger_checks(env, results, theme, S, fresh, put, click, pick, HASH):
     await click(page, "Save trigger")
     await page.until(f"!document.querySelector(\"{row} [data-error=definition]\")", "saving approved the workflow")
     saved = next((json.loads(c.split(" ", 2)[2]) for c in reversed(lib.CALLS) if c.startswith("PUT /api/triggers/trg_1 ")), {})
-    results[f"{t}: saving sends the hash the list showed"] = saved.get("definitionHash") == "h-now" and saved.get("policy", {}).get("maxPerDay") == 5 and "missed" not in saved.get("policy", {})
+    results[f"{t}: saving sends the hash the list showed"] = saved.get("definitionHash") == "h-now" and saved.get("policy", {}).get("maxPerDay") == 5 and "missed" not in saved.get("policy", {}) and saved.get("onApproval") == "wait"
     T["trg_1"].update(enabled=False, problem="it does not carry KAgent's signature: save it again")
     await env.open(theme, hash=HASH)
     await page.until(f"!!document.querySelector(\"{row} [data-error=signature]\")", "the trigger that another program changed")
@@ -103,7 +103,7 @@ async def trigger_checks(env, results, theme, S, fresh, put, click, pick, HASH):
     await click(page, "Make trigger")
     await page.until("!!document.querySelector(\".wf-trigger[data-trigger='after-a-run']\")", "the new trigger")
     made = next((json.loads(c.split(" ", 2)[2]) for c in reversed(lib.CALLS) if c.startswith("POST /api/triggers ")), {})
-    results[f"{t}: a new trigger names its source and is off"] = made.get("source") == {"type": "run", "workflows": [], "outcomes": ["done"], "project": None} and "enabled" not in made and await page.js("document.querySelector(\".wf-trigger[data-trigger='after-a-run'] .ui-badge, .wf-trigger[data-trigger='after-a-run']\").textContent.includes('off')")
+    results[f"{t}: a new trigger names its source and is off"] = made.get("source") == {"type": "run", "workflows": [], "outcomes": ["done"], "project": None} and "enabled" not in made and made.get("onApproval") == "deny" and await page.js("document.querySelector(\".wf-trigger[data-trigger='after-a-run'] .ui-badge, .wf-trigger[data-trigger='after-a-run']\").textContent.includes('off')")
     await env.size(700, 500)
     await asyncio.sleep(0.2)
     results[f"700x500 {theme}: the triggers do not make the page wider"] = await page.js("(() => { const s = document.querySelector('.wf-triggers'); return s.scrollWidth <= s.clientWidth + 1; })()")

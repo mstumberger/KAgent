@@ -38,6 +38,8 @@ export interface Trigger {
   goal: string;
   source: Source;
   policy: TriggerPolicy;
+  /** An approval card of a tool in its runs: denied at once, or it waits. */
+  onApproval: "deny" | "wait";
   /** Its signature does not hold: it is off until the whole form is saved. */
   problem: string | null;
   definitionChanged: boolean;
@@ -60,7 +62,7 @@ export interface TriggerList {
   problem: string | null;
 }
 
-export type TriggerBody = Pick<Trigger, "name" | "workflow" | "definitionHash" | "project" | "goal" | "source" | "policy">;
+export type TriggerBody = Pick<Trigger, "name" | "workflow" | "definitionHash" | "project" | "goal" | "source" | "policy" | "onApproval">;
 
 const at = (id: string) => `/api/triggers/${encodeURIComponent(id)}`;
 export const triggersApi = {

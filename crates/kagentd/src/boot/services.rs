@@ -166,5 +166,7 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     let triggers = Arc::new(triggers::fire::Triggers::new(&paths.config.join("triggers.json"), &paths.data.join("triggers"), starter, Arc::new(chrono::Local::now), Some(audit.clone()), triggers::seal::Seal::new(key)));
     triggers.follow_runs(runs.engine.clone(), events.subscribe());
     triggers.follow_github(readiness.runner());
+    let cards = crate::tasks::runner::AgentRunner { agent: agent.clone(), runs: Some(runs.engine.clone()), keeper: None, events: events.clone() };
+    triggers.follow_cards(Arc::new(cards), runs.engine.clone());
     Ok(Started { watch_cancel, sentinel, notifier, bots, calendar, local_models, ocr, training, hub_datasets, screen_watch, tracker, markets, readiness, triggers })
 }

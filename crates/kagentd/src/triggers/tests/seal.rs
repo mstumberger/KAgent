@@ -14,7 +14,7 @@ fn change(path: &std::path::Path, f: impl FnOnce(&mut Value)) {
 
 /// The whole form, as the page sends it.
 fn form(t: &Trigger, project: &std::path::Path) -> Value {
-    json!({"name": t.name, "workflow": t.workflow, "definitionHash": HASH, "project": project, "goal": "Look at it.", "source": t.source, "policy": t.policy})
+    json!({"name": t.name, "workflow": t.workflow, "definitionHash": HASH, "project": project, "goal": "Look at it.", "source": t.source, "policy": t.policy, "onApproval": t.on_approval})
 }
 
 #[tokio::test]

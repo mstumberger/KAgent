@@ -108,13 +108,14 @@ export default function TriggerForm({ trigger, workflows, mode, busy, onSave, on
   const [goal, setGoal] = useState(trigger?.goal ?? "");
   const [source, setSource] = useState<Source>(trigger?.source ?? RUN);
   const [policy, setPolicy] = useState(trigger?.policy ?? DEFAULT_TRIGGER_POLICY);
+  const [onApproval, setOnApproval] = useState(trigger?.onApproval ?? "deny");
   // The workflow as it was when this form opened is what the owner approves, not one that changes under it.
   const [shown] = useState(workflows);
   const hash = shown.find((w) => w.name === workflow)?.hash;
   const wrong = outside(policy.maxPerDay, LIMITS.day) || (source.type === "github" && outside(source.pollMinutes, LIMITS.poll));
   const save = (e: FormEvent) => {
     e.preventDefault();
-    if (hash) onSave({ name: name.trim(), workflow, definitionHash: hash, project: project.trim(), goal, source, policy });
+    if (hash) onSave({ name: name.trim(), workflow, definitionHash: hash, project: project.trim(), goal, source, policy, onApproval });
   };
   return (
     <form className="ui-form wf-trigger-form" onSubmit={save} aria-label={trigger ? `Change ${trigger.name}` : "New trigger"}>
@@ -151,6 +152,14 @@ export default function TriggerForm({ trigger, workflows, mode, busy, onSave, on
         <input value={project} placeholder="/home/me/code/project" aria-label="Trigger project folder" onChange={(e) => setProject(e.target.value)} />
       </label>
       <PolicyFields value={{ ...policy, missed: "skip" }} onChange={({ missed: _, ...p }) => setPolicy({ ...p, maxPerDay: policy.maxPerDay })} events />
+      <label className="ui-field">
+        <span className="ui-field-label">Needs approval</span>
+        <Select aria-label="Needs approval" value={onApproval} onChange={(e) => setOnApproval(e.target.value as Trigger["onApproval"])}>
+          <option value="deny">Skip it</option>
+          <option value="wait">Wait for me</option>
+        </Select>
+        <span className="hint">When a tool in a run needs your approval. The workflow's own steps (a plan to approve, a question, a push) wait for you either way, and later events are skipped until that run ends.</span>
+      </label>
       <Whole label="Most runs a day" unit="runs" range={LIMITS.day} value={policy.maxPerDay} onChange={(maxPerDay) => setPolicy({ ...policy, maxPerDay })} />
       <div className="row">
         <button className="primary" type="submit" disabled={busy || wrong || !hash || !name.trim() || !goal.trim() || !project.trim()}>

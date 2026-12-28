@@ -2,6 +2,7 @@
 //! writes a trigger, approves the exact workflow by its hash and switches it on; only his routes write one (`http.rs`). The text of an event
 //! is a stranger's: it is a closed, checked record (`kagent_core::workflow::event`) and never chooses anything.
 
+mod cards;
 mod claim;
 mod filter;
 pub mod fire;
@@ -26,6 +27,7 @@ use kagent_core::workflow::{definition::valid_name, push_names::ref_problem};
 use serde::{Deserialize, Serialize};
 
 use crate::readiness::values::Repo;
+use crate::sections::TaskApproval;
 use crate::tasks::store::policy::{CooldownFrom, Overlap, Policy};
 
 const MAX_GOAL: usize = 8000;
@@ -56,6 +58,9 @@ pub struct Trigger {
     pub source: Source,
     #[serde(default)]
     pub policy: TriggerPolicy,
+    /// What becomes of an approval card of a tool in its runs, as a scheduled task has it (rule 7).
+    #[serde(default)]
+    pub on_approval: TaskApproval,
     /// The signature of all the other fields (rule 8), made when the owner saves it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub mac: String,

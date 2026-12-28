@@ -15,6 +15,7 @@ use super::seal::Seal;
 use super::{Source, Trigger, TriggerPolicy};
 use crate::tasks::store::policy::Word;
 
+mod cards;
 mod chain;
 mod claim;
 mod filter;
@@ -187,7 +188,7 @@ fn after_run() -> Source {
 /// No pause and runs that end at once: what a test does not ask about does not stop an event.
 fn trigger(source: Source) -> Trigger {
     let policy = TriggerPolicy { cooldown_sec: 0, ..Default::default() };
-    Trigger { id: String::new(), name: "look".into(), enabled: false, workflow: "plan-only".into(), definition_hash: HASH.into(), approved: seen(HASH).parts, permission_mode: PermissionMode::Ask, project: "/tmp".into(), goal: "Look at it.".into(), source, policy, mac: String::new(), problem: None }
+    Trigger { id: String::new(), name: "look".into(), enabled: false, workflow: "plan-only".into(), definition_hash: HASH.into(), approved: seen(HASH).parts, permission_mode: PermissionMode::Ask, project: "/tmp".into(), goal: "Look at it.".into(), source, policy, on_approval: Default::default(), mac: String::new(), problem: None }
 }
 
 /// Pull request 7 with a commit made of `c`.
