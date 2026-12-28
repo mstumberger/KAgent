@@ -91,6 +91,22 @@ async fn the_worker_model_of_the_subagents_is_changed_on_the_screen_only() {
     assert_eq!(h.settings().agents_config().worker_rules(), kagent_core::agent::children::WorkerRules::default(), "nothing changed");
 }
 
+#[tokio::test]
+async fn the_decision_model_is_picked_on_the_screen_only_and_listed_as_a_job() {
+    // decision.md section 5: it decides where text is sent.
+    let h = host();
+    let t = tool(&h);
+    let out = run(&t, json!({"action": "set", "changes": {"decisionModel": first_chat_model(&h)}})).await;
+    assert!(out.is_error && out.content.contains("changed on the screen only"), "{}", out.content);
+    assert!(keys::is_protected("decisionModel"));
+    assert_eq!(keys::path_get(&keys::full_view(&h.settings()), "decisionModel"), Some(&json!("")), "nothing changed, and an unset one reads as empty");
+    let chat = first_chat_model(&h);
+    h.settings.write().unwrap().extra.insert("decisionModel".into(), json!(chat));
+    let v: Value = serde_json::from_str(&run(&t, json!({"action": "models"})).await.content).unwrap();
+    let row = v["providers"][1]["models"].as_array().unwrap().iter().find(|m| m["ref"] == chat.as_str()).unwrap().clone();
+    assert_eq!(row["jobs"], json!(["decisionModel"]));
+}
+
 #[test]
 fn every_key_is_protected_or_free() {
     let view = keys::full_view(&Settings::defaults());

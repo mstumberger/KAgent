@@ -10,7 +10,7 @@ mod tools;
 use std::sync::Arc;
 
 use crate::remote::{self, Remote};
-use crate::{appwin, audio, footprint_growth, instance, krunner, listen_start, live, paths, power_loop, rounded, server, settings_apply, tasks, tray};
+use crate::{appwin, audio, decider, footprint_growth, instance, krunner, listen_start, live, paths, power_loop, rounded, server, settings_apply, tasks, tray};
 use crate::{AppState, VERSION};
 
 pub(super) async fn run() -> anyhow::Result<()> {
@@ -26,6 +26,8 @@ pub(super) async fn run() -> anyhow::Result<()> {
     let services::Started { watch_cancel, sentinel, notifier, bots, calendar, local_models, ocr, training, hub_datasets, screen_watch, tracker, markets, readiness } = started;
     let remote = Remote::open(&paths.config, settings_arc.clone(), audit.clone(), events.clone(), remote::Outside { unit: remote::unit::of_this_process(), notifier: Some(notifier.clone()) });
     remote.start();
+    let decider = Arc::new(decider::Decider::new(providers.clone(), usage.clone()));
+    markets.set_decision(Arc::new(crate::markets::decision::RealDecision { providers: providers.clone(), settings: settings_arc.clone(), decider: decider.clone() }));
     let state = Arc::new(AppState {
         remote,
         readiness,
@@ -47,6 +49,7 @@ pub(super) async fn run() -> anyhow::Result<()> {
         ocr,
         training,
         hub_datasets,
+        decider,
         usage,
         routes: route_book,
         speech,

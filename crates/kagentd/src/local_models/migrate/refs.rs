@@ -16,7 +16,7 @@ pub enum Need {
     Vision,
     /// `memory.embeddingModel`: never rewritten in this stage.
     Embedding,
-    /// A picture, video, music or speech model: not a chat or vision place.
+    /// A picture, video, music, speech or decision model: not a chat or vision place.
     Other,
 }
 
@@ -75,7 +75,7 @@ pub fn need_of(path: &[Value]) -> Need {
         Need::Embedding
     } else if last.contains("vision") {
         Need::Vision
-    } else if ["imagemodel", "videomodel", "musicmodel"].contains(&last.as_str()) || ["speech", "tts", "stt", "transcri", "voice"].iter().any(|w| last.contains(w)) {
+    } else if ["imagemodel", "videomodel", "musicmodel", "decisionmodel"].contains(&last.as_str()) || ["speech", "tts", "stt", "transcri", "voice"].iter().any(|w| last.contains(w)) {
         Need::Other
     } else {
         Need::Chat

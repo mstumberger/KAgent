@@ -121,8 +121,8 @@ pub fn check_models(store: &ProviderStore, patch: &Value) -> Result<(), String> 
                 };
                 return Err(format!("route {name}: {}: {why}", e.model));
             };
-            if !m.model.roles.iter().any(|r| r == "chat") {
-                return Err(format!("route {name}: {} is not a chat model (its roles: {})", e.model, if m.model.roles.is_empty() { "no role".into() } else { m.model.roles.join(", ") }));
+            if !m.model.answers_chat() {
+                return Err(format!("route {name}: {} is not a chat model (its roles: {})", e.model, m.model.roles_in_words()));
             }
             if route.job == Job::Vision && !m.config.supports_image {
                 return Err(format!("route {name}: {} does not accept images, so it cannot be in a vision route", e.model));

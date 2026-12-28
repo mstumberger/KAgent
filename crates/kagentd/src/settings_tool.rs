@@ -122,7 +122,8 @@ fn models(host: &dyn SettingsHost) -> Value {
     let image = s.extra.get("imageModel").and_then(Value::as_str).unwrap_or("").to_string();
     let video = s.extra.get("videoModel").and_then(Value::as_str).unwrap_or("").to_string();
     let music = s.extra.get("musicModel").and_then(Value::as_str).unwrap_or("").to_string();
-    let jobs = [("chatModel", &s.chat_model), ("fastModel", &s.fast_model), ("fallbackModel", &s.fallback_model), ("visionModel", &vision), ("imageModel", &image), ("videoModel", &video), ("musicModel", &music), ("liveModel", &s.live_model)];
+    let decision = s.extra.get("decisionModel").and_then(Value::as_str).unwrap_or("").to_string();
+    let jobs = [("chatModel", &s.chat_model), ("fastModel", &s.fast_model), ("fallbackModel", &s.fallback_model), ("visionModel", &vision), ("imageModel", &image), ("videoModel", &video), ("musicModel", &music), ("decisionModel", &decision), ("liveModel", &s.live_model)];
     let file = host.providers().providers();
     let providers: Vec<Value> = file
         .order

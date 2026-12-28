@@ -17,7 +17,7 @@ use crate::AppState;
 /// models with role `chat`, `live` those with role `live`. Enabled models only. Each row says whether its
 /// provider is `local` and whether the model is `free` (chooser.md section 2).
 pub fn model_lists(store: &ProviderStore) -> Value {
-    let mut out: BTreeMap<&str, Vec<Value>> = [("chat", Vec::new()), ("fast", Vec::new()), ("live", Vec::new()), ("vision", Vec::new()), ("image", Vec::new()), ("video", Vec::new()), ("music", Vec::new()), ("embedding", embedding_models(store))].into_iter().collect();
+    let mut out: BTreeMap<&str, Vec<Value>> = [("chat", Vec::new()), ("fast", Vec::new()), ("live", Vec::new()), ("vision", Vec::new()), ("image", Vec::new()), ("video", Vec::new()), ("music", Vec::new()), ("decision", Vec::new()), ("embedding", embedding_models(store))].into_iter().collect();
     let names: BTreeMap<String, (String, bool)> = store.providers().providers.into_iter().map(|(id, p)| { let local = kagent_providers::is_local(&p); (id, (p.name, local)) }).collect();
     for (pid, model, config) in store.enabled_models() {
         let (provider_name, local) = names.get(&pid).cloned().unwrap_or_else(|| (pid.clone(), false));
@@ -32,12 +32,12 @@ pub fn model_lists(store: &ProviderStore) -> Value {
                    "locked": locked, "lockedReason": locked.then_some(kagent_providers::store::FREE_LOCKED), "price": price, "config": config,
                    "makes": caps.output, "accepts": caps.input, "imagePrice": details.and_then(|d| d.image_price)})
         };
-        if model.roles.iter().any(|r| r == "chat") {
+        if model.answers_chat() {
             for role in ["chat", "fast", "vision"] {
                 out.get_mut(role).expect("a list above").push(view());
             }
         }
-        if model.roles.iter().any(|r| r == "live") {
+        if model.roles.iter().any(|r| r == "live") && !model.is_decision() {
             out.get_mut("live").expect("a list above").push(view());
         }
         if model.roles.iter().any(|r| r == "image") {
@@ -49,6 +49,12 @@ pub fn model_lists(store: &ProviderStore) -> Value {
         }
         if model.makes_music() {
             out.get_mut("music").expect("a list above").push(view());
+        }
+        // A decision model is in this list only, marked for its badge (decision.md section 2).
+        if model.decides() {
+            let mut row = view();
+            row["decision"] = Value::Bool(true);
+            out.get_mut("decision").expect("a list above").push(row);
         }
     }
     Value::Object(out.into_iter().map(|(k, v)| (k.to_string(), Value::Array(v))).collect())
