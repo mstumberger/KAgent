@@ -219,6 +219,14 @@ input.pv-title-input:focus {
   align-items: center;
 }
 
+/* An empty first item, so the first badge can wrap out of sight too: a line always keeps its first item. */
+.pv-marks::before {
+  content: "";
+  width: 0;
+  height: 20px;
+  margin-right: -10px;
+}
+
 .pv-marks:empty {
   display: none;
 }

@@ -225,7 +225,9 @@ LONG_ID = "vendor/" + "an-extremely-long-model-name-" * 2 + "preview-20261228-th
 ROW = """((mid) => { const row = [...document.querySelectorAll('.pv-model')].find(r => r.querySelector('.pv-model-id').title === mid);
   const name = row.querySelector('.pv-model-id'), r = row.getBoundingClientRect(), n = name.getBoundingClientRect();
   const buttons = [...row.querySelectorAll('.pv-test, .pv-iconbtn')].map(b => b.getBoundingClientRect());
-  return {height: r.height, client: name.clientWidth, scroll: name.scrollWidth, title: name.title, buttons: buttons.length,
+  const marks = row.querySelector('.pv-marks'), k = marks.getBoundingClientRect();
+  const cut = [...marks.children].map(b => b.getBoundingClientRect()).filter(b => b.top < k.bottom - 1 && b.right > k.right + 1).length;
+  return {cut, height: r.height, client: name.clientWidth, scroll: name.scrollWidth, title: name.title, buttons: buttons.length,
     inside: buttons.every(b => b.left >= r.left - 1 && b.right <= r.right + 1 && b.top >= r.top && b.bottom <= r.bottom),
     line: buttons.every(b => Math.abs((b.top + b.bottom) / 2 - (n.top + n.bottom) / 2) <= 4)}; })"""
 
@@ -250,7 +252,8 @@ async def long_name_checks(env, results, theme, h):
             m = await page.js(f"({ROW})({mid!r})")
             checks = {"the name is cut": m["scroll"] > m["client"], "its title holds the full id": m["title"] == mid,
                       "Test, edit and delete are inside the row": m["buttons"] == 3 and m["inside"],
-                      "the name keeps at least 60 px": m["client"] >= 60}
+                      "the name keeps at least 60 px": m["client"] >= 60,
+                      "no badge is cut in half": m["cut"] == 0}
             checks["the row is as high as a short one"] = abs(m["height"] - short["height"]) < 1
             checks["Test, edit and delete are on its line"] = m["line"]
             for k, v in checks.items():
