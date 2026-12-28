@@ -118,3 +118,10 @@ a decision model is offered only where one is picked: Settings -> Models -> Defa
 list, no route, a none row "(none)"; a current value that is not in the list stays as its row with "is not a decision model". There is no chip
 for it (the list holds nothing else); the search finds `decision` on such a model. The provider card shows the same badge on its row, with the
 usual switch: the row is not in "Not used by KAgent".
+
+## 10. Tags (`models.md` section 14.0)
+
+A model with `tags` shows one badge per tag, in the model column and on the row of the provider card, in the style of the **Decision** badge.
+`red-team` and `uncensored` use the warning colour of the skin (`--warn`), every other tag is neutral. A tag is shown as text. In the model
+column, in a narrow window, the badges go to a line of their own under the model's name; all tags are also in their tooltip. The search finds a model by a tag.
+There is no chip for tags, and a tag never decides which models a list offers.
