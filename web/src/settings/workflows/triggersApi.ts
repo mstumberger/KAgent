@@ -39,6 +39,8 @@ export interface Trigger {
   source: Source;
   policy: TriggerPolicy;
   definitionChanged: boolean;
+  /** What changed since the approval, in words. */
+  changed: string | null;
   workflowProblem: string | null;
   sourceText: string;
   lastStart: { at: string; run: string } | null;

@@ -74,7 +74,7 @@ function TriggerRow({ trigger: t, busy, list, act, onEdit, onDelete }: RowProps)
       )}
       {(t.definitionChanged || t.workflowProblem) && (
         <p className="sb-error" role="alert" data-error="definition">
-          It starts nothing: {t.workflowProblem ?? `${t.workflow} changed since you approved it. Read it, then open this trigger and save it again.`}
+          It starts nothing: {t.workflowProblem ?? t.changed}
         </p>
       )}
       {t.mismatch && (

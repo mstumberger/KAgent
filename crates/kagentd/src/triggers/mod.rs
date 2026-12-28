@@ -17,6 +17,8 @@ mod view;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeMap;
+
 use kagent_core::workflow::event::{label_ok, Outcome, PrEvent};
 use kagent_core::workflow::{definition::valid_name, push_names::ref_problem};
 use serde::{Deserialize, Serialize};
@@ -38,8 +40,11 @@ pub struct Trigger {
     pub name: String,
     pub enabled: bool,
     pub workflow: String,
-    /// The hash of the definition the owner approved.
+    /// The approval hash (triggers.md section 2, rule 4): of the definition and the profiles of its workers, as the owner approved them.
     pub definition_hash: String,
+    /// The parts of that hash, to say what changed. The daemon writes them; the hash alone decides. None: an approval of before there were parts.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub approved: BTreeMap<String, String>,
     pub project: String,
     pub goal: String,
     pub source: Source,

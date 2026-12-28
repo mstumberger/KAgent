@@ -703,10 +703,10 @@
      "id": "triggers",
      "area": "Workflows and coding agents",
      "title": "Event triggers",
-     "text": "A workflow can start when another run ends or when a pull request changes on GitHub; the same event never starts two runs.",
+     "text": "A workflow can start when another run ends or when a pull request changes on GitHub (never one from a fork); the same event never starts two runs.",
      "steps": [
       "Open Settings, then Workflows, and press New trigger.",
-      "Choose what starts it, the workflow, the goal and the folder, and save. Saving approves the workflow as it is now.",
+      "Choose what starts it and the workflow, then save. That approves the workflow and its worker profiles as they are now.",
       "Switch the trigger on. Events that started nothing are listed under it with the reason."
      ],
      "pictures": [],

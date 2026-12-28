@@ -2,6 +2,7 @@
 //! that runs a run with KAgent's own subagents.
 
 pub mod answers;
+pub mod approval;
 pub mod attempts;
 pub mod behind;
 pub mod budget;

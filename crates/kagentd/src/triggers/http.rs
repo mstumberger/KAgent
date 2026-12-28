@@ -7,7 +7,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use kagent_core::workflow::pins::hash_of;
+use kagent_core::workflow::approval::Approval;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -61,20 +61,20 @@ fn body<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, HttpError> {
 }
 
 impl Triggers {
-    /// The approval: the hash the owner's page showed is the definition's now, else what the owner read is not what would run.
-    fn approve(&self, workflow: &str, hash: &str) -> Result<(), HttpError> {
-        match self.starter.definition_hash(workflow) {
-            Ok(now) if now == hash => Ok(()),
-            Ok(_) => Err(TriggerError::Conflict("the workflow changed meanwhile: read it again, then save".into()).into()),
+    /// The approval: the hash the owner's page showed is the workflow's and its profiles' now, else what the owner read is not what would run.
+    fn approve(&self, workflow: &str, hash: &str) -> Result<Approval, HttpError> {
+        match self.starter.approval(workflow) {
+            Ok(now) if now.hash == hash => Ok(now),
+            Ok(_) => Err(TriggerError::Conflict("the workflow or a profile of it changed meanwhile: read it again, then save".into()).into()),
             Err(why) => Err(bad_request(why)),
         }
     }
 
     pub async fn create(&self, value: &Value) -> Result<Trigger, HttpError> {
         let b: NewTrigger = body(value)?;
-        self.approve(&b.workflow, &b.definition_hash)?;
+        let Approval { hash: definition_hash, parts: approved } = self.approve(&b.workflow, &b.definition_hash)?;
         let project = crate::project_api::check(b.project.trim()).await?.to_string_lossy().to_string();
-        let new = Trigger { id: String::new(), name: b.name, enabled: false, workflow: b.workflow, definition_hash: b.definition_hash, project, goal: b.goal.trim().to_string(), source: b.source, policy: b.policy };
+        let new = Trigger { id: String::new(), name: b.name, enabled: false, workflow: b.workflow, definition_hash, approved, project, goal: b.goal.trim().to_string(), source: b.source, policy: b.policy };
         let made = self.store.create(new)?;
         self.audit(&made.id, "created", None);
         Ok(made)
@@ -85,13 +85,10 @@ impl Triggers {
         let b: Patch = body(value)?;
         let old = self.store.get(id)?;
         let workflow = b.workflow.unwrap_or_else(|| old.workflow.clone());
-        let definition_hash = match b.definition_hash {
-            Some(hash) => {
-                self.approve(&workflow, &hash)?;
-                hash
-            }
+        let Approval { hash: definition_hash, parts: approved } = match b.definition_hash {
+            Some(hash) => self.approve(&workflow, &hash)?,
             None if workflow != old.workflow => return Err(bad_request("definitionHash: another workflow has to be approved: send the hash of what you read")),
-            None => old.definition_hash.clone(),
+            None => Approval { hash: old.definition_hash.clone(), parts: old.approved.clone() },
         };
         let project = match b.project {
             Some(p) => crate::project_api::check(p.trim()).await?.to_string_lossy().to_string(),
@@ -103,6 +100,7 @@ impl Triggers {
             enabled: b.enabled.unwrap_or(old.enabled),
             workflow,
             definition_hash,
+            approved,
             project,
             goal: b.goal.map_or_else(|| old.goal.clone(), |g| g.trim().to_string()),
             source: b.source.unwrap_or_else(|| old.source.clone()),
@@ -152,7 +150,7 @@ fn answer(st: &AppState, status: StatusCode, value: Value) -> Response {
 }
 
 pub async fn get(State(st): State<Arc<AppState>>) -> Response {
-    let workflows: Vec<Value> = st.runs.workflows().0.iter().map(|(d, _)| json!({"name": d.name, "hash": hash_of(d)})).collect();
+    let workflows: Vec<Value> = st.runs.workflows().0.iter().map(|(d, _)| json!({"name": d.name, "hash": st.runs.engine.approval(d).hash})).collect();
     answer(&st, StatusCode::OK, json!({"triggers": st.triggers.views(), "workflows": workflows, "problem": st.triggers.store.problem()}))
 }
 

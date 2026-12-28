@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::Local;
+use kagent_core::workflow::approval::Approval;
 use kagent_core::workflow::event::{Event, RunTrigger};
-use kagent_core::workflow::{pins::hash_of, Run, RunState, StartRequest, TriggerStart};
+use kagent_core::workflow::{Run, RunState, StartRequest, TriggerStart};
 
 use super::fire::{RunStarter, Started};
 use super::Trigger;
@@ -23,8 +24,8 @@ fn started(run: Run) -> Option<Started> {
 
 #[async_trait]
 impl RunStarter for EngineStarter {
-    fn definition_hash(&self, workflow: &str) -> Result<String, String> {
-        self.0.usable(workflow).map(|d| hash_of(&d))
+    fn approval(&self, workflow: &str) -> Result<Approval, String> {
+        self.0.usable(workflow).map(|d| self.0.engine.approval(&d))
     }
 
     async fn start(&self, t: &Trigger, event: &Event, depth: u32) -> Result<String, String> {
@@ -40,7 +41,7 @@ impl RunStarter for EngineStarter {
             schedule: None,
             attended: false,
             desk: false,
-            trigger: Some(TriggerStart { origin, definition_hash: t.definition_hash.clone() }),
+            trigger: Some(TriggerStart { origin, approved: Approval { hash: t.definition_hash.clone(), parts: t.approved.clone() } }),
             event: Some(event.clone()),
         };
         self.0.engine.start_run(request).await.map(|run| run.id).map_err(|e| e.to_string())

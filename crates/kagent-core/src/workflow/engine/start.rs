@@ -53,10 +53,6 @@ impl Engine {
             (Some(c), _) => c.definition.clone(),
             (None, None) => (self.definitions)(&req.workflow).map_err(|e| EngineError::Invalid(format!("workflow '{}': {e}", req.workflow)))?,
         };
-        // A trigger starts the definition the owner approved, and no other (triggers.md section 2, rule 4): tested here on the one that runs.
-        if req.trigger.as_ref().is_some_and(|t| t.definition_hash != super::super::pins::hash_of(&def)) {
-            return Err(EngineError::Invalid("the workflow changed since you approved this trigger: open it and save it again".into()));
-        }
         if let Some(event) = &req.event {
             event.check().map_err(EngineError::Invalid)?;
         }
@@ -94,6 +90,14 @@ impl Engine {
             Some(p) => (p.pins, p.protected),
             None => (self.make_pins(&def), Vec::new()),
         };
+        // A trigger starts the definition and the profiles the owner approved, and no others (triggers.md section 2, rule 4): tested here on
+        // the definition that runs and on the profiles recorded for the run.
+        if let Some(t) = &req.trigger {
+            let now = self.approval(&def);
+            if now.hash != t.approved.hash || !now.covers(&pins) {
+                return Err(EngineError::Invalid(now.changed_since(&t.approved.parts)));
+            }
+        }
         let attended = req.attended;
         let goal = req.goal.trim().to_string();
         if goal.is_empty() || goal.chars().count() > MAX_GOAL_CHARS {

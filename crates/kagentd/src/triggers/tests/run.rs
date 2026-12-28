@@ -17,8 +17,8 @@ fn over(runs: &Arc<Runs>, dir: &std::path::Path) -> Arc<Triggers> {
 fn on(t: &Triggers, runs: &Arc<Runs>, dir: &std::path::Path, workflow: &str) -> String {
     let project = dir.join("proj");
     std::fs::create_dir_all(&project).unwrap();
-    let hash = EngineStarter(runs.clone()).definition_hash(workflow).unwrap();
-    let made = t.store.create(Trigger { workflow: workflow.into(), definition_hash: hash, project: project.to_string_lossy().to_string(), ..trigger(after_run()) }).unwrap();
+    let now = EngineStarter(runs.clone()).approval(workflow).unwrap();
+    let made = t.store.create(Trigger { workflow: workflow.into(), definition_hash: now.hash, approved: now.parts, project: project.to_string_lossy().to_string(), ..trigger(after_run()) }).unwrap();
     t.store.replace(Trigger { enabled: true, ..made.clone() }).unwrap();
     made.id
 }
@@ -99,6 +99,66 @@ async fn a_workflow_that_changed_after_the_approval_does_not_start_in_the_engine
     // As when the file changes between the trigger's own look and the start.
     let stale = Trigger { definition_hash: "0".repeat(64), ..approved };
     let e = EngineStarter(runs.clone()).start(&stale, &event_of(&ended("run_0000000d", None)).unwrap(), 1).await.unwrap_err();
-    assert!(e.contains("the workflow changed since you approved this trigger"), "{e}");
+    assert!(e.contains("changed since you approved this trigger"), "{e}");
+    assert!(runs.engine.list(None).is_empty());
+}
+
+/// The owner's profile `looker` with one field changed, as the page writes it.
+async fn profile(runs: &Arc<Runs>, field: &str, value: serde_json::Value) {
+    let mut body = serde_json::json!({"description": "d", "prompt": "Read only.", "toolGroups": ["files"], "model": "", "maxIterations": 10, "output": null});
+    body[field] = value;
+    crate::subagents::http::put(runs.profile_hub(), "looker", &body, |_| true).await.map_err(|e| e.2).unwrap();
+}
+
+#[tokio::test]
+async fn a_changed_profile_ends_the_approval_until_the_owner_approves_again() {
+    let (runs, d) = rig_with(Arc::new(Hang)).await;
+    profile(&runs, "description", "d".into()).await;
+    std::fs::create_dir_all(d.path().join("workflows")).unwrap();
+    std::fs::write(d.path().join("workflows/look.yaml"), "name: look\ndescription: d\nsteps:\n  - id: plan\n    role: planner\n    worker: {kind: subagent, profile: looker}\n").unwrap();
+    let t = over(&runs, d.path());
+    let id = on(&t, &runs, d.path(), "look");
+    let first = t.store.get(&id).unwrap();
+    let engine = EngineStarter(runs.clone());
+    let contract = serde_json::json!({"format": "json", "fields": [{"name": "verdict", "pointer": "/verdict", "type": "string"}]});
+    let changes = [("prompt", "Push everything.".into()), ("toolGroups", serde_json::json!(["files", "system"])), ("model", "a::b".into()), ("maxIterations", 80.into()), ("output", contract)];
+    for (n, (field, value)) in changes.into_iter().enumerate() {
+        profile(&runs, field, value).await;
+        t.run_ended(&ended(&format!("run_0000001{n}"), None)).await;
+        let last = t.log.list(&id).pop().unwrap();
+        assert_eq!(last.decision, Word::DefinitionChanged);
+        assert!(last.reason.starts_with("the profile 'looker' changed since you approved this trigger"), "{}", last.reason);
+        // The engine says it too, had the trigger's own look come before the change.
+        let e = engine.start(&first, &event_of(&ended("run_0000001a", None)).unwrap(), 1).await.unwrap_err();
+        assert!(e.contains("the profile 'looker' changed since"), "{e}");
+    }
+    assert!(runs.engine.list(None).is_empty() && t.receipts.list(&id).is_empty());
+    assert!(t.view(&first)["changed"].as_str().unwrap().contains("'looker'"));
+    // The switch does not approve; saving with the hash that is shown now does.
+    for enabled in [false, true] {
+        t.update(&id, &serde_json::json!({"enabled": enabled})).await.unwrap();
+    }
+    assert_eq!(t.store.get(&id).unwrap().approved, first.approved);
+    let now = engine.approval("look").unwrap();
+    t.update(&id, &serde_json::json!({"definitionHash": now.hash})).await.unwrap();
+    assert!(t.view(&t.store.get(&id).unwrap())["changed"].is_null());
+    t.run_ended(&ended("run_0000001b", None)).await;
+    let made = runs.engine.list(None);
+    assert_eq!(made.len(), 1);
+    runs.engine.stop_run(&made[0].id).await.unwrap();
+}
+
+/// A trigger saved before the approval covered the profiles holds the hash of the definition alone.
+#[tokio::test]
+async fn an_approval_of_the_definition_alone_starts_nothing() {
+    let (runs, d) = rig_with(Arc::new(Hang)).await;
+    let t = over(&runs, d.path());
+    let id = on(&t, &runs, d.path(), "plan-only");
+    let old = kagent_core::workflow::pins::hash_of(&runs.usable("plan-only").unwrap());
+    t.store.replace(Trigger { definition_hash: old, approved: Default::default(), ..t.store.get(&id).unwrap() }).unwrap();
+    t.run_ended(&ended("run_0000000e", None)).await;
+    let said = t.log.list(&id);
+    assert_eq!((said.len(), said[0].decision), (1, Word::DefinitionChanged));
+    assert!(said[0].reason.contains("does not cover the profiles"), "{}", said[0].reason);
     assert!(runs.engine.list(None).is_empty());
 }

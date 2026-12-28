@@ -96,9 +96,9 @@ async fn start_now_on_a_claimed_receipt_starts_once() {
     let t = rig.boot();
     let hash = t.unstarted(&id)[0].hash();
     // Not past the approval.
-    *rig.fake.hash.lock().unwrap() = Ok("h2".into());
+    *rig.fake.now_is.lock().unwrap() = Ok(seen("h2"));
     assert!(matches!(t.start_now(&id, &hash).await, Err(TriggerError::Conflict(_))));
-    *rig.fake.hash.lock().unwrap() = Ok(HASH.into());
+    *rig.fake.now_is.lock().unwrap() = Ok(seen(HASH));
     let (a, b) = tokio::join!(t.start_now(&id, &hash), t.start_now(&id, &hash));
     assert!(a.is_ok() && matches!(b, Err(TriggerError::Conflict(_))), "{a:?} {b:?}");
     assert_eq!(rig.fake.starts(), 2, "the one that died and the owner's");
@@ -123,14 +123,14 @@ async fn a_changed_definition_starts_nothing() {
     let rig = Rig::new();
     let t = rig.boot();
     let id = rig.on(&t, trigger(github()));
-    *rig.fake.hash.lock().unwrap() = Ok("h2".into());
+    *rig.fake.now_is.lock().unwrap() = Ok(seen("h2"));
     assert_eq!(t.handle(&id, &pr('a'), 0).await, Some(Fired::Not(Word::DefinitionChanged)));
-    *rig.fake.hash.lock().unwrap() = Err("there is no workflow 'plan-only'".into());
+    *rig.fake.now_is.lock().unwrap() = Err("there is no workflow 'plan-only'".into());
     assert_eq!(t.handle(&id, &pr('a'), 0).await, Some(Fired::Not(Word::NotUsable)));
     assert_eq!(rig.fake.starts(), 0);
     assert!(t.receipts.list(&id).is_empty(), "nothing was claimed, so the event is not used up");
     // The switch is no approval.
-    *rig.fake.hash.lock().unwrap() = Ok("h2".into());
+    *rig.fake.now_is.lock().unwrap() = Ok(seen("h2"));
     t.update(&id, &serde_json::json!({"enabled": false})).await.unwrap();
     t.update(&id, &serde_json::json!({"enabled": true})).await.unwrap();
     assert_eq!(t.handle(&id, &pr('a'), 0).await, Some(Fired::Not(Word::DefinitionChanged)));

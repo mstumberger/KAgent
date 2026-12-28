@@ -138,7 +138,7 @@ export default function TriggerForm({ trigger, workflows, busy, onSave, onCancel
             </option>
           ))}
         </Select>
-        <span className="hint">Saving approves this workflow as it is now. When it changes later, the trigger starts nothing until you save it again.</span>
+        <span className="hint">Saving approves this workflow and the profiles of its workers as they are now. When one changes later, the trigger starts nothing until you save it again.</span>
       </label>
       <label className="ui-field">
         <span className="ui-field-label">Goal</span>

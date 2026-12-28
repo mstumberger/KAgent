@@ -163,6 +163,11 @@ impl Runs {
         Arc::new(Self { engine, dir, profiles, coders, lock: std::sync::Mutex::new(()) })
     }
 
+    #[cfg(test)]
+    pub(crate) fn profile_hub(&self) -> &ProfileHub {
+        &self.profiles
+    }
+
     pub fn set_max_runs(&self, max: u32) {
         let mut cfg = self.engine.config();
         cfg.max_runs = max as usize;

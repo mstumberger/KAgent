@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Local};
 use kagent_core::audit::{AuditKind, AuditLog};
+use kagent_core::workflow::approval::Approval;
 use kagent_core::workflow::event::Event;
 use serde_json::json;
 use tokio::sync::Notify;
@@ -40,9 +41,9 @@ pub struct Started {
 /// The engine as the triggers see it.
 #[async_trait]
 pub trait RunStarter: Send + Sync {
-    /// The hash of the definition now, or why it cannot run.
-    fn definition_hash(&self, workflow: &str) -> Result<String, String>;
-    /// Start the trigger's workflow, unattended, only when its definition still has the approved hash. An error: no run was made.
+    /// The workflow and the profiles of its workers now, or why it cannot run.
+    fn approval(&self, workflow: &str) -> Result<Approval, String>;
+    /// Start the trigger's workflow, unattended, only when it and its profiles still have the approved hash. An error: no run was made.
     async fn start(&self, trigger: &Trigger, event: &Event, depth: u32) -> Result<String, String>;
     /// The runs of a trigger.
     fn runs(&self, trigger: &str) -> Vec<Started>;
@@ -248,13 +249,17 @@ impl Triggers {
         }
     }
 
-    /// The definition is the one the owner approved (triggers.md section 2, rule 4). The engine tests it again at the start.
-    fn approved(&self, t: &Trigger, event: &Event) -> Result<(), Fired> {
-        match self.starter.definition_hash(&t.workflow) {
-            Ok(hash) if hash == t.definition_hash => Ok(()),
-            Ok(_) => Err(self.not(t, Word::DefinitionChanged, "the workflow changed since you approved this trigger: open it and save it again", Some(event.key()), None)),
-            Err(why) => Err(self.not(t, Word::NotUsable, why, Some(event.key()), None)),
+    /// The workflow and its profiles are what the owner approved (triggers.md section 2, rule 4). The engine tests it again at the start.
+    fn still_approved(&self, t: &Trigger) -> Result<(), (Word, String)> {
+        match self.starter.approval(&t.workflow) {
+            Ok(now) if now.hash == t.definition_hash => Ok(()),
+            Ok(now) => Err((Word::DefinitionChanged, now.changed_since(&t.approved))),
+            Err(why) => Err((Word::NotUsable, why)),
         }
+    }
+
+    fn approved(&self, t: &Trigger, event: &Event) -> Result<(), Fired> {
+        self.still_approved(t).map_err(|(word, why)| self.not(t, word, why, Some(event.key()), None))
     }
 
     /// What of the trigger still goes (in words, and its id), and its last run.
@@ -311,11 +316,7 @@ impl Triggers {
             self.mark(id, &mut receipt, ReceiptState::Started, Some(run.id.clone()), None);
             return Ok(run.id);
         }
-        match self.starter.definition_hash(&t.workflow) {
-            Ok(now) if now == t.definition_hash => {}
-            Ok(_) => return Err(TriggerError::Conflict("the workflow changed since you approved this trigger: open it and save it again".into())),
-            Err(why) => return Err(TriggerError::Conflict(why)),
-        }
+        self.still_approved(&t).map_err(|(_, why)| TriggerError::Conflict(why))?;
         // On the disk as claimed before the start, as for an event: a crash now leaves it for the owner again.
         (receipt.state, receipt.reason) = (ReceiptState::Claimed, None);
         self.receipts.save(id, &receipt).map_err(|e| TriggerError::Failed(format!("the receipt could not be written, so nothing was started: {e}")))?;
