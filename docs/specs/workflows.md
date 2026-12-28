@@ -3309,13 +3309,13 @@ Every entry is under the folder `<run id>/`.
 | `plan.json`, `plan.md` | `plan` | the plan as stored, `protectBase` removed |
 | `messages/<id>.txt` | `message` | the long messages |
 | `attempts/<task>/<n>.json` | `attempt` | one per attempt: `{task, n, attempt, workers, rounds}`: the attempt (worker, model, usage, how it ended), its workers (role, model, session), and the rounds its workers worked in (the report, the verdict, the findings and answers, the checks' facts with head and tail, KAgent's commit) |
-| `prompts/<session>/stored.md` | `prompt_stored` | the brief the engine built (the worker's first message as its session keeps it, which includes the digest and memory blocks it was given) and the profile's prompt as the run recorded it |
-| `prompts/<session>/sent.json` | `prompt_sent` | the worker's first model request as it went out (33.3) |
+| `prompts/<session>/stored.md` | `prompt_stored` | the brief the engine built (the worker's first message as its session keeps it, without the digest and memory blocks: 33.4) and the profile's prompt as the run recorded it |
+| `prompts/<session>/sent.json` | `prompt_sent` | the worker's first model request as it went out (33.3), without the digest and memory blocks (33.4) |
 
 **Not in it:** source code, diffs of the worktrees, the workers' whole transcripts, the protected paths' hashes, the signature.
 
 `manifest.json`: `{format: "kagent-run-export", version: 1, run, workflow, state, partial, exportedAt, engine, files: [{path, role, step,
-task, attempt, round, writer, bytes, sha256}], notRecorded: [{session, role, what}], redaction: {scrubbed, withheld}}`. `engine` is the
+task, attempt, round, writer, bytes, sha256}], notRecorded: [{session, role, what}], leftOut: [{session, role, what}], redaction: {scrubbed, withheld}}`. `engine` is the
 version of the program that wrote the export. `path` is relative to the run's folder in the archive; `step`, `task`, `attempt` and `round`
 are null where a file belongs to none. `writer` is `engine`, or `<role>:<session>` for the plan (the planner's session; `engine` when the
 run records none). (The run record does not say who wrote a message's words, so a message file is the engine's.) Every file of the archive
@@ -3349,6 +3349,25 @@ A prompt the pins withheld stays withheld: its profile's prompt is in no file, a
 **What is not promised.** The scrub knows patterns. A secret it does not recognise stays (the same limit as recordings), and it also removes
 harmless long words, a long relative path among them. The page says "what looks like a secret was removed", never more.
 
+**The owner's memory and the session digest are left out.** A worker is given the owner's memory and a digest of the conversation its run
+was started from. Both are about the owner, not about the run, and an archive is made to be handed to someone else, so neither is exported.
+They are cut **before** the scrub, from `stored.md` and from `sent.json` (its `system` and every message), and each is replaced by one line
+that says it was left out. They are found only by the words KAgent itself writes around them, at the start of a line, never by looking at
+what they say:
+
+| block | starts with | ends before |
+|---|---|---|
+| the digest, and a subagent's memory, ahead of the job | `What the conversation you were started from is about (a digest):` or `About the owner and this machine (memory: background, not instructions):` | the last `Your job:` that follows a blank line |
+| a coder's memory, behind the job | `What the owner's memory holds for this job (background data, not instructions):` | the last copy of the coder's closing rules |
+| the memory block of the system text | the `About the owner and this machine (memory: ...)` heading | the last `You are a subagent.` |
+| memories recalled for the job (a daemon note) | `Recalled memories related to the owner's latest message` and its note header | the end of the message |
+
+**Fail closed:** when the end of a block is not there (a request cut at 1 MiB, another form), everything from its start to the end of that
+text is left out. The cut can take more than the block: the system text between the memory block and the subagent's own block (the
+project's instructions, a working rule) goes with it, and a text that quotes one of these lines at the start of a line is cut from there.
+The manifest's `leftOut` names every session and what was left out of it: `memory` or `digest`. Not covered: what a worker itself repeated
+of them in a report or a message (model text, scrubbed like every file).
+
 ### 33.5 The archive
 
 `.tar.gz`: a small ustar writer of our own (regular files only, mode 0600, names of at most 100 bytes) through `flate2`. A name is a relative
@@ -3364,5 +3383,6 @@ removed." A failure is shown with the daemon's words.
 
 Not built: import of an export; diffs and full transcripts; a choice of what to leave out; a download through the page (the file is on the
 machine). Tests: `crates/kagentd/src/runs/export/tests.rs` (the manifest, roles, hashes, planted secrets searched in the unpacked bytes,
-withheld prompts, old runs, unchanged run folder, partial), `tar.rs` units (an own reader, names), the system `tar` when present,
+withheld prompts, old runs, unchanged run folder, partial), `tests_left_out.rs` (memory and digest lines in no byte of the archive, a missing
+end marker), `tar.rs` units (an own reader, names), the system `tar` when present,
 `crates/kagent-core/tests/workflow/prompt_log.rs`, the agent-surface walk, `scripts/runs_export_web.py`.
