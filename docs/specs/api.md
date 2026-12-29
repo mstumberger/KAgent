@@ -543,6 +543,8 @@ None of them is reachable from a tool: a download, a registration or a server st
 | POST `/api/local-models/router/load` | `{model}` | 202: starts the router when needed, then loads the preset; 404 not a preset, 409 llama-server not installed |
 | POST `/api/local-models/router/unload` | `{model}` | 204 once the model's process ended; 409 the router is not running or the model is not loaded |
 | POST `/api/local-models/router/start`, `/stop`, `/restart`, `/free` | `{force?}` for stop | 204, 204, 200 `{waiting}`, 200 `{unloaded, failed}`; 409 says why (`local-models.md` section 13.7a) |
+| GET `/api/local-models/strata` | | `{services, op}`: the saved services of the owner's Strata (`local-models.md` section 13H.2) |
+| POST `/api/local-models/strata/{what}` | `{service}`, or `{path, name, context, downloadGb?}` | `start`, `restart`, `add` 202; `stop`, `free` 204; `plan` 200 `{service, title, port, downloadGb, text}`; 404 another word or service; 409 says why |
 | POST `/api/local-models/library/measure` | `{path}` | 200 `{tokensPerSecond, memoryMb, at}` |
 | GET `/api/local-models/folder` | | `{path, state, message, freeMb}`: `state` is `ready`, `missing`, `changed` or `unsafe` (models-folder.md section 2); `message` is the one sentence when it is not ready |
 | POST `/api/local-models/folder` | `{path}` | 200 the new state. The owner's change of `models.dir` through the one way to change settings (the same checks as `PUT /api/settings`): 400 a refused value or a folder that does not exist, is not a folder or is not safe (KAgent never makes it), 409 a download, a migration, a training run or an OCR install is going. The router stops and starts again from the new folder (`models.routerAtStart`). Agent tokens get 403 |

@@ -58,6 +58,7 @@ import CalendarPlaces from "./sections/CalendarPlaces";
 import MorningReport from "./sections/MorningReport";
 import LocalModels from "./sections/LocalModels";
 import LlamaCpp from "./sections/LlamaCpp";
+import Strata from "./sections/Strata";
 import Ollama from "./sections/Ollama";
 import Ocr from "./sections/Ocr";
 import ModelDownloads from "./sections/ModelDownloads";
@@ -243,6 +244,16 @@ export const SECTIONS: Section[] = [
     keywords: ["llama.cpp", "llama-server", "router", "build", "update", "CUDA", "Vulkan", "runtime", "gguf"],
     icon: "terminal",
     component: LlamaCpp,
+  },
+  {
+    id: "strata",
+    title: "Strata",
+    group: "Models and voice",
+    parent: "models",
+    description: "Your own Strata: its server, its saved services and their memory, and a downloaded model added.",
+    keywords: ["strata", "MoE", "offload", "RAM", "server", "large model", "CUDA", "local"],
+    icon: "terminal",
+    component: Strata,
   },
   {
     id: "ollama",

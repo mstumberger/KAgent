@@ -21,6 +21,8 @@ pub mod pins;
 pub mod plan;
 pub mod prove;
 pub mod release;
+pub mod strata;
+pub mod strata_control;
 pub mod unpack;
 pub mod view;
 pub mod yours;
@@ -157,6 +159,8 @@ pub struct State {
     pub report: Mutex<Option<serde_json::Value>>,
     /// An apply is going between its first check and the moment the downloads (or the install) show as running: one at a time.
     pub applying: Mutex<bool>,
+    /// Strata's start, restart or add that runs, or the last one (section 13H.2).
+    pub strata: Mutex<Option<strata_control::Op>>,
     /// Tests: where the release's files are, instead of `github.com`.
     pub files_base: Mutex<Option<String>>,
     /// Tests: what is read instead of this machine. With fixed hardware and nothing here, nothing of the machine is read.
@@ -183,5 +187,9 @@ mod tests_manage;
 mod tests_review;
 #[cfg(test)]
 mod tests_start;
+#[cfg(test)]
+mod tests_strata;
+#[cfg(test)]
+mod tests_strata_control;
 #[cfg(test)]
 mod tests_yours;

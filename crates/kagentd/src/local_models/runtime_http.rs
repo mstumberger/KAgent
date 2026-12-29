@@ -78,3 +78,27 @@ pub async fn measure(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -
     let m = st.local_models.measure_now(path_of(&body)?).await.map_err(http_error)?;
     Ok((StatusCode::OK, Json(json!(m))).into_response())
 }
+
+fn service_of(body: &Value) -> Result<&str, crate::server::HttpError> {
+    body.get("service").and_then(Value::as_str).filter(|m| !m.trim().is_empty()).ok_or_else(|| bad_request("service required: the id of a service of Strata"))
+}
+
+/// `GET /api/local-models/strata`: Strata's saved services (local-models.md section 13H.2).
+pub async fn strata(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    Ok(Json(st.local_models.strata_view().await.map_err(http_error)?).into_response())
+}
+
+/// `POST /api/local-models/strata/{what}`: `start`, `restart`, `add` 202; `stop`, `free` 204; `plan` 200.
+pub async fn strata_do(State(st): State<Arc<AppState>>, axum::extract::Path(what): axum::extract::Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
+    let lm = &st.local_models;
+    let code = match what.as_str() {
+        "start" => lm.strata_start(service_of(&body)?).await.map(|_| StatusCode::ACCEPTED),
+        "restart" => lm.strata_restart(service_of(&body)?).await.map(|_| StatusCode::ACCEPTED),
+        "stop" => lm.strata_stop(service_of(&body)?).await.map(|_| StatusCode::NO_CONTENT),
+        "free" => lm.strata_free(service_of(&body)?).await.map(|_| StatusCode::NO_CONTENT),
+        "add" => lm.strata_add(&body).await.map(|_| StatusCode::ACCEPTED),
+        "plan" => return Ok(Json(lm.strata_plan(&body).await.map_err(http_error)?).into_response()),
+        _ => return Err(crate::server::not_found("no such action of Strata".to_string())),
+    };
+    Ok(code.map_err(http_error)?.into_response())
+}

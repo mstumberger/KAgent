@@ -483,6 +483,19 @@
    "voices": []
   },
   {
+   "id": "strata",
+   "name": "Strata (local)",
+   "api": {
+    "type": "openai-chat-completions",
+    "baseUrl": "http://127.0.0.1:8080/v1",
+    "headers": {}
+   },
+   "keyUrl": "",
+   "models": [],
+   "liveModels": [],
+   "voices": []
+  },
+  {
    "id": "llama-router",
    "name": "llama.cpp router",
    "api": {
@@ -3392,6 +3405,20 @@
     "contextWindow": 16384,
     "maxOutputTokens": 4096,
     "supportsToolCall": true
+   }
+  },
+  {
+   "match": {
+    "model": ".*",
+    "templateId": "strata"
+   },
+   "config": {
+    "reasoningLevels": [
+     "off",
+     "low",
+     "high",
+     "xhigh"
+    ]
    }
   },
   {

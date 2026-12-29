@@ -1243,8 +1243,8 @@ catch-all rule (1,000,000 / 128,000) does not know, so the loop never compacted 
   server ignores the query), with the provider's key, only to the provider's own address when its host is a loopback IP literal (127.0.0.0/8, `::1`) or
   exactly `localhost` (a `*.localhost` name or any other name is refused for this read), no redirect followed (a redirect is a failed read), no proxy,
   3 seconds, at most 1 MiB. `default_generation_settings.n_ctx`
-  is the window (under 1,024 or over 8,388,608 it is ignored, a router's own `0` too) and the output limit is `min(16,384, n_ctx / 4)`. The
-  answer is data: only those numbers are read. The read is made before the first request to a server that is not a router (so that request is sized by it) and after
+  is the window (under 1,024 or over 8,388,608 it is ignored, a router's own `0` too) and the output limit is `min(16,384, n_ctx / 4)`. `modalities.vision: true` says the
+  model reads images (`supportsImage`; anything else says nothing). The answer is data: only those are read. The read is made before the first request to a server that is not a router (so that request is sized by it) and after
   a request to a router (its model is loaded then; the read never starts one), and after a 400 (a full window), at most every 10 minutes for a good answer and every minute after a failure; a failure leaves the default rule. The
   result is kept in memory per provider and model, never written to `providers.json`.
 - **Order**: the rules, then what the provider's list says, then the server's word, then the owner's own `contextWindow` and `maxOutputTokens`
@@ -1778,6 +1778,51 @@ The owner's steps (the server is started by the owner, as for the measurements, 
 Tests: `python3 -I scripts/llama-probe.py --self-test` (throwaway fake server on 127.0.0.1 port 0, fake `/proc` and `/sys` trees, `nvidia-smi` text
 written from NVIDIA's documentation format, not recorded). Not verified: a real run; the exact columns of the owner's driver (the throttle field is
 dropped when the driver does not know it); that the speed switch is one of the listed conditions.
+
+## 13H. The owner's Strata server (v0.0.3)
+
+Strata (github.com/Niko1221/Strata) is a separate program the owner installs and starts (`strata launch`). It runs large mixture-of-experts
+models on a small graphics card by keeping a part of them in RAM, and answers the OpenAI chat completions API. KAgent does not
+install or update it. It is its client (13H.1) and, on the owner's click, runs its own command to control its services (13H.2).
+
+### 13H.1 The server as a provider
+
+- **Template `strata`** "Strata (local)" in Add provider: chat completions, base URL `http://127.0.0.1:8080/v1` (the port `strata launch` takes by
+  default). The form shows the address, which can be changed, and an optional key.
+- **Found** (`runtime/strata.rs`, `runtimes.strata` of `GET /api/local-models`): `{installed, version, state, url, wantsKey, provider, text}`.
+  A server is a Python process whose arguments are `-m serve.server`, or the file `serve/server.py` of a path with `strata` in it, with `--config`.
+  Its address comes from the socket it listens on, never from its arguments. `version` is the first line of
+  `<data home>/strata/terminal/current/VERSION` (`$XDG_DATA_HOME`, else `~/.local/share`): the Terminal's version, not the release's.
+  `state`: `running` (a process with a port), `noPort` (a process that still loads, or belongs to another user), `stopped` (installed, no
+  process), `notInstalled`. `wantsKey`: the arguments carry `--api-key`; its value is never kept, shown or logged.
+  Strata's desktop app installed without the Terminal reads as `notInstalled` while no server of it runs.
+- **Nothing is sent** to find this out. The page `strata` (Settings, Models, Strata) offers **Use this server** when a server runs, wants no key and is
+  no provider yet: the click adds the provider (template `strata`, its `url`) and reads its model list, the first request it gets.
+- **The window** comes from its `/props` as for any server on this machine (13E.2). It is not a router (13.6): it has one model, loaded at its start.
+- **Thinking levels**: `off`, `low`, `high`, `xhigh` (a rule of the template). Without it the catch-all levels would send `enabled`, a word Strata
+  refuses. When `/props` lists levels, those win (13E.4).
+
+### 13H.2 Its services: start, stop, free the memory, add a file
+
+A **service** is a saved profile of Strata: one model with its window and port. KAgent writes none of Strata's files. It runs
+`<data home>/strata/terminal/current/bin/strata`, only when the owner or root alone can change it (the lookup of 13.1), with the coders'
+environment allow list, no input, no shell, each value one argument, a time limit and at most 1 MiB kept per stream. A start runs in a scope of its own, so it
+outlives the daemon. Owner's clicks only: no tool and no route of `/api/agent/*` reaches them. From a phone every action needs a Step-up.
+
+- `GET /api/local-models/strata`: `{services: [{id, name, model, context, port, missing, state, url}], op: {what, service, running, error} | null}`,
+  from `strata profile list`, the run config each profile names, and `strata launch --status`. `url` is always `http://127.0.0.1:<port>`, never an
+  address the command names. `missing`: model files of the run config that are gone; the service cannot start and its model is switched off
+  (never deleted) in the provider of that address.
+- `POST /api/local-models/strata/start {service}`: 202, `strata runtime start`; the page asks for the state every 3 s. 409 while another
+  service runs (they share the graphics card), a file is missing, or another action runs. Only an id of the list reaches the command.
+- `.../stop {service}`: 204, `strata runtime stop`. `.../restart {service}`: 202, a stop and a start.
+- `.../free {service}`: 204, `POST /v1/unload?wait=10` on its own port: the model leaves RAM and the card, the server stays and loads it again
+  at the next request.
+- `.../plan {path, name, context}`: 200 `{service, title, port, downloadGb, text}` from `strata launch --model-path ... --plan`: nothing changes. `path`
+  is an existing `.gguf` or `.strata` file or a folder; the first free port from 8080 to 8099 that no service has.
+- `.../add {path, name, context, downloadGb}`: 202, the same without `--plan`. A model can need a file Strata fetches, so `downloadGb` must be the
+  size the owner was shown (409 otherwise). It listens on this machine only.
+- Not offered: removing a service or a model file (Strata has its own screens), and Strata's official downloads.
 
 ## 14. Measured speed (M3)
 

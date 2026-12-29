@@ -330,6 +330,10 @@ mod tests {
         // Native Ollama: KAgent sends num_ctx, so the window is real.
         let c = resolve(&cat, "qwen2.5:7b-instruct", "ollama-native", "http://127.0.0.1:11434", "ollama", &Default::default(), true);
         assert_eq!((c.context_window, c.max_output_tokens), (16384, 4096));
+        // Strata refuses the catch-all's `enabled` (local-models.md section 13H); the words stay with its own template.
+        let levels = |template: &str| resolve(&cat, "qwen4-35b-a3b", "openai-chat-completions", "http://127.0.0.1:8090/v1", template, &Default::default(), true).reasoning_levels;
+        assert_eq!(levels("strata"), ["off", "low", "high", "xhigh"]);
+        assert!(!levels("custom").contains(&"xhigh".to_string()));
     }
 
     #[test]

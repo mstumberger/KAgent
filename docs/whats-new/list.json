@@ -534,6 +534,20 @@
      "notTried": false
     },
     {
+     "id": "strata-local",
+     "area": "Models and providers",
+     "title": "Strata on this computer",
+     "text": "KAgent can use Strata, a separate program that runs large models on a small GPU. Its page shows whether it runs, and starts, stops and restarts its saved services, frees their memory, and adds a model file you already have.",
+     "steps": [
+      "Install Strata, a separate program, from its own page on GitHub.",
+      "Open Settings, then Strata under Models.",
+      "Press Start on a service, or give a model file under Add a downloaded model.",
+      "When it runs, press Use this server: its model is in Settings, Models."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "training",
      "area": "Models and providers",
      "title": "Teach a local model a skill",

@@ -158,7 +158,7 @@ fn address(hex: &str) -> Option<IpAddr> {
 }
 
 /// The base URL of a server that listens on `at`: a socket on every address is reached through the loopback one.
-fn url_of(at: SocketAddr) -> String {
+pub(super) fn url_of(at: SocketAddr) -> String {
     let ip = match at.ip() {
         IpAddr::V4(ip) if ip.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
         IpAddr::V6(ip) if ip.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
@@ -168,7 +168,7 @@ fn url_of(at: SocketAddr) -> String {
 }
 
 /// Whether the arguments carry one of `names`, as `--name value` or `--name=value`. Only the names are looked at.
-fn has_flag(cmdline: &[u8], names: &[&str]) -> bool {
+pub(super) fn has_flag(cmdline: &[u8], names: &[&str]) -> bool {
     cmdline.split(|b| *b == 0).skip(1).any(|a| names.iter().any(|n| a.strip_prefix(n.as_bytes()).is_some_and(|rest| rest.is_empty() || rest[0] == b'=')))
 }
 
@@ -190,13 +190,13 @@ pub fn listening(tcp: &str) -> HashMap<u64, SocketAddr> {
         .collect()
 }
 
-struct Proc {
+pub(super) struct Proc {
     ppid: u32,
-    cmdline: Vec<u8>,
+    pub(super) cmdline: Vec<u8>,
     argv0: String,
 }
 
-fn read_proc(root: &Path) -> HashMap<u32, Proc> {
+pub(super) fn read_proc(root: &Path) -> HashMap<u32, Proc> {
     let mut out = HashMap::new();
     for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
         let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else { continue };
@@ -215,7 +215,7 @@ fn is_llama(p: &Proc) -> bool {
 }
 
 /// The `socket:[inode]` links of `<root>/<pid>/fd`.
-fn sockets(root: &Path, pid: u32) -> Vec<u64> {
+pub(super) fn sockets(root: &Path, pid: u32) -> Vec<u64> {
     std::fs::read_dir(root.join(pid.to_string()).join("fd"))
         .into_iter()
         .flatten()
