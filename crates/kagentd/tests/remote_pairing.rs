@@ -2,8 +2,7 @@
 //! build under a temporary `KAGENT_HOME`), the REAL Gateway (its library, in this process), and a phone played with software keys. All of
 //! it on 127.0.0.1 and spare ports. The owner's daemon on 7878 is never touched.
 
-use std::collections::BTreeSet;
-use std::net::{Ipv4Addr, TcpListener};
+use std::net::Ipv4Addr;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -14,6 +13,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use kagent_core::remote::pair::PairRequest;
 use kagent_core::remote::{Around, Refusal};
+use kagent_core::testkit::spare_port;
 use kagent_gateway::{apk, daemon, door, serve, start};
 use reqwest::Method;
 use ring::rand::SystemRandom;
@@ -36,18 +36,6 @@ mod remote_pass;
 /// The phone is revoked, and what it had open and running.
 mod remote_revoke;
 mod remote_step_up;
-
-/// A port nobody listens on, and none this process gave out before: a test may wait for a port to stay silent. It is free until its program
-/// takes it, so whoever starts one tries again when another program of this machine was quicker.
-fn spare_port() -> u16 {
-    static GIVEN: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
-    loop {
-        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
-        if GIVEN.lock().unwrap().insert(port) {
-            return port;
-        }
-    }
-}
 
 /// The commit the Gateway of these tests was built from.
 const COMMIT: &str = "0123456789ab";
