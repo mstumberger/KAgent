@@ -82,6 +82,9 @@ pub struct ModelChange {
     /// A format sets the model's own API, `null` goes back to the provider's (models.md section 11).
     #[serde(default, deserialize_with = "key_option_type")]
     pub api_type: Option<Option<ApiType>>,
+    /// The owner's own tags, and the listed or automatic ones not to show (models.md section 14.0); each replaces the stored list.
+    pub own_tags: Option<Vec<String>>,
+    pub hidden_tags: Option<Vec<String>>,
 }
 
 /// The fields a manual model holds in `config` (models.md section 2).
@@ -205,6 +208,13 @@ fn change_model(catalog: &BuiltinCatalog, provider: &mut ProviderEntry, change: 
     }
     if let Some(t) = change.api_type {
         after.api_type = t;
+    }
+    let tags = |list: &[String]| crate::tags::checked(list).map_err(|e| Refused::Invalid(format!("tags of '{}': {e}", change.id)));
+    if let Some(own) = &change.own_tags {
+        after.tags.own = tags(own)?;
+    }
+    if let Some(hidden) = &change.hidden_tags {
+        after.tags.hidden = tags(hidden)?;
     }
     // The patch the row ends with: the one of the request, else the stored one.
     let config = change.config.as_ref().unwrap_or(&before.config);

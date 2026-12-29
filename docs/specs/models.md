@@ -463,8 +463,20 @@ gone from the row. The rows of `GET /api/providers` and `GET /api/models` carry 
 
 **A tag changes nothing else**: not the row's kind, `details`, roles, capabilities, price or what the model may be used for. No rule may
 depend on a tag; a rule that should (for example "never the Brain of unattended work") is security work with a spec of its own. A tag is
-shown (a badge on the card and in the chooser, `chooser.md` section 10) and found by the chooser's search, nothing more. It cannot be edited
-in KAgent.
+shown (a badge on the card and in the chooser, `chooser.md` section 10) and found by the chooser's search, nothing more.
+
+Three more lists of a row, all shown only (`kagent-providers/src/tags.rs`):
+- **Automatic** (`autoTags`, computed, never stored): for a model of a local provider only, from its id and its settings: `embedding`, `vision` (it
+  reads images), `thinking` (it has thinking levels a server or a rule named), `code`, `uncensored`, `moe` (`a3b` in the id), the size (`35b`)
+  and the quantisation (`q4_k_m`). A cloud model gets none.
+- **The owner's** (`ownTags`, at most 8, 1 to 24 characters of `a-z`, `0-9`, `-`, `_`, `.`; upper case and spaces are cleaned, anything else
+  is refused): set with `PUT /api/providers/:id {models: [{id, ownTags}]}`. A fetch never changes them.
+- **Hidden** (`hiddenTags`): listed or automatic tags the owner does not want to see.
+`tags` of the two routes is what is shown: listed, automatic, then the owner's, each once, without the hidden ones. `listedTags` is the list's.
+
+**Edit tags** (a model's "..." menu, `TagsDialog.tsx`): two boxes, "Shown" and "Not shown", with the tags as chips. A chip is dragged between
+the boxes, or moved with its button (the keyboard's way). Tags the owner uses on other models are offered in "Not shown". A new tag is typed.
+Nothing is saved before Save.
 
 ### 14.1 The card
 

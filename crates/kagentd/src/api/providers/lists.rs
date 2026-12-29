@@ -18,9 +18,11 @@ use crate::AppState;
 /// provider is `local` and whether the model is `free` (chooser.md section 2).
 pub fn model_lists(store: &ProviderStore) -> Value {
     let mut out: BTreeMap<&str, Vec<Value>> = [("chat", Vec::new()), ("fast", Vec::new()), ("live", Vec::new()), ("vision", Vec::new()), ("image", Vec::new()), ("video", Vec::new()), ("music", Vec::new()), ("decision", Vec::new()), ("embedding", embedding_models(store))].into_iter().collect();
-    let names: BTreeMap<String, (String, bool)> = store.providers().providers.into_iter().map(|(id, p)| { let local = kagent_providers::is_local(&p); (id, (p.name, local)) }).collect();
+    let entries = store.providers().providers;
     for (pid, model, config) in store.enabled_models() {
-        let (provider_name, local) = names.get(&pid).cloned().unwrap_or_else(|| (pid.clone(), false));
+        let entry = entries.get(&pid);
+        let (provider_name, local) = entry.map(|p| (p.name.clone(), kagent_providers::is_local(p))).unwrap_or_else(|| (pid.clone(), false));
+        let tags = entry.map(|p| kagent_providers::tags::shown(p, &model, &config)).unwrap_or_default();
         let details = model.details.as_ref();
         let caps = model.effective_capabilities().0;
         let free = kagent_providers::local::is_free_id(&model.id) || details.is_some_and(|d| d.free);
@@ -30,7 +32,7 @@ pub fn model_lists(store: &ProviderStore) -> Value {
         let view = || {
             json!({"id": model.id, "name": model.name, "ref": format!("{pid}::{}", model.id), "providerId": pid, "providerName": provider_name, "local": local, "free": free,
                    "locked": locked, "lockedReason": locked.then_some(kagent_providers::store::FREE_LOCKED), "price": price, "config": config,
-                   "makes": caps.output, "accepts": caps.input, "tags": model.tags, "imagePrice": details.and_then(|d| d.image_price)})
+                   "makes": caps.output, "accepts": caps.input, "tags": tags, "imagePrice": details.and_then(|d| d.image_price)})
         };
         if model.answers_chat() {
             for role in ["chat", "fast", "vision"] {
@@ -72,7 +74,7 @@ pub fn embedding_models(store: &ProviderStore) -> Vec<Value> {
                 None => m.roles.is_empty() && m.id.to_lowercase().contains("embed"),
             };
             if is {
-                out.push(json!({"ref": format!("{pid}::{}", m.id), "id": m.id, "name": m.name, "providerId": pid, "providerName": p.name, "local": kagent_providers::is_local(&p), "tags": m.tags}));
+                out.push(json!({"ref": format!("{pid}::{}", m.id), "id": m.id, "name": m.name, "providerId": pid, "providerName": p.name, "local": kagent_providers::is_local(&p), "tags": kagent_providers::tags::shown(&p, m, &store.configs(&p, m).1)}));
             }
         }
     }

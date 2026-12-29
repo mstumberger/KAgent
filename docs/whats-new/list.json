@@ -280,6 +280,20 @@
      "notTried": true
     },
     {
+     "id": "edit-model-tags",
+     "area": "Models and providers",
+     "title": "Your own model tags",
+     "text": "Local models get tags by themselves, such as thinking, vision or their size. You can add your own and hide the ones you do not want by dragging them.",
+     "steps": [
+      "Open Settings, then Models, and the menu of a model.",
+      "Pick Edit tags.",
+      "Drag a tag between Shown and Not shown, or type a new one and press Add.",
+      "Press Save."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "llama-callers",
      "area": "Models and providers",
      "title": "Screen watch, markets and training in llama.cpp",

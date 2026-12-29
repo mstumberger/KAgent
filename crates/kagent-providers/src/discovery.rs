@@ -105,7 +105,7 @@ pub fn roles_from_id(id: &str) -> Vec<String> {
 }
 
 fn new_row(f: Fetched) -> ModelEntry {
-    let mut row = ModelEntry { id: f.id, name: String::new(), enabled: false, roles: Vec::new(), smart: true, config: ModelConfigPatch::default(), api_type: f.api_type, details: f.details, capabilities: Default::default(), roles_pinned: false, router_wrote: None, tags: f.tags };
+    let mut row = ModelEntry { id: f.id, name: String::new(), enabled: false, roles: Vec::new(), smart: true, config: ModelConfigPatch::default(), api_type: f.api_type, details: f.details, capabilities: Default::default(), roles_pinned: false, router_wrote: None, tags: f.tags.into() };
     row.refresh_roles();
     row
 }
@@ -122,7 +122,7 @@ pub fn merge_models(provider: &ProviderEntry, discovered: Vec<Fetched>) -> Provi
             continue;
         };
         // The list's tags replace the row's, also when it says nothing else about the model.
-        row.tags = f.tags;
+        row.tags.listed = f.tags;
         let Some(mut details) = f.details else { continue };
         let before = row.details.take();
         details.free_answered = before.as_ref().and_then(|d| d.free_answered).filter(|_| details.gated);
