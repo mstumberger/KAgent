@@ -31,8 +31,116 @@
 .sb-status:empty {
   display: none;
 }
-.sb-icon-btn.danger {
+/* Stop all (shell.md section 10.2): the words, or the icon alone where the line is narrow. 28 px high, and it never makes
+   its line higher, so nothing moves when it comes or goes. */
+.sb-stop {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--bad) 55%, transparent);
+  border-radius: var(--radius-s);
+  background: transparent;
   color: var(--bad);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.sb-stop:hover:not(:disabled) {
+  border-color: var(--bad);
+  background: color-mix(in srgb, var(--bad) 12%, transparent);
+}
+.sb-stop:focus-visible {
+  outline: 2px solid var(--bad);
+  outline-offset: 1px;
+}
+.sb-stop svg {
+  display: none;
+}
+.sb-bar {
+  container: sb-bar / inline-size;
+}
+.sb-bar .sb-stop {
+  margin-left: auto;
+}
+
+/* the logo's line: the logo stays in the middle while both sides have room, then moves left, then the wordmark is cut */
+.sidebar:not(.rail) .sb-brand {
+  container: sb-brand / inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, auto) minmax(max-content, 1fr);
+  column-gap: 0;
+  padding-inline: 10px;
+}
+.sidebar:not(.rail) .sb-brand .sb-mark {
+  grid-column: 2;
+}
+.sidebar:not(.rail) .sb-brand .sb-wordmark {
+  margin-left: 8px;
+}
+.sidebar:not(.rail) .sb-brand .sb-stop {
+  grid-column: 4;
+  justify-self: end;
+  margin: -3px 0 -3px 6px;
+}
+
+/* a side menu under 280 px, and the rail: the icon alone */
+@container sb-brand (max-width: 258px) {
+  .sb-stop {
+    width: 28px;
+    padding: 0;
+  }
+  .sb-stop svg {
+    display: block;
+  }
+  .sb-stop-word {
+    display: none;
+  }
+}
+@container sb-bar (max-width: 262px) {
+  .sb-stop {
+    width: 28px;
+    padding: 0;
+  }
+  .sb-stop svg {
+    display: block;
+  }
+  .sb-stop-word {
+    display: none;
+  }
+}
+.sidebar.rail .sb-stop {
+  width: 32px;
+  padding: 0;
+}
+.sidebar.rail .sb-stop svg {
+  display: block;
+}
+/* In the rail it takes the mark's place: the mark keeps its room, unseen. */
+.sidebar.rail .sb-brand {
+  position: relative;
+}
+.sidebar.rail .sb-brand.running .sb-mark {
+  visibility: hidden;
+}
+.sidebar.rail .sb-brand .sb-stop {
+  position: absolute;
+  /* the middle of the mark: the line's padding is 10 px above and 2 px below */
+  top: calc(50% - 10px);
+  left: calc(50% - 16px);
+}
+/* the KAgent skin's rail has no mark: at the foot of the free space, above the views */
+.sidebar.rail .sb-fill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+.sidebar.rail .sb-fill .sb-stop {
+  margin-bottom: 6px;
 }
 
 /* the rail: one column of icon buttons */

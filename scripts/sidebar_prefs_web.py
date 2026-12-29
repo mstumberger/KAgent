@@ -67,10 +67,10 @@ async def titlebar_checks(env, results, init):
         await page.shot(f"titlebar-{theme}")
         # Since shell.md section 10.9 the app window has no system frame: its eight resize edges are the page's (test-shell-web.py checks the bar).
         results[f"{t}: no title bar, no corner grip, no rounded clip; the eight resize edges of the frameless window"] = await page.js(NO_TITLE_BAR.replace(", .rz", "")) and await page.js("document.querySelectorAll('.rz').length === 8") and await page.js("getComputedStyle(document.querySelector('.app')).borderTopLeftRadius === '0px' && getComputedStyle(document.body).borderTopLeftRadius === '0px'")
-        results[f"{t}: the sidebar's top bar holds the toggle, Back and Forward and no window button; its status row Stop all and the voice chip"] = await page.js(BAR) == ["toggle", "nav"] and await page.js(STATUS) == ["Stop all", "voice"]
+        results[f"{t}: the sidebar's top bar holds the toggle, Back and Forward and no window button; its status row the voice chip; Stop all on the logo's line"] = await page.js(BAR) == ["toggle", "nav"] and await page.js(STATUS) == ["voice"] and await page.js("!!document.querySelector('aside#sidebar .sb-brand .sb-stop')")
         results[f"{t}: the sidebar has no window button (they are at the window's top right, shell.md section 10.13)"] = await page.js("!document.querySelector('aside#sidebar .sb-win, aside#sidebar .winbtns, aside#sidebar [aria-label=\"Shrink to widget\"], aside#sidebar [aria-label=\"Hide to tray\"], aside#sidebar [aria-label=\"Close window\"]')")
         results[f"{t}: the top bar and the status row have no select, no nav, no theme button and no permission picker"] = await page.js("(() => [...document.querySelectorAll('aside#sidebar .sb-bar, aside#sidebar .sb-status')].every(h => !h.querySelector('select, nav, .perm, [aria-label*=theme i], [aria-label*=permission i]')))()")
-        results[f"{t}: every control of the top bar and the status row has a name"] = await page.js("[...document.querySelectorAll('.sb-bar button, .sb-status button')].every(b => b.textContent.trim() || b.getAttribute('aria-label'))")
+        results[f"{t}: every control of the top bar and the status row has a name"] = await page.js("[...document.querySelectorAll('.sb-bar button, .sb-status button, .sb-brand button')].every(b => b.textContent.trim() || b.getAttribute('aria-label'))")
         await page.js("document.querySelector('#sidebar-toggle').focus()")
         seen = [await page.js(DESCRIBE)]
         for _ in range(14):
@@ -78,8 +78,8 @@ async def titlebar_checks(env, results, init):
             seen.append(await page.js(DESCRIBE))
             if seen[-1] == "new":
                 break
-        results[f"{t}: the keyboard order is the toggle, Back (enabled: the mic opened the voice view), Stop all, the voice chip, then New session"] = seen == ["toggle", "Back", "Stop all", "voice:connecting", "voice:mute", "voice:end", "new"]
-        results[f"{t}: the chips stay inside the sidebar"] = await page.js("(() => { const a = document.querySelector('aside#sidebar').getBoundingClientRect(); return [...document.querySelectorAll('.sb-bar button, .sb-status button')].every(b => { const r = b.getBoundingClientRect(); return r.left >= a.left && r.right <= a.right + 0.5; }); })()")
+        results[f"{t}: the keyboard order is the toggle, Back (enabled: the mic opened the voice view), the voice chip, Stop all on the logo's line, then New session"] = seen == ["toggle", "Back", "voice:connecting", "voice:mute", "voice:end", "Stop all", "new"]
+        results[f"{t}: the chips stay inside the sidebar"] = await page.js("(() => { const a = document.querySelector('aside#sidebar').getBoundingClientRect(); return [...document.querySelectorAll('.sb-bar button, .sb-status button, .sb-brand button')].every(b => { const r = b.getBoundingClientRect(); return r.left >= a.left && r.right <= a.right + 0.5; }); })()")
         await page.click(".winbar-close")
         await asyncio.sleep(0.3)
         results[f"{t}: Close window (there is no Hide to tray button) asks the daemon to hide the window"] = 'POST /api/ui/window {"mode": "hidden"}' in calls()
@@ -138,7 +138,7 @@ async def titlebar_checks(env, results, init):
         await page.until("!!document.querySelector('.voice-chip')", "the voice chip in the rail")
         await page.shot(f"rail-top-{theme}")
         results[f"{t}: the rail's top bar is a column: toggle, Back, Forward"] = await page.js("[...document.querySelectorAll('aside#sidebar .sb-bar button')].map(b => b.getAttribute('aria-label')).join()") == "Toggle the sidebar,Back,Forward" and await page.js("(() => { const b = [...document.querySelectorAll('aside#sidebar .sb-bar button')].map(x => x.getBoundingClientRect()); return b.every((r, i) => i === 0 || r.top >= b[i - 1].bottom - 0.5); })()")
-        results[f"{t}: Stop all and the voice chip are icon buttons with names, inside the rail"] = await page.js("(() => { const a = document.querySelector('aside#sidebar').getBoundingClientRect(); const bs = [...document.querySelectorAll('aside#sidebar .sb-status button')]; return bs.map(b => b.getAttribute('aria-label')).join() === 'Stop all,Voice session: connecting,mute,end' && bs.every(b => !b.textContent.trim() && b.title && b.getBoundingClientRect().right <= a.right + 0.5); })()")
+        results[f"{t}: Stop all and the voice chip are icon buttons with names, inside the rail"] = await page.js("(() => { const a = document.querySelector('aside#sidebar').getBoundingClientRect(); const bs = [...document.querySelectorAll('aside#sidebar .sb-status button, aside#sidebar .sb-brand button')]; return bs.map(b => b.getAttribute('aria-label')).join() === 'Voice session: connecting,mute,end,Stop all' && bs.every(b => !b.textContent.trim() && b.title && b.getBoundingClientRect().right <= a.right + 0.5); })()")
         await page.click(".winbtns [aria-label='Shrink to widget']")
         await page.until("!!document.querySelector('.widget-status')", "the widget")
         results[f"{t}: Shrink to widget switches the layout and asks the daemon for the widget"] = 'POST /api/ui/window {"mode": "compact"}' in calls()
