@@ -106,23 +106,39 @@ marked() { # marked "STEP ...": the processes that these steps of this gate star
     [ -n "$mine" ] && [ -n "$step" ] && in_list "$step" "$1" && echo "$pid"
   done
 }
+# below "PID:START ...": those of them that are alive and every process below them, in the same form (START, the start time, tells a pid that was given
+# again; empty: any). The marker alone is not enough: a process that forbids being traced, as kagentd does, hides its environment.
+below() {
+  cat /proc/[0-9]*/stat 2>/dev/null | awk -v roots="$1" '
+    { pid = $1; sub(/^.*\) /, ""); if ($1 != "Z") { parent[pid] = $2; start[pid] = $20 } }
+    END { n = split(roots, r, " "); m = 0
+          for (i = 1; i <= n; i++) { split(r[i], a, ":"); if ((a[1] in start) && (a[2] == "" || a[2] == start[a[1]]) && !(a[1] in seen)) { seen[a[1]]; q[++m] = a[1] } }
+          for (i = 1; i <= m; i++) { print q[i] ":" start[q[i]]; for (c in parent) if (parent[c] == q[i] && !(c in seen)) { seen[c]; q[++m] = c } } }' | tr '\n' ' '
+}
+left_of() { # left_of "STEP ...": updates $known, and $left is the pids that are still there
+  local p
+  known=$(below "$known"); left=$(marked "$1")
+  for p in $known; do left+=" ${p%%:*}"; done
+  left=${left//$'\n'/ }
+}
 stop_steps() { # stop_steps "STEP ...": SIGTERM to each step's process group, up to STOP_SECONDS, then SIGKILL; then the same for what is outside the groups
-  local end=$((SECONDS + STOP_SECONDS)) step g alive left told="" groups=() tries
+  local end=$((SECONDS + STOP_SECONDS)) step g alive left told="" groups=() tries known=""
   for step in $1; do [ -n "${PID_OF[$step]:-}" ] && groups+=("${PID_OF[$step]}"); done
+  known=$(below "${groups[*]/%/:}")
   for g in "${groups[@]}"; do kill -TERM -- "-$g"; done 2>/dev/null
   while [ "$SECONDS" -lt "$end" ]; do
     alive=""
     for g in "${groups[@]}"; do kill -0 -- "-$g" && alive=1; done 2>/dev/null
     if [ -z "$alive" ]; then # each group had its time to end what it started; what is left did not hear of it
-      left=$(marked "$1")
-      [ -z "$left" ] && break
+      left_of "$1"
+      [ -z "${left// /}" ] && break
       [ -z "$told" ] && { kill -TERM $left 2>/dev/null; told=1; }
     fi
     nap 0.2
   done
   for g in "${groups[@]}"; do kill -KILL -- "-$g"; done 2>/dev/null
   for ((tries = 0; tries < 25; tries++)); do # a process can start another while it is looked for
-    left=$(marked "$1"); [ -z "$left" ] && break
+    left_of "$1"; [ -z "${left// /}" ] && break
     kill -KILL $left 2>/dev/null; nap 0.2
   done
   for g in "${groups[@]}"; do wait "$g"; done 2>/dev/null

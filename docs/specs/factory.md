@@ -1370,7 +1370,7 @@ soon as the one before it in its lane is done:
   the ones that build in the local `target/debug`; each of those starts before anything uses that folder.
 - A compile error of the `tests` step prints the compiler's own text (the `rendered` field of the JSON lines), each once.
 - **The first failure stops the rest** (without `--keep-going`): each running step is a process group; it gets SIGTERM, up to 10 s, then SIGKILL,
-  and so does what it started outside its group (found by the marker of the step, `KAGENT_GATE_STEP`). The sweep runs then. Steps that had ended keep their line, the
+  and so does what it started outside its group (found by its parents, because `kagentd` hides its environment, and by the marker of the step, `KAGENT_GATE_STEP`). The sweep runs then. Steps that had ended keep their line, the
   stopped ones and the ones that never started are `not run`, and only the first failure's output is printed. A stopped test can leave its
   temporary files: the sweep names them. The same stop happens when the gate itself is ended, even by SIGKILL (a small guard process of the gate sees that its parent is gone).
 - With `--keep-going` every lane goes to its end, and the failure that is printed is the first in the order of 11.2.

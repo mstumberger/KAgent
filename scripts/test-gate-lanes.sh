@@ -7,12 +7,12 @@ cat >"$work/act" <<'EOF'
 # act NAME SECONDS [STATUS]: a stand-in for a step
 echo "$(date +%s%N) start $1" >>"$ACT_LOG"; echo "output of $1"; sleep "$2"; echo "$(date +%s%N) end $1" >>"$ACT_LOG"; exit "${3:-0}"
 EOF
-# A step that hears no SIGTERM and has a child in a session of its own; both write down their pid.
+# A step that hears no SIGTERM and has a child in a session of its own that has lost the gate's marker; both write down their pid.
 cat >"$work/deaf" <<'EOF'
 #!/bin/bash
 trap '' TERM
 echo $$ >>"$ACT_LOG.pids"
-setsid bash -c 'echo $$ >>"$ACT_LOG.pids"; exec sleep 300' &
+env -i "$(command -v setsid)" /bin/bash -c 'echo $$ >>"$1.pids"; exec /bin/sleep 300' - "$ACT_LOG" &
 echo "$(date +%s%N) start $1" >>"$ACT_LOG"
 while :; do sleep 300; done
 EOF
