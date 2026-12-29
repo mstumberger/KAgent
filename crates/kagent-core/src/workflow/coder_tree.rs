@@ -92,7 +92,7 @@ pub fn create(project: &str, max: usize, mut draw: impl FnMut() -> String) -> Re
     // The cap (coders.md section 8.1): every kept worktree is a whole checkout plus what the run built in it.
     let have = entries(&root)?.len();
     if have >= max {
-        return Err(format!("this project has {have} coder worktrees, the cap is {max} (coders.maxWorktrees): list them with coder_sessions {{action: worktrees}}, remove the ones you no longer need with `git worktree remove <folder>` (`git worktree prune` for one whose folder is gone, it still counts), or raise the cap in Settings -> Coding agents"));
+        return Err(format!("this project has {have} coder worktrees, the cap is {max} (coders.maxWorktrees): list them with coder_sessions {{action: worktrees}}, remove the ones you no longer need with `git worktree remove <folder>` (`git worktree prune` for one whose folder is gone, it still counts), or raise the cap in Settings -> Coding agents -> Limits and worktrees"));
     }
     let git = Git::new(&root);
     super::worktree::home(&repo.root)?;
