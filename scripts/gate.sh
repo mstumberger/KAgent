@@ -4,7 +4,7 @@
 #   scripts/gate.sh [--fast] [--from STEP] [--only STEP] [--base REF] [--without STEP,...] [--keep-going] [--list] [--all]
 #
 # One line per step (name, result, time, counts), the whole output of the FIRST failure only, a non-zero exit on any failure, and a last
-# line that says what was left out. It works on any clone and names no path of a machine. KAGENT_GATE_WRAP (optional) is a command that every
+# line that says what was left out and the time of the whole run. It works on any clone and names no path of a machine. KAGENT_GATE_WRAP (optional) is a command that every
 # cargo and pnpm call runs through; its exit status 75 means "try again". KAGENT_GATE_CMD_<STEP> replaces a step's command with a stand-in
 # (scripts/test-gate.sh); KAGENT_GATE_SWEEP_IGNORE is a regular expression of names the leak sweep does not count; KAGENT_GATE_SUITE_JOBS (1 to 8)
 # is how many suites run at once; KAGENT_GATE_TIMES=FILE keeps each suite's time in FILE.
@@ -86,7 +86,7 @@ added_lines() { # FILE<TAB>LINE<TAB>TEXT of every line added against the base, u
 }
 need_base() { [ -n "$BASE" ] || { echo "no base to compare with (no master, main or origin branch): pass --base REF"; return 1; }; }
 
-# ---- the steps: each prints its output; the exit status is its result; COUNTS_<name> is read after it
+# ---- the steps: each prints its output; the exit status is its result; COUNTS is read after it
 step_hygiene() {
   need_base || return 1
   local rc=0 lines
@@ -279,17 +279,16 @@ token_scan() {
   wrapped env CARGO_MANIFEST_DIR="$ROOT/crates/kagentd" rustc --test --edition 2021 -D warnings -o "$WORK/token-scan" "$ROOT/crates/kagentd/tests/no_token_address.rs" || return 1
   "$WORK/token-scan" || return 1
 }
-leave_out_rust() { # leave_out_rust STEP: its line, or the failure of the scan
-  local t0=$SECONDS why=$RUST_LEFT log="$WORK/step-$1.log"
+leave_out_rust() { # leave_out_rust STEP: its result, or the failure of the scan
+  local t0=$SECONDS why=$RUST_LEFT
   if [ "$1" = tests ] && [ "$RUST_SCAN" = 1 ]; then
-    if ! token_scan >"$log" 2>&1; then
-      fmt_line "$1" FAIL $((SECONDS - t0)) "the scan of web/src for an address with the token (no_token_address)"
-      [ -z "$FAILED" ] && { FAILED=$1; cat "$log"; }
+    if ! token_scan >"$WORK/step-$1.log" 2>&1; then
+      result "$1" FAIL $((SECONDS - t0)) "the scan of web/src for an address with the token (no_token_address)"
       return 0
     fi
     why+="; the token scan of web/src ran"
   fi
-  fmt_line "$1" "left out" $((SECONDS - t0)) "$why"; RUST_OUT+=("$1")
+  result "$1" "left out" $((SECONDS - t0)) "$why" "$RUST_MARK"
 }
 
 # ---- running
@@ -297,23 +296,25 @@ in_list() { local x; for x in ${2//,/ }; do [ "$x" = "$1" ] && return 0; done; r
 missing_tool() { local t; for t in ${NEEDS[$1]:-}; do command -v "$t" >/dev/null 2>&1 || { echo "$t"; return 0; }; done; return 1; }
 fmt_line() { printf '[gate] %-10s %-8s %5ss  %s\n' "$1" "$2" "$3" "$4"; }
 
-snapshot
-rust_unread
-LEFT=() RUST_OUT=() NOTRUN=() FAILED="" SEEN_FROM=0
-[ -z "$FROM" ] && SEEN_FROM=1
-for step in "${STEPS[@]}"; do
-  [ "$step" = "$FROM" ] && SEEN_FROM=1
-  [ -n "$ONLY" ] && [ "$step" != "$ONLY" ] && continue
-  [ "$SEEN_FROM" = 0 ] && { NOTRUN+=("$step"); continue; }
-  if in_list "$step" "$WITHOUT"; then fmt_line "$step" "left out" 0 "named in --without"; LEFT+=("$step (--without)"); continue; fi
-  if [ "$FAST" = 1 ] && [ "$step" = release ]; then fmt_line "$step" "left out" 0 "--fast"; LEFT+=("release (--fast)"); continue; fi
-  if [ -n "$FAILED" ] && [ "$KEEP" = 0 ] && [ "$step" != sweep ]; then NOTRUN+=("$step"); continue; fi
-  if [ -n "$RUST_LEFT" ] && in_list "$step" "$RUST_STEPS"; then leave_out_rust "$step"; continue; fi
+# A step writes its result to $WORK/result.STEP: the word, the seconds, the counts, and what the last line says was left out (RUST_MARK: the step is
+# one of the Rust steps that nothing changed for). report_step prints it, so the lines keep the order of STEPS whatever ended first.
+RUST_MARK="@rust"
+result() { # result STEP WORD SECONDS COUNTS [LEFT OUT]
+  printf '%s\n' "$2" "$3" "$4" "${5:-}" >"$WORK/result.$1.new" && mv "$WORK/result.$1.new" "$WORK/result.$1"
+}
+# What needs no run: the step is named in --without, or --fast leaves it out.
+left_by_option() {
+  if in_list "$1" "$WITHOUT"; then result "$1" "left out" 0 "named in --without" "$1 (--without)"; return 0; fi
+  if [ "$FAST" = 1 ] && [ "$1" = release ]; then result "$1" "left out" 0 "--fast" "release (--fast)"; return 0; fi
+  return 1
+}
+run_step() { # run_step STEP: its output goes to $WORK/step-STEP.log, its result to $WORK/result.STEP
+  local step=$1 var log="$WORK/step-$1.log" t0=$SECONDS rc sbx="" tool secs reason
+  if [ -n "$RUST_LEFT" ] && in_list "$step" "$RUST_STEPS"; then leave_out_rust "$step"; return; fi
   var="KAGENT_GATE_CMD_$(echo "${step//-/_}" | tr a-z A-Z)"
-  t0=$SECONDS; COUNTS=""; log="$WORK/step-$step.log"; rm -f "$WORK/left.reason"
-  SBX=""
+  COUNTS=""; rm -f "$WORK/left.reason"
   if [ "$step" = tests ]; then
-    if SBX=$(sandbox_probe); then export KAGENT_IT_SANDBOX=1; SBX=""; else unset KAGENT_IT_SANDBOX; fi
+    if sbx=$(sandbox_probe); then export KAGENT_IT_SANDBOX=1; sbx=""; else unset KAGENT_IT_SANDBOX; fi
   fi
   if [ "$step" != format ] && [ -z "${!var:-}" ] && tool=$(missing_tool "$step"); then
     printf 'cannot run here: %s was not found. Install it, or leave this step out by name: scripts/gate.sh --without %s\n' "$tool" "$step" >"$log"; rc=1
@@ -326,14 +327,40 @@ for step in "${STEPS[@]}"; do
   secs=$((SECONDS - t0))
   # "Left out" needs the reason of this very run of the step: another command that happens to exit 3 (a stand-in, a failing tool) is a failure.
   reason=""; [ "$step" = window ] && reason=$(cat "$WORK/left.reason" 2>/dev/null)
-  if [ "$step" = format ] && [ $rc = 3 ]; then fmt_line "$step" "left out" "$secs" "no rustfmt configuration keeps the style"; LEFT+=("format (no rustfmt configuration keeps this repository's style)"); continue; fi
-  if [ "$step" = window ] && [ $rc = 3 ] && [ -n "$reason" ]; then why=$reason; fmt_line "$step" "left out" "$secs" "$why"; LEFT+=("window ($why)"); continue; fi
-  if [ $rc = 0 ] && [ -n "$SBX" ]; then COUNTS="${COUNTS:+$COUNTS, }the sandbox tests left out"; LEFT+=("the sandbox tests ($SBX)"); fi
-  if [ $rc = 0 ]; then fmt_line "$step" ok "$secs" "$COUNTS"; else
-    fmt_line "$step" FAIL "$secs" "${COUNTS:-see below}"
-    if [ -z "$FAILED" ]; then FAILED=$step; cat "$log"; elif [ "$step" = sweep ]; then cat "$log"; fi
-  fi
-done
+  if [ "$step" = format ] && [ $rc = 3 ]; then result "$step" "left out" "$secs" "no rustfmt configuration keeps the style" "format (no rustfmt configuration keeps this repository's style)"
+  elif [ "$step" = window ] && [ $rc = 3 ] && [ -n "$reason" ]; then result "$step" "left out" "$secs" "$reason" "window ($reason)"
+  elif [ $rc = 0 ] && [ -n "$sbx" ]; then result "$step" ok "$secs" "${COUNTS:+$COUNTS, }the sandbox tests left out" "the sandbox tests ($sbx)"
+  elif [ $rc = 0 ]; then result "$step" ok "$secs" "$COUNTS"
+  else result "$step" FAIL "$secs" "${COUNTS:-see below}"; fi
+}
+report_step() { # report_step STEP: its line; the whole output of the first failure, and of a sweep that failed after another step did
+  local word secs counts left
+  { IFS= read -r word; IFS= read -r secs; IFS= read -r counts; IFS= read -r left; } <"$WORK/result.$1"
+  fmt_line "$1" "$word" "$secs" "$counts"
+  if [ "$left" = "$RUST_MARK" ]; then RUST_OUT+=("$1"); elif [ -n "$left" ]; then LEFT+=("$left"); fi
+  [ "$word" = FAIL ] || return 0
+  if [ -z "$FAILED" ]; then FAILED=$1; cat "$WORK/step-$1.log"; elif [ "$1" = sweep ]; then cat "$WORK/step-$1.log"; fi
+}
+
+serial_steps() { # one step after another, in the order of STEPS
+  local step
+  for step in "${STEPS[@]}"; do
+    [ "$step" = "$FROM" ] && SEEN_FROM=1
+    [ -n "$ONLY" ] && [ "$step" != "$ONLY" ] && continue
+    [ "$SEEN_FROM" = 0 ] && { NOTRUN+=("$step"); continue; }
+    if ! left_by_option "$step"; then
+      if [ -n "$FAILED" ] && [ "$KEEP" = 0 ] && [ "$step" != sweep ]; then NOTRUN+=("$step"); continue; fi
+      run_step "$step"
+    fi
+    report_step "$step"
+  done
+}
+
+snapshot
+rust_unread
+LEFT=() RUST_OUT=() NOTRUN=() FAILED="" SEEN_FROM=0
+[ -z "$FROM" ] && SEEN_FROM=1
+serial_steps
 
 if [ -n "$FAILED" ]; then
   line="[gate] FAILED at $FAILED"
@@ -343,5 +370,5 @@ fi
 [ ${#NOTRUN[@]} -gt 0 ] && line+="; not run: ${NOTRUN[*]}"
 [ ${#RUST_OUT[@]} -gt 0 ] && LEFT+=("${RUST_OUT[*]} ($RUST_LEFT; --all runs them)")
 [ ${#LEFT[@]} -gt 0 ] && line+="; left out: $(IFS=,; echo "${LEFT[*]}" | sed 's/,/, /g')"
-echo "$line"
+echo "$line; $SECONDS s in all"
 [ -z "$FAILED" ]
