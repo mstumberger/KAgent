@@ -6,12 +6,14 @@
 # One line per step (name, result, time, counts), the whole output of the FIRST failure only, a non-zero exit on any failure, and a last
 # line that says what was left out. It works on any clone and names no path of a machine. KAGENT_GATE_WRAP (optional) is a command that every
 # cargo and pnpm call runs through; its exit status 75 means "try again". KAGENT_GATE_CMD_<STEP> replaces a step's command with a stand-in
-# (scripts/test-gate.sh); KAGENT_GATE_SWEEP_IGNORE is a regular expression of names the leak sweep does not count.
+# (scripts/test-gate.sh); KAGENT_GATE_SWEEP_IGNORE is a regular expression of names the leak sweep does not count; KAGENT_GATE_SUITE_JOBS (1 to 8)
+# is how many suites run at once.
 set -u -o pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null) || { echo "[gate] not inside a git repository" >&2; exit 2; }
 cd "$ROOT" || exit 2
 
+SUITE_JOBS_DEFAULT=6
 STEPS=(hygiene silenced whats-new links format clippy tests window web-types web-build daemon suites release sweep)
 declare -A WHAT=(
   [hygiene]="git diff --check, and no em dash in an added line"
@@ -25,7 +27,7 @@ declare -A WHAT=(
   [web-types]="tsc -b in web/"
   [web-build]="vite build in web/ (a fresh web/dist)"
   [daemon]="cargo build -p kagentd (the debug daemon the suites start)"
-  [suites]="every scripts/test-*-web.py and the voice suites, two at a time, on that build and daemon"
+  [suites]="every scripts/test-*-web.py and the voice suites, several at once (KAGENT_GATE_SUITE_JOBS), on that build and daemon"
   [release]="cargo build --release --workspace"
   [sweep]="the leak sweep: files under /tmp, ports, child processes, worktrees, untracked files that were not there at the start")
 declare -A NEEDS=([whats-new]="python3" [links]="python3" [clippy]="cargo python3" [tests]="cargo" [window]="cargo" [daemon]="cargo" [release]="cargo" [web-types]="node pnpm" [web-build]="node pnpm" [suites]="python3 google-chrome ss" [sweep]="ss ps")
@@ -35,7 +37,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --fast) FAST=1 ;; --keep-going) KEEP=1 ;; --list) LIST=1 ;;
     --from) FROM=${2:-}; shift ;; --only) ONLY=${2:-}; shift ;; --base) BASE=${2:-}; shift ;; --without) WITHOUT=${2:-}; shift ;;
-    -h|--help) sed -n 2,9p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,10p "$0"; exit 0 ;;
     *) echo "[gate] unknown option '$1' (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -188,15 +190,19 @@ step_daemon() { wrapped cargo build -p kagentd; }
 step_release() { wrapped cargo build --release --workspace; }
 step_suites() {
   # The voice suites wait on the clock (a pause of 1.5 s, an open call): beside another suite their `return` scenario failed 3 runs of 3, alone 3 of 3 passed.
-  local changed=() all=() serial="test-live.py,test-pipeline.py"
+  # test-perf-web.py measures frames: they drop when the machine is busy (seen 2026-12-28), so it runs alone too.
+  # "Alone" is beside test-install.sh only, which mostly waits and is as long as all the others together (gate_suites.py, BESIDE_SERIAL).
+  local changed=() all=() serial="test-live.py,test-pipeline.py,test-perf-web.py" jobs="${KAGENT_GATE_SUITE_JOBS:-$SUITE_JOBS_DEFAULT}"
+  if ! [[ $jobs =~ ^[1-8]$ ]]; then echo "KAGENT_GATE_SUITE_JOBS must be a number from 1 to 8, not '$jobs'."; COUNTS="bad KAGENT_GATE_SUITE_JOBS"; return 1; fi
   [ "$KEEP" = 1 ] && all=(--all-failed)
   if [ "$FAST" = 1 ]; then
     { git diff --name-only "${BASE:-HEAD}" --; git ls-files -o --exclude-standard; } >"$WORK/changed.txt"
     changed=(--changed "$WORK/changed.txt")
   fi
-  TMPDIR="$WORK/tmp" python3 "$HERE/gate_suites.py" --root "$ROOT" --work "$WORK" --jobs 2 --serial "$serial" "${all[@]}" "${changed[@]}" >"$WORK/suites.out" 2>&1; local rc=$?
+  TMPDIR="$WORK/tmp" python3 "$HERE/gate_suites.py" --root "$ROOT" --work "$WORK" --jobs "$jobs" --serial "$serial" "${all[@]}" "${changed[@]}" >"$WORK/suites.out" 2>&1; local rc=$?
   cat "$WORK/suites.out" | grep -v '^suite .*: ok '
   COUNTS=$(grep '^SUITES ' "$WORK/suites.out" | sed 's/^SUITES //' | cut -c1-60)
+  COUNTS="$COUNTS, $jobs at once"
   return $rc
 }
 

@@ -1,5 +1,6 @@
 """The work panes, the narrow sheet and the widget of the work panel (moved from test-work-web.py)."""
 import asyncio
+import picker_web_lib as lib
 from picker_web_lib import calls, opened, reads, set_task
 from work_web_lib import LOG, WORK, emit, kids, section
 
@@ -15,12 +16,12 @@ async def pane_checks(env, results, theme):
     n = len(opened())
     await page.click_when(".agent-card[data-child=c1] .agent-open", ".agent-card[data-child=c1] .agent-open")
     await page.until("!!document.querySelector('aside.side-pane')", "the Subagent tab")
-    lay = await page.js("(() => { const p = document.querySelector('aside.side-pane').getBoundingClientRect(), v = document.querySelector('.view').getBoundingClientRect(), m = document.querySelector('main'); return {pane: Math.round(p.width), view: Math.round(v.width), row: getComputedStyle(m).flexDirection, cls: m.className, right: Math.round(innerWidth - p.right), border: getComputedStyle(document.querySelector('aside.side-pane')).borderLeftWidth}; })()")
+    lay = await lib.measured(page, results, f"{t}: the pane beside the view", "(() => { const p = document.querySelector('aside.side-pane').getBoundingClientRect(), v = document.querySelector('.view').getBoundingClientRect(), m = document.querySelector('main'); return {pane: Math.round(p.width), view: Math.round(v.width), row: getComputedStyle(m).flexDirection, cls: m.className, right: Math.round(innerWidth - p.right), border: getComputedStyle(document.querySelector('aside.side-pane')).borderLeftWidth}; })()")
     results[f"{t}: a click on an Agents card opens the Subagent tab and the conversation stays"] = lay["pane"] == 380 and lay["row"] == "row" and lay["cls"] == "with-pane" and await page.js("!!document.querySelector('form.composer') && !document.querySelector('.agent-readonly')")
     results[f"{t}: the view gives the pane its 380 px and keeps the rest"] = lay["view"] == full - 380 and lay["border"] == "1px"
     await page.until("document.querySelector('.pane-subagent .bubble') !== null", "the child's messages")
     results[f"{t}: the tab reads the child session once and shows its messages as bubbles, no composer in the pane; the message box of steering.md is a form of its own"] = opened()[n:] == ["c1"] and await page.js("[...document.querySelectorAll('.pane-subagent .bubble .content')].map(e => e.textContent)") == ["Find what uses the disk", "du says /var holds 12 GB"] and await page.js("!document.querySelector('aside.side-pane form.composer')")
-    results[f"{t}: one tab has a header with its icon, its title and a Close button"] = await page.js("(() => { const h = document.querySelector('.side-head'); return Math.round(h.getBoundingClientRect().height) === 32 && !!h.querySelector('.side-icon svg') && h.querySelector('.side-title').textContent === 'Disk usage' && h.querySelector('.side-close').getAttribute('aria-label') === 'Close' && !document.querySelector('.side-tabs'); })()")
+    await lib.in_themes(page, results, f"{t}: one tab has a header with its icon, its title and a Close button", "(() => { const h = document.querySelector('.side-head'); return Math.round(h.getBoundingClientRect().height) === 32 && !!h.querySelector('.side-icon svg') && h.querySelector('.side-title').textContent === 'Disk usage' && h.querySelector('.side-close').getAttribute('aria-label') === 'Close' && !document.querySelector('.side-tabs'); })()")
     results[f"{t}: the line of the child shows title, profile, state, time and Stop"] = await page.js("(() => { const l = document.querySelector('.pane-subagent .pane-line'); return l.textContent.includes('Disk usage') && l.textContent.includes('explore') && l.textContent.includes('running') && !!l.querySelector('.work-stop'); })()")
     await page.shot(f"pane-subagent-{theme}")
     # a live message arrives by events and the pane follows the end
@@ -34,7 +35,7 @@ async def pane_checks(env, results, theme):
     await page.click_when(".task-row[data-task=bg_run] .work-line-main", ".task-row[data-task=bg_run] .work-line-main")
     await page.click_when(".plan-approved .work-stop", ".plan-approved .work-stop")
     await page.until("document.querySelectorAll('.side-tab').length === 4", "four tabs")
-    bar = await page.js("(() => { const b = document.querySelector('.side-tabs'); const cs = getComputedStyle(b); return {titles: [...document.querySelectorAll('.side-tab .side-title')].map(e => e.textContent.slice(0, 12)), active: [...document.querySelectorAll('.side-tab.active')].length, activeKey: document.querySelector('.side-tab.active').dataset.key, overflow: cs.overflowX, scrolls: b.scrollWidth > b.clientWidth, maxw: Math.max(...[...document.querySelectorAll('.side-tab')].map(x => x.getBoundingClientRect().width)), line: getComputedStyle(document.querySelector('.side-tab.active')).borderBottomWidth, close: [...document.querySelectorAll('.side-tab-x')].length}; })()")
+    bar = await lib.measured(page, results, f"{t}: the tab bar", "(() => { const b = document.querySelector('.side-tabs'); const cs = getComputedStyle(b); return {titles: [...document.querySelectorAll('.side-tab .side-title')].map(e => e.textContent.slice(0, 12)), active: [...document.querySelectorAll('.side-tab.active')].length, activeKey: document.querySelector('.side-tab.active').dataset.key, overflow: cs.overflowX, scrolls: b.scrollWidth > b.clientWidth, maxw: Math.max(...[...document.querySelectorAll('.side-tab')].map(x => x.getBoundingClientRect().width)), line: getComputedStyle(document.querySelector('.side-tab.active')).borderBottomWidth, close: [...document.querySelectorAll('.side-tab-x')].length}; })()")
     results[f"{t}: several tabs make a tab bar: one button each with its title and its own x, the active one with the 2 px line"] = bar["titles"] == ["Disk usage", "Memory usage", "cargo test -", "Plan"] and bar["active"] == 1 and bar["activeKey"] == "plan:s1" and bar["line"] == "2px" and bar["close"] == 4
     results[f"{t}: a tab is at most 140 px and the bar scrolls sideways when the tabs do not fit"] = bar["maxw"] <= 140 and bar["overflow"] in ("auto", "scroll")
     await page.click_when(".side-tab[data-key=\"subagent:c1\"] .side-tab-main", ".side-tab[data-key=\"subagent:c1\"] .side-tab-main")
@@ -58,7 +59,7 @@ async def pane_checks(env, results, theme):
     # --- Output tab: follows while running, pauses when scrolled up
     await page.click_when(".side-tab[data-key=\"output:bg_run\"] .side-tab-main", ".side-tab[data-key=\"output:bg_run\"] .side-tab-main")
     await page.until("document.querySelector('.pane-log') && document.querySelector('.pane-log').textContent.includes('line 399')", "the output")
-    lg = await page.js("(() => { const l = document.querySelector('.pane-log'); const cs = getComputedStyle(l); return {atEnd: l.scrollHeight - l.scrollTop - l.clientHeight <= 8, mono: cs.fontFamily.includes('mono'), size: cs.fontSize, wrap: cs.whiteSpace, head: document.querySelector('.pane-output .pane-line').textContent}; })()")
+    lg = await lib.measured(page, results, f"{t}: the output", "(() => { const l = document.querySelector('.pane-log'); const cs = getComputedStyle(l); return {atEnd: l.scrollHeight - l.scrollTop - l.clientHeight <= 8, mono: cs.fontFamily.includes('mono'), size: cs.fontSize, wrap: cs.whiteSpace, head: document.querySelector('.pane-output .pane-line').textContent}; })()")
     results[f"{t}: the Output tab shows the command, its state and the output in a monospace 12 px pre, at the end"] = lg["atEnd"] and lg["mono"] and lg["size"] == "12px" and lg["wrap"] == "pre-wrap" and "cargo test" in lg["head"]
     r0 = [r for r in reads() if r[0] == "bg_run"]
     results[f"{t}: it is read with ?tail=8000"] = bool(r0) and all(r[1] == 8000 for r in r0)
@@ -74,7 +75,7 @@ async def pane_checks(env, results, theme):
     await page.shot(f"pane-output-{theme}")
     await page.click(".pane-jump")
     await asyncio.sleep(0.3)
-    results[f"{t}: the button resumes: the end is shown with the new line"] = await page.js("(() => { const l = document.querySelector('.pane-log'); return l.scrollHeight - l.scrollTop - l.clientHeight <= 8 && l.textContent.includes('NEW LINE AT THE END') && !document.querySelector('.pane-jump'); })()")
+    await lib.in_themes(page, results, f"{t}: the button resumes: the end is shown with the new line", "(() => { const l = document.querySelector('.pane-log'); return l.scrollHeight - l.scrollTop - l.clientHeight <= 8 && l.textContent.includes('NEW LINE AT THE END') && !document.querySelector('.pane-jump'); })()")
     # the end event: one last read, then it stops
     set_task(id="bg_run", status="done", exitCode=0, text=LOG + "NEW LINE AT THE END\nfinished\n")
     await emit(page, {"type": "backgroundTask", "taskId": "bg_run", "sessionId": "s1", "status": "done"})
@@ -137,12 +138,12 @@ async def widget_checks(env, results, theme):
     await env.open(theme, query="?overlay", **WORK)
     await kids(page, ("c1", "Disk usage", "explore", "running"), ("c2", "Memory usage", "general", "queued"))
     await page.until("!!document.querySelector('.work-capsule')", "the capsule of the widget")
-    cap = await page.js("(() => { const c = document.querySelector('.work-capsule'), r = c.getBoundingClientRect(), bar = document.querySelector('.widget-bar').getBoundingClientRect(); return {above: r.bottom <= bar.top, size: getComputedStyle(c).fontSize, todoChip: !!document.querySelector('.widget-todo'), items: [...c.querySelectorAll('.cap-item')].map(i => i.textContent.trim())}; })()")
+    cap = await lib.measured(page, results, f"{t}: the capsule", "(() => { const c = document.querySelector('.work-capsule'), r = c.getBoundingClientRect(), bar = document.querySelector('.widget-bar').getBoundingClientRect(); return {above: r.bottom <= bar.top, size: getComputedStyle(c).fontSize, todoChip: !!document.querySelector('.widget-todo'), items: [...c.querySelectorAll('.cap-item')].map(i => i.textContent.trim())}; })()")
     results[f"{t}: the capsule (11 px) is above the bar, in the place of the todo chip, which goes"] = cap["above"] and cap["size"] == "11px" and not cap["todoChip"] and cap["items"] == ["2", "1", "plan", "3/7"]
     await page.shot(f"work-widget-{theme}")
     await page.click(".work-capsule")
     await page.until("!!document.querySelector('.sheet')", "the sheet Work")
-    sh = await page.js("(() => { const d = document.querySelector('.sheet'); return {label: d.getAttribute('aria-label'), titles: [...d.querySelectorAll('.work-section-title')].map(e => e.textContent), disabled: [...d.querySelectorAll('button.work-line-main')].every(b => b.disabled), full: Math.round(d.getBoundingClientRect().width) >= 320}; })()")
+    sh = await lib.measured(page, results, f"{t}: the sheet", "(() => { const d = document.querySelector('.sheet'); return {label: d.getAttribute('aria-label'), titles: [...d.querySelectorAll('.work-section-title')].map(e => e.textContent), disabled: [...d.querySelectorAll('button.work-line-main')].every(b => b.disabled), full: Math.round(d.getBoundingClientRect().width) >= 320}; })()")
     results[f"{t}: a click opens the sheet Work with the four sections, full width"] = sh["label"] == "Work" and sh["titles"] == ["Agents", "Background", "Plan", "Progress"] and sh["full"]
     results[f"{t}: the lines open nothing in the widget (no pane) and there is no side pane"] = sh["disabled"] and await page.js("!document.querySelector('aside.side-pane')")
     await page.shot(f"work-sheet-{theme}")

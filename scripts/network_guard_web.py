@@ -104,6 +104,17 @@ async def click(page, sel):
     await page.click_when(sel, sel)
 
 
+# The headline of a running lockdown: (name, the daemon's two halves, what is cut, the words, the hint).
+CASES = [
+    ("both cut", dict(active=True, on6=True), "all", "The house is off the internet.", None),
+    ("IPv6 rule missing", dict(active=True, on6=True, rule6=False), "ipv4", "over IPv4 only", ("ipv6-not-cut", "no enabled IPv6 lockdown rule")),
+    ("IPv6 entry gone", dict(active=True, on6=False), "ipv4", "over IPv4 only", ("ipv6-not-cut", "IPv6 entry is not on")),
+    ("IPv4 rule disabled", dict(active=True, on6=True, rule=False), "ipv6", "over IPv6 only", ("ipv4-not-cut", "no enabled IPv4 lockdown rule")),
+    ("IPv4 entry gone (End now removed it, the IPv6 delete failed)", dict(active=False, on6=True), "ipv6", "over IPv6 only", ("ipv4-not-cut", "IPv4 entry is not on")),
+    ("no rule at all", dict(active=True, on6=True, rule=False, rule6=False), "none", "not cut off", ("nothing-cut", "nothing is cut")),
+]
+
+
 async def cards(env, results, theme, w, h, open_net, no_overflow, devices):
     """Lockdown and DNS at one size and theme. `open_net(env, theme, w, h, **state)` opens the view with the main suite's state."""
     page = env.page
@@ -116,20 +127,20 @@ async def cards(env, results, theme, w, h, open_net, no_overflow, devices):
     await lib.dd_set(page, ".dd-trigger[aria-label='Lockdown minutes']", "15")
     await click(page, "[data-card=lockdown] [data-act=lockdown]")
     await page.until("!!document.querySelector('[data-sheet=lockdown]')", "the lockdown sheet")
-    await asyncio.sleep(0.3)
+    await page.settle(0.3)
     body = await page.js("document.querySelector('[data-sheet=lockdown]').innerText")
     results[f"{t} lockdown: the sheet says what stops (KAgent's cloud models and Telegram too), what keeps working, that the router ends it and End now"] = all(x in body for x in (
         "What stops", "loses the internet", "KAgent's own cloud models and the Telegram bot stop too", "What keeps working", "network inside your house", "The router", "KAgent's window", "ends it by itself", "End now"))
     results[f"{t} lockdown: with both rules the sheet says IPv4 and IPv6 are cut"] = "over IPv4 and IPv6" in body and "NOT cut" not in body
     results[f"{t} lockdown: the daemon's checks ran first (a dry run of 15 minutes) and nothing was written"] = "dry lockdown 15" in L["writes"] and not writes()
-    results[f"{t} lockdown: the sheet has no horizontal overflow"] = await page.js("(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
+    await lib.in_themes(page, results, f"{t} lockdown: the sheet has no horizontal overflow", "(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
     await page.shot(f"sheet-lockdown-{theme}-{w}")
     await click(page, "[data-act=confirm]")
     await page.until("!!document.querySelector('[data-card=lockdown] [data-state=locked]')", "the lockdown on")
     results[f"{t} lockdown: Confirm sends exactly one lockdown of 15 minutes"] = writes() == ["lockdown 15"]
     results[f"{t} lockdown: with both halves on the card makes no IPv6 warning"] = await page.js("!document.querySelector('[data-state=ipv6-not-cut]') && !document.querySelector('[data-state=locked]').innerText.includes('over IPv4')")
     first = await page.js("document.querySelector('[data-countdown]').innerText")
-    await asyncio.sleep(1.4)
+    await asyncio.sleep(1.4)  # the test itself: the countdown moves by a second
     second = await page.js("document.querySelector('[data-countdown]').innerText")
     results[f"{t} lockdown: the countdown runs ({first.split(' ')[0]} then {second.split(' ')[0]}) and End now is offered"] = first != second and first.startswith("1") and await page.js("!!document.querySelector('[data-act=lockdown-end]')")
     await page.js("document.querySelector('[data-card=lockdown]').scrollIntoView()")
@@ -144,38 +155,30 @@ async def cards(env, results, theme, w, h, open_net, no_overflow, devices):
     results[f"{t} lockdown without the IPv6 rule: the card says IPv6 would not be cut, and the button works"] = await page.js("(() => { const c = document.querySelector('[data-card=lockdown]'); return c.innerText.includes('IPv6 would not be cut') && !c.querySelector('[data-act=lockdown]').disabled; })()")
     await click(page, "[data-card=lockdown] [data-act=lockdown]")
     await page.until("!!document.querySelector('[data-sheet=lockdown]')", "the lockdown sheet")
-    await asyncio.sleep(0.3)
+    await page.settle(0.3)
     body = await page.js("document.querySelector('[data-sheet=lockdown]').innerText")
     results[f"{t} lockdown without the IPv6 rule: the sheet says plainly that IPv6 traffic is NOT cut, never a full cut"] = "IPv6 traffic is NOT cut" in body and "over IPv4 and IPv6" not in body and "IPv6 is not cut" in body
-    results[f"{t} lockdown without the IPv6 rule: the sheet has no horizontal overflow"] = await page.js("(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
+    await lib.in_themes(page, results, f"{t} lockdown without the IPv6 rule: the sheet has no horizontal overflow", "(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
     await page.shot(f"sheet-lockdown-noipv6-{theme}-{w}")
     await click(page, "[data-act=confirm]")
     await page.until("!!document.querySelector('[data-card=lockdown] [data-state=locked]')", "the lockdown on")
     results[f"{t} lockdown without the IPv6 rule: the running state says IPv6 traffic is not cut"] = await page.js("(() => { const s = document.querySelector('[data-state=locked]'); return s.innerText.includes('over IPv4 only') && !!s.querySelector('[data-state=ipv6-not-cut]') && s.innerText.includes('IPv6 traffic is not cut'); })()")
-    results[f"{t} lockdown without the IPv6 rule: no horizontal overflow"] = await no_overflow(page)
+    await no_overflow(page, results, f"{t} lockdown without the IPv6 rule: no horizontal overflow")
     await page.js("document.querySelector('[data-card=lockdown]').scrollIntoView()")
     await page.shot(f"lockdown-noipv6-{theme}-{w}")
     await click(page, "[data-act=lockdown-end]")
     await page.until("!!document.querySelector('[data-card=lockdown] [data-act=lockdown]')", "the lockdown ended")
     # --- the headline from both halves: an entry and its rule (missing or disabled reads as no rule) for each half
-    cases = [
-        ("both cut", dict(active=True, on6=True), "all", "The house is off the internet.", None),
-        ("IPv6 rule missing", dict(active=True, on6=True, rule6=False), "ipv4", "over IPv4 only", ("ipv6-not-cut", "no enabled IPv6 lockdown rule")),
-        ("IPv6 entry gone", dict(active=True, on6=False), "ipv4", "over IPv4 only", ("ipv6-not-cut", "IPv6 entry is not on")),
-        ("IPv4 rule disabled", dict(active=True, on6=True, rule=False), "ipv6", "over IPv6 only", ("ipv4-not-cut", "no enabled IPv4 lockdown rule")),
-        ("IPv4 entry gone (End now removed it, the IPv6 delete failed)", dict(active=False, on6=True), "ipv6", "over IPv6 only", ("ipv4-not-cut", "IPv4 entry is not on")),
-        ("no rule at all", dict(active=True, on6=True, rule=False, rule6=False), "none", "not cut off", ("nothing-cut", "nothing is cut")),
-    ]
-    for name, kw, want, words, hint in cases:
+    for name, kw, want, words, hint in CASES:
         reset(lock=lock(secondsLeft=300, until=int(time.time()) + 300, blockId="L1", madeByKAgent=True, **kw))
         await open_net(env, theme, w, h, devices=devices)
         await page.until("!!document.querySelector('[data-card=lockdown] [data-state=locked]')", f"the lockdown ({name})")
         got = await page.js("(() => { const s = document.querySelector('[data-state=locked]'); return [s.querySelector('[data-cut]').dataset.cut, s.innerText, [...s.querySelectorAll('[data-state]')].map(e => e.dataset.state).join(',')]; })()")
         hint_ok = got[2] == "" if hint is None else (got[2] == hint[0] and hint[1] in got[1])
         results[f"{t} lockdown headline, {name}: '{want}' and its hint"] = got[0] == want and words in got[1] and hint_ok and (want == "all") == ("The house is off the internet." in got[1])
-        results[f"{t} lockdown headline, {name}: no horizontal overflow"] = await no_overflow(page)
+        await no_overflow(page, results, f"{t} lockdown headline, {name}: no horizontal overflow")
         # The view lays out again while its other reads arrive: scroll after it settles, or the picture shows the top of the page.
-        await asyncio.sleep(0.4)
+        await page.settle(0.4)
         await page.js("document.querySelector('[data-card=lockdown]').scrollIntoView()")
         await page.shot(f"lockdown-cut-{want}-{name.split(' ')[0].lower()}{name.split(' ')[1].lower()}-{theme}-{w}")
     # --- after a restart the remaining time comes from the daemon (the router)
@@ -189,7 +192,7 @@ async def cards(env, results, theme, w, h, open_net, no_overflow, devices):
     await open_net(env, theme, w, h, devices=devices)
     await page.until("!!document.querySelector('[data-card=lockdown] [data-state=lockdown-refused]')", "the refusal")
     results[f"{t} lockdown: without the router's rule the card says a lockdown would cut nothing and the button is disabled"] = await page.js("document.querySelector('[data-state=lockdown-refused]').innerText.includes('would cut nothing') && document.querySelector('[data-act=lockdown]').disabled")
-    results[f"{t} lockdown: no horizontal overflow"] = await no_overflow(page)
+    await no_overflow(page, results, f"{t} lockdown: no horizontal overflow")
     await page.js("document.querySelector('[data-card=lockdown]').scrollIntoView()")
     await page.shot(f"lockdown-refused-{theme}-{w}")
     # --- DNS: off, the switch, the session, the names as text, Stop
@@ -211,7 +214,7 @@ async def cards(env, results, theme, w, h, open_net, no_overflow, devices):
     results[f"{t} dns: the names already kept are plain text"] = await page.js("""(() => { const c = document.querySelector('[data-card=dns]'); return c.innerText.includes('**bold** <b>x</b> [click](http://evil.example/x)') && !c.querySelector('a, b, strong, img') && !window.__xss && c.innerText.includes('www.example.com'); })()""")
     await click(page, "[data-card=dns] [data-act=dns-watch]")
     await page.until("!!document.querySelector('[data-sheet=dnsWatch]')", "the watch sheet")
-    await asyncio.sleep(0.3)
+    await page.settle(0.3)
     ws = await page.js("document.querySelector('[data-sheet=dnsWatch]').innerText")
     results[f"{t} dns: the watch sheet says the cost (FastTrack), what it cannot see (DNS over HTTPS), that it ends by itself, and Stop"] = all(x in ws for x in ("FastTrack", "DNS over HTTPS", "ends by itself", "Stop"))
     results[f"{t} dns: the watch sheet says the owner's settings come back and that the sniffer runs until KAgent starts again if KAgent dies"] = all(x in ws for x in ("written back", "If KAgent stops", "until KAgent starts again"))
@@ -220,7 +223,7 @@ async def cards(env, results, theme, w, h, open_net, no_overflow, devices):
     await click(page, "[data-act=confirm]")
     await page.until("!!document.querySelector('[data-card=dns] [data-state=dns-running]')", "the session")
     results[f"{t} dns: Confirm starts one session of 10 minutes for that device, with a countdown and Stop"] = writes() == ["dns 192.168.88.5 10"] and await page.js("(() => { const s = document.querySelector('[data-state=dns-running]').innerText; return s.includes('left') && s.includes('ends by itself') && !!document.querySelector('[data-act=dns-stop]'); })()")
-    results[f"{t} dns: no horizontal overflow"] = await no_overflow(page)
+    await no_overflow(page, results, f"{t} dns: no horizontal overflow")
     await page.js("document.querySelector('[data-card=dns]').scrollIntoView()")
     await page.shot(f"dns-running-{theme}-{w}")
     await click(page, "[data-act=dns-stop]")
@@ -232,9 +235,61 @@ async def cards(env, results, theme, w, h, open_net, no_overflow, devices):
     await open_net(env, theme, w, h, devices=devices)
     await page.until("!!document.querySelector('[data-card=dns] [data-state=dns-stuck]')", "the stuck state")
     results[f"{t} dns: a stop that failed says the sniffer may still run, with Stop again"] = await page.js("document.querySelector('[data-state=dns-stuck]').innerText.includes('may still be running') && !!document.querySelector('[data-state=dns-stuck] [data-act=dns-stop]')")
-    results[f"{t} dns: the stuck state has no horizontal overflow"] = await no_overflow(page)
+    await no_overflow(page, results, f"{t} dns: the stuck state has no horizontal overflow")
     await page.js("document.querySelector('[data-card=dns]').scrollIntoView()")
     await page.shot(f"dns-stuck-{theme}-{w}")
     await click(page, "[data-state=dns-stuck] [data-act=dns-stop]")
     await page.until("!document.querySelector('[data-state=dns-stuck]')", "the stop sent again")
     results[f"{t} dns: Stop again sends one stop"] = writes() == ["dns stop"]
+
+
+async def show(page, card):
+    await page.settle(0.4)
+    await page.js(f"document.querySelector('[data-card={card}]').scrollIntoView()")
+
+
+async def layout(env, results, theme, w, h, open_net, no_overflow, devices):
+    """The layout of `cards` in another theme or size: every state and sheet of both cards has no horizontal overflow."""
+    page = env.page
+    t = f"{theme} {w}x{h}"
+    sheet_fits = "(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()"
+    for what, rule6 in (("lockdown", True), ("lockdown without the IPv6 rule", False)):
+        reset(lock=lock(rule6=rule6))
+        await open_net(env, theme, w, h, devices=devices)
+        await click(page, "[data-card=lockdown] [data-act=lockdown]")
+        await page.until("!!document.querySelector('[data-sheet=lockdown]')", "the lockdown sheet")
+        await page.settle(0.3)
+        await lib.in_themes(page, results, f"{t} {what}: the sheet has no horizontal overflow", sheet_fits)
+        await page.shot(f"sheet-lockdown-{'both' if rule6 else 'noipv6'}-{theme}-{w}")
+    await click(page, "[data-act=confirm]")
+    await page.until("!!document.querySelector('[data-card=lockdown] [data-state=locked]')", "the lockdown on")
+    await no_overflow(page, results, f"{t} lockdown without the IPv6 rule: no horizontal overflow")
+    for name, kw, want, _, _ in CASES:
+        reset(lock=lock(secondsLeft=300, until=int(time.time()) + 300, blockId="L1", madeByKAgent=True, **kw))
+        await open_net(env, theme, w, h, devices=devices)
+        await page.until("!!document.querySelector('[data-card=lockdown] [data-state=locked]')", f"the lockdown ({name})")
+        await no_overflow(page, results, f"{t} lockdown headline, {name}: no horizontal overflow")
+        await show(page, "lockdown")
+        await page.shot(f"lockdown-cut-{want}-{name.split(' ')[0].lower()}{name.split(' ')[1].lower()}-{theme}-{w}")
+    reset(lock=lock(rule=False))
+    await open_net(env, theme, w, h, devices=devices)
+    await page.until("!!document.querySelector('[data-card=lockdown] [data-state=lockdown-refused]')", "the refusal")
+    await no_overflow(page, results, f"{t} lockdown: no horizontal overflow")
+    await show(page, "lockdown")
+    await page.shot(f"lockdown-refused-{theme}-{w}")
+    # DNS: a running session with a hostile name in its rows, and a stop that did not reach the router.
+    reset(rows=[{"ts": NOW - 30, "name": EVIL, "type": "A", "qtype": 1}, {"ts": NOW - 20, "name": "www.example.com", "type": "AAAA", "qtype": 28}])
+    L.update(running=True, device="192.168.88.5", until=int(time.time()) + 600)
+    lib.STUB["settings"]["netguard"]["dns"]["enabled"] = True
+    await open_net(env, theme, w, h, devices=devices)
+    await page.until("!!document.querySelector('[data-card=dns] [data-state=dns-running]')", "the session")
+    await no_overflow(page, results, f"{t} dns: no horizontal overflow")
+    await show(page, "dns")
+    await page.shot(f"dns-running-{theme}-{w}")
+    reset(stuck=True)
+    lib.STUB["settings"]["netguard"]["dns"]["enabled"] = True
+    await open_net(env, theme, w, h, devices=devices)
+    await page.until("!!document.querySelector('[data-card=dns] [data-state=dns-stuck]')", "the stuck state")
+    await no_overflow(page, results, f"{t} dns: the stuck state has no horizontal overflow")
+    await show(page, "dns")
+    await page.shot(f"dns-stuck-{theme}-{w}")

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """The cleanup groups of the Disk page (health.md section 7.1 to 7.5): six collapsible cards, List on a press, ticks, the confirm, the result,
-the states. The mock and the page driver are picker_web_lib.py (its cleanup routes). Dark and light at 1200x820, and 700x500; screenshots go to
+the states. The mock and the page driver are picker_web_lib.py (its cleanup routes). Dark at 1200x820 (layout and colour in both themes), and 700x500; screenshots go to
 /tmp/kagent-v003-disk-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
 import tempfile
 import asyncio, json, sys, time
+import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
 import footprint_web_mock  # answers /api/footprint/growth for the card of Overview
 
@@ -174,7 +175,7 @@ async def narrow(env, results, theme):
         await press_list(page, g)
     await page.js("document.querySelector('.cl-card[data-group=dev] .cl-tick').click(); document.querySelector('.cl-card[data-group=dev] .cl-remove').click()")
     await page.until("!!document.querySelector('.cl-dialog')", "the confirm at 700")
-    results[f"{t}: no horizontal scroll with three cards open and the confirm, the dialog fits the window"] = await page.js("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.cl-dialog').getBoundingClientRect().right <= innerWidth")
+    await lib.in_themes(page, results, f"{t}: no horizontal scroll with three cards open and the confirm, the dialog fits the window", "document.documentElement.scrollWidth <= innerWidth && document.querySelector('.cl-dialog').getBoundingClientRect().right <= innerWidth")
     await page.shot(f"cleanup-narrow-{theme}")
     await page.js("document.querySelector('.cl-cancel-dialog').click()")
     await env.size(1200, 820)
@@ -231,17 +232,17 @@ async def dupes(env, results, theme):
     await open_disk(env, theme, {"dev": {"list": DEV}}, dupes={"result": DUP, "polls": 1})
     await page.js(f"{btn}.click()")
     await page.until("!!document.querySelector('.dp-group')", "the result at 700")
-    results[f"{t}: at 700x500 nothing is wider than the window"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t}: at 700x500 nothing is wider than the window", "document.documentElement.scrollWidth <= innerWidth")
     await env.size(1200, 820)
 
 
 async def main():
     results = {}
-    async with Env("kagent-disk", tempfile.gettempdir() + "/kagent-v003-disk-shots") as env:
-        for theme in ("dark", "light"):
-            await checks(env, results, theme)
-            await narrow(env, results, theme)
-            await dupes(env, results, theme)
+    async with Env("kagent-disk", tempfile.gettempdir() + "/kagent-v003-disk-shots", settle=True) as env:
+        # Once, in the dark theme: what depends on the theme is measured in both by lib.in_themes (factory.md section 11.6).
+        await checks(env, results, "dark")
+        await narrow(env, results, "dark")
+        await dupes(env, results, "dark")
         errors = [e for e in env.page.errors if "cleanup/dev/remove" not in e]  # the 409 the suite provokes on purpose
         results["no console errors"] = not errors
         if errors:

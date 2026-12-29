@@ -109,5 +109,5 @@ async def class_checks(env, results, theme, cfg):
     await page.until("document.querySelectorAll('.rn-run').length === 1", "the run narrow")
     await page.js("document.querySelector('.rn-run[data-run=run_ffff1]').click()")
     await page.until("document.querySelectorAll('[data-class-row]').length === 3", "the gate narrow")
-    results[f"{t.replace('1200x820', '700x500')}: the class rows fit the narrow width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t.replace('1200x820', '700x500')}: the class rows fit the narrow width", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"class-narrow-{theme}")

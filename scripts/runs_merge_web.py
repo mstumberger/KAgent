@@ -2,6 +2,7 @@
 merge cleanly, with the files), the pairs of each stack row from its side, a refused check's note, hostile file names shown as text; dark, light,
 700 px. Nothing on the page merges: there is no button for it."""
 import asyncio, json
+import picker_web_lib as lib
 
 P1 = "/home/me/code/kagent"
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -72,5 +73,5 @@ async def merge_checks(env, results, theme, cfg):
     await env.size(700, 500)
     await page.js("window.dispatchEvent(new Event('resize'))")
     await asyncio.sleep(0.2)
-    results[f"{t.replace('1200x820', '700x500')}: the merge check fits the narrow width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t.replace('1200x820', '700x500')}: the merge check fits the narrow width", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"merge-narrow-{theme}")

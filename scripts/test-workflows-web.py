@@ -4,7 +4,7 @@ under the step it names, Delete with a confirm, the Schedule card) and the Tasks
 against the mocked API.
 
 The mock and the page driver are picker_web_lib.py; this suite adds the routes of the definitions and of the schedules to it (its `ROUTES`
-hook), with state: a write changes what the next read answers. Dark and light at 1200x820, and 700x500; screenshots go to
+hook), with state: a write changes what the next read answers. Dark at 1200x820 (layout and colour in both themes), and 700x500; screenshots go to
 /tmp/kagent-v003-workflows-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`).
 Nothing real is touched: the definitions, the tasks and the daemon are the mock's."""
 import tempfile
@@ -312,15 +312,15 @@ async def narrow_checks(env, results, theme):
     fresh()
     await env.open(theme, hash=HASH)
     await page.until("document.querySelectorAll('.pv-nav-item').length >= 4", "the list at 700x500")
-    results[f"{t}: the list does not scroll the page sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t}: the list does not scroll the page sideways", "document.documentElement.scrollWidth <= innerWidth")
     await pick(page, "nightly-check")
     await click(page, "Edit")
     await page.until("!!document.querySelector('.wf-step')", "the form at 700x500")
-    results[f"{t}: the form does not scroll the page sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t}: the form does not scroll the page sideways", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"narrow-form-{theme}")
     await click(page, "Cancel")
     await asyncio.sleep(0.2)
-    results[f"{t}: the detail with the schedule fits"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t}: the detail with the schedule fits", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"narrow-detail-{theme}")
 
 
@@ -365,18 +365,20 @@ async def tasks_checks(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-workflows", tempfile.gettempdir() + "/kagent-v003-workflows-shots") as env:
-        for theme in ("dark", "light"):
-            await settings_checks(env, results, theme)
-            await schedule_checks(env, results, theme)
-            await narrow_checks(env, results, theme)
-            await tasks_checks(env, results, theme)
-            await checks_checks(env, results, theme, S, fresh, put, click, pick, HASH)
-            await budget_checks(env, results, theme, S, fresh, put, click, pick, HASH)
-            await score_checks(env, results, theme, S, fresh, put, click, pick, HASH)
-            await push_card_checks(env, results, theme, S, fresh, put, click, pick, HASH)
-            await readiness_card_checks(env, results, theme, S, fresh, put, click, pick, HASH)
-            await trigger_checks(env, results, theme, S, fresh, put, click, pick, HASH)
+    async with Env("kagent-workflows", tempfile.gettempdir() + "/kagent-v003-workflows-shots", settle=True) as env:
+        # Once, in the dark theme: what depends on the theme is measured in both by lib.in_themes and lib.measured (factory.md section 11.6).
+        await settings_checks(env, results, "dark")
+        await schedule_checks(env, results, "dark")
+        await narrow_checks(env, results, "dark")
+        await tasks_checks(env, results, "dark")
+        await checks_checks(env, results, "dark", S, fresh, put, click, pick, HASH)
+        await budget_checks(env, results, "dark", S, fresh, put, click, pick, HASH)
+        await score_checks(env, results, "dark", S, fresh, put, click, pick, HASH)
+        await push_card_checks(env, results, "dark", S, fresh, put, click, pick, HASH)
+        await readiness_card_checks(env, results, "dark", S, fresh, put, click, pick, HASH)
+        await trigger_checks(env, results, "dark", S, fresh, put, click, pick, HASH)
+        # The checks of the triggers are new (2026-12-28): in the light theme too.
+        await trigger_checks(env, results, "light", S, fresh, put, click, pick, HASH)
         # The browser logs the refusals of the daemon that the suite provokes on purpose (status 400 of a Save, and of a refused sandbox
         # folder); nothing else may be logged.
         errors = [e for e in env.page.errors if not ("status of 400" in e and ("/api/workflows/plan-implement-review-copy" in e or "/api/workflows/nightly-check" in e or "/api/checks/sandbox" in e))]

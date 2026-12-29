@@ -25,7 +25,7 @@ async def main():
     only = [p for p in args.pages.split(",") if p]
     pages = [p for p in M.PAGES if not only or p[0] in only]
     async with lib.Env("kagent-shell", root) as env:
-        result = await M.run_matrix(env, root, tuple(args.themes.split(",")), pages, shots=not args.no_shots)
+        result = await M.run_matrix(env, root, tuple(args.themes.split(",")), pages, shots=False if args.no_shots else "all")
     json.dump({"|".join(k): v for k, v in result.items()}, open(f"{tempfile.gettempdir()}/kagent-v003-shell-{args.out}.json", "w"), indent=1)
     # One line per page: the sizes and kinds that have findings (a theme only when it differs).
     rows = {}

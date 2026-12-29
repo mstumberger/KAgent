@@ -123,3 +123,29 @@ def opened():
 
 def configure(**kw):
     urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}/__cfg", data=json.dumps(kw).encode(), method="POST", headers={"Content-Type": "application/json"})).read()
+
+
+THEMES = ("dark", "light")
+
+
+async def by_theme(page, expr):
+    """`expr` (one synchronous expression that measures the page) in each theme: {"dark": value, "light": value}. The theme is only `data-theme` on the
+    page's root (theme.ts) and the rest is CSS, so the state a scenario reached is measured in both themes without reaching it twice."""
+    return await page.js(f"""(() => {{ const d = document.documentElement.dataset, was = d.theme; if (!was) throw new Error('the page has no theme'); const measure = () => ({expr});
+      try {{ return Object.fromEntries({json.dumps(THEMES)}.map((t) => {{ d.theme = t; return [t, measure()]; }})); }} finally {{ d.theme = was; }} }})()""")
+
+
+async def in_themes(page, results, name, expr):
+    """A check of layout or colour in both themes: `name` holds the word dark, and the same check in the light theme is filed under light."""
+    assert "dark" in name, name
+    for theme, value in (await by_theme(page, expr)).items():
+        results[name.replace("dark", theme, 1)] = value is True
+
+
+async def measured(page, results, name, expr):
+    """The value of a measurement in the dark theme, for the checks that follow; the light theme must measure the same (a check of its own)."""
+    values = await by_theme(page, expr)
+    results[f"{name}: measures the same in the light theme"] = values["light"] == values["dark"]
+    if values["light"] != values["dark"]:
+        print("  ", name, values)
+    return values["dark"]

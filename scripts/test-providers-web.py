@@ -190,7 +190,7 @@ async def chooser_checks(env, results, theme):
     await env.open(theme, ready=".mm-trigger", models=models, default="opencode::deepseek-v4-pro", session={"model": None})
     await page.js("document.querySelector('.mm-trigger').click()")
     await page.until("!!document.querySelector('.mc')", "the chooser")
-    results[f"{t}: a locked free model is listed with its reason, dim"] = await page.js("(() => { const r = document.querySelector('.mc-model.locked'); return !!r && r.querySelector('.mc-lock').textContent === 'free only inside OpenCode' && !!r.querySelector('.mc-tag.free') && r.getAttribute('aria-disabled') === 'true' && getComputedStyle(r).opacity < 1; })()")
+    await lib.in_themes(page, results, f"{t}: a locked free model is listed with its reason, dim", "(() => { const r = document.querySelector('.mc-model.locked'); return !!r && r.querySelector('.mc-lock').textContent === 'free only inside OpenCode' && !!r.querySelector('.mc-tag.free') && r.getAttribute('aria-disabled') === 'true' && getComputedStyle(r).opacity < 1; })()")
     results[f"{t}: the price of a paid model is on its row, a price below a cent as <$0.01"] = await page.js("[...document.querySelectorAll('.mc-price')].map(e => e.textContent)") == ["$1.07 / $8.50", "<$0.01 / $0.20"]
     await page.shot(f"chooser-locked-{theme}")
     before = len([c for c in calls() if "/model" in c])
@@ -289,16 +289,16 @@ async def memory_checks(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("providers", SHOTS) as env:
-        for theme in ("dark", "light"):
-            await dialog_checks(env, results, theme)
-            await memory_checks(env, results, theme)
-            await opencode_checks(env, results, theme)
-            await chooser_checks(env, results, theme)
-            await credit_checks(env, results, theme)
-            await cost_checks(env, results, theme)
-            await mtc.toast_checks(env, results, theme, sys.modules[__name__])
-            await mtc.all_checks(env, results, theme, sys.modules[__name__])
+    async with Env("providers", SHOTS, settle=True) as env:
+        # Once, in the dark theme: what depends on the theme is measured in both by lib.in_themes (factory.md section 11.6).
+        await dialog_checks(env, results, "dark")
+        await memory_checks(env, results, "dark")
+        await opencode_checks(env, results, "dark")
+        await chooser_checks(env, results, "dark")
+        await credit_checks(env, results, "dark")
+        await cost_checks(env, results, "dark")
+        await mtc.toast_checks(env, results, "dark", sys.modules[__name__])
+        await mtc.all_checks(env, results, "dark", sys.modules[__name__])
         errors = list(env.page.errors)
         results["no console errors"] = not errors
         if errors:

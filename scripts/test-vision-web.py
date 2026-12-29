@@ -3,7 +3,7 @@
 
 The mock and the page driver are picker_web_lib.py (its image routes answer uploads and serve them back). A check
 pastes, drops and attaches generated pictures, removes one, sends, and reads the message with its images and the full
-view; the line "Images are sent to ..." appears once per session and not for a provider on this machine. Dark and light
+view; the line "Images are sent to ..." appears once per session and not for a provider on this machine. Dark (sizes in both themes)
 at 1200x820 and 340x460; screenshots go to /tmp/kagent-s46-shots/. Run from the repo root after `npm run build` in web/
 (KAGENT_DIST=<dir> names a build elsewhere, so the owner's web/dist is left alone)."""
 import tempfile
@@ -69,11 +69,11 @@ async def composer_checks(env, results, theme, label):
     await page.until("!!document.querySelector('.msg-image')", "the message with its image")
     # --- an image of a stored message: at most 320 px, a click opens the full view
     await page.until("!!document.querySelector('.msg-image img')", "the stored image is fetched")
-    size = await page.js("(() => { const i = document.querySelector('.msg-image img').getBoundingClientRect(); return [Math.round(i.width), Math.round(i.height)]; })()")
+    size = await lib.measured(page, results, f"{t}: the image in the message", "(() => { const i = document.querySelector('.msg-image img').getBoundingClientRect(); return [Math.round(i.width), Math.round(i.height)]; })()")
     results[f"{t}: a message shows its image at most 320 px wide (and the text under it)"] = size[0] <= 320 and size[1] <= 320 and size[0] > 100 and await page.js("document.querySelector('.bubble.user .content').textContent") == "What does this say?"
     await page.shot(f"message-image-{t.replace(' ', '-')}")
     await page.click(".msg-image")
-    full = await page.js("(() => { const d = document.querySelector('.lightbox'); if (!d) return null; const i = d.querySelector('img').getBoundingClientRect(); return {role: d.getAttribute('role'), modal: d.getAttribute('aria-modal'), w: Math.round(i.width), inView: i.right <= innerWidth && i.bottom <= innerHeight}; })()")
+    full = await lib.measured(page, results, f"{t}: the opened image", "(() => { const d = document.querySelector('.lightbox'); if (!d) return null; const i = d.querySelector('img').getBoundingClientRect(); return {role: d.getAttribute('role'), modal: d.getAttribute('aria-modal'), w: Math.round(i.width), inView: i.right <= innerWidth && i.bottom <= innerHeight}; })()")
     results[f"{t}: a click opens the full image in a dialog that fits the window"] = bool(full) and full["role"] == "dialog" and full["modal"] == "true" and full["inView"] and full["w"] > 100
     await page.shot(f"full-view-{t.replace(' ', '-')}")
     await page.key("Escape", "Escape", 27)
@@ -87,7 +87,7 @@ async def composer_checks(env, results, theme, label):
     results[f"{t}: Send is off with nothing to send"] = await page.js("document.querySelector('.composer .primary').disabled")
     handled = await paste(page, "shot.png", RED)
     results[f"{t}: a pasted picture is taken (the paste is not left to the input) and shown as a thumbnail"] = handled is True and await page.js(THUMBS) == 1
-    thumb = await page.js("(() => { const i = document.querySelector('.pics-item img').getBoundingClientRect(); return [Math.round(i.width), Math.round(i.height)]; })()")
+    thumb = await lib.measured(page, results, f"{t}: the thumbnail", "(() => { const i = document.querySelector('.pics-item img').getBoundingClientRect(); return [Math.round(i.width), Math.round(i.height)]; })()")
     results[f"{t}: the thumbnail is 56 px"] = thumb == [56, 56]
     results[f"{t}: the picture was uploaded to the open session once"] = uploads() == [["s1", len(RED)]]
     results[f"{t}: the line says where it goes, as a provider that is not on this machine"] = await page.js(LINE) == "Images are sent to Google Gemini."
@@ -231,14 +231,15 @@ async def documents_checks(env, results, theme, label):
 
 async def main():
     results = {}
-    async with Env("kagent-s46", tempfile.gettempdir() + "/kagent-s46-shots") as env:
+    async with Env("kagent-s46", tempfile.gettempdir() + "/kagent-s46-shots", settle=True) as env:
         for w, h, label in ((1200, 820, "1200x820"), (340, 460, "340x460")):
             await env.size(w, h)
-            for theme in ("dark", "light"):
-                await composer_checks(env, results, theme, label)
-                await refused_checks(env, results, theme, label)
-                await local_checks(env, results, theme, label)
-                await documents_checks(env, results, theme, label)
+            # Once, in the dark theme: what depends on the theme is measured in both by lib.in_themes and lib.measured (factory.md section 11.6).
+            await composer_checks(env, results, "dark", label)
+            if label == "1200x820":  # words, requests and states: no size in them
+                await refused_checks(env, results, "dark", label)
+                await local_checks(env, results, "dark", label)
+                await documents_checks(env, results, "dark", label)
         errors = [e for e in env.page.errors]
         results["no console errors"] = not errors
         if errors:

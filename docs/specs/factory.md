@@ -1325,11 +1325,25 @@ before a merge.
 
 ### 11.6 The suites
 
-They run **at most two at once**, each with its own ports (`KAGENT_TEST_PORT`, `KAGENT_TEST_CDP`, `KAGENT_TEST_DAEMON_PORT` derived from the
-gate's pid and the slot), its own temporary folder (the gate sets `TMPDIR` for the suites only, and they write screenshots and profiles there, not to a fixed
+`KAGENT_GATE_SUITE_JOBS` of them run at once: a number from 1 to 8 (the default is 6, `SUITE_JOBS_DEFAULT` in
+`gate.sh`, measured on the owner's machine 2026-12-29); any other value fails the step with one sentence. The step's line ends with that number. Each suite has its own
+ports, derived from the gate's pid and the slot: `KAGENT_TEST_PORT` = 20000 + (pid % 60) * 200 + 10 * slot (the suite may also use +1, +100
+and +101, so 8 slots stay inside the gate's block of 200) and `KAGENT_TEST_CDP` = 9400 + (pid % 60) * 8 + slot (the same stride for every
+number of jobs); `KAGENT_TEST_DAEMON_PORT` is unset, so a suite picks a free one. Each suite also has its own temporary folder (the gate sets `TMPDIR` for the suites only, and they write screenshots and profiles there, not to a fixed
 path; the Rust tests keep the machine's `/tmp`, because some of them test the sandbox's own `/tmp`), and the same fresh `web/dist` read only. `KAGENT_NO_BUILD=1` stops `test-live.py` and `test-pipeline.py` from building the daemon
 themselves (the gate did). A suite that fails when run beside another is named in the script's serial list and runs alone after the others: the voice suites `test-live.py` and
-`test-pipeline.py` (their `return` scenario waits on the clock: beside another suite it failed 3 runs of 3, alone 3 of 3 passed).
+`test-pipeline.py` (their `return` scenario waits on the clock: beside another suite it failed 3 runs of 3, alone 3 of 3 passed), and `test-perf-web.py` (it
+measures frames, which drop when the machine is busy; seen 2026-12-28). The long suites start first (`LONG` in `gate_suites.py`), and one
+of them may still be running beside a serial suite: `test-install.sh` (`BESIDE_SERIAL`), a shell script that mostly waits, starts no browser
+and takes as long as all the others together.
+
+**A check that does not depend on the theme or the size runs once**, dark at the desktop size: a text, a count, a request sent, a state, a
+focus move, a refusal. A check that measures (colour, contrast, opacity, overflow, clipping, a size, a place) runs in every theme and size it
+is about. The scenario is not walked twice for that: the theme is `data-theme` on the page's root and CSS, so `lib.in_themes` and
+`lib.measured` (`scripts/picker_page_web_lib.py`) switch it in place, measure, and file one check per theme; another size gets a short
+`layout` function that opens the states and measures. The widget is a page of its own, not a size. A pause that waits for the page is a wait for
+its condition (`until`, or `Page.settle`: no request on its way, no change of the document for 100 ms); a fixed pause stays only where time is
+what is tested, or where the check is that nothing happens, with a comment.
 Each suite has a time limit: 900 s, or what a line `# gate-timeout: N` among its first ten says (`test-install.sh`: 2400 s, because it
 needs 1300 to 1450 s on a loaded machine). A suite that runs out of time fails, its line names the limit it ran under (`timed out after
 2400 s`), and its whole process group is ended (each suite is started in a session of its own): SIGTERM first, up to 10 s in which its traps
@@ -1349,7 +1363,8 @@ expression); the failure says so.
 `scripts/test-gate.sh` (seconds, no cargo, no browser): a temporary repository holding a copy of the gate and stand-in commands. Planted: a Rust
 `allow` attribute, a failing test, an unused import (a stand-in `clippy` that reports it), an em dash, a broken Markdown link, a leftover file under `/tmp` - each
 fails with its clear line and a non-zero exit; a clean tree passes; `--list`, `--only`, `--from`, `--without` and the last line; a step
-that cannot run fails; a suite out of time is ended with its children after its trap ran, and a suite's own limit holds; the `window` step is left out, with the reason, when the headers are missing (a stand-in `pkg-config` that finds none); the known-findings file (a stale entry fails, a known finding passes). `kagent-core` tests: a gate check's result is
+that cannot run fails; a suite out of time is ended with its children after its trap ran, and a suite's own limit holds; `KAGENT_GATE_SUITE_JOBS` (a bad value fails
+the step, a good one and the default are used) and the port rule with 8 slots; the `window` step is left out, with the reason, when the headers are missing (a stand-in `pkg-config` that finds none); the known-findings file (a stale entry fails, a known finding passes). `kagent-core` tests: a gate check's result is
 `no_gate` for a project without the script, its lines are facts, the verdict of a run, the pending set leaves the absent gate out; `kagentd`:
 the ticket of a desk build with a failed gate is not `in_review`, with a passed one it is, without one it says "no gate".
 

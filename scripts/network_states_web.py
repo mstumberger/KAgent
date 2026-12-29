@@ -7,25 +7,38 @@ from network_web_lib import CFG, SECRET, S, ALERTS, BLOCKS, DEVICES, LISTS, RATE
 
 async def states(env, results, theme):
     page = env.page
-    for w, h in ((1200, 820), (360, 740)):
-        t = f"{theme} {w}x{h}"
-        # --- not set up
-        await open_net(env, theme, w, h, configured=False, ok=False, cfg={**CFG, "host": ""}, devices=[], alerts=[])
-        results[f"{t} not set up: Status says so, with a way to Settings"] = await page.js("(() => { const s = document.querySelector('[data-card=status] [data-state=not-set-up]'); return !!s && s.innerText.includes('not set up') && !!s.querySelector('button'); })()")
-        results[f"{t} not set up: no card reads like 'no devices' or 'no threats'; each says the router is not set up"] = await page.js("""(() => { const body = document.querySelector('.network').innerText; return !/No devices?|No threats|No active block/i.test(body) && ['threats','devices','connections','interfaces','blocks','lockdown','lists','dns'].every(c => document.querySelector(`[data-card=${c}] [data-state=not-set-up]`)); })()""")
-        await page.until("!!document.querySelector('[data-card=capture] [aria-label=\"Capture kind\"]')", "the capture card")
-        results[f"{t} not set up: the capture card works without the router"] = await page.js("!document.querySelector('[data-card=capture] [data-state=not-set-up]')")
-        # The capture card is about this PC, not the router (network-guard.md section 24.6): its route is the only one asked.
-        results[f"{t} not set up: nothing is asked of the router's guard routes, Read connections is disabled"] = not [c for c in calls() if "/api/netguard" in c and "/api/netguard/capture" not in c] and await page.js("document.querySelector('[data-card=connections] .primary').disabled")
-        results[f"{t} not set up: no horizontal overflow"] = await no_overflow(page)
-        await page.shot(f"unset-{theme}-{w}")
-        # --- unreachable
-        await open_net(env, theme, w, h, ok=False, error="request timed out after 10 s: 192.168.88.1", devices=DEVICES, alerts=ALERTS[:1])
-        results[f"{t} unreachable: Status says the router does not answer and shows its sentence"] = await page.js("(() => { const s = document.querySelector('[data-card=status] [data-state=unreachable]'); return !!s && s.innerText.includes('does not answer') && s.innerText.includes('timed out after 10 s'); })()")
-        results[f"{t} unreachable: devices are marked last seen, interfaces and connections need the router, nothing says 'no devices'"] = await page.js("""(() => { const body = document.querySelector('.network').innerText; return !/No devices?\\b|No threats/i.test(body) && document.querySelector('[data-card=devices] [data-state=unreachable]').innerText.includes('last seen') && !!document.querySelector('[data-card=interfaces] [data-state=unreachable]') && !!document.querySelector('[data-card=connections] [data-state=unreachable]') && document.querySelectorAll('[data-card=devices] [role=row]').length === 4; })()""")
-        results[f"{t} unreachable: rates and connections are never read"] = not [c for c in calls() if "rates" in c or "connections" in c]
-        results[f"{t} unreachable: no horizontal overflow"] = await no_overflow(page)
-        await page.shot(f"down-{theme}-{w}")
+    w, h = 1200, 820
+    t = f"{theme} {w}x{h}"
+    # --- not set up
+    await open_net(env, theme, w, h, configured=False, ok=False, cfg={**CFG, "host": ""}, devices=[], alerts=[])
+    results[f"{t} not set up: Status says so, with a way to Settings"] = await page.js("(() => { const s = document.querySelector('[data-card=status] [data-state=not-set-up]'); return !!s && s.innerText.includes('not set up') && !!s.querySelector('button'); })()")
+    results[f"{t} not set up: no card reads like 'no devices' or 'no threats'; each says the router is not set up"] = await page.js("""(() => { const body = document.querySelector('.network').innerText; return !/No devices?|No threats|No active block/i.test(body) && ['threats','devices','connections','interfaces','blocks','lockdown','lists','dns'].every(c => document.querySelector(`[data-card=${c}] [data-state=not-set-up]`)); })()""")
+    await page.until("!!document.querySelector('[data-card=capture] [aria-label=\"Capture kind\"]')", "the capture card")
+    results[f"{t} not set up: the capture card works without the router"] = await page.js("!document.querySelector('[data-card=capture] [data-state=not-set-up]')")
+    # The capture card is about this PC, not the router (network-guard.md section 24.6): its route is the only one asked.
+    results[f"{t} not set up: nothing is asked of the router's guard routes, Read connections is disabled"] = not [c for c in calls() if "/api/netguard" in c and "/api/netguard/capture" not in c] and await page.js("document.querySelector('[data-card=connections] .primary').disabled")
+    await no_overflow(page, results, f"{t} not set up: no horizontal overflow")
+    await page.shot(f"unset-{theme}-{w}")
+    # --- unreachable
+    await open_net(env, theme, w, h, ok=False, error="request timed out after 10 s: 192.168.88.1", devices=DEVICES, alerts=ALERTS[:1])
+    results[f"{t} unreachable: Status says the router does not answer and shows its sentence"] = await page.js("(() => { const s = document.querySelector('[data-card=status] [data-state=unreachable]'); return !!s && s.innerText.includes('does not answer') && s.innerText.includes('timed out after 10 s'); })()")
+    results[f"{t} unreachable: devices are marked last seen, interfaces and connections need the router, nothing says 'no devices'"] = await page.js("""(() => { const body = document.querySelector('.network').innerText; return !/No devices?\\b|No threats/i.test(body) && document.querySelector('[data-card=devices] [data-state=unreachable]').innerText.includes('last seen') && !!document.querySelector('[data-card=interfaces] [data-state=unreachable]') && !!document.querySelector('[data-card=connections] [data-state=unreachable]') && document.querySelectorAll('[data-card=devices] [role=row]').length === 4; })()""")
+    results[f"{t} unreachable: rates and connections are never read"] = not [c for c in calls() if "rates" in c or "connections" in c]
+    await no_overflow(page, results, f"{t} unreachable: no horizontal overflow")
+    await page.shot(f"down-{theme}-{w}")
+
+
+async def states_layout(env, results, theme, w, h):
+    """The layout of `states` in another theme or size: no overflow, not set up and unreachable."""
+    page = env.page
+    t = f"{theme} {w}x{h}"
+    await open_net(env, theme, w, h, configured=False, ok=False, cfg={**CFG, "host": ""}, devices=[], alerts=[])
+    await page.until("!!document.querySelector('[data-card=capture] [aria-label=\"Capture kind\"]')", "the capture card")
+    await no_overflow(page, results, f"{t} not set up: no horizontal overflow")
+    await page.shot(f"unset-{theme}-{w}")
+    await open_net(env, theme, w, h, ok=False, error="request timed out after 10 s: 192.168.88.1", devices=DEVICES, alerts=ALERTS[:1])
+    await no_overflow(page, results, f"{t} unreachable: no horizontal overflow")
+    await page.shot(f"down-{theme}-{w}")
 
 
 async def reachable(env, results, theme, w, h):
@@ -53,7 +66,27 @@ async def reachable(env, results, theme, w, h):
     m = await page.js("document.querySelectorAll('.cn-scroll .cn-row').length")
     results[f"{t}: scrolling to the end draws the last row and still only {m} nodes"] = m <= 90
     results[f"{t}: the connection cells are plain text"] = await page.js("!document.querySelector('.cn-scroll').querySelector('a, b, img')")
-    results[f"{t}: no horizontal overflow"] = await no_overflow(page)
+    await no_overflow(page, results, f"{t}: no horizontal overflow")
+    await page.js("document.querySelector('.cn-scroll').scrollTop = 0")
+    await page.shot(f"reachable-{theme}-{w}")
+    await page.js("document.querySelector('[data-card=top]').scrollIntoView()")
+    await page.shot(f"reachable-bottom-{theme}-{w}")
+
+
+async def reachable_layout(env, results, theme, w, h):
+    """The layout of `reachable` in another theme or size: the nodes a table of 5000 rows draws (they depend on the height) and no overflow."""
+    page = env.page
+    t = f"{theme} {w}x{h} reachable"
+    await open_net(env, theme, w, h, devices=DEVICES, alerts=ALERTS, rates=RATES, blocks=BLOCKS, lists=LISTS, conns=conns(5000, cut=True))
+    await page.until("document.querySelectorAll('[data-card=interfaces] [role=row]').length === 3", "the interfaces")
+    await page.click_when("[data-card=connections] .primary", "[data-card=connections] .primary")
+    await page.until("document.querySelectorAll('.cn-scroll .cn-row').length > 0", "the rows")
+    n = await page.js("document.querySelectorAll('.cn-scroll .cn-row').length")
+    await page.js("document.querySelector('.cn-scroll').scrollTop = 1e9")
+    await page.until("[...document.querySelectorAll('.cn-scroll .cn-row')].some(r => r.getAttribute('aria-rowindex') === '5001')", "the last row after a scroll")
+    m = await page.js("document.querySelectorAll('.cn-scroll .cn-row').length")
+    results[f"{t}: 5000 rows draw {n} nodes, and {m} at the end after a scroll"] = 0 < n <= 90 and m <= 90
+    await no_overflow(page, results, f"{t}: no horizontal overflow")
     await page.js("document.querySelector('.cn-scroll').scrollTop = 0")
     await page.shot(f"reachable-{theme}-{w}")
     await page.js("document.querySelector('[data-card=top]').scrollIntoView()")
@@ -64,6 +97,7 @@ async def refresh_and_errors(env, results, theme):
     page = env.page
     t = f"{theme} refresh"
     await open_net(env, theme, poll=150, devices=DEVICES, alerts=ALERTS, rates=RATES, blocks=BLOCKS, lists=LISTS, conns=conns(10))
+    # The pauses of this function are the test: a poll of 150 ms that runs, that stops while hidden and that ends with the view.
     n0 = len([c for c in calls() if c == "GET /api/netguard"])
     await asyncio.sleep(0.9)
     n1 = len([c for c in calls() if c == "GET /api/netguard"])
@@ -111,23 +145,23 @@ async def settings(env, results, theme):
     results[f"{t}: the password is nowhere in the page or in what the daemon answers"] = await page.js("!document.documentElement.outerHTML.includes('%s')" % SECRET) and SECRET not in json.dumps(route("GET", "/api/net", None))
     # a save without a typed password does not send one
     await page.js("[...document.querySelectorAll('button')].find(b => b.textContent.includes('Save and connect')).click()")
-    await asyncio.sleep(0.5)
+    await page.settle(0.5)
     results[f"{t}: a save with the field empty sends no password key"] = len(S["saved"]) == 2 and "password" not in S["saved"][1]
     # Spoken network alerts (network-guard.md section 13.3): the themed dropdown, saved as netguard.spoken; Off disables the cap.
     spoken = ".dd-trigger[aria-label='Spoken network alerts']"
     choices = await lib.dd_values(page, spoken)
     await lib.dd_set(page, spoken, "off")
-    await asyncio.sleep(0.5)
+    await page.settle(0.5)
     saved_off = lib.STUB["settings"].get("netguard", {}).get("spoken") == "off"
     cap_off = await page.js("document.querySelector(\".dd-trigger[aria-label='Spoken network alerts in 10 minutes']\").disabled")
     await lib.dd_set(page, spoken, "high")
-    await asyncio.sleep(0.5)
+    await page.settle(0.5)
     results[f"{t}: spoken network alerts are a dropdown (off, high, review), saved as netguard.spoken, and Off disables the cap"] = (
         choices == ["off", "high", "review"] and saved_off and cap_off and lib.STUB["settings"]["netguard"]["spoken"] == "high")
     await page.shot(f"settings-{theme}")
     await env.size(360, 740)
-    await asyncio.sleep(0.3)
-    results[f"{t} 360: the form has no horizontal overflow"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await page.settle(0.3)
+    await lib.in_themes(page, results, f"{t} 360: the form has no horizontal overflow", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"settings-{theme}-360")
     await env.size(1200, 820)
     # old links

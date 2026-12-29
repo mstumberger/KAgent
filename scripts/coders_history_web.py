@@ -1,6 +1,7 @@
 """The History card and "Open in a terminal" of the Coders page (coders.md section 7, S37): the mock list, its routes and the checks.
 Part of test-coders-web.py; the mock data is made up for the page, not recorded."""
 import json
+import picker_web_lib as lib
 
 HISTORY = [
     {"tool": "claude", "id": "0199a213-81c0-7800-8aa1-bbab2a035a53", "title": "Fix the parser <img src=x onerror=alert(1)>", "folder": "/home/me/code/app", "project": "/home/me/code/app", "updated": "2026-11-28T09:40:00Z", "kagent": "child-1", "state": "idle"},
@@ -44,7 +45,7 @@ async def history_checks(env, results, theme, HASH, STATE):
         await page.js(f"{first}.querySelector('.cd-open-terminal button').click()")
         await page.until(f"!!{first}.querySelector('.cd-terminal-said')", "the answer")
         results[f"{t}: the owner's click posts the tool and the whole id, and says where it opened"] = STATE["terminal"] == [{"tool": "claude", "sessionId": HISTORY[0]["id"]}] and await page.js(f"{first}.querySelector('.cd-terminal-said').textContent") == "Opened in konsole."
-        results[f"{t}: the page does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+        await lib.in_themes(page, results, f"{t}: the page does not scroll sideways", "document.documentElement.scrollWidth <= innerWidth")
         await page.js("document.querySelector('.cd-sessions').scrollIntoView({block: 'start'})")
         await page.shot(f"history-{theme}-{w}")
 

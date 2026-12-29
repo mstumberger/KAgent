@@ -76,5 +76,5 @@ async def rule_checks(env, results, theme, cfg):
     await page.js("document.querySelector('.rn-run[data-run=run_gggg1]').click()")
     await page.until("!!document.querySelector('[data-refused]')", "the gate narrow")
     await asyncio.sleep(0.1)
-    results[f"{t.replace('1200x820', '700x500')}: the rule card fits the narrow width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t.replace('1200x820', '700x500')}: the rule card fits the narrow width", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"rule-narrow-{theme}")

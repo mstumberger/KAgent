@@ -1,5 +1,5 @@
 """Shared state, builders, the mock routes and page helpers of the Network suites (moved from test-network-web.py)."""
-import asyncio, time, urllib.parse
+import time, urllib.parse
 import picker_web_lib as lib
 import network_guard_web as ng  # the Lockdown and DNS cards (N8, N9)
 import network_capture_web as nc  # the capture card (N10)
@@ -146,17 +146,21 @@ CARDS = ("status", "threats", "devices", "connections", "interfaces", "blocks", 
 async def open_net(env, theme, w=1200, h=820, poll=None, **state):
     fresh(**state)
     await env.page.send("Page.navigate", url="about:blank")  # the old page's last request lands before the new calls are counted
-    await asyncio.sleep(0.5)
+    await env.page.settle(0.5)
     await env.size(w, h)
     init = f"window.__kagentNetPoll = {poll};" if poll else ""
     await env.open(theme, hash=HASH, init=init)
     await env.page.until("!!document.querySelector('.network [data-card=status]')", "the Network view")
-    await asyncio.sleep(0.6)
+    await env.page.settle(0.6)
 
 
 def text_of(card):
     return f"document.querySelector('.network [data-card={card}]').innerText"
 
 
-async def no_overflow(page):
-    return await page.js("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.network .card')].every(c => c.scrollWidth <= c.clientWidth + 1) && document.querySelector('.network').scrollWidth <= document.querySelector('.network').clientWidth + 1")
+NO_OVERFLOW = "document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.network .card')].every(c => c.scrollWidth <= c.clientWidth + 1) && document.querySelector('.network').scrollWidth <= document.querySelector('.network').clientWidth + 1"
+
+
+async def no_overflow(page, results, name):
+    """No sideways scroll of the page, the view or a card, in both themes (`name` holds the word dark)."""
+    await lib.in_themes(page, results, name, NO_OVERFLOW)

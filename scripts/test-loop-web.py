@@ -5,7 +5,7 @@ of a conversation's menu, its dialog (what is stored, the switch, the export wit
 
 The mock and the page driver are picker_web_lib.py. A session of stored messages holds a tool result of each kind
 (ok, error, `not done`, `shown`, `partly done`) and a note message (`via: "note"`); the checks read the card labels and
-their marks, and that the note is its own dimmed line, in dark and light at 1200x820 and 340x460. Screenshots go to
+their marks, and that the note is its own dimmed line, dark at 1200x820 (its look and the width in both themes, and at 340x460). Screenshots go to
 /tmp/kagent-loop-shots/. Run from the repo root after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
 import tempfile
 import asyncio
@@ -55,6 +55,10 @@ HISTORY = [
 CARDS = "[...document.querySelectorAll('.tool-card')].map(c => [c.querySelector('.tool-name').textContent, c.querySelector('.tool-state').textContent, c.querySelector('.tool-mark').className.replace('tool-mark ', '')])"
 
 
+DIMMED = "(() => { const n = document.querySelector('.bubble.note'); return !!n && parseFloat(getComputedStyle(n).opacity) < 0.8; })()"
+FITS = "document.documentElement.scrollWidth <= innerWidth"
+
+
 async def checks(env, results, theme, label):
     page = env.page
     t = f"{label} {theme}"
@@ -64,8 +68,9 @@ async def checks(env, results, theme, label):
     results[f"{t}: each result kind has its own label"] = [c[1] for c in cards] == ["done", "failed", "not done", "shown", "partial"]
     results[f"{t}: the marks are ok, bad, warn, info, warn"] = [c[2] for c in cards] == ["ok", "bad", "warn", "info", "warn"]
     results[f"{t}: only the failed card has the error border"] = await page.js("[...document.querySelectorAll('.tool-card')].map(c => c.classList.contains('tool-error'))") == [False, True, False, False, False]
-    note = await page.js("(() => { const n = document.querySelector('.bubble.note'); if (!n) return null; return {text: n.textContent, opacity: parseFloat(getComputedStyle(n).opacity), user: n.classList.contains('user')}; })()")
-    results[f"{t}: a note of the daemon is its own dimmed line, not the owner's bubble"] = bool(note) and note["opacity"] < 0.8 and not note["user"] and "persona.address" in note["text"] and "daemon" in note["text"]
+    note = await page.js("(() => { const n = document.querySelector('.bubble.note'); if (!n) return null; return {text: n.textContent, user: n.classList.contains('user')}; })()")
+    results[f"{t}: a note of the daemon is its own line, not the owner's bubble"] = bool(note) and not note["user"] and "persona.address" in note["text"] and "daemon" in note["text"]
+    await lib.in_themes(page, results, f"{t}: a note of the daemon is dimmed", DIMMED)
     results[f"{t}: the owner's bubbles are only the owner's words"] = await page.js("[...document.querySelectorAll('.bubble.user')].map(b => b.textContent.trim())") == ["show me the settings"]
     await page.shot(f"results-{t.replace(' ', '-')}")
     await streaming(page, results, t)
@@ -74,8 +79,20 @@ async def checks(env, results, theme, label):
     await waiting_and_end(env, results, theme, label)
     await rule_refusal(env, results, theme, label)
     await answered_end(env, results, theme, label)
-    if label.startswith("1200"):
-        await record_for_tests(env, results, theme, label)
+    await record_for_tests(env, results, theme, label)
+
+
+async def layout(env, results, theme, label):
+    """What depends on the size: the note's look and the width of the refusal block."""
+    page, t = env.page, f"{label} {theme}"
+    await env.open(theme, messages={"s1": HISTORY}, **CFG)
+    await page.until("document.querySelectorAll('.tool-card').length === 5", "the five tool cards")
+    await lib.in_themes(page, results, f"{t}: a note of the daemon is dimmed", DIMMED)
+    await page.shot(f"results-{t.replace(' ', '-')}")
+    await env.open(theme, messages={"s1": [{"role": "user", "content": "acme code"}]}, **with_last(RULE_REFUSED))
+    await page.until(f"!!{END}", "the block of a refused request")
+    await lib.in_themes(page, results, f"{t}: the refusal block fits the width", FITS)
+    await page.shot(f"rule-refused-{t.replace(' ', '-')}")
 
 
 EMIT = "window.__emit(%s)"
@@ -244,7 +261,7 @@ async def rule_refusal(env, results, theme, label):
     body = await page.js(f"{END}.textContent")
     results[f"{t}: a request the project's rule refused ends the turn with the rule's sentence"] = body.startswith("No answer: not sent: project acme allows only local providers; gemini-3.8-flash is at Google Gemini")
     results[f"{t}: it offers Choose another model"] = await page.js(f"[...{END}.querySelectorAll('button')].map(b => b.textContent)") == ["Try again", "Choose another model"]
-    results[f"{t}: the refusal block fits the width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t}: the refusal block fits the width", FITS)
     await page.shot(f"rule-refused-{t.replace(' ', '-')}")
 
 
@@ -325,11 +342,12 @@ async def streaming(page, results, t):
 
 async def main():
     results = {}
-    async with Env("kagent-loop", tempfile.gettempdir() + "/kagent-loop-shots") as env:
-        for w, h, label in ((1200, 820, "1200x820"), (340, 460, "340x460")):
-            await env.size(w, h)
-            for theme in ("dark", "light"):
-                await checks(env, results, theme, label)
+    async with Env("kagent-loop", tempfile.gettempdir() + "/kagent-loop-shots", settle=True) as env:
+        # Once, in the dark theme at 1200x820; the look and the width are measured in both themes and at 340x460 (factory.md section 11.6).
+        await env.size(1200, 820)
+        await checks(env, results, "dark", "1200x820")
+        await env.size(340, 460)
+        await layout(env, results, "dark", "340x460")
         # The export of nothing is refused on purpose (404): the browser logs it.
         errors = [e for e in env.page.errors if not e.endswith('/api/sessions/s1/recording')]
         results["no console errors"] = not errors

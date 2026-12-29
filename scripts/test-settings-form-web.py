@@ -62,8 +62,10 @@ async def ax(page, sel):
 
 
 async def tab_to(page, test, limit=250):
-    for _ in range(limit):
-        await page.key("Tab", "Tab", 9)
+    tab = dict(key="Tab", code="Tab", windowsVirtualKeyCode=9, nativeVirtualKeyCode=9)
+    for _ in range(limit):  # the focus has moved when the key event is answered: no pause
+        await page.send("Input.dispatchKeyEvent", type="keyDown", **tab)
+        await page.send("Input.dispatchKeyEvent", type="keyUp", **tab)
         if await page.js(test):
             return True
     return False
@@ -71,12 +73,12 @@ async def tab_to(page, test, limit=250):
 
 async def enter(page):
     await page.key("Enter", "Enter", 13, text="\r")
-    await asyncio.sleep(0.2)
+    await page.settle(0.2)
 
 
 async def press(page, expr):
     await page.js(f"{expr}.click()")
-    await asyncio.sleep(0.25)
+    await page.settle(0.25)
 
 
 async def log(page, what=None):
@@ -93,19 +95,21 @@ async def chips(env, results):
     for skin, theme in LOOKS:
         t = f"{skin} {theme}"
         await settings_page(env, skin, theme, "tools", ".chip input")
-        chip = "!!document.activeElement.closest('.chip') && document.activeElement.type === 'checkbox'"
-        reached = await tab_to(page, chip)
-        results[f"{t}: Tools: Tab reaches a chip's checkbox"] = reached
-        if not reached:
-            results[f"{t}: Tools: Space toggles the chip"] = results[f"{t}: Tools: the focused chip has a ring"] = False
+        if (skin, theme) == LOOKS[0]:  # reaching it and toggling it do not depend on the look: once
+            reached = await tab_to(page, "!!document.activeElement.closest('.chip') && document.activeElement.type === 'checkbox'")
+            results[f"{t}: Tools: Tab reaches a chip's checkbox"] = reached
+        else:  # one key first, so the browser shows the focus as it does for the keyboard
+            await page.key("Tab", "Tab", 9)
+            await page.js("document.querySelector('.chip input[type=checkbox]:not(:disabled)').focus()")
+        await page.settle(0.2)
+        results[f"{t}: Tools: the focused chip has a ring"] = await page.js("(c => !!c && getComputedStyle(c).boxShadow !== 'none')(document.activeElement.closest('.chip'))")
+        if (skin, theme) != LOOKS[0]:
             continue
-        await asyncio.sleep(0.2)
-        results[f"{t}: Tools: the focused chip has a ring"] = await page.js("getComputedStyle(document.activeElement.closest('.chip')).boxShadow !== 'none'")
         before = await page.js("document.activeElement.checked")
         await page.js("window.__chip = document.activeElement; true")
         await page.key(" ", "Space", 32, text=" ")
         try:
-            await page.until(f"window.__chip.checked === {json.dumps(not before)} && window.__chip.closest('.chip').classList.contains('on') === {json.dumps(not before)}", "the toggle", 5)
+            await page.until(f"window.__chip.checked === {json.dumps(not before)} && window.__chip.closest('.chip')?.classList.contains('on') === {json.dumps(not before)}", "the toggle", 5)
             results[f"{t}: Tools: Space toggles the chip"] = True
         except RuntimeError as e:
             print("  ", e)
@@ -116,10 +120,11 @@ async def hints(env, results):
     page = env.page
     for skin, theme in LOOKS:
         t = f"{skin} {theme}"
-        for section, sel in (("watchers", ".ui-row .hint"), ("watchers", ".ui-card-head .hint"), ("tools", ".ui-card .hint")):
-            await settings_page(env, skin, theme, section, sel)
-            ratio = await page.js(f"({CONTRAST})({q(sel)})")
-            results[f"{t}: {section}: the hint {sel} has a contrast of at least 4.5 ({ratio})"] = ratio >= 4.5
+        for section, sels in (("watchers", (".ui-row .hint", ".ui-card-head .hint")), ("tools", (".ui-card .hint",))):
+            await settings_page(env, skin, theme, section, sels[0])
+            for sel in sels:
+                ratio = await page.js(f"({CONTRAST})({q(sel)})")
+                results[f"{t}: {section}: the hint {sel} has a contrast of at least 4.5 ({ratio})"] = ratio >= 4.5
 
 
 async def tones(env, results):
@@ -148,10 +153,10 @@ async def quiet_hours(env, results):
     save = button("Save")
     results["Watchers: Save is off while nothing changed"] = await page.js(f"{save}.disabled")
     await page.js(f"({SET})('.ui-range input[type=time]', '')")
-    await asyncio.sleep(0.2)
+    await page.settle(0.2)
     results["Watchers: a time taken away says why and Save is off"] = await page.js(f"{save}.disabled && !!document.querySelector('.ui-range [role=alert]')")
     await page.js(f"({SET})('.ui-range input[type=time]', '22:15')")
-    await asyncio.sleep(0.2)
+    await page.settle(0.2)
     lib.CALLS.clear()
     puts = []
 
@@ -162,7 +167,7 @@ async def quiet_hours(env, results):
 
     lib.ROUTES.append(record)
     await press(page, save)
-    await asyncio.sleep(0.4)
+    await page.settle(0.4)
     lib.ROUTES.remove(record)
     results["Watchers: one Save sends one request with the joined window"] = puts == [{"watchers": {"quietHours": "22:15-07:00"}}]
     results["Watchers: after it the card is clean"] = await page.js(f"{save}.disabled && !document.body.innerText.includes('Not saved yet')")
@@ -172,7 +177,7 @@ async def narrow(env, results):
     page = env.page
     await settings_page(env, "si", "dark", "watchers", ".ui-range input[type=time]")
     await env.size(360, 640)
-    await asyncio.sleep(0.4)
+    await page.settle(0.4)
     results["360 px: the quiet hours stay inside their card"] = await page.js("(() => { const c = document.querySelector('.ui-range').closest('.ui-card').getBoundingClientRect(); return [...document.querySelectorAll('.ui-range input')].every(i => { const r = i.getBoundingClientRect(); return r.left >= c.left + 1 && r.right <= c.right - 1; }); })()")
 
 
@@ -190,7 +195,7 @@ async def names(env, results):
     r = await page.js("(() => { const e = document.querySelector('#card-tones .ui-field[role=group] .ui-field-label'); e.scrollIntoView({block: 'center'}); const b = e.getBoundingClientRect(); return [b.x + 5, b.y + b.height / 2]; })()")
     for kind in ("mousePressed", "mouseReleased"):
         await page.mouse(kind, r[0], r[1])
-    await asyncio.sleep(0.3)
+    await page.settle(0.3)
     results["a click on the label of a field group opens no list"] = await page.js("!document.querySelector('.dd-list')")
 
 
@@ -207,7 +212,7 @@ async def confirm(env, results):
     await page.key("Tab", "Tab", 9, mods=8)
     results["Tab and Shift+Tab stay inside the question"] = inside and await page.js("!!document.activeElement.closest('.ui-confirm')")
     await page.key("Escape", "Escape", 27)
-    await asyncio.sleep(0.2)
+    await page.settle(0.2)
     results["Escape closes it and gives the focus back to the opener"] = await page.js("!document.querySelector('.ui-confirm') && document.activeElement === document.querySelector('[data-testid=ask]')") and await log(page, "cancel") == [None]
 
 
@@ -219,10 +224,10 @@ async def typed(env, results):
     results["clean: Save and Discard are off"] = await page.js(f"{save}.disabled && {discard}.disabled")
     for wrong in ("99", "", "2.5"):
         await page.js(f"({SET})({q(num)}, {q(wrong)})")
-        await asyncio.sleep(0.2)
+        await page.settle(0.2)
         results[f"the number {wrong!r}: says 'must be between 1 and 10' and Save is off"] = await page.js(f"document.querySelector('.ui-number [role=alert]')?.textContent === 'must be between 1 and 10' && {save}.disabled && document.querySelector({q(num)}).getAttribute('aria-invalid') === 'true'")
     await page.js(f"({SET})({q(num)}, '5'); window.__refuse = true")
-    await asyncio.sleep(0.2)
+    await page.settle(0.2)
     await page.js(f"document.querySelector({q(num)}).focus()")
     await enter(page)
     results["Enter saves once, with the changed key only"] = await log(page, "save") == [{"retries": "5"}]
@@ -230,14 +235,14 @@ async def typed(env, results):
     await press(page, discard)
     results["Discard goes back to the stored value"] = await page.js(f"document.querySelector({q(num)}).value === '3' && {save}.disabled")
     await page.js(f"({SET})({q(num)}, '6'); window.__refuse = false")
-    await asyncio.sleep(0.2)
+    await page.settle(0.2)
     await press(page, save)
     results["an accepted save leaves a clean card with the new value"] = await page.js(f"document.querySelector({q(num)}).value === '6' && {save}.disabled && !document.querySelector('#card-form').innerText.includes('Not saved yet')")
     elsewhere = "document.querySelector('[data-testid=elsewhere]')"
     await press(page, elsewhere)
     results["after a save the card follows the store again, also back to the value of before"] = await page.js(f"document.querySelector({q(num)}).value === '3' && {save}.disabled")
     await page.js(f"({SET})('.ui-range input', '21:00')")
-    await asyncio.sleep(0.2)
+    await page.settle(0.2)
     await press(page, elsewhere)
     results["an untouched field follows the store while another is being edited"] = await page.js(f"document.querySelector({q(num)}).value === '9' && document.querySelector('.ui-range input').value === '21:00' && !{save}.disabled")
 
@@ -250,7 +255,7 @@ async def secret(env, results):
     results["the field is a password that asks the browser for nothing"] = await page.js(f"(i => i.type === 'password' && i.autocomplete === 'off' && i.spellcheck === false)(document.querySelector({q(field)}))")
     await page.js(f"window.__refuse = true; document.querySelector({q(field)}).focus()")
     await page.send("Input.insertText", text=SECRET)
-    await asyncio.sleep(0.2)
+    await page.settle(0.2)
     await enter(page)
     results["a refused key stays in the field, and only its owner saves it (not the form)"] = await page.js(f"document.querySelector({q(field)}).value === {q(SECRET)}") and len(await log(page, "secret")) == 1 and await log(page, "save") == []
     await page.js("window.__refuse = false")
@@ -273,11 +278,11 @@ async def choices(env, results):
     box = "document.activeElement.closest('#card-choice .chip') && document.activeElement.type === 'checkbox'"
     results["CheckGroup: Tab reaches a box"] = await tab_to(page, f"!!({box})", 30)
     await page.key(" ", "Space", 32, text=" ")
-    await asyncio.sleep(0.2)
+    await page.settle(0.2)
     results["CheckGroup: Space changes the list"] = await log(page, "groups") == [[]]
     results["a radio card: Tab reaches the checked one"] = await tab_to(page, "document.activeElement.type === 'radio' && document.activeElement.value === 'light'", 10)
     await page.key("ArrowDown", "ArrowDown", 40)
-    await asyncio.sleep(0.2)
+    await page.settle(0.2)
     results["a radio card: the arrow picks the next one"] = await log(page, "look") == ["dark"] and await page.js("document.querySelector('.ui-radio.on').dataset.value === 'dark'")
     results["a radio card: its name is the label, its line the description"] = await ax(page, "input[value=dark]") == ("Dark", "For low light.")
 
@@ -318,7 +323,7 @@ async def main():
     try:
         build_harness()
         lib.ROUTES.append(harness_route)
-        async with Env("kagent-sform", SHOTS) as env:
+        async with Env("kagent-sform", SHOTS, settle=True) as env:
             for part in parts:
                 await part(env, results)
             results["no console errors"] = not env.page.errors

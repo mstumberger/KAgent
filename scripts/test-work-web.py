@@ -2,9 +2,10 @@
 """S43: the toast stack of the notices and the work panel in headless Chrome against a mocked API.
 
 The mock and the page driver are picker_web_lib.py; the window's event stream is its FAKE_WS, so a check feeds the page
-the events the daemon would send (`window.__emit`). Dark and light at 1200x820 and 340x460 (the widget); screenshots go to
+the events the daemon would send (`window.__emit`). Dark at 1200x820 (layout and colour in both themes) and 340x460 (the widget); screenshots go to
 /tmp/kagent-s43-shots/. Run from the repo root after `cargo build` and `npm run build` in web/."""
 import tempfile
+import picker_web_lib as lib
 import asyncio, json, sys
 from picker_web_lib import FAKE_LIVE, Env, calls, report
 from work_web_lib import CFG, CHILD, NOW, PLAN, TODO, WORK, clear, emit, kids, notice, section
@@ -55,14 +56,14 @@ async def work_checks(env, results, theme):
     await env.open(theme, **WORK)
     await kids(page, ("c1", "Disk usage", "explore", "running"), ("c2", "Memory usage", "general", "queued"))
     await page.until("!!document.querySelector('.work-capsule')", "the capsule")
-    cap = await page.js("(() => { const c = document.querySelector('.work-capsule'), r = c.getBoundingClientRect(), composer = document.querySelector('form.composer').getBoundingClientRect(); return {h: Math.round(r.height), above: r.bottom <= composer.top, items: [...c.querySelectorAll('.cap-item')].map(i => i.className.replace('cap-item ', '') + ':' + i.textContent.trim()), expanded: c.getAttribute('aria-expanded'), controls: c.getAttribute('aria-controls'), title: c.title, radius: getComputedStyle(c).borderTopLeftRadius, pulse: c.querySelectorAll('.agent-dot.pulse').length, left: Math.round(r.left)}; })()")
+    cap = await lib.measured(page, results, f"{t}: the capsule", "(() => { const c = document.querySelector('.work-capsule'), r = c.getBoundingClientRect(), composer = document.querySelector('form.composer').getBoundingClientRect(); return {h: Math.round(r.height), above: r.bottom <= composer.top, items: [...c.querySelectorAll('.cap-item')].map(i => i.className.replace('cap-item ', '') + ':' + i.textContent.trim()), expanded: c.getAttribute('aria-expanded'), controls: c.getAttribute('aria-controls'), title: c.title, radius: getComputedStyle(c).borderTopLeftRadius, pulse: c.querySelectorAll('.agent-dot.pulse').length, left: Math.round(r.left)}; })()")
     results[f"{t}: the capsule is 26 px high, above the composer, and counts 2 agents, 1 command, the plan and 3/7"] = cap["h"] == 26 and cap["above"] and cap["items"] == ["cap-agents:2", "cap-commands:1", "cap-plan plan:plan", "cap-todo:3/7"]
     results[f"{t}: the capsule is a button with aria-expanded, aria-controls and its words as the title"] = cap["expanded"] == "false" and bool(cap["controls"]) and cap["title"] == "2 agents, 1 command, plan approved, 3 of 7 to do" and float(cap["radius"].replace("px", "")) >= 13
     results[f"{t}: the first two items carry the pulsing dot while something runs"] = cap["pulse"] == 2
     await page.shot(f"work-capsule-{theme}")
     await page.click(".work-capsule")
     await page.until("!!document.querySelector('.work-panel')", "the panel")
-    panel = await page.js("(() => { const p = document.querySelector('.work-panel'); return {id: p.id, role: p.getAttribute('role'), expanded: document.querySelector('.work-capsule').getAttribute('aria-controls') === p.id && document.querySelector('.work-capsule').getAttribute('aria-expanded'), heads: [...p.querySelectorAll('.work-section-head')].map(h => Math.round(h.getBoundingClientRect().height) + ':' + h.querySelector('.work-section-title').textContent), counts: [...p.querySelectorAll('.work-section-count')].map(c => c.textContent), maxh: getComputedStyle(p).maxHeight, h: p.getBoundingClientRect().height}; })()")
+    panel = await lib.measured(page, results, f"{t}: the panel", "(() => { const p = document.querySelector('.work-panel'); return {id: p.id, role: p.getAttribute('role'), expanded: document.querySelector('.work-capsule').getAttribute('aria-controls') === p.id && document.querySelector('.work-capsule').getAttribute('aria-expanded'), heads: [...p.querySelectorAll('.work-section-head')].map(h => Math.round(h.getBoundingClientRect().height) + ':' + h.querySelector('.work-section-title').textContent), counts: [...p.querySelectorAll('.work-section-count')].map(c => c.textContent), maxh: getComputedStyle(p).maxHeight, h: p.getBoundingClientRect().height}; })()")
     results[f"{t}: the panel has four sections of a 28 px header and opens from the capsule"] = panel["expanded"] == "true" and panel["role"] == "region" and panel["heads"] == ["28:Agents", "28:Background", "28:Plan", "28:Progress"]
     results[f"{t}: the headers count: '1 running', '1 running', 'approved', '4 of 7'"] = panel["counts"] == ["1 running", "1 running", "approved", "4 of 7"]
     # The wide window puts the panel in the work column (the panes of this branch), which scrolls
@@ -81,7 +82,7 @@ async def work_checks(env, results, theme):
     # --- Background
     bg = await page.js("[...document.querySelectorAll('.task-row')].map(r => r.querySelector('.work-command').textContent.slice(0, 12) + '|' + r.querySelector('.work-state').textContent + '|' + r.querySelector('.work-state').className.replace('work-state tone-', '') + '|' + !!r.querySelector('.work-stop'))")
     results[f"{t}: Background lists the commands with their state: running, exit 0 (ok), exit 1 (bad), killed (signal)"] = bg == ["cargo test -", "running|run|True", "df -h|exit 0|ok|False", "false|exit 1|bad|False", "sleep 99|killed|signal|False"][:1] + [] or bg == ["cargo test --workspace -- --nocapture --test-threads=1"[:12] + "|running|run|true"] + ["df -h|exit 0|ok|false", "false|exit 1|bad|false", "sleep 99|killed|signal|false"]
-    cmd = await page.js("(() => { const c = document.querySelector('.task-row .work-command'); const cs = getComputedStyle(c); return {family: cs.fontFamily.includes('mono'), size: cs.fontSize, ellipsis: cs.textOverflow, full: c.title}; })()")
+    cmd = await lib.measured(page, results, f"{t}: a command's line", "(() => { const c = document.querySelector('.task-row .work-command'); const cs = getComputedStyle(c); return {family: cs.fontFamily.includes('mono'), size: cs.fontSize, ellipsis: cs.textOverflow, full: c.title}; })()")
     results[f"{t}: a command is one line, monospace 12 px, cut with an ellipsis, the whole command in the title"] = cmd["family"] and cmd["size"] == "12px" and cmd["ellipsis"] == "ellipsis" and cmd["full"].startswith("cargo test --workspace")
     await page.click_when(".task-row[data-task=bg_run] .work-stop", ".task-row[data-task=bg_run] .work-stop")
     await asyncio.sleep(0.4)
@@ -98,7 +99,7 @@ async def work_checks(env, results, theme):
     await page.click_when(".todo-items li:last-child .todo-line", ".todo-items li:last-child .todo-line")
     await asyncio.sleep(0.3)
     results[f"{t}: Progress ticks with PUT /api/sessions/:id/todo, as before"] = calls()[-1].startswith("PUT /api/sessions/s1/todo") and await page.js("document.querySelector('.work-section[data-section=progress] .work-section-count').textContent") == "5 of 7"
-    results[f"{t}: the todo list has no box of its own"] = await page.js("(() => { const p = document.querySelector('.todo-panel'); const cs = getComputedStyle(p); return cs.borderTopWidth === '0px' && cs.backgroundColor === 'rgba(0, 0, 0, 0)' && cs.marginLeft === '0px'; })()")
+    await lib.in_themes(page, results, f"{t}: the todo list has no box of its own", "(() => { const p = document.querySelector('.todo-panel'); const cs = getComputedStyle(p); return cs.borderTopWidth === '0px' && cs.backgroundColor === 'rgba(0, 0, 0, 0)' && cs.marginLeft === '0px'; })()")
     await page.shot(f"work-sections-{theme}")
     # --- folding
     await page.click(".work-section[data-section=agents] .work-section-toggle")
@@ -129,20 +130,17 @@ async def plan_event_check(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-s43", tempfile.gettempdir() + "/kagent-s43-shots") as env:
+    async with Env("kagent-s43", tempfile.gettempdir() + "/kagent-s43-shots", settle=True) as env:
+        # Once, in the dark theme: what depends on the theme is measured in both by lib.in_themes and lib.measured (factory.md section 11.6).
+        # The widget (340x460) is a page of its own, not a size: the notices and the Activity run there too.
         for w, h, label, compact in ((1200, 820, "1200x820", False), (340, 460, "340x460", True)):
             await env.size(w, h)
-            for theme in ("dark", "light"):
-                await notice_checks(env, results, theme, label, compact, first=(label == "1200x820" and theme == "dark"))
-        for w, h, label, compact in ((1200, 820, "1200x820", False), (340, 460, "340x460", True)):
-            await env.size(w, h)
-            for theme in ("dark", "light"):
-                await activity_checks(env, results, theme, label, compact)
-        for theme in ("dark", "light"):
-            await work_checks(env, results, theme)
-            await plan_event_check(env, results, theme)
-            await pane_checks(env, results, theme)
-            await widget_checks(env, results, theme)
+            await notice_checks(env, results, "dark", label, compact, first=not compact)
+            await activity_checks(env, results, "dark", label, compact)
+        await work_checks(env, results, "dark")
+        await plan_event_check(env, results, "dark")
+        await pane_checks(env, results, "dark")
+        await widget_checks(env, results, "dark")
         await narrow_checks(env, results)
         await voice_check(env, results)
         errors = [e for e in env.page.errors]

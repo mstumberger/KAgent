@@ -104,7 +104,7 @@ async def team_checks(env, results, theme, cfg):
         results[f"{t}: the problem is said and Approve is held"] = await page.js("document.querySelector('.rn-problems').textContent.includes('assigned to codex, which cannot run')") and await page.js("[...document.querySelectorAll('.rn-approval .rn-actions button')].find(b => b.textContent === 'Approve plan').disabled")
         picks = await page.js("[...document.querySelectorAll('[data-assign-row] .dd-value')].map(s => s.textContent)")
         results[f"{t}: each task shows its member"] = picks == ["claude", "codex (cannot run)"]
-        results[f"{t}: the gate fits the width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+        await lib.in_themes(page, results, f"{t}: the gate fits the width", "document.documentElement.scrollWidth <= innerWidth")
         await page.shot(f"team-gate-{w}-{theme}")
         if w == 1200:
             await pick(page, "[data-assign-row=T2]", "local")
@@ -119,7 +119,7 @@ async def team_checks(env, results, theme, cfg):
         chips = await page.js("[...document.querySelectorAll('.rn-task [data-who-chip]')].map(c => c.dataset.whoChip + ':' + c.textContent)")
         results[f"{t}: the tree says who wrote and who reviewed each task"] = chips == ["T1:claude", "T2:codex -> local", "T3:local -> claude"]
         results[f"{t}: the Overview shows the run's branch, its order and the owner's commands"] = await page.js("(() => { const j = document.querySelector('.rn-joined'); return !!j && j.textContent.includes('kagent/run_eeee2/joined') && j.querySelector('[data-joined-task=T2]') && j.textContent.includes('gh pr create --base main --head kagent/run_eeee2/joined') && j.textContent.includes('Not joined: T1'); })()")
-        results[f"{t}: the Overview fits the width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+        await lib.in_themes(page, results, f"{t}: the Overview fits the width", "document.documentElement.scrollWidth <= innerWidth")
         await page.shot(f"team-overview-{w}-{theme}")
         await page.js("[...document.querySelectorAll('[role=tab]')].find(b => b.textContent === 'Plan').click()")
         await page.until("!!document.querySelector('[data-who=T1]')", "the Who column")
@@ -130,7 +130,7 @@ async def team_checks(env, results, theme, cfg):
         await open_list(page, "[data-who=T1]")
         results[f"{t}: a member that cannot run is not offered"] = await page.js("[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('codex')).getAttribute('aria-disabled') === 'true'")
         await page.js("document.querySelector('[data-who=T1] .dd-trigger').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
-        results[f"{t}: the Plan tab fits the width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+        await lib.in_themes(page, results, f"{t}: the Plan tab fits the width", "document.documentElement.scrollWidth <= innerWidth")
         await page.shot(f"team-plan-{w}-{theme}")
         if w == 1200:
             await pick(page, "[data-who=T1]", "local")

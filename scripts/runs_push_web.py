@@ -102,7 +102,7 @@ async def push_checks(env, results, theme, cfg):
     body = await page.js("(() => { const b = document.querySelector('.rn-push[data-push=T3] .rn-pull-body'); return b ? {text: b.textContent, imgs: b.querySelectorAll('img').length, scrolls: b.scrollHeight > b.clientHeight} : null; })()")
     results[f"{t}: the card shows the whole text that is sent, as text, scrollable"] = bool(body) and body["text"] == BODY and body["imgs"] == 0 and body["scrolls"]
     url = await page.js("(() => { const u = document.querySelector('.rn-push[data-push=T3] .rn-push-url'); return {text: u.textContent, title: u.title}; })()")
-    results[f"{t}: the push cards stay inside their column"] = await page.js("(() => { const s = document.querySelector('.rn-pushes'); return [...s.querySelectorAll('.rn-push-url, .rn-pull-body, .rn-stack-cmds')].every(el => el.getBoundingClientRect().right <= s.getBoundingClientRect().right + 1); })()")
+    await lib.in_themes(page, results, f"{t}: the push cards stay inside their column", "(() => { const s = document.querySelector('.rn-pushes'); return [...s.querySelectorAll('.rn-push-url, .rn-pull-body, .rn-stack-cmds')].every(el => el.getBoundingClientRect().right <= s.getBoundingClientRect().right + 1); })()")
     results[f"{t}: a long host and path is cut on the card, the whole one in its title"] = url["title"] == "github.com/" + LONG_PATH and len(url["text"]) <= 123 and url["text"].endswith("...")
     note = await page.js("(() => { const n = document.querySelector('.rn-push[data-push=T1] .rn-push-note'); return n ? n.className + '|' + n.textContent : ''; })()")
     results[f"{t}: the card says when the address differs from the last push of the project"] = note == "rn-push-note rn-push-note-warn|the address differs from the last push of this project"
@@ -122,5 +122,5 @@ async def push_checks(env, results, theme, cfg):
     await env.size(700, 500)
     await page.js("window.dispatchEvent(new Event('resize'))")
     await asyncio.sleep(0.2)
-    results[f"{t.replace('1200x820', '700x500')}: the push cards fit the narrow width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t.replace('1200x820', '700x500')}: the push cards fit the narrow width", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"push-narrow-{theme}")

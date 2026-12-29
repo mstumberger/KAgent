@@ -112,7 +112,7 @@ async def checks_checks(env, results, theme, S, fresh, put, click, pick, HASH):
     await env.size(700, 500)
     await page.js("window.dispatchEvent(new Event('resize'))")
     await asyncio.sleep(0.2)
-    results[f"{t.replace('1200x820', '700x500')}: the checks and the approvals fit the narrow width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t.replace('1200x820', '700x500')}: the checks and the approvals fit the narrow width", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"checks-narrow-{theme}")
 
 
@@ -155,7 +155,7 @@ async def sandbox_checks(env, results, t, theme):
     await page.js("window.dispatchEvent(new Event('resize'))")
     await asyncio.sleep(0.3)
     await page.js(f"document.querySelector({json.dumps(web + ' .wf-sandbox-workers')}).scrollIntoView({{block: 'center'}})")
-    results[f"{t.replace('1200x820', '360x720')}: the workers' ticks fit a phone's width"] = await page.js(f"(() => {{ const r = document.querySelector({json.dumps(web + ' .wf-sandbox-workers')}).getBoundingClientRect(); return r.right <= innerWidth + 1 && r.width > 0; }})()")
+    await lib.in_themes(page, results, f"{t.replace('1200x820', '360x720')}: the workers' ticks fit a phone's width", f"(() => {{ const r = document.querySelector({json.dumps(web + ' .wf-sandbox-workers')}).getBoundingClientRect(); return r.right <= innerWidth + 1 && r.width > 0; }})()")
     await page.shot(f"sandbox-workers-360-{theme}")
     await env.size(1200, 820)
     await page.js("window.dispatchEvent(new Event('resize'))")

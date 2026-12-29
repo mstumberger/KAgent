@@ -4,7 +4,7 @@ tabs, the progress and the workers on the right, the plan approval, the decision
 narrow layout.
 
 The mock and the page driver are picker_web_lib.py (its runs routes); the window's event stream is its FAKE_WS, so a check feeds the
-page the events the daemon would send (`window.__emit`). Dark and light at 1200x820, and 700x500 for the narrow layout; screenshots
+page the events the daemon would send (`window.__emit`). Dark at 1200x820 (layout and colour in both themes), and 700x500 for the narrow layout; screenshots
 go to /tmp/kagent-v003-runs-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`)."""
 import tempfile
 import asyncio, json, sys
@@ -206,49 +206,52 @@ async def narrow(env, results, theme):
     t = f"{theme} 700x500"
     await env.size(700, 500)
     await opened(env, theme)
-    results[f"{t}: the tree has no horizontal page scroll and the middle is behind it"] = await page.js("document.documentElement.scrollWidth <= innerWidth && getComputedStyle(document.querySelector('.rn-centre')).display === 'none'")
+    await lib.in_themes(page, results, f"{t}: the tree has no horizontal page scroll and the middle is behind it", "document.documentElement.scrollWidth <= innerWidth && getComputedStyle(document.querySelector('.rn-centre')).display === 'none'")
     await page.shot(f"tree-narrow-{theme}")
     await page.click_when(".rn-run[data-run=run_aaaa1]", ".rn-run[data-run=run_aaaa1]", drawn=False)
     await page.until("!!document.querySelector('.rn-run-head')", "the run at 700x500")
-    results[f"{t}: a run takes the whole view with a way back, and the page does not scroll sideways"] = await page.js("getComputedStyle(document.querySelector('.rn-left')).display === 'none' && getComputedStyle(document.querySelector('.rn-back')).display !== 'none' && document.documentElement.scrollWidth <= innerWidth")
-    results[f"{t}: the progress and the workers are below the run"] = await page.js("document.querySelector('.rn-side').getBoundingClientRect().top >= document.querySelector('.rn-centre').getBoundingClientRect().top")
+    await lib.in_themes(page, results, f"{t}: a run takes the whole view with a way back, and the page does not scroll sideways", "getComputedStyle(document.querySelector('.rn-left')).display === 'none' && getComputedStyle(document.querySelector('.rn-back')).display !== 'none' && document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t}: the progress and the workers are below the run", "document.querySelector('.rn-side').getBoundingClientRect().top >= document.querySelector('.rn-centre').getBoundingClientRect().top")
     await page.shot(f"run-narrow-{theme}")
     await page.click_when(".rn-back", ".rn-back")
-    results[f"{t}: Back to runs shows the tree again"] = await page.js("getComputedStyle(document.querySelector('.rn-left')).display !== 'none'")
+    await lib.in_themes(page, results, f"{t}: Back to runs shows the tree again", "getComputedStyle(document.querySelector('.rn-left')).display !== 'none'")
     await page.click_text_when(".rn-head", "button", "New run", "the New run button")
     await page.until("!!document.querySelector('form.rn-new')", "the form at 700x500")
-    results[f"{t}: the New run form fits the width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t}: the New run form fits the width", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"new-run-narrow-{theme}")
 
 
 async def main():
     results = {}
-    async with Env("kagent-runs", tempfile.gettempdir() + "/kagent-v003-runs-shots") as env:
-        for theme in ("dark", "light"):
-            await tree_checks(env, results, theme)
-            await run_checks(env, results, theme)
-            await plan_checks(env, results, theme)
-            await refusal_checks(env, results, theme)
-            await new_checks(env, results, theme)
-            await a11y_checks(env, results, theme)
-            await narrow(env, results, theme)
-            await park_checks(env, results, theme)
-            await stack_checks(env, results, theme)
-            await usage_checks(env, results, theme)
-            await engine_checks(env, results, theme, CFG)
-            await budget_checks(env, results, theme, CFG)
-            await class_checks(env, results, theme, CFG)
-            await merge_checks(env, results, theme, CFG)
-            await rule_checks(env, results, theme, CFG)
-            await pins_checks(env, results, theme, CFG)
-            await protect_checks(env, results, theme, CFG)
-            await event_checks(env, results, theme, CFG)
-            await export_checks(env, results, theme, CFG)
-            await push_checks(env, results, theme, CFG)
-            await readiness_checks(env, results, theme, CFG)
-            await team_checks(env, results, theme, CFG)
-            await findings_checks(env, results, theme, CFG)
-            await review_checks(env, results, theme)
+    async with Env("kagent-runs", tempfile.gettempdir() + "/kagent-v003-runs-shots", settle=True) as env:
+        # Once, in the dark theme: what depends on the theme is measured in both by lib.in_themes (factory.md section 11.6).
+        await tree_checks(env, results, "dark")
+        await run_checks(env, results, "dark")
+        await plan_checks(env, results, "dark")
+        await refusal_checks(env, results, "dark")
+        await new_checks(env, results, "dark")
+        await a11y_checks(env, results, "dark")
+        await narrow(env, results, "dark")
+        await park_checks(env, results, "dark")
+        await stack_checks(env, results, "dark")
+        await usage_checks(env, results, "dark")
+        await engine_checks(env, results, "dark", CFG)
+        await budget_checks(env, results, "dark", CFG)
+        await class_checks(env, results, "dark", CFG)
+        await merge_checks(env, results, "dark", CFG)
+        await rule_checks(env, results, "dark", CFG)
+        await pins_checks(env, results, "dark", CFG)
+        await protect_checks(env, results, "dark", CFG)
+        await event_checks(env, results, "dark", CFG)
+        await export_checks(env, results, "dark", CFG)
+        await push_checks(env, results, "dark", CFG)
+        await readiness_checks(env, results, "dark", CFG)
+        await team_checks(env, results, "dark", CFG)
+        await findings_checks(env, results, "dark", CFG)
+        await review_checks(env, results, "dark")
+        # The checks of the export and of the events are new (2026-12-28): in the light theme too.
+        await event_checks(env, results, "light", CFG)
+        await export_checks(env, results, "light", CFG)
         # The refusals the checks cause on purpose are logged by the browser as failed loads.
         errors = [e for e in env.page.errors if not ("/api/runs" in e and ("status of 409" in e or "status of 404" in e or ("run_pppp4/protect" in e and "status of 400" in e) or ("run_pppp1/export" in e and "status of 500" in e)))]
         results["no console errors"] = not errors

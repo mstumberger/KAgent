@@ -2,7 +2,7 @@
 """Settings take over the sidebar, every settings page fits every size, warnings stay inside their bar, the close button
 (ui-settings.md section 22), in headless Chrome against the mocked API of picker_web_lib.py (a real kagentd on a temporary home answers the rest).
 
-- the sidebar swap: Settings replaces the sidebar's content with Back and the menu (no second column), Back and Escape return the view the owner was on;
+- (once, dark) the sidebar swap: Settings replaces the sidebar's content with Back and the menu (no second column), Back and Escape return the view the owner was on;
 - every settings section x 2560x1440, 1920x1080, 1200x820, 800x600, 360x640 x dark and light: no sideways scroll of the page or of the page body, no
   control outside the column, the body of a page scrolls, the header leaves room for it;
 - warnings at 360x640, 500x400 and 800x300: one, several and a very long toast, and the amber bars in the flow: the sidebar's controls stay reachable
@@ -68,7 +68,7 @@ def clear_shots():
 async def goto(page, section):
     await page.js(f"history.pushState(null, '', '/settings/{section}'); window.dispatchEvent(new PopStateEvent('popstate'))")
     await page.until(f"document.querySelector('.settings')?.dataset.section === '{section}' && !!document.querySelector('.settings-detail .ui-section-scroll, .settings-detail .page')", f"section {section}")
-    await asyncio.sleep(0.25)
+    await page.settle(0.25)
 
 
 async def sweep(env, results, theme):
@@ -76,18 +76,19 @@ async def sweep(env, results, theme):
     for w, h in SIZES:
         await env.size(w, h)
         await open_(env, theme, hash="&view=settings&section=general")
-        await env.size(w, h)
-        await asyncio.sleep(0.3)
-        failures = []
+        await page.settle(0.3)
+        failures = {look: [] for look in lib.THEMES}
         for section in SECTIONS:
             await goto(page, section)
-            bad = json.loads(await page.js(PAGE))
-            if bad:
-                failures.append(f"{section}: {'; '.join(bad)}")
-                await page.shot(f"{section}-{w}x{h}-{theme}")
-        for f in failures:
-            print("  ", theme, f"{w}x{h}", f)
-        results[f"{w}x{h} {theme}: every one of the {len(SECTIONS)} settings pages fits"] = not failures
+            for look, found in (await lib.by_theme(page, PAGE)).items():
+                bad = json.loads(found)
+                if bad:
+                    failures[look].append(f"{section}: {'; '.join(bad)}")
+                    await page.shot(f"{section}-{w}x{h}-{look}")
+        for look, lines in failures.items():
+            for f in lines:
+                print("  ", look, f"{w}x{h}", f)
+            results[f"{w}x{h} {look}: every one of the {len(SECTIONS)} settings pages fits"] = not lines
 
 
 async def swap(env, results, theme):
@@ -99,7 +100,6 @@ async def swap(env, results, theme):
     results[f"{theme}: Settings put Back and the menu in the sidebar"] = await page.js("!!document.querySelector('aside#sidebar .sb-back') && !!document.querySelector('aside#sidebar nav.settings-nav .settings-nav-item')")
     results[f"{theme}: the list of sessions and the views are gone while Settings are open"] = await page.js("!document.querySelector('aside#sidebar .sb-list') && !document.querySelector('aside#sidebar .sb-nav')")
     results[f"{theme}: there is one sidebar, the page has no menu column of its own"] = await page.js("document.querySelectorAll('aside.sidebar').length === 1 && document.querySelectorAll('nav.settings-nav').length === 1 && !document.querySelector('.settings > nav, .settings-detail ~ nav')")
-    results[f"{theme}: the menu is inside the sidebar's width"] = await page.js("(() => { const a = document.querySelector('aside#sidebar').getBoundingClientRect(), n = document.querySelector('nav.settings-nav').getBoundingClientRect(); return n.left >= a.left && n.right <= a.right + 1 && a.width <= 260; })()")
     await page.js("[...document.querySelectorAll('.settings-nav-item')].find(b => b.textContent.trim() === 'Models').click()")
     await page.until("document.querySelector('.settings')?.dataset.section === 'models'", "the page of the menu item")
     results[f"{theme}: a menu item opens its page and is the current one"] = await page.js("document.querySelector('.settings-nav-item.active').textContent.trim() === 'Models'")
@@ -128,7 +128,6 @@ async def swap(env, results, theme):
     await env.size(360, 640)
     await open_(env, theme, hash="&view=settings&section=models")
     await page.until("!!document.querySelector('.settings-jump')", "the select")
-    results[f"{theme}: 360 px: the rail stays and the page has its section select"] = await page.js("document.querySelector('aside#sidebar').classList.contains('rail') && getComputedStyle(document.querySelector('.settings-jump')).display !== 'none'")
     await page.js("document.querySelector('#sidebar-toggle').click()")
     await page.until("!!document.querySelector('#sidebar-drawer .sb-back')", "the drawer with Back")
     results[f"{theme}: 360 px: the drawer shows the menu with Back"] = await page.js("!!document.querySelector('#sidebar-drawer nav.settings-nav .settings-nav-item')")
@@ -137,6 +136,19 @@ async def swap(env, results, theme):
     await page.js("document.querySelector('#sidebar-drawer .sb-back').click()")
     await page.until("!document.querySelector('.settings')", "Back from the drawer")
     results[f"{theme}: 360 px: Back in the drawer leaves Settings"] = await page.js("!!document.querySelector('.sb-list, aside#sidebar.rail') && !document.querySelector('.settings')")
+
+
+async def swap_layout(env, results, theme):
+    """The places of the menu: inside the sidebar, and in a narrow window the rail with the page's own select."""
+    page = env.page
+    await env.size(1200, 820)
+    await open_(env, theme, hash="&view=settings&section=models")
+    await page.until("!!document.querySelector('.sb-back')", "the menu in the sidebar")
+    results[f"{theme}: the menu is inside the sidebar's width"] = await page.js("(() => { const a = document.querySelector('aside#sidebar').getBoundingClientRect(), n = document.querySelector('nav.settings-nav').getBoundingClientRect(); return n.left >= a.left && n.right <= a.right + 1 && a.width <= 260; })()")
+    await env.size(360, 640)
+    await page.until("!!document.querySelector('.settings-jump') && document.querySelector('aside#sidebar').classList.contains('rail')", "the narrow window")
+    await page.settle(0.3)
+    results[f"{theme}: 360 px: the rail stays and the page has its section select"] = await page.js("document.querySelector('aside#sidebar').classList.contains('rail') && getComputedStyle(document.querySelector('.settings-jump')).display !== 'none'")
 
 
 async def warnings(env, results, theme):
@@ -149,7 +161,7 @@ async def warnings(env, results, theme):
             await env.size(w, h)
             for i in range(count):
                 await page.js(f"window.__emit({json.dumps({'type': 'notice', 'level': 'error', 'kind': 'error', 'text': LONG, 'key': f'k{i}'})})")
-            await asyncio.sleep(0.4)
+            await page.settle(0.4)
             reach = {k: await page.js(f"({REACH})({json.dumps(sel)})") for k, sel in (("toggle", "#sidebar-toggle"), ("new session", ".sb-top button"))}
             reach["a toast's close"] = await page.js(f"({REACH})('.toast-close')")
             ok = all(v == "ok" for v in reach.values())
@@ -171,11 +183,21 @@ async def bars(env, results, theme):
         await env.size(w, h)
         await page.until("!!document.querySelector('.mcp-warning')", "the MCP warning")
         await page.js(f"document.querySelector('.mcp-warning').textContent = {json.dumps(LONG * 6)}")
-        await asyncio.sleep(0.2)
+        await page.settle(0.2)
         r = await page.js("(() => { const e = document.querySelector('.mcp-warning'); return [e.getBoundingClientRect().height, innerHeight, e.scrollHeight > e.clientHeight, document.documentElement.scrollWidth - innerWidth]; })()")
         results[f"{w}x{h} {theme}: a long warning bar in a settings page is at most 30 % of the window and scrolls inside itself"] = r[0] <= r[1] * 0.3 + 2 and r[2] and r[3] <= 1
         scroll = await page.js("(() => { const b = document.querySelector('.settings-detail .ui-section-scroll'); return b.clientHeight; })()")
         results[f"{w}x{h} {theme}: the page body keeps room next to a long warning ({scroll}px)"] = scroll >= min(120, h * 0.25)
+
+
+async def close_layout(env, results, theme):
+    """The place of the close button."""
+    page = env.page
+    await env.size(1200, 820)
+    await open_(env, theme, query="?app", hash="&view=chat")
+    await page.until("!!document.querySelector('.winbar-close')", "the close button")
+    results[f"{theme}: ?app: the close button is at the top right of the page"] = await page.js("(() => { const b = document.querySelector('.winbar-close'); if (!b) return false; const r = b.getBoundingClientRect(); return r.right > innerWidth - 40 && r.top < 40; })()")
+    results[f"{theme}: ?app: the button is reachable (nothing covers it)"] = await page.js(f"({REACH})('.winbar-close')") == "ok"
 
 
 async def close_button(env, results, theme):
@@ -186,9 +208,7 @@ async def close_button(env, results, theme):
         await page.until("!!document.querySelector('.winbar-close')", "the close button")
     except RuntimeError as e:
         print("  ", e)
-    results[f"{theme}: ?app: the close button is at the top right of the page"] = await page.js("(() => { const b = document.querySelector('.winbar-close'); if (!b) return false; const r = b.getBoundingClientRect(); return r.right > innerWidth - 40 && r.top < 40; })()")
     results[f"{theme}: ?app: the tooltip says what it does"] = await page.js("document.querySelector('.winbar-close').title === 'Close the window; KAgent keeps running in the tray'")
-    results[f"{theme}: ?app: the button is reachable (nothing covers it)"] = await page.js(f"({REACH})('.winbar-close')") == "ok"
     lib.CALLS.clear()
     await page.click(".winbar-close")
     await asyncio.sleep(0.3)
@@ -231,22 +251,20 @@ async def footprint_card(env, results, theme):
     save = "[...document.querySelectorAll('.ui-card')].find(c => c.querySelector('h3')?.textContent === 'Footprint and window').querySelector('button.primary')"
     results[f"{theme}: footprint card: Save is off until something changes"] = await page.js(f"{save}.disabled")
     await page.js(f"{SET_NUM}('Logs may take (MB)', '4')")
-    await asyncio.sleep(0.2)
+    await page.settle(0.2)
     results[f"{theme}: footprint card: a value out of range keeps Save off and says why"] = await page.js(f"{save}.disabled && document.body.innerText.includes('must be between 5 and 2000')")
-    # The mock keeps what the first theme saved, so the second theme saves another number.
-    value = "80" if theme == "dark" else "90"
+    value = "80"
     await page.js(f"{SET_NUM}('Logs may take (MB)', '{value}')")
-    await asyncio.sleep(0.2)
+    await page.settle(0.2)
     results[f"{theme}: footprint card: a valid value turns Save on"] = await page.js(f"!{save}.disabled")
     lib.CALLS.clear()
     await page.js(f"{save}.click()")
-    await asyncio.sleep(0.5)
+    await page.settle(0.5)
     results[f"{theme}: footprint card: Save sends the changed key only"] = f'PUT footprint {{"logsMaxMb": {value}}}' in lib.CALLS
     lib.CALLS.clear()
     await page.js("document.querySelector('input[aria-label=\"Keep a hidden window warm\"]').click()")
-    await asyncio.sleep(0.5)
-    want = "true" if theme == "dark" else "false"
-    results[f"{theme}: footprint card: a switch saves at once"] = f'PUT footprint {{"windowKeepWarm": {want}}}' in lib.CALLS
+    await page.settle(0.5)
+    results[f"{theme}: footprint card: a switch saves at once"] = 'PUT footprint {"windowKeepWarm": true}' in lib.CALLS
 
 
 HOST = {"setting": "browser", "installed": False, "using": "browser", "fellBack": False, "notKnown": "Not known yet: how it looks on your screen.",
@@ -273,9 +291,7 @@ async def window_card(env, results, theme):
     await page.until("!!document.querySelector('[data-testid=window-not-installed]')", "the window card")
     card = "[...document.querySelectorAll('.ui-card')].find(c => c.querySelector('h3')?.textContent === 'Window')"
     trigger = f"{card}.querySelector('button.dd-trigger')"
-    # The mock keeps what the first theme saved (KAgent's own window), so the default is read in the first theme only.
-    shown = "Brave (as today)" if theme == "dark" else "KAgent's own window"
-    results[f"{theme}: window card: the choice shown is " + ("the default, Brave" if theme == "dark" else "the saved one")] = await page.js(f"{trigger}.textContent.trim() === {json.dumps(shown)}")
+    results[f"{theme}: window card: the choice shown is the default, Brave"] = await page.js(f"{trigger}.textContent.trim() === 'Brave (as today)'")
     await dd_open(page, 'button[aria-label="Window host"]')
     await page.until("document.querySelectorAll('.dd-list [role=option]').length === 2", "the two choices")
     results[f"{theme}: window card: the choices are Brave (as today) and KAgent's own window"] = await page.js("[...document.querySelectorAll('.dd-list [role=option]')].map(o => o.textContent.trim()).join('|') === \"Brave (as today)|KAgent's own window\"")
@@ -286,15 +302,16 @@ async def window_card(env, results, theme):
     results[f"{theme}: window card: no way-back warning while it is not in force"] = await page.js("!document.querySelector('[data-testid=window-fell-back]')")
     lib.CALLS.clear()
     await dd_set(page, 'button[aria-label="Window host"]', "tauri")
-    await asyncio.sleep(0.5)
+    await page.settle(0.5)
     results[f"{theme}: window card: choosing KAgent's own window saves windowHost"] = 'PUT footprint {"windowHost": "tauri"}' in lib.CALLS
     lib.CALLS.clear()
     await page.js(f"[...{card}.querySelectorAll('button')].find(b => b.textContent === 'Switch now').click()")
-    await asyncio.sleep(0.5)
+    await page.settle(0.5)
     results[f"{theme}: window card: Switch now asks the daemon and says what happened"] = "POST /api/ui/window-host/apply" in lib.CALLS and await page.js(f"{card}.textContent.includes('opened again')")
     HOST["fellBack"] = True
     await open_(env, theme, hash="&view=settings&section=desktop")
     await page.until("!!document.querySelector('[data-testid=window-fell-back]')", "the way-back warning")
+    results[f"{theme}: window card: opened again, the choice shown is the saved one"] = await page.js(f"{trigger}.textContent.trim() === \"KAgent's own window\"")
     results[f"{theme}: window card: the way back is said, and the choice is kept"] = await page.js("document.querySelector('[data-testid=window-fell-back]').textContent.includes('stopped twice')")
     HOST["fellBack"] = False
 
@@ -328,9 +345,12 @@ async def aligned(env, results, theme):
 async def main():
     results = {}
     only = [p for p in os.environ.get("KAGENT_LAYOUT_PARTS", "").split(",") if p]
-    async with Env("kagent-slayout", SHOTS) as env:
+    async with Env("kagent-slayout", SHOTS, settle=True) as env:
+        # What does not depend on the theme or the size runs once, dark (factory.md section 11.6); what measures a place or a size runs in both.
+        # (`sweep` opens the pages in the dark theme and measures each in both, lib.by_theme.)
+        once, layout = (swap, close_button, footprint_card, window_card, crash_stays, sweep), (swap_layout, close_layout, warnings, bars, aligned)
         for theme in ("dark", "light"):
-            for part in (swap, warnings, bars, close_button, footprint_card, window_card, crash_stays, aligned, sweep):
+            for part in (once + layout if theme == "dark" else layout):
                 # KAGENT_LAYOUT_PARTS=warnings,bars runs some parts only (to show a check fails on an older build).
                 if only and part.__name__ not in only:
                     continue

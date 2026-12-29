@@ -1,5 +1,6 @@
 """Usage and attempts of a run (workflows.md sections 14 and 15): numbers per task and run, "not reported", attempts, Retry (moved from test-runs-web.py)."""
 import asyncio
+import picker_web_lib as lib
 
 from picker_web_lib import calls
 from runs_web_lib import ALL, CFG, HASH, P1, T0, TXT, attempt, run, task, totals, worker
@@ -57,5 +58,5 @@ async def usage_checks(env, results, theme):
     await env.size(700, 500)
     await page.js("window.dispatchEvent(new Event('resize'))")
     await asyncio.sleep(0.2)
-    results[f"{t.replace('1200x820', '700x500')}: the usage and the attempts fit the narrow width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t.replace('1200x820', '700x500')}: the usage and the attempts fit the narrow width", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"usage-narrow-{theme}")
