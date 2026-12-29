@@ -192,6 +192,14 @@ async fn a_router_that_ignores_term_is_killed_after_the_wait() {
     put_model(&r, "x/tiny.gguf");
     r.lm.ensure_router().await.unwrap();
     let pid = pid_of(&r).unwrap();
+    // The rig's HTTP is ready before the fake has run its first line: a TERM that comes before its `trap` ends it at once (seen
+    // under load, 2026-12-29). Bit 14 of SigIgn is SIGTERM.
+    wait_for("the fake ignores TERM", || {
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap_or_default();
+        let mask = status.lines().find_map(|l| l.strip_prefix("SigIgn:")).and_then(|h| u64::from_str_radix(h.trim(), 16).ok());
+        mask.is_some_and(|m| m & (1 << 14) != 0)
+    })
+    .await;
     let start = std::time::Instant::now();
     r.lm.stop_router().await;
     assert!(start.elapsed() >= Duration::from_millis(400), "TERM got its wait: {:?}", start.elapsed());

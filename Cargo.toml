@@ -32,3 +32,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 tempfile = "3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
+# Less debug information in debug builds (docs/specs/factory.md section 11.2.3). A debugger shows variable values with CARGO_PROFILE_DEV_DEBUG=2.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

@@ -2,18 +2,15 @@
 //! in a temporary folder; the owner's settings and daemon are never read.
 
 use std::io::{BufRead, BufReader, Read};
-use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 use kagent_core::remote::ACKNOWLEDGEMENT;
+use kagent_core::testkit::spare_port;
 use serde_json::{json, Value};
-
-fn free_port() -> u16 {
-    TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port()
-}
 
 /// A home whose config folder holds these settings; `key`: with a Gateway key.
 fn home(remote: &Value, key: bool) -> tempfile::TempDir {
@@ -128,7 +125,7 @@ fn the_arguments_are_run_version_and_help_only() {
 
 /// A start that is let in and asks for its daemon, on a port nobody has: on a fixed one it would find the daemon somebody runs there.
 fn started(home: &Path) -> Child {
-    program(home, true).env("KAGENT_PORT", free_port().to_string()).spawn().unwrap()
+    program(home, true).env("KAGENT_PORT", spare_port().to_string()).spawn().unwrap()
 }
 
 /// Ends the child however the test ends.
@@ -144,7 +141,7 @@ impl Drop for Kept {
 
 #[test]
 fn a_good_start_without_a_daemon_opens_nothing_and_makes_the_certificate_once() {
-    let port = free_port();
+    let port = spare_port();
     let d = home(&json!({"mode": "lan", "address": "127.0.0.1", "port": port}), true);
     let crt = d.path().join("config/gateway/tls.crt");
     let mut first = None;
@@ -192,7 +189,7 @@ fn the_app_is_looked_for_in_the_release_of_the_program() {
     std::fs::write(release.path().join("apk/kagent.apk"), "the app").unwrap();
     std::fs::set_permissions(release.path().join("apk/kagent.apk"), std::fs::Permissions::from_mode(0o644)).unwrap(); // not a program
     let marker = release.path().join(".kagent-release");
-    let d = home(&json!({"mode": "lan", "address": "127.0.0.1", "port": free_port()}), true);
+    let d = home(&json!({"mode": "lan", "address": "127.0.0.1", "port": spare_port()}), true);
     for (installed, want) in [(false, "no app update is offered: there is none in this release"), (true, "no app update is offered: kagent.json is missing")] {
         if installed {
             std::fs::write(&marker, "kagent-release 1").unwrap();

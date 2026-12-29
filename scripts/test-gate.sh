@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The gate's own test (docs/specs/factory.md section 11.8): a temporary git repository with a copy of scripts/gate.sh and stand-in commands for
 # the steps that need cargo, node or a browser. The steps hygiene, silenced, links and sweep run for real. Plants, one at a time: a Rust allow
-# attribute, a failing test, an unused import, an em dash, a broken Markdown link, a leftover file under /tmp. No cargo, no browser, no network; seconds.
+# attribute, a failing test, an unused import, an em dash, a broken Markdown link, a leftover file under /tmp. No cargo, no browser, no network; about three minutes.
 set -u
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/kagent-gate-selftest.XXXXXX")"
@@ -20,12 +20,12 @@ prefix="kagent-gate-selftest"
 ignore="^("
 for ((i = 0; i < ${#prefix}; i++)); do ignore+="${prefix:0:i}[^${prefix:i:1}]|"; done
 ignore="${ignore%|})"
-unset TMPDIR KAGENT_GATE_SUITE_JOBS KAGENT_GATE_ALL
+unset TMPDIR KAGENT_GATE_SUITE_JOBS KAGENT_GATE_ALL CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR KAGENT_GATE_TIMES
 
 mk() { # a fresh repository with the gate copied in and one commit on master
   local d="$work/$1"
   mkdir -p "$d/scripts" "$d/src"
-  cp "$repo/scripts/gate.sh" "$repo/scripts/gate_clippy.py" "$repo/scripts/gate_suites.py" "$repo/scripts/gate_links.py" "$repo/scripts/gate_rust.py" "$d/scripts/"
+  cp "$repo/scripts/gate.sh" "$repo/scripts/gate_clippy.py" "$repo/scripts/gate_suites.py" "$repo/scripts/gate_links.py" "$repo/scripts/gate_rust.py" "$repo/scripts/gate_lanes.sh" "$d/scripts/"
   : >"$d/scripts/gate-known.txt"
   echo 'fn main() {}' >"$d/src/lib.rs"
   git -C "$d" init -q -b master && git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -qm base
@@ -37,7 +37,8 @@ export KAGENT_GATE_SWEEP_IGNORE="$ignore"
 # A bubblewrap stand-in that works: the sandbox tests "run" (section 9b changes it).
 mkdir -p "$work/sbx"; printf '#!/bin/sh\nexit 0\n' >"$work/sbx/bwrap-ok"; printf '#!/bin/sh\necho "setting up uid map: Permission denied" >&2; exit 1\n' >"$work/sbx/bwrap-broken"; chmod +x "$work/sbx/bwrap-ok" "$work/sbx/bwrap-broken"
 export KAGENT_GATE_BWRAP="$work/sbx/bwrap-ok"
-gate() { (cd "$1" && shift && bash scripts/gate.sh "$@" 2>&1); }
+# One step after another: these sections are about each step's own meaning and the lines in their order. The lanes have test-gate-lanes.sh.
+gate() { (cd "$1" && shift && bash scripts/gate.sh --serial-steps "$@" 2>&1); }
 
 # 1. A clean tree passes; one line per step; the last line says what was left out.
 d=$(mk clean); out=$(gate "$d"); rc=$?
@@ -227,6 +228,13 @@ done
 default=$(sed -n 's/^SUITE_JOBS_DEFAULT=//p' "$repo/scripts/gate.sh")
 out=$(jobsgate ""); rc=$?
 check "without the variable the script's default is used" "$([ $rc = 0 ] && has "$out" ", $default at once" && echo 0 || echo 1)" "$out"
+check "the default is eight suites at once" "$([ "$default" = 8 ] && echo 0 || echo 1)" "$default"
+# the suite times are written to the file KAGENT_GATE_TIMES names, one line per suite, passed or failed
+d=$(mk times); printf 'print("2/2 checks")\n' >"$d/scripts/test-a-web.py"; printf 'print("1/2 checks"); raise SystemExit(1)\n' >"$d/scripts/test-b-web.py"
+out=$(cd "$d" && env -u KAGENT_GATE_CMD_SUITES PATH="$work/chrome:$PATH" KAGENT_GATE_TIMES="$work/times.txt" bash scripts/gate.sh --only suites --keep-going 2>&1)
+check "KAGENT_GATE_TIMES gets one line per suite with its seconds" "$([ "$(grep -c . "$work/times.txt")" = 2 ] && grep -qE '^suite test-a-web.py: ok 2/2 checks, [0-9]+ s$' "$work/times.txt" && grep -qE '^suite test-b-web.py: FAILED \(1\) 1/2 checks, [0-9]+ s$' "$work/times.txt" && echo 0 || echo 1)" "$out $(cat "$work/times.txt" 2>&1)"
+out=$(cd "$d" && env -u KAGENT_GATE_CMD_SUITES PATH="$work/chrome:$PATH" KAGENT_GATE_TIMES="$work/no-such-folder/t" bash scripts/gate.sh --only suites 2>&1)
+check "a times file that cannot be written is said on the step's line" "$(has "$out" 'the suite times were not written' && echo 0 || echo 1)" "$out"
 # eight suites at once, each writes down the ports of its slot
 d=$(mk ports); mkdir -p "$work/portsgot"
 for n in a b c d e f g h; do printf 'import os, time\nopen("%s/portsgot/%s", "w").write(os.environ["KAGENT_TEST_PORT"] + " " + os.environ["KAGENT_TEST_CDP"])\ntime.sleep(2)\n' "$work" "$n" >"$d/scripts/test-$n-web.py"; done
@@ -299,8 +307,49 @@ check "a suite with a longer limit of its own outlives the default" "$(has "$out
 limit() { python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1] + "/scripts"); import gate_suites as g; print(g.limit_of(sys.argv[1], sys.argv[2], 900))' "$repo" "$1"; }
 check "the install suite of this repository has 2400 s, another suite the default" "$([ "$(limit test-install.sh)" = 2400 ] && [ "$(limit test-plasmoid.sh)" = 900 ] && echo 0 || echo 1)" "$(limit test-install.sh) $(limit test-plasmoid.sh)"
 
+# 9g. The daemon step takes the program the tests step built (factory.md 11.2.2), and builds in every other case. A stand-in cargo writes down
+# what it was asked; on "test" it makes a target/debug/kagentd that names a commit.
+mkdir -p "$work/cg"
+cat >"$work/cg/cargo" <<'EOF'
+#!/bin/sh
+echo "$1" >>"$FAKE_CARGO_LOG"
+[ "$1" = test ] || exit 0
+mkdir -p target/debug
+printf '#!/bin/sh\necho "kagentd 0.1.0 commit %s clean"\n' "${FAKE_COMMIT:-$(git rev-parse --short=12 HEAD)}" >target/debug/kagentd
+chmod +x target/debug/kagentd
+echo "test result: ok. 1 passed"
+exit "${FAKE_TEST_RC:-0}"
+EOF
+chmod +x "$work/cg/cargo"
+daemon_repo() { local d; d=$(mk "$1"); echo /target >"$d/.gitignore"; git -C "$d" add .gitignore; git -C "$d" -c user.name=t -c user.email=t@t commit -qm "ignore target"; echo "$d"; }
+prebuilt() { mkdir -p "$d/target/debug"; printf '#!/bin/sh\necho "kagentd 0.1.0 commit %s clean"\n' "$(git -C "$d" rev-parse --short=12 HEAD)" >"$d/target/debug/kagentd"; chmod +x "$d/target/debug/kagentd"; }
+dg() { : >"$work/cargo.log"; (cd "$d" && env -u KAGENT_GATE_CMD_TESTS -u KAGENT_GATE_CMD_DAEMON FAKE_CARGO_LOG="$work/cargo.log" PATH="$work/cg:$PATH" bash scripts/gate.sh --serial-steps "$@" 2>&1); }
+asked() { tr '\n' ' ' <"$work/cargo.log"; }
+upto=(--from tests --without "window,web-types,web-build,suites,release,sweep")
+reused='the program the tests step built'
+d=$(daemon_repo dg-ok); out=$(dg "${upto[@]}"); rc=$?
+check "after good tests the daemon step builds nothing" "$([ $rc = 0 ] && has "$out" "$reused" && [ "$(asked)" = "test " ] && echo 0 || echo 1)" "$(asked) $out"
+d=$(daemon_repo dg-fail); out=$(FAKE_TEST_RC=1 dg "${upto[@]}" --keep-going); rc=$?
+check "after failed tests the daemon is built" "$([ $rc = 1 ] && ! has "$out" "$reused" && [ "$(asked)" = "test build " ] && echo 0 || echo 1)" "$(asked) $out"
+d=$(daemon_repo dg-left); prebuilt; out=$(dg --from tests --without "tests,window,web-types,web-build,suites,release,sweep"); rc=$?
+check "with the tests left out the daemon is built, whatever program is there" "$([ $rc = 0 ] && ! has "$out" "$reused" && [ "$(asked)" = "build " ] && echo 0 || echo 1)" "$(asked) $out"
+d=$(daemon_repo dg-only); prebuilt; out=$(dg --only daemon); rc=$?
+check "--only daemon builds" "$([ $rc = 0 ] && [ "$(asked)" = "build " ] && echo 0 || echo 1)" "$(asked) $out"
+d=$(daemon_repo dg-standin); prebuilt; : >"$work/cargo.log"
+out=$(cd "$d" && env -u KAGENT_GATE_CMD_DAEMON KAGENT_GATE_CMD_TESTS=true FAKE_CARGO_LOG="$work/cargo.log" PATH="$work/cg:$PATH" bash scripts/gate.sh --serial-steps "${upto[@]}" 2>&1); rc=$?
+check "after a stand-in for the tests the daemon is built" "$([ $rc = 0 ] && [ "$(asked)" = "build " ] && echo 0 || echo 1)" "$(asked) $out"
+d=$(daemon_repo dg-commit); out=$(FAKE_COMMIT=000000000000 dg "${upto[@]}"); rc=$?
+check "a program of another commit is built again" "$([ $rc = 0 ] && ! has "$out" "$reused" && [ "$(asked)" = "test build " ] && echo 0 || echo 1)" "$(asked) $out"
+d=$(daemon_repo dg-gone); out=$(KAGENT_GATE_CMD_WINDOW='rm target/debug/kagentd' dg --from tests --without "web-types,web-build,suites,release,sweep"); rc=$?
+check "a program that was cleared after the tests is built again" "$([ $rc = 0 ] && [ "$(asked)" = "test build " ] && echo 0 || echo 1)" "$(asked) $out"
+d=$(daemon_repo dg-dir); out=$(CARGO_TARGET_DIR="$work/elsewhere" dg "${upto[@]}"); rc=$?
+check "with another build folder set the daemon is built" "$([ $rc = 0 ] && [ "$(asked)" = "test build " ] && echo 0 || echo 1)" "$(asked) $out"
+
 # 10. The Rust steps are left out only when no file they read changed (scripts/test-gate-rust.sh, sourced: the cases of factory.md 11.2.1).
 . "$repo/scripts/test-gate-rust.sh"
+
+# 11. Independent steps at the same time (scripts/test-gate-lanes.sh, sourced: the cases of factory.md 11.2.4).
+. "$repo/scripts/test-gate-lanes.sh"
 
 echo "GATE TEST $([ $fail = 0 ] && echo OK || echo FAILED): $pass/$((pass + fail)) checks"
 [ $fail = 0 ]

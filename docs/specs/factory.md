@@ -1246,7 +1246,7 @@ section 3, items 1 to 3.
 
 ### 11.1 The command
 
-`scripts/gate.sh [--fast] [--from STEP] [--only STEP] [--base REF] [--without STEP,...] [--keep-going] [--list] [--all]`. It works on any clone: it
+`scripts/gate.sh [--fast] [--from STEP] [--only STEP] [--base REF] [--without STEP,...] [--keep-going] [--list] [--all] [--serial-steps]`. It works on any clone: it
 finds the repository from its own path, names no folder of a machine and no owner. The caller may set `KAGENT_GATE_WRAP`, a command that every
 `cargo` and `pnpm` call is run through (on the owner's machine: the build lock script, whose exit status 75 means "another build runs, try
 again": the gate tries again up to 20 times). Output, in this form and no other:
@@ -1258,9 +1258,12 @@ again": the gate tries again up to 20 times). Output, in this form and no other:
 [gate] FAILED at clippy; not run: tests web-types ...; left out: format (no rustfmt configuration keeps the style), release (--fast)
 ```
 
+Independent steps run at the same time (11.2.4); the lines keep the order of 11.2 whatever ended first, and the time on a line is that step's own.
+
 One line per step: `[gate]`, the name, `ok`, `FAIL`, `skip` or `left out`, the time, the counts. The full output is printed for the **first**
 failure only, then the gate stops (`--keep-going` runs the rest and still prints only the first failed step's output, except in the suites step: there every failed suite is printed, each under a line naming it and cut to its `FAIL` lines and its last 60 lines); the leak sweep always runs
-last, and its own report is printed when it fails even after another failure (it is short, and says what to remove). The exit status is 0 when every step passed, 1 on any failure, 2 for a wrong call. The last line says what was left out and why.
+last, and its own report is printed when it fails even after another failure (it is short, and says what to remove). The exit status is 0 when every step passed, 1 on any failure, 2 for a wrong call. The last line says what was left out and why, and ends with
+the time of the whole run (`; 812 s in all`).
 
 ### 11.2 The steps, in order
 
@@ -1276,7 +1279,7 @@ last, and its own report is printed when it fails even after another failure (it
 | `window` | the `window/` host crate (a workspace of its own: Tauri needs the GTK and WebKit development headers, which the daemon's workspace must not): `cargo test` and `cargo clippy --all-targets -- -D warnings` in `window/`. **Left out** with the reason when `pkg-config` or the headers of `gtk+-3.0`, `webkit2gtk-4.1`, `javascriptcoregtk-4.1` or `libsoup-3.0` are missing (exit 3 of the step; the last line says `left out: window (<reason>)`) | tests passed, clippy |
 | `web-types` | `tsc -b` in `web/` | |
 | `web-build` | `vite build` (a fresh `web/dist`) | |
-| `daemon` | `cargo build -p kagentd`, the debug daemon the suites start | |
+| `daemon` | `cargo build -p kagentd`, the debug daemon the suites start; not run again when the `tests` step of the same run left it (11.2.2) | where the program came from |
 | `suites` | every `scripts/test-*-web.py` and the voice suites `test-live.py` and `test-pipeline.py`, against that build and that daemon (11.6) | suites, checks |
 | `release` | `cargo build --release --workspace` (test builds hide release-only errors) | |
 | `sweep` | the leak sweep (11.7) | |
@@ -1313,6 +1316,67 @@ The `daemon` step still runs: the suites need its program.
 **The reverse (a Rust-only change leaves browser suites out) is not built, because it saves nothing**: 75 of the 76 Python suites start the real
 daemon behind their mock (`Env` of `picker_web_lib.py`), so they run Rust code and need the page; the one that does not reads files and takes
 less than a second. `scripts/gate_suite_kinds.py` prints the kind of each suite (`real`, `none`, or `unknown`, which counts as real).
+
+### 11.2.2 The `daemon` step takes the program the `tests` step built
+
+`cargo test` builds `kagentd` as a program too: its integration tests start it (`CARGO_BIN_EXE_kagentd`). `cargo build -p kagentd` compiles it
+once more, with another set of features (no `testkit`, no `test-util`), which cost 155 to 233 s of a whole gate. So the `daemon` step builds
+nothing and says `the program the tests step built` when all of these hold:
+
+- the `tests` step of this very run ran its real command and it passed (not a stand-in, not left out, not before `--only` or `--from`),
+- no other build folder is set (`CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR`), so the program is the one under the git-ignored `target/debug`,
+- the local `target/debug/kagentd` is there and executable (a build wrapper may have cleared the folder since),
+- its `--version` names the first 12 characters of `HEAD`.
+
+In every other case the step runs `cargo build -p kagentd`. The suites test the same sources: `testkit` only adds helpers for tests. That
+the code also builds without them is proven by `release` in the same gate. The one gap is `--fast`, which has no release build: code outside
+the tests that uses a `testkit` helper is found by the whole gate only.
+
+The suite times are kept: with `KAGENT_GATE_TIMES=FILE` the `suites` step writes one line per suite (`suite NAME: ok P/T checks, N s`) to
+that file. A relative path is read from the repository's root. Name a place the leak sweep does not count, for example under the git-ignored `target/`.
+
+### 11.2.3 Debug builds carry less debug information
+
+`Cargo.toml` and `window/Cargo.toml` set `debug = "line-tables-only"` for our own crates and `debug = false` for third-party packages in the
+`dev` profile (the test profile inherits it). A failing test still names file and line of our code. A debugger no longer shows variable
+values; for that build with `CARGO_PROFILE_DEV_DEBUG=2`. No check changes. Measured on the owner's machine 2026-12-29: a cold
+`cargo test --workspace --no-run` took 226 s instead of 292 s, and the local `target/debug` after it was 5.5 GB instead of 17 GB.
+`codegen-units = 256` was measured too and left out: 248 s.
+
+### 11.2.4 Independent steps run at the same time (the lanes)
+
+The same commands run with the same meaning of pass and fail; only their order and overlap differ. `scripts/gate_lanes.sh` starts each step as
+soon as the one before it in its lane is done:
+
+| Lane | Steps, in this order | Build slots (`KAGENT_GATE_WRAP`) |
+|---|---|---|
+| quick | `hygiene`, `silenced`, `whats-new`, `links`, `format` | none |
+| 1 | `tests`: compile, then run, as one wrapped command | one, held for both |
+| 2 | `web-types`, `web-build`, `clippy`, `window`, `release` | one at a time |
+| suites | `daemon`, `suites` | one, only when `daemon` has to build, and then lane 1 has ended |
+| end | `sweep`, alone | none |
+
+- **One gate holds at most two slots**, and no step holds one while it asks for another. The two web steps (seconds) stand first in lane 2 for that reason.
+- **The suites start early.** Lane 1 compiles with `--message-format=json`; the line of the finished `kagentd` program comes before its much
+  larger test program is compiled. From then on the `daemon` step may take the program by the rules of 11.2.2 (this run compiled it with
+  the real command, it is executable, no other build folder, the commit of `HEAD`), although the tests still run. A program that does not fit, or no such line: the step
+  waits for the end of the `tests` step and builds. With `--keep-going`, tests that fail after the program was compiled do not cause a second
+  build. The suites also wait for `web-build`.
+- **The program stays the same while the suites run**: the gate compares the file before and after them, and the `suites` step fails when it was replaced.
+- **The serial suites (11.6) start when every other step is done**, so the voice and frame suites never run beside this gate's own builds
+  (`gate_suites.py --serial-after FILE`). The time they wait for that is not counted on the `suites` line.
+- **`clippy` has a build folder of its own** in this mode, the git-ignored `target/gate-clippy`, because cargo locks a folder for one command. It is deleted right after the step.
+- A build wrapper that clears a large build folder must not do it under running steps: `KAGENT_GATE_LANES=1` is in the environment of every wrapped command but
+  the ones that build in the local `target/debug`; each of those starts before anything uses that folder.
+- A compile error of the `tests` step prints the compiler's own text (the `rendered` field of the JSON lines), each once.
+- **The first failure stops the rest** (without `--keep-going`): each running step is a process group; it gets SIGTERM, up to 10 s, then SIGKILL,
+  and so does what it started outside its group (found by its parents, because `kagentd` hides its environment, and by the marker of the step, `KAGENT_GATE_STEP`). The sweep runs then. Steps that had ended keep their line, the
+  stopped ones and the ones that never started are `not run`, and only the first failure's output is printed. A stopped test can leave its
+  temporary files: the sweep names them. The same stop happens when the gate itself is ended, even by SIGKILL (a small guard process of the gate sees that its parent is gone).
+- With `--keep-going` every lane goes to its end, and the failure that is printed is the first in the order of 11.2.
+- **Memory**: with less than 24 GB available at the start the steps run one after another, and the last line says so. In lanes the last
+  line names the lowest available memory seen during the run.
+- **`--serial-steps`** runs one step after another, in the order of 11.2, with the commands of 11.2. It is the undo of this section. `--only` runs one step that way too.
 
 ### 11.3 Silenced checks
 
@@ -1354,15 +1418,16 @@ before a merge.
 
 ### 11.6 The suites
 
-`KAGENT_GATE_SUITE_JOBS` of them run at once: a number from 1 to 8 (the default is 6, `SUITE_JOBS_DEFAULT` in
-`gate.sh`, measured on the owner's machine 2026-12-29); any other value fails the step with one sentence. The step's line ends with that number. Each suite has its own
+`KAGENT_GATE_SUITE_JOBS` of them run at once: a number from 1 to 8 (the default is 8, `SUITE_JOBS_DEFAULT` in
+`gate.sh`, as many as the ports of the slots allow); any other value fails the step with one sentence. The step's line ends with that number. Each suite has its own
 ports, derived from the gate's pid and the slot: `KAGENT_TEST_PORT` = 20000 + (pid % 60) * 200 + 10 * slot (the suite may also use +1, +100
 and +101, so 8 slots stay inside the gate's block of 200) and `KAGENT_TEST_CDP` = 9400 + (pid % 60) * 8 + slot (the same stride for every
 number of jobs); `KAGENT_TEST_DAEMON_PORT` is unset, so a suite picks a free one. Each suite also has its own temporary folder (the gate sets `TMPDIR` for the suites only, and they write screenshots and profiles there, not to a fixed
 path; the Rust tests keep the machine's `/tmp`, because some of them test the sandbox's own `/tmp`), and the same fresh `web/dist` read only. `KAGENT_NO_BUILD=1` stops `test-live.py` and `test-pipeline.py` from building the daemon
 themselves (the gate did). A suite that fails when run beside another is named in the script's serial list and runs alone after the others: the voice suites `test-live.py` and
 `test-pipeline.py` (their `return` scenario waits on the clock: beside another suite it failed 3 runs of 3, alone 3 of 3 passed), and `test-perf-web.py` (it
-measures frames, which drop when the machine is busy; seen 2026-12-28). The long suites start first (`LONG` in `gate_suites.py`), and one
+measures frames, which drop when the machine is busy; seen 2026-12-28). In lanes these wait for every other step (11.2.4). The two voice suites run
+beside each other (`PAIRS` in `gate_suites.py`; 5 runs of 5 passed, 2026-12-29), and beside no other suite but `test-install.sh`. The long suites start first (`LONG` in `gate_suites.py`), and one
 of them may still be running beside a serial suite: `test-install.sh` (`BESIDE_SERIAL`), a shell script that mostly waits, starts no browser
 and takes as long as all the others together.
 
@@ -1385,20 +1450,27 @@ runner finds by that name and runs beside it. No check was dropped.
 
 At its start the gate records: the entries of `/tmp`, the listening ports, the worktrees and the untracked files of the repository. The last
 step lists, and fails on, any that were not there: files under `/tmp` and in the suites' own `TMPDIR`, listening ports, processes that carry
-the gate's marker (`KAGENT_GATE_ID` in their environment, so orphans a step left behind too) and are still alive, worktrees, untracked files. The gate removes its own temporary folder only after the sweep. Names that a browser or a runtime makes in `/tmp` on its own (`com.google.Chrome.*`, `org.chromium.*`, `node-compile-cache`, and the `gate-run.*` folder of another gate running at the same time; the owner's own
+the gate's marker (`KAGENT_GATE_ID` in their environment, so orphans a step left behind too) and are still alive, worktrees, untracked files. The gate removes its own temporary folder only after the sweep. When the first failure stopped the suites, what they left in
+their own `TMPDIR` is not reported: it goes with that folder. Names that a browser or a runtime makes in `/tmp` on its own (`com.google.Chrome.*`, `org.chromium.*`, `node-compile-cache`, and the `gate-run.*` folder of another gate running at the same time; the owner's own
 browser makes them too) are never counted, and the gate sets `NODE_DISABLE_COMPILE_CACHE=1` for what it starts. A name another program made
 meanwhile in a shared `/tmp` (another checkout's suites writing their screenshots there) can be named in `KAGENT_GATE_SWEEP_IGNORE` (a regular
 expression); the failure says so.
 
 ### 11.8 Tests
 
-`scripts/test-gate.sh` (seconds, no cargo, no browser): a temporary repository holding a copy of the gate and stand-in commands. Planted: a Rust
+`scripts/test-gate.sh` (about three minutes, no cargo, no browser): a temporary repository holding a copy of the gate and stand-in commands. Planted: a Rust
 `allow` attribute, a failing test, an unused import (a stand-in `clippy` that reports it), an em dash, a broken Markdown link, a leftover file under `/tmp` - each
 fails with its clear line and a non-zero exit; a clean tree passes; `--list`, `--only`, `--from`, `--without` and the last line; a step
 that cannot run fails; a suite out of time is ended with its children after its trap ran, and a suite's own limit holds; `KAGENT_GATE_SUITE_JOBS` (a bad value fails
-the step, a good one and the default are used) and the port rule with 8 slots; the `window` step is left out, with the reason, when the headers are missing (a stand-in `pkg-config` that finds none); the known-findings file (a stale entry fails, a known finding passes). `kagent-core` tests: a gate check's result is
+the step, a good one and the default are used) and the port rule with 8 slots; the `daemon` step takes the program of a passed `tests` step
+and builds in every other case; the suite times are written to the named file; the `window` step is left out, with the reason, when the headers are missing (a stand-in `pkg-config` that finds none); the known-findings file (a stale entry fails, a known finding passes). `kagent-core` tests: a gate check's result is
 `no_gate` for a project without the script, its lines are facts, the verdict of a run, the pending set leaves the absent gate out; `kagentd`:
 the ticket of a desk build with a failed gate is not `in_review`, with a passed one it is, without one it says "no gate".
+
+`scripts/test-gate-lanes.sh` (sourced by `scripts/test-gate.sh`) tests 11.2.4 with stand-ins: lanes overlap and never hold more than two slots; the order of the
+lines; the suites start before the tests end; a program that does not fit is built after the tests; the serial suites wait; a replaced program fails
+the suites; a failure in each lane stops the others and leaves no process, also one that ignores SIGTERM or has a session of its own; a gate that is killed
+leaves none; `--keep-going`; a compile error is readable; `--serial-steps`; little memory; the sweep still finds a planted leftover.
 
 `scripts/test-gate-links.py` (temporary repositories) tests the two rules of the `links` step, and runs the first one on this repository.
 
@@ -1412,7 +1484,7 @@ exec fails with "Text file busy" (os error 26) at times (a rename does not help:
 `scripts/test-gate-rust.sh` (sourced by `scripts/test-gate.sh`) tests 11.2.1: which changes leave the four steps out, each doubt, `--all`, the
 guard with planted reads, the set against this repository, and the kinds of suites.
 
-Files: `scripts/gate.sh`, `scripts/gate_rust.py`, `scripts/gate_suite_kinds.py`, `scripts/gate_links.py`, `scripts/gate-known.txt`, `scripts/test-gate.sh`, `scripts/test-gate-links.py`, `crates/kagent-core/src/workflow/checks/gate.rs`,
+Files: `scripts/gate.sh`, `scripts/gate_lanes.sh`, `scripts/gate_suites.py`, `scripts/test-gate-lanes.sh`, `scripts/gate_rust.py`, `scripts/gate_suite_kinds.py`, `scripts/gate_links.py`, `scripts/gate-known.txt`, `scripts/test-gate.sh`, `scripts/test-gate-links.py`, `crates/kagent-core/src/workflow/checks/gate.rs`,
 `crates/kagentd/src/runs/tickets.rs`, `workflows/implement-review-ticket.yaml`, `workflows/team-ticket.yaml`.
 
 ## 12. A move to todo starts the plan (security work)

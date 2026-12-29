@@ -36,7 +36,7 @@ pub fn key_text() -> String {
 }
 
 pub fn free_port() -> u16 {
-    std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port()
+    kagent_core::testkit::spare_port()
 }
 
 /// A config folder with a Gateway key, as the daemon leaves it.
