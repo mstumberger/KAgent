@@ -57,6 +57,8 @@ pub fn rig(enabled: bool) -> Rig {
     write_program(&program, script(dir.path()));
     let file = dir.path().join("kubeconfig.yaml");
     std::fs::write(&file, MARKER).unwrap();
+    // As the owner's own file, whatever the umask of the machine is.
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap(); // not a program
     let file = file.display().to_string();
     let mut s = Settings::defaults();
     s.patch(json!({"kube": {"enabled": enabled, "defaultCluster": "home", "clusters": [

@@ -1,9 +1,11 @@
 //! `settings.kube` (kubernetes.md section 3; security work): the clusters the owner listed, each a kubeconfig file and one context of it, and
 //! the one switch. The whole section is a protected key: no model adds a cluster or turns it on. It holds no credential.
 
-use std::os::unix::fs::PermissionsExt;
+use std::fs::{File, OpenOptions};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
+use kagent_core::platform::open_flags::{O_NOFOLLOW, O_NONBLOCK};
 use serde::{Deserialize, Serialize};
 
 use super::names;
@@ -12,6 +14,8 @@ use crate::settings::Settings;
 
 pub const KEY: &str = "kube";
 pub const CLUSTERS_MAX: usize = 20;
+/// The largest kubeconfig that is read.
+pub const FILE_MAX: u64 = 1024 * 1024;
 /// The kubeconfig of a cluster that names none.
 pub const DEFAULT_FILE: &str = "~/.kube/config";
 /// k3s keeps its own kubeconfig here, readable by root only: never read, by name or through a link.
@@ -160,20 +164,33 @@ fn not_k3s(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// The kubeconfig a call uses, checked again right before it: where its links lead, a regular file, not one everybody can write.
-pub fn check_file(raw: &str) -> Result<PathBuf, String> {
+/// The kubeconfig a call uses, checked again right before it: where its links lead, and, on the file that was opened, that it is a regular
+/// file of the owner's or root's which nobody else can write.
+pub fn check_file(raw: &str) -> Result<(PathBuf, File), String> {
     let written = written_file(raw)?;
     let real = std::fs::canonicalize(&written).map_err(|e| format!("the kubeconfig {raw} cannot be used: {}", if e.kind() == std::io::ErrorKind::NotFound { "it does not exist" } else { "it cannot be read" }))?;
     not_k3s(&real)?;
-    let meta = std::fs::metadata(&real).map_err(|_| format!("the kubeconfig {raw} cannot be read"))?;
+    let unread = |_| format!("the kubeconfig {raw} cannot be read");
+    let file = OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(&real).map_err(unread)?;
+    let meta = file.metadata().map_err(unread)?;
     if !meta.is_file() {
         return Err(format!("the kubeconfig {raw} is not a file"));
     }
-    if meta.permissions().mode() & 0o002 != 0 {
-        return Err(format!("the kubeconfig {raw} can be written by everybody on this machine: a changed one can run a program (chmod o-w)"));
+    if meta.len() > FILE_MAX {
+        return Err(format!("the kubeconfig {raw} is larger than 1 MiB"));
     }
-    match real.to_str() {
-        Some(s) if !s.contains(':') && !s.chars().any(char::is_control) => Ok(real),
-        _ => Err(format!("the kubeconfig {raw} leads to a path with a character kubectl cannot take")),
+    let me = kagent_core::sandbox::grants::uid();
+    owned(raw, meta.uid(), me, meta.permissions().mode())?;
+    Ok((real, file))
+}
+
+/// Who may own a kubeconfig and who may write it (pure): a changed one can run a program or send the sign-in elsewhere.
+pub fn owned(raw: &str, uid: u32, me: u32, mode: u32) -> Result<(), String> {
+    if uid != me && uid != 0 {
+        Err(format!("the kubeconfig {raw} belongs to another user of this machine"))
+    } else if mode & 0o022 != 0 {
+        Err(format!("the kubeconfig {raw} can be written by others on this machine: a changed one can run a program (chmod go-w)"))
+    } else {
+        Ok(())
     }
 }

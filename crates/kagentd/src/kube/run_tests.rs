@@ -19,14 +19,37 @@ async fn the_environment_is_cleared_but_for_five_variables() {
     let mut sorted = names.clone();
     sorted.sort_unstable();
     assert_eq!(sorted, ["HOME", "KUBECONFIG", "KUBECTL_KUBERC", "LC_ALL", "PATH"], "{env}");
-    let file = std::fs::canonicalize(r.dir.path().join("kubeconfig.yaml")).unwrap();
-    assert!(env.contains("KUBECTL_KUBERC=false\n") && env.contains("PATH=/usr/bin:/bin\n") && env.contains(&format!("KUBECONFIG={}\n", file.display())), "{env}");
-    // The look at the file first, then the read, both on the listed file.
+    // The look at the file first, then the read, both on one copy (its own test below).
     let calls = r.calls();
     assert_eq!(calls.len(), 2);
-    assert_eq!(calls[0], ["config".to_string(), "view".into(), "--output=json".into(), format!("--kubeconfig={}", file.display())]);
+    let file = calls[0][3].strip_prefix("--kubeconfig=").unwrap();
+    assert_eq!(calls[0][..3], ["config", "view", "--output=json"]);
+    assert!(env.contains("KUBECTL_KUBERC=false\n") && env.contains("PATH=/usr/bin:/bin\n") && env.contains(&format!("KUBECONFIG={file}\n")), "{env}");
     assert_eq!(calls[1][..2], ["get", "nodes"]);
-    assert!(calls[1].contains(&format!("--kubeconfig={}", file.display())));
+    assert!(calls[1].contains(&format!("--kubeconfig={file}")));
+}
+
+/// L1 of the review: what was checked is what is used, also when the listed file changes in between; and nothing of it stays.
+#[tokio::test]
+async fn both_calls_use_one_private_copy_that_is_removed() {
+    let r = rig(true);
+    let listed = r.dir.path().join("kubeconfig.yaml");
+    std::fs::write(&listed, "first").unwrap();
+    let d = r.dir.path().display();
+    let look = |n: &str| format!("f=$KUBECONFIG; cat \"$f\" > '{d}/seen{n}'; stat -c '%a' \"$f\" \"${{f%/*}}\" > '{d}/mode{n}'; echo second > '{d}/kubeconfig.yaml'");
+    r.answer("config_view.sh", &look("1"));
+    r.answer("get_nodes.sh", &look("2"));
+    r.answer("get_nodes", r#"{"kind":"List","items":[]}"#);
+    let (text, bad) = r.run(json!({"action": "list", "kind": "node"})).await;
+    assert!(!bad, "{text}");
+    let read = |n: &str| std::fs::read_to_string(r.dir.path().join(n)).unwrap();
+    assert_eq!((read("seen1"), read("seen2")), ("first".into(), "first".into()));
+    assert_eq!((read("mode1"), read("mode2")), ("600\n700\n".into(), "600\n700\n".into()));
+    for call in r.calls() {
+        let used = call.iter().find_map(|a| a.strip_prefix("--kubeconfig=")).unwrap();
+        let folder = Path::new(used).parent().unwrap();
+        assert!(used != listed.to_str().unwrap() && !folder.exists(), "{used} is still there");
+    }
 }
 
 /// H2 and L1 of the review: a field that makes kubectl read another file. `tokenFile` is sent to the server the file names.

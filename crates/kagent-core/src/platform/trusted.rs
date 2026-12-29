@@ -1,7 +1,9 @@
 //! A program found on `PATH` that KAgent runs next to the owner's microphone or screen lock is accepted only when it is the system's:
-//! its resolved path and its folder are owned by root and not writable by the group or by others (voice-audio.md section 4). A `PATH` that
+//! its resolved path, every link and every folder on the way are owned by root and not writable by the group or by others (voice-audio.md section 4). A `PATH` that
 //! starts with a folder of the user's own would otherwise put any program in front of `pw-record` or `loginctl`.
 
+use std::collections::VecDeque;
+use std::fs::Metadata;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -30,34 +32,56 @@ pub fn mode_ok(uid: u32, mode: u32) -> Result<(), &'static str> {
 /// The folders programs are looked up in: never `PATH`.
 pub const SYSTEM_DIRS: [&str; 5] = ["/usr/bin", "/bin", "/usr/local/bin", "/usr/sbin", "/sbin"];
 
-/// Every folder above `path` up to `/` is the system's (owned by root, not writable by group or others; a link in the chain is followed).
-fn folders_ok(path: &Path) -> Result<(), String> {
-    for dir in path.ancestors().skip(1) {
-        let meta = std::fs::metadata(dir).map_err(|e| format!("{} cannot be read: {e}", dir.display()))?;
-        mode_ok(meta.uid(), meta.permissions().mode()).map_err(|why| format!("the folder {}: {why}", dir.display()))?;
+/// The most links followed on the way to one program.
+const HOPS_MAX: usize = 40;
+
+/// Follow `path` to the file it leads to, one name at a time, and ask `ok` about everything passed: each folder, each link (also one in the
+/// middle, and one that is a folder's), and the file. A link in a folder of the user's own could be turned to another program at any time.
+fn follow(path: &Path, ok: &dyn Fn(&Path, &Metadata) -> Result<(), String>) -> Result<PathBuf, String> {
+    let look = |p: &Path| std::fs::symlink_metadata(p).map_err(|e| format!("{} cannot be read: {e}", p.display())).and_then(|m| ok(p, &m).map(|_| m));
+    let mut left: VecDeque<PathBuf> = VecDeque::new();
+    let ahead = |p: &Path, left: &mut VecDeque<PathBuf>| p.components().rev().for_each(|c| left.push_front(PathBuf::from(c.as_os_str())));
+    ahead(path, &mut left);
+    let (mut at, mut hops) = (PathBuf::from("/"), 0);
+    look(&at)?;
+    while let Some(part) = left.pop_front() {
+        if part == Path::new("..") {
+            at.pop();
+            continue;
+        }
+        if part == Path::new(".") {
+            continue;
+        }
+        // `/` starts again at the root.
+        let next = at.join(&part);
+        if look(&next)?.file_type().is_symlink() {
+            hops += 1;
+            if hops > HOPS_MAX {
+                return Err("its links lead in a circle".into());
+            }
+            let to = std::fs::read_link(&next).map_err(|e| format!("{} cannot be read: {e}", next.display()))?;
+            ahead(&to, &mut left);
+        } else {
+            at = next;
+        }
     }
-    Ok(())
+    Ok(at)
 }
 
-/// `entry` as found and checked: the entry (a link must be owned by root), its fully resolved target (owned by root, not writable by the
-/// group or others) and EVERY folder above each of them. The names of the entry and the target need not match (`pw-record` is a link to
-/// `pw-cat`). Returns the resolved path.
-pub fn check(entry: &Path) -> Result<PathBuf, String> {
-    let bad = |why: String| format!("{} is not trusted ({why}); a program must be owned by root and not writable by its group or others, and so must every folder above it", entry.display());
-    folders_ok(entry).map_err(&bad)?;
-    let own = std::fs::symlink_metadata(entry).map_err(|e| format!("{} cannot be read: {e}", entry.display()))?;
-    if own.file_type().is_symlink() {
-        if own.uid() != 0 {
-            return Err(bad("the link is not owned by root".into()));
-        }
-    } else {
-        mode_ok(own.uid(), own.permissions().mode()).map_err(|why| bad(why.into()))?;
+/// A link must be root's (its mode says nothing); a folder or a file root's and not writable by its group or others.
+fn systems(path: &Path, meta: &Metadata) -> Result<(), String> {
+    let kind = if meta.is_dir() { "folder " } else { "" };
+    if meta.file_type().is_symlink() {
+        return if meta.uid() == 0 { Ok(()) } else { Err(format!("the link {} is not owned by root", path.display())) };
     }
-    let real = std::fs::canonicalize(entry).map_err(|e| format!("{} cannot be read: {e}", entry.display()))?;
-    folders_ok(&real).map_err(&bad)?;
-    let file = std::fs::metadata(&real).map_err(|e| format!("{} cannot be read: {e}", real.display()))?;
-    mode_ok(file.uid(), file.permissions().mode()).map_err(|why| bad(format!("its target {}: {why}", real.display())))?;
-    Ok(real)
+    mode_ok(meta.uid(), meta.permissions().mode()).map_err(|why| format!("{kind}{}: {why}", path.display()))
+}
+
+/// `entry` as found and checked: the entry, every link on the way to its target, the target (owned by root, not writable by the group or
+/// others) and EVERY folder passed. The names of the entry and the target need not match (`pw-record` is a link to `pw-cat`). Returns
+/// the resolved path.
+pub fn check(entry: &Path) -> Result<PathBuf, String> {
+    follow(entry, &systems).map_err(|why| format!("{} is not trusted ({why}); a program must be owned by root and not writable by its group or others, and so must every folder and link on the way to it", entry.display()))
 }
 
 /// The first program called `name` in `dirs`, checked: the ENTRY as found is returned (`/usr/bin/pw-record`), not its resolved target, so a
@@ -131,6 +155,36 @@ mod tests {
         // And the program that is run under that name prints that name.
         let out = std::process::Command::new(&entry).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "pw-record");
+    }
+
+    /// L3 of the KB1 review: root's link to a link of the user's to a system program. The first and the last are root's; the middle one is not.
+    #[test]
+    fn a_link_in_the_middle_is_looked_at_too() {
+        let d = tempfile::tempdir().unwrap();
+        let d = std::fs::canonicalize(d.path()).unwrap();
+        for folder in ["system", "user", "real"] {
+            std::fs::create_dir(d.join(folder)).unwrap();
+        }
+        crate::testkit::write_program(d.join("real/tool"), "#!/bin/sh\n");
+        let link = |to: &str, at: &str| std::os::unix::fs::symlink(to, d.join(at)).unwrap();
+        link("../user/tool", "system/direct");
+        link("../user/tool", "system/tool");
+        link("../real/tool", "user/tool");
+        // The same through the link of a folder.
+        link("../user/folder/tool", "system/through");
+        link("../real", "user/folder");
+        link("../real/tool", "system/good");
+        link("loop", "system/loop");
+        let not_the_users = |p: &Path, _: &Metadata| if p.starts_with(d.join("user")) { Err(format!("{} is the user's", p.display())) } else { Ok(()) };
+        for entry in ["system/tool", "system/direct", "system/through"] {
+            let why = follow(&d.join(entry), &not_the_users).unwrap_err();
+            assert!(why.contains("is the user's"), "{entry}: {why}");
+        }
+        assert_eq!(follow(&d.join("system/good"), &not_the_users).unwrap(), d.join("real/tool"));
+        assert!(follow(&d.join("system/loop"), &not_the_users).unwrap_err().contains("circle"));
+        for entry in ["system/tool", "system/through", "system/good"] {
+            assert_eq!(follow(&d.join(entry), &|_, _| Ok(())).unwrap(), std::fs::canonicalize(d.join(entry)).unwrap(), "the same file the system finds");
+        }
     }
 
     #[test]

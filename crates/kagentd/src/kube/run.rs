@@ -8,8 +8,9 @@ use kagent_core::tool::ToolContext;
 use kagent_core::tools::exec::{exec, ExecResult};
 
 use super::argv::{self, Target};
+use super::copy::Copy;
 use super::kubeconfig::{Contexts, SignIn, NEEDS_CLOUD};
-use super::settings::{check_file, KubeCluster, KubeSection};
+use super::settings::{KubeCluster, KubeSection};
 use super::table::{Plan, NOTHING};
 use super::text;
 
@@ -25,7 +26,8 @@ pub type Finder = Box<dyn Fn(&str) -> Result<PathBuf, String> + Send + Sync>;
 #[derive(Debug)]
 pub struct Open {
     program: PathBuf,
-    file: PathBuf,
+    /// Removed when this is dropped, with the call.
+    copy: Copy,
     context: String,
 }
 
@@ -45,34 +47,34 @@ impl Runner {
         exec(&own, &line).env_only(environment(file)).stop_at(cap).run().await
     }
 
-    /// The contexts of a kubeconfig, asked from kubectl. Its error text is never shown: it may quote the file.
-    pub async fn contexts(&self, ctx: &ToolContext, cfg: &KubeSection, raw: &str) -> Result<(PathBuf, PathBuf, Contexts), String> {
+    /// The contexts of a kubeconfig, asked from kubectl on a private copy of it. Its error text is never shown: it may quote the file.
+    pub async fn contexts(&self, ctx: &ToolContext, cfg: &KubeSection, raw: &str) -> Result<(PathBuf, Copy, Contexts), String> {
         let program = (self.find)(&cfg.kubectl)?;
-        let file = check_file(raw)?;
-        let out = self.start(ctx, cfg, &program, &file, argv::config_view(&file), JSON_CAP).await.map_err(|_| "kubectl could not be started".to_string())?;
+        let copy = Copy::of(raw)?;
+        let out = self.start(ctx, cfg, &program, copy.file(), argv::config_view(copy.file()), JSON_CAP).await.map_err(|_| "kubectl could not be started".to_string())?;
         if !out.success() || out.capped {
             return Err(format!("kubectl cannot read the kubeconfig {raw}"));
         }
-        let contexts = Contexts::parse(&out.stdout, file.parent().unwrap_or(Path::new("/")))?;
-        Ok((program, file, contexts))
+        let contexts = Contexts::parse(&out.stdout, copy.folder())?;
+        Ok((program, copy, contexts))
     }
 
     /// The cluster, checked: a trusted kubectl, a usable file, a context that signs in with the file alone.
     pub async fn open(&self, ctx: &ToolContext, cfg: &KubeSection, cluster: &KubeCluster) -> Result<Open, String> {
-        let (program, file, contexts) = self.contexts(ctx, cfg, cluster.file()).await?;
+        let (program, copy, contexts) = self.contexts(ctx, cfg, cluster.file()).await?;
         match contexts.sign_in(&cluster.context)? {
-            SignIn::InFile => Ok(Open { program, file, context: cluster.context.clone() }),
+            SignIn::InFile => Ok(Open { program, copy, context: cluster.context.clone() }),
             SignIn::Helper => Err(format!("cluster '{}' {NEEDS_CLOUD}", cluster.name)),
         }
     }
 
     /// One read of the table on an open cluster. An `Err` is a sentence; what kubectl wrote on stderr stands in it scrubbed and cut.
     pub async fn read(&self, ctx: &ToolContext, cfg: &KubeSection, open: &Open, plan: &Plan) -> Result<ExecResult, String> {
-        let target = Target { file: &open.file, context: &open.context, timeout_sec: cfg.request_timeout_sec };
+        let target = Target { file: open.copy.file(), context: &open.context, timeout_sec: cfg.request_timeout_sec };
         let args = argv::read(plan, target, cfg.logs.max_bytes).ok_or_else(|| format!("this read has no kubectl command. {NOTHING}"))?;
         // kubectl's own limit cuts the logs first; ours is for one that does not keep to it.
         let cap = if matches!(plan, Plan::Logs { .. }) { cfg.logs.max_bytes as usize * 2 } else { JSON_CAP };
-        let out = self.start(ctx, cfg, &open.program, &open.file, args, cap).await.map_err(|e| if ctx.cancel.is_cancelled() { "cancelled".to_string() } else { format!("kubectl could not be started: {}", text::free(&e.to_string(), 120)) })?;
+        let out = self.start(ctx, cfg, &open.program, open.copy.file(), args, cap).await.map_err(|e| if ctx.cancel.is_cancelled() { "cancelled".to_string() } else { format!("kubectl could not be started: {}", text::free(&e.to_string(), 120)) })?;
         if out.timed_out {
             return Err(format!("the cluster did not answer within {} seconds", cfg.request_timeout_sec));
         }

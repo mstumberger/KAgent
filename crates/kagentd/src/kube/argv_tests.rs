@@ -97,7 +97,7 @@ fn the_look_at_a_kubeconfig_is_one_fixed_line_without_raw() {
 fn the_source_names_kubectl_words_only_in_argv() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/kube");
     let mut read = 0;
-    for path in ["settings.rs", "names.rs", "table.rs", "kubeconfig.rs", "run.rs", "redact.rs", "render.rs", "text.rs", "mod.rs", "tool.rs", "tool/reads.rs"].map(|f| dir.join(f)) {
+    for path in ["settings.rs", "copy.rs", "names.rs", "table.rs", "kubeconfig.rs", "run.rs", "redact.rs", "render.rs", "text.rs", "mod.rs", "tool.rs", "tool/reads.rs"].map(|f| dir.join(f)) {
         let text = std::fs::read_to_string(&path).unwrap();
         // A flag is two dashes and a letter; the dashes of a PEM header in the redaction are none.
         let flag = text.match_indices("\"--").any(|(i, m)| text[i + m.len()..].starts_with(|c: char| c.is_ascii_alphabetic()));

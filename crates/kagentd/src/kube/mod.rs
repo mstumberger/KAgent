@@ -2,6 +2,7 @@
 //! reads them through the owner's own kubectl from a fixed table. Off until the owner adds a cluster and switches it on.
 
 pub mod argv;
+pub mod copy;
 pub mod kubeconfig;
 pub mod names;
 pub mod redact;

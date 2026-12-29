@@ -14,6 +14,9 @@ const K3S_FILE: &str = "/etc/rancher/k3s/k3s.yaml";
 /// The kubeconfig files of `settings.kube`, as absolute paths.
 static LISTED: RwLock<Vec<PathBuf>> = RwLock::new(Vec::new());
 
+/// The folders of the copies a running call uses (`hold`).
+static COPIES: RwLock<Vec<PathBuf>> = RwLock::new(Vec::new());
+
 /// How many files of `~/.kube` are named, how deep they are looked for, and how many entries are looked at for it.
 const FILES_MAX: usize = 100;
 const DEPTH_MAX: usize = 4;
@@ -24,6 +27,15 @@ const LISTS: [&str; 2] = ["cache/discovery", "cache/http"];
 /// The daemon says which files the settings list, at its start and after a change; also while Kubernetes is switched off.
 pub fn follow(files: Vec<PathBuf>) {
     *LISTED.write().unwrap_or_else(|e| e.into_inner()) = files;
+}
+
+/// A copy of a kubeconfig lies in `folder` while a call runs: a credential until `release`.
+pub fn hold(folder: &Path) {
+    COPIES.write().unwrap_or_else(|e| e.into_inner()).push(folder.to_path_buf());
+}
+
+pub fn release(folder: &Path) {
+    COPIES.write().unwrap_or_else(|e| e.into_inner()).retain(|f| f != folder);
 }
 
 /// Why a file tool does not write `path` (relative to `base`): it is a kubeconfig, or would be one. A changed one points a listed
@@ -38,7 +50,9 @@ pub fn write_refusal(path: &str, base: &Path) -> Option<String> {
 /// installed; each also where its links lead. Only paths are looked at, no file is opened.
 pub(super) fn credentials(home: &Path) -> Vec<Credential> {
     let env = std::env::var_os("KUBECONFIG").map(|v| std::env::split_paths(&v).filter(|p| p.is_absolute()).collect()).unwrap_or_default();
-    files_and_folder(home, env, LISTED.read().unwrap_or_else(|e| e.into_inner()).clone())
+    let mut out = files_and_folder(home, env, LISTED.read().unwrap_or_else(|e| e.into_inner()).clone());
+    out.extend(COPIES.read().unwrap_or_else(|e| e.into_inner()).iter().map(|path| Credential { path: path.clone(), what: WHAT, folder: true }));
+    out
 }
 
 fn files_and_folder(home: &Path, env: Vec<PathBuf>, listed: Vec<PathBuf>) -> Vec<Credential> {

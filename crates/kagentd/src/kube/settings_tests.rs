@@ -76,11 +76,22 @@ fn the_file_is_checked_again_when_it_is_used() {
     let raw = file.display().to_string();
     assert!(check_file(&raw).unwrap_err().contains("does not exist"));
     std::fs::write(&file, "x").unwrap();
-    assert_eq!(check_file(&raw).unwrap(), std::fs::canonicalize(&file).unwrap());
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap(); // not a program
+    assert_eq!(check_file(&raw).unwrap().0, std::fs::canonicalize(&file).unwrap());
     let link = d.path().join("link.yaml");
     std::os::unix::fs::symlink(&file, &link).unwrap();
-    assert_eq!(check_file(link.to_str().unwrap()).unwrap(), std::fs::canonicalize(&file).unwrap(), "a link is followed to what it is");
+    assert_eq!(check_file(link.to_str().unwrap()).unwrap().0, std::fs::canonicalize(&file).unwrap(), "a link is followed to what it is");
     assert!(check_file(d.path().to_str().unwrap()).unwrap_err().contains("not a file"));
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o666)).unwrap(); // not a program
-    assert!(check_file(&raw).unwrap_err().contains("written by everybody"));
+    for mode in [0o666, 0o620, 0o602] {
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap(); // not a program
+        assert!(check_file(&raw).unwrap_err().contains("can be written by others"), "{mode:o}");
+    }
+}
+
+/// L2 of the review: the owner's own file or root's, and nobody else writes it.
+#[test]
+fn a_kubeconfig_of_another_user_is_refused() {
+    for (uid, mode, fine) in [(1000, 0o600, true), (0, 0o644, true), (1001, 0o600, false), (1000, 0o660, false), (0, 0o646, false)] {
+        assert_eq!(owned("k", uid, 1000, mode).is_ok(), fine, "{uid} {mode:o}");
+    }
 }
