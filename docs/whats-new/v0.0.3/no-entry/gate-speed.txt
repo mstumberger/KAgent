@@ -1,0 +1,1 @@
+The check script runs the same checks in less time and debug builds are smaller; nothing in KAgent changes.
