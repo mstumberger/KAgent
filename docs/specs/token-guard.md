@@ -150,7 +150,7 @@ can still USE the token without printing it. Only a separate proof for the owner
 
 **A kubeconfig** (`redact/kubeconfig.rs`) is mostly ordinary words (`cluster`, `default`, `name`), so only the values of these keys are taken from it, in
 its YAML and its JSON form: `token`, `password`, `client-key-data`, `id-token`, `refresh-token`, `access-token`, `client-secret`, `secret` (`_` for `-` too),
-from 6 characters on. The same for every other file of the Kubernetes entries. A YAML form it does not read (an anchor, an escape inside a quoted value) leaves
+from 6 characters on. The same for every other file of the Kubernetes entries. A YAML form it does not read (an alias, an escape inside a quoted value) leaves
 the value unknown to the redactor.
 
 ## 4. Tests (no root, no network)
