@@ -154,7 +154,9 @@
 }
 
 /* ---- toggle */
+/* `relative`: the hidden checkbox must belong to the switch, or focusing it scrolls `main` to reach it. */
 .ui-toggle {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -326,15 +328,6 @@
   justify-content: center;
   gap: 6px;
   white-space: nowrap;
-}
-
-.pv-model {
-  flex-wrap: wrap;
-}
-
-.pv-model-id {
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 /* The "Models n of m enabled" title keeps one line; the filter takes the rest. */

@@ -163,7 +163,7 @@ async def opencode_checks(env, results, theme):
     results[f"{t}: the count of enabled models leaves the unused rows out"] = "4 of 4 enabled" in await page.js("document.querySelector('.pv-models-head h4').textContent")
     results[f"{t}: a paid model shows its price"] = "$1.07 / $8.50" in await page.js("[...document.querySelectorAll('.pv-model')].find(r => r.textContent.includes('deepseek-v4-pro')).textContent")
     free = "[...document.querySelectorAll('.pv-model')].find(r => r.querySelector('.pv-model-id').textContent === 'big-pickle')"
-    results[f"{t}: a free model has the badge and the reason it cannot be used"] = await page.js(f"(() => {{ const r = {free}; return r.textContent.includes('free') && !!r.querySelector('.pv-locked') && r.querySelector('.pv-locked').textContent === 'free only inside OpenCode'; }})()")
+    results[f"{t}: a free model has the badge and the reason it cannot be used"] = await page.js(f"(() => {{ const r = {free}; return r.textContent.includes('free') && !!r.querySelector('.pv-locked') && r.querySelector('.pv-locked').textContent === 'OpenCode only' && r.querySelector('.pv-locked').title.includes('only inside OpenCode'); }})()")
     results[f"{t}: an embedding model says so and has no Test"] = await page.js("(() => { const r = [...document.querySelectorAll('.pv-model')].find(r => r.querySelector('.pv-model-id').textContent === 'text-embedding-3-small'); return r.textContent.includes('embedding') && ![...r.querySelectorAll('button')].some(b => b.textContent === 'Test'); })()")
     await page.shot(f"opencode-card-{theme}")
     # A refusal (403) leaves it locked and says why, never "key".
@@ -299,6 +299,9 @@ async def main():
         await cost_checks(env, results, "dark")
         await mtc.toast_checks(env, results, "dark", sys.modules[__name__])
         await mtc.all_checks(env, results, "dark", sys.modules[__name__])
+        # A row is measured: in both themes.
+        for theme in ("dark", "light"):
+            await mtc.long_name_checks(env, results, theme, sys.modules[__name__])
         errors = list(env.page.errors)
         results["no console errors"] = not errors
         if errors:

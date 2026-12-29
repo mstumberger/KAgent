@@ -1,0 +1,1 @@
+Fixes: a switch low on a settings page no longer scrolls the whole screen, and a long model name stays on one line.

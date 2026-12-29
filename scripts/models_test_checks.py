@@ -218,3 +218,52 @@ async def all_checks(env, results, theme, h):
     await page.until(f"{text_of('model-test:gw:all')} !== null", "the summary after Stop", seconds=15)
     results[f"{t}: Stop ends it after the running request; the summary counts what was not tested"] = RUN["order"] == ["a-1", "a-2"] and await page.js(text_of("model-test:gw:all")) == f"{NAME}: 2 connected, 0 failed, 1 not tested"
     results[f"{t}: the Test all button is back after the end"] = await page.js(f"!!{buttons('Test all')}")
+
+
+LONG_ID = "vendor/" + "an-extremely-long-model-name-" * 2 + "preview-20261228-thinking"
+# One row's measures: its height, the name's widths and title, and whether Test and the menu button stand on its line and inside it.
+ROW = """((mid) => { const row = [...document.querySelectorAll('.pv-model')].find(r => r.querySelector('.pv-model-id').title === mid);
+  const name = row.querySelector('.pv-model-id'), r = row.getBoundingClientRect(), n = name.getBoundingClientRect();
+  const buttons = [...row.querySelectorAll('.pv-test, .pv-iconbtn')].map(b => b.getBoundingClientRect());
+  const marks = row.querySelector('.pv-marks'), k = marks.getBoundingClientRect();
+  const cut = [...marks.children].map(b => b.getBoundingClientRect()).filter(b => b.top < k.bottom - 1 && b.right > k.right + 1).length;
+  return {cut, height: r.height, client: name.clientWidth, scroll: name.scrollWidth, title: name.title, buttons: buttons.length,
+    inside: buttons.every(b => b.left >= r.left - 1 && b.right <= r.right + 1 && b.top >= r.top && b.bottom <= r.bottom),
+    line: buttons.every(b => Math.abs((b.top + b.bottom) / 2 - (n.top + n.bottom) / 2) <= 4)}; })"""
+
+
+async def long_name_checks(env, results, theme, h):
+    """A long model name stays on one line, cut with "...", and the row's buttons stay on it (also a gated row, with its badge and price)."""
+    page = env.page
+    t = theme
+    extra = {"kind": "chat", "free": False, "gated": False, "inputPrice": 1.07, "outputPrice": 8.5}
+    gated, tagged = LONG_ID + "-free", LONG_ID + "-tags"
+    rows = [h.row("m-short"), h.row(LONG_ID, details=extra, supportsImage=True, contextWindow=1000000), h.row(gated, details={**extra, "free": True, "gated": True}),
+            h.row(tagged, details=extra, supportsImage=True)]
+    rows[2]["locked"] = True
+    rows[3]["tags"] = ["coding", "local-only", "long-context", "quantized", "thinking", "tools", "vision", "red-team"]  # 8: the most a row keeps (models.md section 14.0)
+    assert len(LONG_ID) >= 90
+    for w, h_ in ((1200, 820), (360, 640)):
+        await env.size(w, h_)
+        await h.open_models(env, theme, [h.provider("gw", NAME, rows, template="custom")])
+        await env.size(w, h_)
+        await page.until("document.querySelectorAll('.pv-model').length === 4", "the rows")
+        await asyncio.sleep(0.3)
+        short = await page.js(f"({ROW})('m-short')")
+        for what, mid in (("a long name", LONG_ID), ("a long name of a gated model", gated), ("a long name with eight tags", tagged)):
+            m = await page.js(f"({ROW})({mid!r})")
+            checks = {"the name is cut": m["scroll"] > m["client"], "its title holds the full id": m["title"] == mid,
+                      "Test and the menu are inside the row": m["buttons"] == 2 and m["inside"],
+                      "the name keeps at least 60 px": m["client"] >= 60,
+                      "no badge is cut in half": m["cut"] == 0}
+            checks["the row is as high as a short one"] = abs(m["height"] - short["height"]) < 1
+            checks["Test and the menu are on its line"] = m["line"]
+            if mid == tagged:
+                checks["the tag that warns is the first badge"] = await page.js(f"[...document.querySelectorAll('.pv-model')].find(r => r.querySelector('.pv-model-id').title === {mid!r}).querySelector('.pv-marks .ui-badge').textContent") == "red-team"
+            for k, v in checks.items():
+                results[f"{t}: {w} px, {what}: {k}"] = v
+            if not all(checks.values()):
+                print("  ", t, w, what, m, short)
+        await page.js("document.querySelector('.pv-models').scrollIntoView({block: 'start'})")
+        await page.shot(f"long-name-{w}-{theme}")
+    await env.size(1200, 820)

@@ -378,6 +378,10 @@ limits: one `PUT /api/settings {"usage": ...}`). A local provider shows "no limi
 `scripts/test-chooser-web.py` (112 checks) and `scripts/test-usage-web.py` (105 checks); screenshots in
 `/tmp/kagent-v003-chooser-shots/`.
 
+A model's row on the Models page is one line: the name alone shrinks, cut with "..." (its title has the whole id). A list under 520 px hides the price,
+under 340 px also the context size (both stand in the edit dialog); a badge that has no room beside 60 px of name is hidden, the last
+ones first (a tag that warns comes first). Nothing starts a new line.
+
 ## 16. The shell: the address and the layout rules (v0.0.3)
 
 Spec: `shell.md`. What this document says about the screen changes in three places:
@@ -642,6 +646,8 @@ Every rule can be checked by reading one file. A page is done when all hold.
 - R3. Order in a card: the master switch, the main settings, `Advanced`, actions (Test, Send now), destructive actions last.
 - R4. Widths by component only: number 120 px, time 110 px (more where the locale writes AM and PM), text and select up to 380 px, textarea full width. No inline `style`, no page CSS for a width.
 - R5. A page with 7 or more cards gets `CardIndex`.
+- R21. A visually hidden input sits in a positioned parent (`position: relative`): if not, focusing it scrolls `main`, which has no scrollbar to come
+  back with. `main` never scrolls on a settings page (`scripts/test-settings-layout-web.py`).
 
 **Words**
 - R6. A label is at most 5 words, sentence case, no colon, and never repeated by the control beside it (`Toggle` gets `title`, not `label`).

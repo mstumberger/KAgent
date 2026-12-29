@@ -185,3 +185,81 @@ input.pv-title-input:focus {
 .pv-mark { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; }
 .pv-mark.ok { background: var(--ok); }
 .pv-mark.bad { background: var(--signal); }
+/* A model's row is one line, always: the name shrinks and is cut with "..." (its title has the whole id), but keeps 60px. The badges
+   give way after it: `.pv-marks` is one line high and wraps inside itself, so a badge that has no room is hidden whole, not cut. */
+.pv-model {
+  flex-wrap: nowrap;
+}
+
+.pv-model > * {
+  flex: none;
+  white-space: nowrap;
+}
+
+.pv-model > .pv-model-id {
+  flex: 100 1 60px;
+  min-width: 60px;
+  max-width: max-content;
+}
+
+.pv-model > .pv-marks {
+  flex: 0 1 auto;
+  min-width: 0;
+  /* The name says more than a third tag does. */
+  max-width: 35%;
+  height: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  overflow: hidden;
+}
+
+.pv-marks > * {
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* An empty first item, so the first badge can wrap out of sight too: a line always keeps its first item. */
+.pv-marks::before {
+  content: "";
+  width: 0;
+  height: 20px;
+  margin-right: -10px;
+}
+
+.pv-marks:empty {
+  display: none;
+}
+
+.pv-model > .spacer {
+  flex: 1 0 0;
+}
+
+.pv-model-list {
+  container: pv-rows / inline-size;
+}
+
+/* A narrow list: the price is left to the model's dialog. */
+@container pv-rows (width < 520px) {
+  .pv-price {
+    display: none;
+  }
+}
+
+/* A phone: tighter, and the context size is left to the dialog too. */
+@container pv-rows (width < 340px) {
+  .pv-model {
+    gap: 4px;
+    padding-inline: 0;
+  }
+
+  .pv-model > .pv-mini {
+    padding-inline: 5px;
+  }
+
+  .pv-ctx {
+    display: none;
+  }
+}
