@@ -116,7 +116,7 @@ fn holds(text: &str, above: bool, bases: &[PathBuf], list: &[Credential]) -> Opt
     let depth = if above { usize::MAX } else { 1 };
     braces(text).iter().find_map(|t| {
         if unresolved(t) {
-            if let Some(c) = list.iter().find(|c| c.path.parent().is_some_and(|dir| ends_as(t, dir, 2))) {
+            if let Some(c) = list.iter().filter(|c| !c.folder).find(|c| c.path.parent().is_some_and(|dir| ends_as(t, dir, 2))) {
                 return Some(c.clone());
             }
         }
@@ -128,11 +128,12 @@ fn holds(text: &str, above: bool, bases: &[PathBuf], list: &[Credential]) -> Opt
     })
 }
 
-/// How many names below the folder `text` the credential lies (1: directly in it); `None`: not under it.
+/// How many names below the folder `text` the credential lies (1: directly in it); `None`: not under it. Of a folder of credentials it is
+/// the files in it that are read, one name further down: a search of the home folder is not one of `~/.kube`.
 fn depth_under(text: &str, base: &std::path::Path, c: &Credential) -> Option<usize> {
     let globbed = text.contains(GLOB) || base.to_string_lossy().contains(GLOB);
     let folders = if globbed { patterns(text, base) } else { forms(text, base) };
-    c.path.ancestors().enumerate().skip(1).find(|(_, dir)| folders.iter().any(|f| if globbed { covers(f, dir) } else { f == dir })).map(|(i, _)| i)
+    c.path.ancestors().enumerate().skip(1).find(|(_, dir)| folders.iter().any(|f| if globbed { covers(f, dir) } else { f == dir })).map(|(i, _)| i + usize::from(c.folder))
 }
 
 /// The programs that get the names `find` prints or runs with, as far as the line says.

@@ -10,6 +10,7 @@ pub mod dirs;
 pub mod gpu;
 pub mod installs;
 pub mod interfaces;
+pub mod kubectl;
 pub mod open_flags;
 pub mod own_window;
 pub mod packages;

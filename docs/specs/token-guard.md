@@ -34,6 +34,12 @@ Remote access (v0.0.4, `remote.md` section 3.3): the folder `<config>/gateway/` 
 `<config>/gateway-key.json`, `<config>/remote-devices.json`, `<config>/remote-push.secret` and the owner's own `keyFile`, wherever it lies. They are protected files too, and so are his `certFile` and the
 unit `kagent-gateway.service` with every drop-in folder that applies to it.
 
+Kubernetes (`kubernetes.md` section 8): the folder `~/.kube` with every file in it (sign-in tokens are cached under it), the files of the daemon's
+`KUBECONFIG`, every kubeconfig listed in `settings.kube.clusters` (also while Kubernetes is off) and, where k3s is installed, `/etc/rancher/k3s/k3s.yaml`. The
+paths are looked up; this list opens none of the files. The redactor of section 3 does open them, and takes only their secret values. So a shell command that names one (`kubectl --kubeconfig ~/.kube/config get pods`) is refused, not asked.
+Of a folder of credentials the files in it count, one name further down: a search or a listing in the home folder is not a read of `~/.kube`, a copy of the
+whole home folder is. A listed file that lies directly in the home folder or in a project makes a search of that whole folder a read of it: `~/.kube` is its place.
+
 ## 2. Commands: refused, never asked (security, the owner's rule of 2026-12-27)
 
 A command that reads a credential or calls KAgent's own API is **refused in every permission mode**, `full` included, from chat, voice,
@@ -141,6 +147,11 @@ can still USE the token without printing it. Only a separate proof for the owner
   Pieces shorter than N taken in many calls, or a copy changed another way (reversed, characters replaced, compressed), are not recognised.
 - `kagentd` prints the URL with the token only when stdout is a terminal. Under systemd
   stdout is the journal: there it prints where the token lies instead.
+
+**A kubeconfig** (`redact/kubeconfig.rs`) is mostly ordinary words (`cluster`, `default`, `name`), so only the values of these keys are taken from it, in
+its YAML and its JSON form: `token`, `password`, `client-key-data`, `id-token`, `refresh-token`, `access-token`, `client-secret`, `secret` (`_` for `-` too),
+from 6 characters on. The same for every other file of the Kubernetes entries. A YAML form it does not read (an alias, an escape inside a quoted value) leaves
+the value unknown to the redactor.
 
 ## 4. Tests (no root, no network)
 

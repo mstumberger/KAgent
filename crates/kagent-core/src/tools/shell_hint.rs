@@ -38,7 +38,7 @@ mod tests {
     use super::*;
 
     fn result(code: Option<i32>, stdout: &str, timed_out: bool) -> ExecResult {
-        ExecResult { code, stdout: stdout.into(), stderr: String::new(), timed_out }
+        ExecResult { code, stdout: stdout.into(), timed_out, ..Default::default() }
     }
 
     /// The owner's session of 2026-12-19: a window program run as `timeout N <program>` nine times. The hint comes when the line's exit

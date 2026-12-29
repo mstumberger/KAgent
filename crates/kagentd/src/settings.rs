@@ -19,6 +19,8 @@ pub const DEFAULT_TOOL_GROUPS: &[&str] = &[
     "system", "kernel", "services", "files", "shell", "hardware", "skills", "change", "desktop", "security", "trace", "tasks", "agent", "coders", "memory", "web", "media",
     // home-assistant.md section 1: on in the list, and still behind `home.enabled` (the agent's group gate).
     "home",
+    // kubernetes.md section 6: the same, behind `kube.enabled` and a listed cluster.
+    "kube",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -376,6 +378,7 @@ impl Settings {
         self.section::<crate::tracker::settings::TrackerSection>("tracker")?.validate()?;
         self.section::<crate::markets::MarketsSection>("markets")?.validate()?;
         self.section::<crate::home::settings::HomeSection>(crate::home::settings::KEY)?.validate()?;
+        self.section::<crate::kube::settings::KubeSection>(crate::kube::settings::KEY)?.validate()?;
         self.section::<crate::net::guard::settings::NetguardSection>("netguard")?.validate()?;
         self.section::<crate::usage::settings::UsageSection>("usage")?.validate()?;
         self.section::<crate::media::settings::MediaSection>("media")?.validate()?;

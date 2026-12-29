@@ -19,6 +19,7 @@ mod training;
 mod triggers;
 mod markets;
 mod home;
+mod kube;
 mod tracker;
 mod usage;
 mod whats_new;

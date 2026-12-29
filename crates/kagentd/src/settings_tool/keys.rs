@@ -118,6 +118,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "health.weekly.cleanOwnTemp",
     // home-assistant.md section 2: which server gets the owner's token, whether it is on, and how many devices one action may change.
     "home",
+    // kubernetes.md section 3: which clusters KAgent reaches with whose sign-in, which program it runs for them, and whether it is on.
+    "kube",
     // remote.md section 3.3: who may reach this machine from outside; the agent sees the mode and changes nothing.
     "remote",
 ];
@@ -219,6 +221,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("tracker", section::<crate::tracker::settings::TrackerSection>(s, "tracker")),
         ("markets", section::<crate::markets::MarketsSection>(s, "markets")),
         ("home", section::<crate::home::settings::HomeSection>(s, "home")),
+        ("kube", section::<crate::kube::settings::KubeSection>(s, "kube")),
         ("netguard", section::<crate::net::guard::settings::NetguardSection>(s, "netguard")),
         ("models", section::<crate::local_models::settings::ModelsSection>(s, "models")),
         ("health", section::<crate::health_weekly::HealthSection>(s, "health")),

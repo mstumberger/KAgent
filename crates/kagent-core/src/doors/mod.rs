@@ -42,6 +42,8 @@ pub fn door_of(name: &str, input: &Value) -> Option<Door> {
         | "network_blocks" | "network_quarantine" | "network_release" | "guard_pause" | "dns_queries" | "net_capture" | "trace" => Inside,
         // The owner's own Home Assistant: entity ids and a fixed action from the table leave, never free text (home-assistant.md section 5).
         "home" => Inside,
+        // The owner's own clusters: checked names and a fixed read leave, never free text (kubernetes.md section 5).
+        "kube" => Inside,
         "sessions" | "session_search" | "memory_save" | "memory_search" | "memory_get" | "memory_forget" | "load_skill" | "skill_save" | "skill_delete" | "tickets"
         | "time" | "list_changes" | "undo_change" | "workflow_run" | "workflow_status" | "workflow_stop" | "workflow_answer" | "agent_run" | "agent_wait" | "agent_stop"
         | "agent_list" | "agent_tell" | "coder_run" | "coder_sessions" | "create_image" | "create_audio" | "transcribe" | "recipe_run" | "create_video" | "create_music" => Own,

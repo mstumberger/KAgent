@@ -107,6 +107,7 @@ impl Tool for WriteFile {
             a.risk = Risk::High;
         }
         a.widens = protect::instructions::is_skill(path);
+        a.refuse = kubeconfig(path);
         a
     }
     async fn preview(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {
@@ -130,11 +131,22 @@ impl Tool for WriteFile {
     }
 }
 
+/// Why `path` is not written: a kubeconfig (kubernetes.md section 8), as written, from a worker's own folder, or as the file a write really
+/// opens (`link/../config` is another file once the link is followed).
+fn kubeconfig(path: &str) -> Option<String> {
+    let base = crate::sandbox::worker::WorkerBox::current().map_or_else(|| PathBuf::from("."), |w| w.root.clone());
+    let opened = home::target(&home(), path).ok();
+    protect::kube::write_refusal(path, &base).or_else(|| protect::kube::write_refusal(opened?.to_str()?, &base))
+}
+
 /// The shared body of `write_file` and `write`: the path must be under `$HOME`, the
 /// previous content is backed up for the undo, and the change is recorded.
 async fn write_now(ctx: &ToolContext, path_s: &str, content: &str, mode: &str) -> anyhow::Result<ToolOutput> {
     if !matches!(mode, "overwrite" | "append" | "create") {
         return Ok(ToolOutput::error(format!("mode must be overwrite, append or create, not {mode:?}: nothing was written")));
+    }
+    if let Some(why) = kubeconfig(path_s) {
+        return Ok(ToolOutput::error(why));
     }
     // What the second look of a subagent's call judged (agents.md section 2b): read here, on the call's own task.
     let judged = judged::current();
@@ -190,6 +202,7 @@ impl Tool for Write {
             a.risk = Risk::High;
         }
         a.widens = protect::instructions::is_skill(path);
+        a.refuse = kubeconfig(path);
         a
     }
 
@@ -283,6 +296,7 @@ impl Tool for EditFile {
             a.risk = Risk::High;
         }
         a.widens = protect::instructions::is_skill(path);
+        a.refuse = kubeconfig(path);
         a
     }
     async fn preview(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
@@ -296,6 +310,9 @@ impl Tool for EditFile {
         let new = input.get("new").and_then(Value::as_str).unwrap_or_default();
         if old.is_empty() {
             return Ok(ToolOutput::error("old must not be empty"));
+        }
+        if let Some(why) = kubeconfig(&path) {
+            return Ok(ToolOutput::error(why));
         }
         // A workflow worker edits only inside its task's folder, never a system file (workflows.md section 29.6).
         let judged = judged::current();
@@ -333,3 +350,5 @@ fn changed_on_disk(path: &str) -> ToolOutput {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_kube;

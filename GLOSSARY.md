@@ -45,6 +45,15 @@ An action of `home` on a lock, an alarm panel, a valve, a siren, a scene, a scri
 garage, door or gate cover: it asks every time, offers no Always, and never runs where
 the owner cannot be asked.
 
+**Cluster (Kubernetes)**:
+A Kubernetes cluster the owner listed under a name of their own: one kubeconfig file and one
+context of it. KAgent reaches no other.
+_Avoid_: context (that is the name inside the kubeconfig), environment
+
+**Production cluster**:
+A cluster the owner marked `production`: the mark is in every answer about it, and KAgent
+only ever reads it.
+
 ## Work
 
 **Worker**:

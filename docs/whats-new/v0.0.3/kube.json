@@ -1,0 +1,12 @@
+{
+ "area": "The machine",
+ "title": "Kubernetes clusters, read only",
+ "text": "KAgent can look into the Kubernetes clusters you list: what runs, what is unhealthy, events, logs and rollouts. It changes nothing, and passwords, settings values and secrets stay hidden. Off until you add a cluster.",
+ "steps": [
+  "Put the sign-in file of your cluster in your own home folder, in the folder kubectl uses.",
+  "Add the cluster to the kube section of KAgent's settings file and switch it on. A settings page comes later.",
+  "Ask in a chat, for example: what is wrong in my cluster?"
+ ],
+ "pictures": [],
+ "notTried": true
+}

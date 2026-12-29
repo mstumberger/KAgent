@@ -1,0 +1,2 @@
+web-7d9c-abcde   12m   60Mi
+api-0            3m    21Mi

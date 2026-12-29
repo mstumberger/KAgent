@@ -23,7 +23,7 @@ const KNOWN: &[&str] = &[
     "apt", "apt-get", "apt-cache", "dpkg", "dnf", "rpm", "pacman", "yay", "snap", "brew", "pip", "pip3", "pipx", "uv", "npm", "npx", "pnpm", "yarn", "cargo", "rustc", "go", "pytest", "ctest", "mvn", "gradle",
 ];
 
-fn known(name: &str) -> bool {
+pub(super) fn known(name: &str) -> bool {
     KNOWN.contains(&name) || MESSAGES.contains(&name) || Cmd { name: name.into(), ..Cmd::default() }.role() != Role::Other
 }
 

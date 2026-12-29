@@ -148,6 +148,8 @@ pub fn select_tools(advertised: Vec<ToolSpec>, mode: VoiceBrain, groups: &[Strin
                 .filter(|t| t.name != kagent_core::tools::discover::TOOL_NAME)
                 // The live model starts no worker, plan or run, whatever the groups hold (factory.md section 4.1).
                 .filter(|t| !kagent_core::permission::voice_work::is_orchestration(&t.name))
+                // Nor does it read a cluster (kubernetes.md section 6).
+                .filter(|t| !kagent_core::permission::voice_work::NOT_LIVE_TOOLS.contains(&t.name.as_str()))
                 .filter(|t| t.name == SETTINGS_TOOL || t.name == SCREEN_TOOL || t.name == HOME_TOOL || groups.iter().any(|g| g == kagent_core::tools::group_of(&t.name)))
                 .map(|t| if t.name == SCREEN_TOOL { crate::screen::live::live_spec() } else { t }),
         );

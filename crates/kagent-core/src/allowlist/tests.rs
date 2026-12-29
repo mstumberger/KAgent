@@ -71,6 +71,16 @@ fn class_i_capture_and_firewall_programs_are_refused() {
     }
 }
 
+/// Class L (kubernetes.md section 8): cluster programs, by name, by any ending of kubectl, and by the file a link ends at.
+#[test]
+fn class_l_cluster_programs_are_refused() {
+    for p in ["kubectl", "kubectl-neat", "oc", "helm", "k9s", "k3s", "minikube", "rke2", "microk8s.kubectl", "microk8s.helm3", "/usr/local/bin/kubectl"] {
+        let why = refused(p, vec![lit("get"), lit("pods")]);
+        assert!(why.contains("class L"), "{p}: {why}");
+    }
+    assert!(super::refuse::file_refusal(std::path::Path::new("/opt/elsewhere/k3s")).unwrap().contains("class L"));
+}
+
 #[test]
 fn a_firewall_program_by_another_name_is_refused_too() {
     // The multi-call programs behind iptables, ip6tables and their links, and firewalld's offline tool.

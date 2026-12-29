@@ -1071,3 +1071,9 @@ means no key, or nobody paired. The pairing code, Step-up challenges and attenti
 - A trigger, a receipt and a kept event carry `mac`, an HMAC-SHA256 with `<config>/runs.secret`; one without a right one starts nothing (`triggers.md` section 2, rule 8).
 
 The file and the folder are on the protect list like `settings.json` (`hooks.md` section 5).
+
+## 37. `settings.kube` (v0.0.3, `kubernetes.md` section 3)
+
+`{"enabled": false, "kubectl": "", "clusters": [{"name", "kubeconfig", "context", "production"}], "defaultCluster": "", "requestTimeoutSec": 15, "logs": {"maxLines": 200, "maxBytes": 65536}}`.
+Off by default. A protected key: only the owner's token changes it, never the `settings` tool. Each cluster is a kubeconfig file (empty: `~/.kube/config`) and one
+context of it; nothing under `/etc/rancher` is accepted. It holds no credential. The listed files are on the token guard's credential list.

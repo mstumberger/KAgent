@@ -169,7 +169,7 @@ pub fn render(out: &Output) -> (String, bool) {
     if let Some(why) = out.broken.as_ref().filter(|_| out.code != Some(0) && out.stdout.trim().is_empty()) {
         return (format!("the sandbox did not start: {why}"), false);
     }
-    let r = crate::tools::exec::ExecResult { code: out.code, stdout: out.stdout.clone(), stderr: out.stderr.clone(), timed_out: out.timed_out };
+    let r = crate::tools::exec::ExecResult { code: out.code, stdout: out.stdout.clone(), stderr: out.stderr.clone(), timed_out: out.timed_out, ..Default::default() };
     (r.render(), r.success())
 }
 

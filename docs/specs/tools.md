@@ -442,6 +442,11 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   program (a Makefile) are not seen (as for the input programs, time-tracker.md section 13.7.1). The command line of a remote or a
   container is not walked either (security review 2): `ssh host apt install x`, `docker exec c apt install x`, `podman run i pip
   install x`, `kubectl exec p -- ...` install on another machine or in a container, not on this one, and do not ask as installs.
+- A cluster command asks in every mode (`kubernetes.md` section 8; security). A line that runs `kubectl`, `helm`, `k9s`, `oc`, `k3s` or another
+  program of `safety::cluster`, also behind `env`, `sudo` or `sh -c`, by an absolute path or through a link, is `full_asks`, never remembered, and
+  `attended_only`: refused in a task, a workflow, a trigger and a subagent. The same for text typed into a terminal (there `k` too), and for a
+  shell script the line runs (`kubernetes.md` section 8 has the spellings and the limits). It holds while
+  Kubernetes is switched off too. Naming the program (`echo kubectl`, `man kubectl`) is not running it.
 - A search of the whole disk asks in every mode (#309). `find`, `fd`/`fdfind`, `du`, `tree`, `ls -R`, `rg`, `ag` and `grep`/`egrep`/
   `fgrep` with `-r`/`-R`/`--recursive`/`-d recurse`/`--directories=recurse` whose path is `/` is `full_asks` and not read-only. The path
   is normalised lexically, never through the disk (`//`, `/.`, `/home/../`, `/usr/..`, `~/../..`, a top-level `/*` are `/`); a walker
@@ -1159,3 +1164,13 @@ Off (or no address): the group's gate keeps the tool out of every model's tools 
 table (a command, a parameter, a range, an unknown or repeated entity, more than `home.maxEntities`) is refused before any request. Every answer starts
 with the untrusted fence of `home-assistant.md` section 7. The live model gets it whatever `voice.toolGroups` holds, like `settings`. Never to an outside
 agent (the `NEVER` list of `agent_api/allow.rs`), whatever `home.unattended` lists. No code, template, event, conversation or config call exists.
+
+## 39. Kubernetes (group `kube`, behind `kube.enabled`; v0.0.3, KB1; `kubernetes.md`)
+
+| Tool | Assess | Input | What |
+|---|---|---|---|
+| `kube` | RO, no card, in every mode, also unattended | `{action: "clusters"\|"list"\|"get"\|"events"\|"logs"\|"top"\|"rollout_status"\|"rollout_history"\|"can_i", cluster?, namespace?, all_namespaces?, kind?, name?, container?, previous?, tail?, since_minutes?, limit?, warnings_only?, verb?}` | reads the clusters the owner listed through the owner's own `kubectl`, from the fixed table of `kubernetes.md` section 6 |
+
+Off, or no cluster listed: the group's gate keeps the tool out of every model's tools and refuses a call. An input outside the table is refused before
+kubectl starts. Every answer with cluster text starts with the untrusted fence. Environment and ConfigMap values are sizes, a Secret is never read.
+Not for the live voice model in this version, and never to an outside agent (`NEVER` of `agent_api/allow.rs`). There is no action that changes a cluster.

@@ -7,7 +7,7 @@ use kagent_core::agent::{Agent, AgentDeps, TurnContext};
 
 use super::stores::Stores;
 use super::tools::{ToAgent, Tools};
-use crate::{agent_api, capture, coders, home, image_readers, local_models, machine, media, memory, paths, project_rules, projects};
+use crate::{agent_api, capture, coders, home, image_readers, kube, local_models, machine, media, memory, paths, project_rules, projects};
 use crate::{review, runs, self_queue, settings, spend, subagents, tickets, turn_config, voice_levels, VERSION};
 
 /// What the agent phase made; held by `run()` to its end.
@@ -29,7 +29,7 @@ pub(super) struct Agents {
 
 pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, to_agent: ToAgent, snapshot: Arc<machine::MachineSnapshot>) -> Agents {
     let Stores { providers, events, audit, content_rules, skills, .. } = stores;
-    let Tools { sessions_access, todo_access, plan_access, ask_access, workflow_access, search_access, home, memory, services, settings_arc, usage, route_book, media_svc, tickets, hooks, mcp, code_graph, .. } = tools;
+    let Tools { sessions_access, todo_access, plan_access, ask_access, workflow_access, search_access, home, kube, memory, services, settings_arc, usage, route_book, media_svc, tickets, hooks, mcp, code_graph, .. } = tools;
     let ToAgent { registry, agent_access, tool_index, engine, broker, store } = to_agent;
     // Built for every turn (turn_config.rs).
     let turn_config = turn_config::TurnConfig {
@@ -78,6 +78,8 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     agent.set_tool_groups(Some(settings_arc.read().unwrap().tool_groups.clone()));
     // Off, the tool of Home Assistant is neither offered nor run (home-assistant.md section 1): read at every check.
     home::gate(&agent, home.clone());
+    // The same for the clusters: off, or none listed (kubernetes.md section 1).
+    kube::gate(&agent, kube.clone());
     agent.set_routes(route_book.clone());
     agent.set_project_rules(Arc::new(project_rules::Policy { settings: settings_arc.clone(), providers: providers.clone() }));
     // The spend guard (spend.md): prices, caps and what was spent, all the daemon's own.
