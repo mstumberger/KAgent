@@ -36,6 +36,7 @@ pub mod presets;
 pub mod projector;
 pub mod router;
 pub mod router_cards;
+pub mod router_control;
 pub mod router_env;
 pub mod router_presets;
 pub mod preset_ids;

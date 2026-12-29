@@ -1,0 +1,12 @@
+{
+ "area": "Models and providers",
+ "title": "Control the llama.cpp router",
+ "text": "The llama.cpp page can start, stop and restart the router, and take every model out of memory with one button. It also holds how long an unused model stays loaded.",
+ "steps": [
+  "Open Settings, then llama.cpp under Models.",
+  "Press Free memory to unload every model, or Stop to end the router.",
+  "Set the minutes after which an unused model leaves memory, and press Save."
+ ],
+ "pictures": [],
+ "notTried": true
+}

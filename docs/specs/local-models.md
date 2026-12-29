@@ -555,11 +555,27 @@ search only. KAgent's own presets file (13.2) writes no tags.
 - `POST /api/local-models/router/load {model}`: starts the router when needed, then `POST /models/load`; 202. 404 for an id that is not
   a preset of the running router (checked after it started, before the request leaves). `POST /api/local-models/router/unload {model}`: `POST /models/unload?wait=1`; 204; 409 when the router is not running or the
   model is not loaded. Both are the owner's clicks: no tool and no route of `/api/agent/*` reaches them.
+- A file of the running router's list that is gone from the disk, deleted by any program, is noticed when a page reads the router or the
+  library (`notice_gone_files`): the presets are written again as after a delete in the Library, its row in Settings, Models is switched
+  off and never deleted (13.5). No watch runs; a folder that is not ready has its own rule (`models-folder.md` section 2).
 - The library row (section 9) shows the router status of its preset (`router: {id, status, failed, exitCode}`), and Load or Unload; a
   `loading` row is read again every 2 s while the page is open. The Machine card shows the router's state, port and failure. The measured
   speed (section 14) comes from the `timings` of the router's answer.
 - The page no longer depends on Ollama being reachable: the machine, the library, the router and the Hub are shown either way; only the
   groups of the shipped list (which pull through Ollama) say that Ollama is not running.
+
+### 13.7a The owner's controls of the router
+
+The card "Router service" of the page llama.cpp (`RouterControls.tsx`, `router_control.rs`). Owner's clicks only: no tool and no route of
+`/api/agent/*` reaches them.
+
+- `POST /api/local-models/router/start`: 204 once it runs; 409 with the reason.
+- `POST /api/local-models/router/stop {force?}`: 204 once it ended and every model's memory is free. 409 when it does not run, or while a
+  request is in flight without `force`; the page asks first and sends `force`. The next request to a local model starts it again.
+- `POST /api/local-models/router/restart`: 200 `{waiting}`: it waits for the last request in flight (13.5); one that does not run is started.
+- `POST /api/local-models/router/free`: 200 `{unloaded: [id], failed: [{id, why}]}`: every loaded or sleeping model is unloaded, the router
+  stays. 409 when it does not run or a request is in flight.
+- The card also holds `models.idleMinutes` (it counts from the router's next start) and `models.routerAtStart`.
 
 ### 13.8 A router at another address
 

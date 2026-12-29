@@ -12,7 +12,7 @@ use serde::Serialize;
 use super::llama_args::{self, RouterSpec};
 use super::router_presets::PresetRow;
 use super::router_proc::{self, Record, NOT_INSTALLED};
-use super::router_binary::{self, Binary};
+use super::router_binary::Binary;
 pub use super::router_flight::Hook;
 use super::{presets, LocalModels};
 
@@ -207,21 +207,7 @@ impl LocalModels {
             Err(e) => return fail(self, RState::Failed, e),
         };
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
-        // The wrapper comes through the same trusted lookup as the binary; without a trusted one the router runs without a scope, as it
-        // does when systemd-run is not installed (local-models.md section 13.1).
-        // A test never uses the real wrapper: its rig sets `scoped` to say no (see `Cfg::scoped`).
-        let systemd_run = if (self.router_cfg.scoped)() {
-            match router_binary::find_binary("systemd-run", None, true, self.router_cfg.path_var.clone().or_else(|| std::env::var_os("PATH")), &router_binary::Owner::of_this_process(), self.router_cfg.trust_root.as_deref()) {
-                Binary::Found(p) => Some(p),
-                Binary::Refused { why, .. } => {
-                    tracing::warn!("the llama.cpp router starts without its own scope: {why}");
-                    None
-                }
-                Binary::Missing => None,
-            }
-        } else {
-            None
-        };
+        let systemd_run = self.scope_program();
         let argv = crate::coders::env::command(&bin.display().to_string(), &args.args, false, &shell, systemd_run.as_deref().map(|p| (p, "KAgent llama.cpp router")));
         // No cache of the user's: every cache variable points at the empty folder, `XDG_CACHE_HOME` at a second one (models-folder.md section 3).
         let env = super::router_env::router_env(std::env::vars(), &self.no_cache_dir(), &self.xdg_cache_dir());

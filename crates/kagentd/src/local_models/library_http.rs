@@ -20,6 +20,7 @@ pub struct LibraryQuery {
 
 /// `GET /api/local-models/library[?offload=1]`.
 pub async fn list(State(st): State<Arc<AppState>>, Query(q): Query<LibraryQuery>) -> ApiResult<Response> {
+    st.local_models.notice_gone_files();
     let v = st.local_models.library_view(matches!(q.offload.as_deref(), Some("1" | "true"))).await;
     Ok((StatusCode::OK, Json(v)).into_response())
 }

@@ -35,6 +35,7 @@ fn model_of(body: &Value) -> Result<&str, crate::server::HttpError> {
 
 /// `GET /api/local-models/router`: the router's state and its models (local-models.md section 13.7). Never starts it.
 pub async fn router(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    st.local_models.notice_gone_files();
     Ok((StatusCode::OK, Json(st.local_models.router_view().await)).into_response())
 }
 
@@ -48,6 +49,28 @@ pub async fn load(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> A
 pub async fn unload(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
     st.local_models.router_unload(model_of(&body)?).await.map_err(http_error)?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// `POST /api/local-models/router/start`: 204 once it runs.
+pub async fn start(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    st.local_models.router_start().await.map_err(http_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// `POST /api/local-models/router/stop {force?}`: 204 once it ended.
+pub async fn stop(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {
+    st.local_models.router_stop(body.get("force").and_then(Value::as_bool).unwrap_or(false)).await.map_err(http_error)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// `POST /api/local-models/router/restart`: 200 `{waiting}`.
+pub async fn restart(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    Ok((StatusCode::OK, Json(st.local_models.router_restart().await.map_err(http_error)?)).into_response())
+}
+
+/// `POST /api/local-models/router/free`: 200 `{unloaded, failed}`.
+pub async fn free(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    Ok((StatusCode::OK, Json(st.local_models.router_free().await.map_err(http_error)?)).into_response())
 }
 
 /// `POST /api/local-models/library/measure {path}`: 200 with the measurement.
