@@ -444,7 +444,8 @@ allowlist: read via priv, replace, write via priv. Error when `old` occurs 0 or 
   install x`, `kubectl exec p -- ...` install on another machine or in a container, not on this one, and do not ask as installs.
 - A cluster command asks in every mode (`kubernetes.md` section 8; security). A line that runs `kubectl`, `helm`, `k9s`, `oc`, `k3s` or another
   program of `safety::cluster`, also behind `env`, `sudo` or `sh -c`, by an absolute path or through a link, is `full_asks`, never remembered, and
-  `attended_only`: refused in a task, a workflow, a trigger and a subagent. The same for text typed into a terminal. It holds while
+  `attended_only`: refused in a task, a workflow, a trigger and a subagent. The same for text typed into a terminal (there `k` too), and for a
+  shell script the line runs (`kubernetes.md` section 8 has the spellings and the limits). It holds while
   Kubernetes is switched off too. Naming the program (`echo kubectl`, `man kubectl`) is not running it.
 - A search of the whole disk asks in every mode (#309). `find`, `fd`/`fdfind`, `du`, `tree`, `ls -R`, `rg`, `ag` and `grep`/`egrep`/
   `fgrep` with `-r`/`-R`/`--recursive`/`-d recurse`/`--directories=recurse` whose path is `/` is `full_asks` and not read-only. The path

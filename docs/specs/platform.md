@@ -80,6 +80,7 @@ The same on every distribution and desktop; no program is started.
 ## 6. kubectl (`kagent_core::platform::kubectl`)
 
 The same on every distribution. `find(setting)`: with an empty setting `kubectl` in the system's folders, else the absolute path of the setting; both
-through `platform::trusted` (the entry, its link target and every folder above them are root's and not writable by others). It returns the entry, not the
-target: k3s installs `/usr/local/bin/kubectl` as a link to its own program, which acts as kubectl by the name it is started with. A snap, asdf or
+through `platform::trusted` (the entry, every link on the way, the target and every folder passed are root's and not writable by others). It returns the
+entry, not the target. A kubectl that is a link to `k3s` is refused with the reason and the fix, and one that stands alone is taken first
+(`kubernetes.md` section 4). A snap, asdf or
 `~/.local/bin` copy is refused with the reason. KAgent installs nothing.
