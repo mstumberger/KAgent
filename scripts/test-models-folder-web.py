@@ -119,6 +119,13 @@ async def main():
             results["missing: the sentence says mount the disk and that nothing is loaded"] = "mount the disk" in txt and "nothing is downloaded" in txt
             results["missing: Check again is offered, Use the folder that is there now is not"] = "Check again" in txt and "Use the folder that is there now" not in txt
             results["missing: Move cannot be looked at"] = await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Look what would move').disabled")
+            # The path, the state, what it means and the button stand under each other, inside the card.
+            stacked = "(() => { const c = document.querySelector('.lm-folder .ui-row-control'), k = [...c.children].map(e => e.getBoundingClientRect()), b = c.getBoundingClientRect(); return k.length >= 4 && k.every((r, i) => (i === 0 || r.top >= k[i - 1].bottom - 1) && r.right <= b.right + 1) && document.querySelector('.settings-detail').scrollWidth <= document.querySelector('.settings-detail').clientWidth + 1; })()"
+            for w, h in ((360, 640), (1200, 820)):
+                await env.size(w, h)
+                results[f"missing: {w}x{h}: the path, the state, the explanation and Check again stand under each other inside the card"] = await page.js(stacked)
+                await page.js("document.querySelector('.lm-folder').scrollIntoView({block: 'start'})")
+                await page.shot(f"missing-{w}")
             await page.shot("missing-dark-1200x820")
             os.rename(mf + ".away", mf)
             await press(page, "Check again")

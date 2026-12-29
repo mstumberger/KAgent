@@ -333,6 +333,8 @@
 .lm-setup code { overflow-wrap: anywhere; }
 
 /* The models folder card and the Move (models-folder.md section 9): paths are long, they wrap anywhere. */
+/* The folder's path, state, explanation and buttons stand under each other at every width. */
+.lm-folder .ui-row-control { flex-direction: column; align-items: stretch; gap: 6px; }
 .lm-folder .lm-path,
 .lm-folder-state,
 .lm-folder-what { margin: 0 0 6px; }
