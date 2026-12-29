@@ -216,6 +216,7 @@
 /tickets/{key}/jira/remote | GET |
 /tickets/{key}/jira/create |  | POST
 /tickets/{key}/jira/update |  | POST
+/tickets/{key}/move |  | POST
 /tickets/{key}/desk | GET |
 /tickets/{key}/desk/plan | POST |
 /tickets/{key}/desk/go | POST |

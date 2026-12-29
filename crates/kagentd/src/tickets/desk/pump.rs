@@ -43,6 +43,7 @@ pub fn changed(hub: &Tickets, mover: Mover, old: Option<State>, t: &Ticket) -> b
     if t.state != State::Todo {
         if old == Some(State::Todo) {
             q.leave(&t.key);
+            hub.announce(&t.key, t.project.as_deref(), false);
         }
         if put_away(t.state) && q.go_waits(&t.key) {
             q.forget_go(&t.key);
@@ -68,6 +69,7 @@ pub fn changed(hub: &Tickets, mover: Mover, old: Option<State>, t: &Ticket) -> b
             if !begun {
                 q.put(Item::new(&t.key, mover, Desk::brief_hash(t), e.round));
                 desk.wake();
+                hub.announce(&t.key, t.project.as_deref(), false);
             }
             true
         }
@@ -111,6 +113,11 @@ impl Desk {
         auto::is_on(&self.config().auto, t.project.as_deref())
     }
 
+    /// Whether a move to todo starts a plan in this folder, however it is spelled.
+    pub fn is_on_folder(&self, folder: &str) -> bool {
+        auto::is_on(&self.config().auto, Some(folder))
+    }
+
     /// A note of the desk on the ticket, unless it is the last one already.
     pub(super) fn note(&self, key: &str, text: &str) {
         if self.tickets.get(key).is_ok_and(|t| t.notes.last().is_some_and(|n| n.text == text)) {
@@ -142,16 +149,7 @@ impl Desk {
             self.start_goes(q).await;
         }
         let waiting = self.waiting(q).await;
-        let hold = if q.paused() {
-            Some((PAUSED.to_string(), None))
-        } else if let Some(h) = self.held(now) {
-            Some((h.why, h.until))
-        } else if q.get().items.iter().any(|i| i.state == ItemState::Started) {
-            Some((ONE_AT_A_TIME.to_string(), None))
-        } else {
-            None
-        };
-        if let Some((why, until)) = hold {
+        if let Some((why, until)) = self.all_hold(q, now) {
             for (i, _) in &waiting {
                 self.say(q, &i.key, &why).await;
             }
@@ -183,6 +181,19 @@ impl Desk {
         next.filter(|_| !q.is_empty())
     }
 
+    /// Why no record of the queue may start now, and until when if that is known: the pause, the limit, one at a time.
+    pub(super) fn all_hold(&self, q: &Queue, now: DateTime<Utc>) -> Option<(String, Option<DateTime<Utc>>)> {
+        if q.paused() {
+            Some((PAUSED.to_string(), None))
+        } else if let Some(h) = self.held(now) {
+            Some((h.why, h.until))
+        } else if q.get().items.iter().any(|i| i.state == ItemState::Started) {
+            Some((ONE_AT_A_TIME.to_string(), None))
+        } else {
+            None
+        }
+    }
+
     /// The records that may start, in their order; the others leave the queue or wait for the owner's look.
     async fn waiting(&self, q: &Queue) -> Vec<(Item, Ticket)> {
         let mut out = Vec::new();
@@ -208,7 +219,7 @@ impl Desk {
     }
 
     /// Why this one ticket cannot be planned now, while others may: the project's rule, the switch, the day's cap.
-    fn own_hold(&self, t: &Ticket, now: DateTime<Utc>) -> Option<(String, Option<DateTime<Utc>>)> {
+    pub(super) fn own_hold(&self, t: &Ticket, now: DateTime<Utc>) -> Option<(String, Option<DateTime<Utc>>)> {
         if let Some(why) = self.blocked(t) {
             return Some((why, None));
         }

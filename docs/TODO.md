@@ -772,10 +772,12 @@ A ticket you move to todo starts work by itself and reports on Telegram. One par
   Built: on `tickets/desk-leaves-building` (`factory.md` section 5.4; phase `built`, `tickets/desk/built.rs`, `Run.desk`). Not verified: a real build with the real `claude` in the running program.
 - [ ] 2 A model per coding-agent step; the desk's plan and build models.
 - [x] 3 The trigger: who moved it, a persisted queue, limits (security work).
-  Built: on `tickets/todo-starts-plan` (`factory.md` section 12; `tickets/mover.rs`, `tickets/desk/auto.rs`, `queue.rs`, `pump.rs`, `limit.rs`; `desk.auto`, off by default). Not verified: a real move with the real `claude`; there is no switch, Pause, Resume or Start in the window yet (part 8: `PUT /api/settings`, `/api/desk/*`).
+  Built: on `tickets/todo-starts-plan` (`factory.md` section 12; `tickets/mover.rs`, `tickets/desk/auto.rs`, `queue.rs`, `pump.rs`, `limit.rs`; `desk.auto`, off by default). Not verified: a real move with the real `claude`; the switch, Pause, Resume and Start came with part 8 (below).
 - [ ] 4 A workflow per ticket, project and default. 5 The five shipped ticket workflows. 6 The plan check before the owner.
 - [ ] 7 Telegram: tells (7a), then Go, Changes, Drop and Start (7b).
 - [ ] 8 The window. 9 Trivial tickets.
+
+  Built (part 8, on `tickets/autowork-window`, `factory.md` section 12.11): the desk's state and the reason a ticket does not start on cards, rows and the pane; "No kind" with a one-click kind; quick add in a project opens the form; the To do column's line; the switch in Settings -> Projects; the queue with Pause and Resume; Start and Stop on a ticket; Move to project for an Inbox ticket. NOT built of part 8: the workflow picker, "the models that ran", the plan check's findings. Not verified: a real daemon with the real `claude`, a real phone.
 
 ## Local runtime: llama.cpp instead of Ollama (v0.0.3; plan `plans/llama-cpp-switch.md`, local)
 

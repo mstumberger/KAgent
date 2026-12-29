@@ -59,6 +59,7 @@ A ticket has an optional `kind` (`tickets.md` section 2):
 browser extension capture, the bots' desk and the workflow engine's run tickets. A legacy ticket is never judged: it loads, is shown, can
 be changed and moved, `ready` is `true`, and nothing refuses it. The kind is not guessed for it and no file is rewritten by a start.
 Only a request that names a `kind` is checked.
+The window's quick add in a project is no quick add since section 12.11: it opens the New ticket form, and makes a ticket of kind `project`.
 
 ### 3.2 `ready` is computed
 
@@ -819,8 +820,8 @@ the owner picked one of them or typed his own.
 - While he types (after 250 ms of rest) the window asks `POST /api/tickets/check` and shows the daemon's questions as "Still missing:" in a
   status region; **Create** is disabled until `ready` and the title is not empty, and the reason is the text next to it (the questions, or
   "Give it a title."). The window decides nothing about a kind's rule. Create sends `{title, state: todo, project, kind, doneWhen?}`. A
-  ticket made this way for work is handed to the desk like any ready one (5.1). Quick add in a section and the bots, the capture and the
-  workflow engine keep making tickets with no kind.
+  ticket made this way for work is handed to the desk like any ready one (5.1). Quick add in a project's section or column opens this panel with
+  the title typed, kind `project`, that project and the section's state (section 12.11); quick add in the Inbox, the bots, the capture and the workflow engine keep making tickets with no kind.
 - A ticket with `ready: false` shows **Needs N answers** (N is the length of `missing`) on its row, its board card and its pane. The pane
   has a block with each question; **done when** has a field and **Answer** (one PUT `{doneWhen}`); a missing **project** says why it
   cannot be answered there: a ticket stays in the project it was made in (keys are per project), so make it again in the project, or change
@@ -828,9 +829,9 @@ the owner picked one of them or typed his own.
 - Moving it into To do, In progress or In review before it is ready: the window sends the move (the daemon decides); a 400 `not_ready`
   opens its pane with the questions, headed "To move it to To do, answer:", and answering sends one PUT `{doneWhen, state}`. No error
   text is shown for it.
-- **A ticket with no kind** looks and works as before. Its pane has **Kind** ("No kind" is shown while there is none) with the four kinds;
-  a ticket changed to a kind it is not ready for may rest in the backlog and shows **Needs N answers**; in To do the daemon refuses, and
-  the pane shows what the kind needs and sends `{kind, doneWhen}` together.
+- **A ticket with no kind** says "No kind: will not start" in backlog and todo and has a picker (section 12.11). Its pane also has **Kind**
+  ("No kind" is shown while there is none) with the four kinds. A ticket changed to a kind it is not ready for may rest in the backlog
+  and shows **Needs N answers**; in To do the daemon refuses, and the pane shows what the kind needs and sends `{kind, doneWhen}` together.
 - The keyboard alone: `c`, the arrow keys in the radio group, Tab through the fields, Enter in a field does not submit while Create is off,
   Escape closes the panel; every block has labels and the status regions are `role=status`. 360 px: the choices stack, nothing scrolls sideways.
 
@@ -1175,8 +1176,8 @@ rebuilds the running daemon.
 
 The **safety paths** (5.3's list, used for the plan and for the diff): `permission`, `agent_api/`, `priv-ops`/`priv_ops`, `protect.rs`,
 `token-guard`/`token_guard`, `coders/env.rs`, and added by this part, each with its reason: `tickets/desk/go.rs` (the go itself: who may
-start a build), `tickets/mover.rs`, `tickets/desk/auto.rs`, `tickets/desk/queue.rs` and `tickets/desk/pump.rs` (section 12: what may start a
-plan by itself), `self_queue/` (this bar), `settings_tool/keys.rs` (which settings the agent may not change), `workflow/gitrun.rs` (the git
+start a build), `tickets/mover.rs`, `tickets/desk/auto.rs`, `tickets/desk/queue.rs`, `tickets/desk/pump.rs`, `tickets/desk/why.rs` and `tickets/out_of_inbox.rs` (section 12: what may
+start a plan by itself, and whose text it is), `self_queue/` (this bar), `settings_tool/keys.rs` (which settings the agent may not change), `workflow/gitrun.rs` (the git
 calls KAgent allows).
 
 1. **In the plan** (5.3, unchanged): a plan that names one marks the ticket `security`.
@@ -1435,7 +1436,7 @@ This decides what may start unattended work on the owner's machine, so it is sec
 
 | Mover | Given only by | Leaves a record |
 |---|---|---|
-| `owner_window` | the handlers of `POST /api/tickets` and `PUT /api/tickets/:key`, and the Start route (12.6) | yes |
+| `owner_window` | the handlers of `POST /api/tickets` and `PUT /api/tickets/:key`, `POST /api/tickets/:key/move` (12.11), and the Start route (12.6) | yes |
 | `owner_voice` | the finished `hand_off` interview (4.5), create only | no: its ticket is planned at creation, as 5.1 says |
 | `other` | every other caller; the default | never |
 
@@ -1565,3 +1566,72 @@ and `in_progress` keep the go.) While the queue is paused a go is not taken into
 (the rules), `desk/tests_queue.rs` (file, pump, restart, limits, goes), `desk/tests_hold.rs` (an old or missing file, a pause that is not on disk, holds),
 `settings_tool/tests` (`desk.auto`), `agent_api/tests_walk.rs` (the routes). The real Claude Code is never started. Files:
 `crates/kagentd/src/tickets/mover.rs`, `crates/kagentd/src/tickets/desk/{auto, queue, pump, doors, limit}.rs`.
+
+### 12.11 The window: why a ticket does not start, and out of the Inbox (security work)
+
+Why: the owner moved tickets to To do, nothing started, and nothing said why. The window decides nothing: every rule and every sentence
+comes from the daemon.
+
+**One place for the rules.** `tickets/desk/why.rs` lists what keeps a move from starting a ticket (`obstacles`), in this order: no kind; a
+`note`; in the Inbox; not ready; the project's switch is off; text from outside. The move (`auto::want`) and the check of a record
+(`auto::check`) ask it, and so does the view; there is no second copy. What holds a record that waits (the pause, Claude Code's limit, one
+at a time, the project's rule, the research switch, the day's cap) is asked of the functions the pump uses. When a ticket starts does not
+change.
+
+**In the list.** Every ticket of `GET /api/tickets` whose state is not `done` or `dropped` may carry `desk: {phase, position, reason,
+canStart}`, so a board makes one request. It is left out when there is nothing to say.
+
+| `phase` | The card says | When |
+|---|---|---|
+| `queued` | `queued 2nd` | a record of the queue waits (`position` from 1, in the order they start; `reason`: what holds it) |
+| `planning` | `planning` | a plan or research run goes on |
+| `planned` | `plan ready` | the plan waits for Go (`reason`: a Go that waits for a free run) |
+| `building` | `building` | the build's run goes on |
+| `built` | `build ended` | it ended (`reason` says how) |
+| `held` | `held: <reason>` | nothing goes on and `reason` says why |
+
+A ticket in `todo` that is not started always has a reason, the first that holds: the obstacles above; why the desk waits (5.1, the day's
+cap, a failed run); else "Not started: it got to To do without your move in this window (...). Click Start." (a ticket made on a phone says
+so). In `backlog` only a ticket with no kind has one ("No kind: will not start"). `canStart`: Start (12.6) would take it: false while any of the obstacles holds, for a held record too.
+
+**No kind.** The card and the pane show "No kind: will not start" with a picker, one click each: **Work in a project** (`project`),
+**KAgent itself** (`self`, only for the project named KAgent) and **This computer** (`machine`); in the Inbox only **This computer** (the
+others need a project). The click is one `PUT {kind}`. In To do a kind of work needs its done-when line at once (3.3 does not change): the
+refused click opens the ticket with that question, and the answer sends `{kind, doneWhen}` together.
+
+**Quick add** in a project (the filter names one): the daemon refuses a work ticket without a done-when line, so Enter sends nothing and
+opens the New ticket panel with the title filled in, the kind **Work in a project**, that project and the column's state; one done-when line
+finishes it. Quick add in the Inbox (and with "All projects") stays one line, makes the ticket at once and sends no kind.
+
+**The board's To do column** says, for the projects it shows: "Moving a ticket here starts its plan" where the switch is on, and a link to
+the switch where it is off. Whether it is on is the daemon's answer (`autoStart` of a project in `GET /api/tickets` and `GET /api/projects`):
+it matches folders by the real folder, so the window never compares paths itself.
+
+**The switch** is in Settings -> Projects -> the project (`ui-settings.md` section 24); the queue with Pause and Resume in Settings -> Coding
+agents -> Ticket plans. The pane has **Start** (12.6) and **Stop** (it stops the plan run or the build; a queued ticket goes back to the
+backlog).
+
+**Move to project** (security work). Only an Inbox ticket, not `done` or `dropped`, and not one that is being planned or built. `POST
+/api/tickets/:key/move {project, kind, doneWhen?}` (`kind`: `project`, `self` for KAgent only, `machine`) makes a new ticket in that project,
+with a new key: title, description, priority, labels and done-when lines are copied, in the same state; each ticket gets a note naming the
+other's key, and the Inbox one is closed (`dropped`). The answer is `{ticket, from}`.
+
+- **Only the owner in the window.** The request must carry KAgent's own `Origin`; a Paired device is refused (403) even with its Step-up
+  (the route has the class `stepUp` in `remote/routes.txt`, and the handler refuses); an agent token is 403; there is no route of
+  `/api/agent/*`, no MCP tool and no action of the `tickets` tool.
+- **A switch that is off means off.** The move starts nothing in a project whose switch is off: the new ticket is saved and nothing else (no
+  record of the queue, no plan at creation). With the switch on, the owner's own ticket follows 12.1: the queue when it is in todo, nothing in
+  backlog. A ticket made new and ready by the New ticket form is still planned at once while `desk.autoPlan` is on (5.1, unchanged); the
+  switch's hint and the form say so.
+- **Whose text it is.** The text of the Inbox ticket is NOT the owner's when it carries `outsideText` or `fromPhone`, was made by a model, a
+  model rewrote its title or description, or the done-when lines that are copied are not his (a model or a phone wrote them). Then the new
+  ticket keeps that (the mark, the history's `agent`), and nothing starts by its making: after the move it waits for the owner's Start, or his
+  own drag into todo in the window (12.1); outside text waits for his Plan (12.3). Moving a ticket never turns such a text into an automatic
+  start. Lines typed in the move block are his and replace the copied ones; the block shows the lines it will copy. A brief names the origin of
+  a phone's or a model's text and does not call it "his words, verbatim".
+- `fromPhone` is set by the daemon on a ticket made or rewritten (title, description, done-when) by a Paired device; never from a body.
+  Tickets made before this have no mark.
+- **All or nothing.** When the Inbox ticket cannot be closed after the new one was saved, the new one is deleted and the move answers the
+  error, so a retry never makes a second copy. Notes, links and the parent are not copied; the move block says so.
+
+Tests: `desk/tests_why.rs` (the reasons and the list), `tickets/tests_move.rs` (the move, each refusal, the origin).

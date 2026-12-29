@@ -9,7 +9,7 @@ pub const SELF_PROJECT: &str = "KAgent";
 /// The label a `self` ticket carries.
 pub const SELF_LABEL: &str = "self";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     /// A reminder for the owner, no work: needs a title only.
@@ -81,6 +81,16 @@ impl Ticket {
     pub fn done_when_is_owners(&self) -> bool {
         let last = self.history.iter().rev().find(|e| e.what == "doneWhen");
         last.or_else(|| self.history.first().filter(|e| e.what == "created")).is_some_and(|e| e.by == super::By::Owner)
+    }
+
+    /// Who wrote the title or description, when it was not the owner in his own window or voice: for a brief (factory.md section 12.11).
+    pub fn text_from(&self) -> Option<&'static str> {
+        if self.from_phone {
+            return Some("made or rewritten on a paired phone");
+        }
+        let made = self.history.first().is_some_and(|e| e.what == "created" && e.by == super::By::Agent);
+        let rewritten = self.history.iter().any(|e| e.by == super::By::Agent && (e.what == "title" || e.what == "description"));
+        (made || rewritten).then_some("written by a model")
     }
 
     pub fn missing(&self) -> Vec<Missing> {

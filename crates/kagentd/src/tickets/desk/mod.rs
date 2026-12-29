@@ -18,6 +18,7 @@ pub mod queue;
 pub mod recommend;
 pub mod settings;
 pub mod store;
+pub mod why;
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -39,6 +40,8 @@ mod tests_queue;
 mod tests_remote;
 #[cfg(test)]
 mod tests_team;
+#[cfg(test)]
+mod tests_why;
 
 use std::sync::{Arc, RwLock, Weak};
 
@@ -147,6 +150,8 @@ pub struct View {
     pub round: u32,
     pub reason: String,
     pub plan_run: Option<String>,
+    /// The parent of the plan run: what its Stop needs.
+    pub plan_session: Option<String>,
     pub build_run: Option<String>,
     pub security: bool,
     pub security_paths: Vec<String>,
@@ -313,6 +318,7 @@ impl Desk {
             round: e.round,
             reason: e.reason.clone(),
             plan_run: e.plan_run.clone(),
+            plan_session: e.plan_session.clone(),
             build_run: e.build_run.clone(),
             security,
             build_choice,

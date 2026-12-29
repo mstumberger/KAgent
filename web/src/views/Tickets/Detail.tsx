@@ -9,6 +9,10 @@ import { errorMessage, ticketsApi, type Change, type Kind, type Link, type LinkK
 import TicketChanges from "./TicketChanges";
 import { KINDS, PRIORITIES, PRIORITY_LABEL, STATES, STATE_LABEL, needsText } from "./model";
 import Needs from "./Needs";
+import MoveOut, { type MoveProject } from "./MoveOut";
+import type { MoveBody } from "./api";
+import DeskMark from "./DeskMark";
+import KindPick, { noKind } from "./KindPick";
 import Select from "../../settings/Select";
 import OutOfLine from "./OutOfLine";
 import Related from "./Related";
@@ -21,6 +25,11 @@ interface Props {
   /** The tickets of the same project, for the parent select. */
   siblings: Ticket[];
   projectName: string;
+  /** The ticket is of KAgent's own project. */
+  isSelf: boolean;
+  /** Where a ticket of the Inbox may be moved. */
+  projects: MoveProject[];
+  onMoveOut: (key: string, body: MoveBody) => Promise<void>;
   /** A change; it rejects with the daemon's message. */
   onChange: (key: string, change: Change) => Promise<void>;
   onDelete: (key: string) => Promise<void>;
@@ -29,7 +38,7 @@ interface Props {
   onOpenTicket?: (key: string) => void;
   onClose: () => void;
   /** A move to this state was refused as not ready: the pane opens with its questions (factory.md section 8.4). */
-  need?: { state: TState } | null;
+  need?: { state?: TState; kind?: Kind; missing?: Missing[] } | null;
   /** The questions were answered (or the pane was left): the page forgets the refused move. */
   onNeedDone?: () => void;
   /** More content under the fields (the Changes tab of the diff view). */
@@ -77,7 +86,7 @@ const LINK_KINDS: { id: LinkKind; label: string; hint: string }[] = [
   { id: "blocks", label: "Blocks", hint: "the key of the ticket it blocks" },
 ];
 
-export default function Detail({ ticket: t, siblings, projectName, onChange, onDelete, onAlign, onOpenTicket, onClose, need, onNeedDone, children }: Props) {
+export default function Detail({ ticket: t, siblings, projectName, isSelf, projects, onMoveOut, onChange, onDelete, onAlign, onOpenTicket, onClose, need, onNeedDone, children }: Props) {
   const [error, setError] = useState("");
   // A change the daemon refused as not ready: what it would need, from the daemon's check of that draft.
   const [pending, setPending] = useState<{ kind?: Kind; state?: TState; missing: Missing[] } | null>(null);
@@ -110,7 +119,7 @@ export default function Detail({ ticket: t, siblings, projectName, onChange, onD
     }
   };
   // What the pane asks: a change he tried, a move the page was refused, or what the ticket lacks as it stands.
-  const asked: { kind?: Kind; state?: TState; missing: Missing[] } | null = pending ?? (need ? { state: need.state, missing: t.missing ?? [] } : null);
+  const asked: { kind?: Kind; state?: TState; missing: Missing[] } | null = pending ?? (need ? { state: need.state, kind: need.kind, missing: need.missing ?? t.missing ?? [] } : null);
   const lack = asked?.missing ?? t.missing ?? [];
   const heading = asked?.state ? `To move it to ${STATE_LABEL[asked.state]}, answer:` : asked?.kind ? `To make it ${KINDS.find((k) => k.id === asked.kind)?.label.toLowerCase() ?? "that"}, answer:` : needsText(t);
   const addLink = () => {
@@ -151,7 +160,19 @@ export default function Detail({ ticket: t, siblings, projectName, onChange, onD
       {/* Keyed: another ticket starts with a closed confirmation and nothing read from Jira. */}
       <JiraMirror key={t.key} ticket={t} />
       {lack.length > 0 && <Needs key={`${t.key}:${heading}`} heading={heading} missing={lack} extra={{ ...(asked?.kind ? { kind: asked.kind } : {}), ...(asked?.state ? { state: asked.state } : {}) }} onAnswer={save} />}
-      <Desk ticket={t} />
+      {noKind(t) && (
+        <div className="tk-field" role="group" aria-label="Kind is missing">
+          <KindPick ticket={t} isSelf={isSelf} onPick={(_, kind) => void save({ kind })} />
+        </div>
+      )}
+      {t.desk && !noKind(t) && (
+        <p className="tk-desk-why" role="status" aria-label="What the desk does with it">
+          <DeskMark desk={t.desk} />
+          {t.desk.phase !== "held" && t.desk.reason && <span>{t.desk.reason}</span>}
+        </p>
+      )}
+      {t.project === null && t.state !== "done" && t.state !== "dropped" && <MoveOut key={t.key} ticket={t} projects={projects} onMove={onMoveOut} />}
+      <Desk ticket={t} onUnqueue={() => save({ state: "backlog" })} />
       <TimeToday ticketKey={t.key} />
       <Related ticketKey={t.key} stamp={t.updatedAt} />
       <div className="tk-grid">

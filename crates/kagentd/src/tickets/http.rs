@@ -56,6 +56,22 @@ pub fn listing_json(l: &Listing) -> Value {
     json!({"projects": l.projects, "tickets": l.tickets.iter().map(ticket_json).collect::<Vec<_>>()})
 }
 
+/// Whether a move to todo starts a plan, per listed project, by the daemon's own match of folders (factory.md section 12.11).
+pub fn mark_switches(l: &mut Listing, desk: &super::desk::Desk) {
+    for p in &mut l.projects {
+        p.auto_start = p.path.as_deref().map(|folder| desk.is_on_folder(folder));
+    }
+}
+
+/// The desk's word on each listed ticket (factory.md section 12.11), so that a board makes one request.
+pub fn with_desk(listing: &mut Value, desk: &HashMap<String, super::desk::why::Summary>) {
+    for t in listing["tickets"].as_array_mut().into_iter().flatten() {
+        if let Some(s) = t["key"].as_str().and_then(|k| desk.get(k)) {
+            t["desk"] = serde_json::to_value(s).unwrap_or(Value::Null);
+        }
+    }
+}
+
 /// The body of `POST /api/tickets/check`: a draft, nothing stored.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -95,7 +111,11 @@ pub fn change(tickets: &Tickets, key: &str, body: &Value) -> Result<super::Ticke
 
 pub async fn get(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> ApiResult<Response> {
     let filter = filter_of(&q)?;
-    Ok(Json(listing_json(&st.tickets.list(&filter))).into_response())
+    let mut listing = st.tickets.list(&filter);
+    mark_switches(&mut listing, &st.desk);
+    let mut out = listing_json(&listing);
+    with_desk(&mut out, &st.desk.summaries(&listing.tickets));
+    Ok(Json(out).into_response())
 }
 
 pub async fn post(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> ApiResult<Response> {

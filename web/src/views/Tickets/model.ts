@@ -88,6 +88,12 @@ export function rangeOf(links: Link[]): { from: string; to?: string } | null {
   return commit ? { from: `${commit.value}^`, to: commit.value } : null;
 }
 
+/** What a card needs to give a ticket with no kind its kind (factory.md section 12.11). */
+export interface Pick {
+  isSelf: (t: Ticket) => boolean;
+  choose: (t: Ticket, kind: Kind) => void;
+}
+
 /** The kinds, as the New ticket panel and the pane's Kind select name them (factory.md section 8.4). */
 export const KINDS: { id: Kind; label: string; hint: string }[] = [
   { id: "note", label: "A note", hint: "A reminder for you. No work." },

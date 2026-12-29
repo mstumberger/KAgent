@@ -10,6 +10,7 @@ pub mod conversation;
 pub mod desk;
 pub mod jira;
 pub mod kind;
+pub mod out_of_inbox;
 pub mod mover;
 mod ops;
 pub mod outcome;
@@ -38,6 +39,8 @@ mod tests_interview;
 mod tests_kind;
 #[cfg(test)]
 mod tests_callers;
+#[cfg(test)]
+mod tests_move;
 #[cfg(test)]
 mod tests_mover;
 #[cfg(test)]
@@ -200,6 +203,9 @@ pub struct Ticket {
     /// 12.3). Set by the daemon only; gone when the owner says in the window that the text is his (`textIsMine`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside_text: bool,
+    /// A Paired device made this ticket or rewrote its title, description or done-when (factory.md section 12.11). Set by the daemon only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub from_phone: bool,
     #[serde(default)]
     pub notes: Vec<Note>,
     #[serde(default)]
@@ -253,6 +259,9 @@ pub struct ProjectInfo {
     pub name: String,
     pub prefix: String,
     pub count: usize,
+    /// A move to todo starts a plan here (factory.md section 12.11): filled by the window's list only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_start: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -297,6 +306,11 @@ pub struct Tickets {
     events: broadcast::Sender<AgentEvent>,
     /// Serializes every change (and the read before it).
     lock: Mutex<()>,
+    /// One move out of the Inbox at a time.
+    move_lock: Mutex<()>,
+    /// The Inbox file cannot be written (a test of a move that fails half way).
+    #[cfg(test)]
+    pub(crate) inbox_refuses: std::sync::atomic::AtomicBool,
     conversation: OnceLock<Arc<dyn conversation::Conversation>>,
     /// The registry of the projects, for the names the tool takes (factory.md section 3.4).
     projects: OnceLock<Arc<crate::projects::Registry>>,
@@ -318,7 +332,7 @@ pub struct Tickets {
 
 impl Tickets {
     pub fn new(dir: impl Into<PathBuf>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
-        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), conversation: OnceLock::new(), projects: OnceLock::new(), rules: OnceLock::new(), desk: OnceLock::new(), review: OnceLock::new(), self_queue: OnceLock::new(), workers: OnceLock::new(), files_look: std::sync::atomic::AtomicBool::new(false), jira_busy: Default::default() })
+        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), move_lock: Mutex::new(()), #[cfg(test)] inbox_refuses: Default::default(), conversation: OnceLock::new(), projects: OnceLock::new(), rules: OnceLock::new(), desk: OnceLock::new(), review: OnceLock::new(), self_queue: OnceLock::new(), workers: OnceLock::new(), files_look: std::sync::atomic::AtomicBool::new(false), jira_busy: Default::default() })
     }
 
     /// The agent whose sessions' folders and messages the tool reads.

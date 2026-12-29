@@ -71,7 +71,8 @@ Each stored ticket also carries `project` (the same value); the file's own `proj
 
 | Route | Body | Answer |
 |---|---|---|
-| GET `/api/tickets` | query `project` (a path, or `inbox`), `state`, `label`, `q` (text in key, title, description), all optional | `{projects: [{id, path, name, prefix, count}], tickets: [Ticket]}`; every project that has a file, and the Inbox always |
+| GET `/api/tickets` | query `project` (a path, or `inbox`), `state`, `label`, `q` (text in key, title, description), all optional | `{projects: [{id, path, name, prefix, count}], tickets: [Ticket]}`; every project that has a file, and the Inbox always; a ticket may carry `desk: {phase, position, reason, canStart}` (`factory.md` section 12.11) |
+| POST `/api/tickets/:key/move` | `{project, kind, doneWhen?}` | `{ticket, from}`: an Inbox ticket into a project, as a new ticket; the owner's window only (`factory.md` section 12.11) |
 | POST `/api/tickets` | `{project?: path or null, title, description?, state?, priority?, labels?, parent?, links?, assignee?, doneWhen?}` | `201` the ticket; the project must be an existing folder (the check of `sidebar.md` section 3), else 400 |
 | PUT `/api/tickets/:key` | any of the fields above, and `note?: string` (appends a note); a field left out is kept | `200` the ticket; `project` cannot be changed (400) |
 | DELETE `/api/tickets/:key` | | `204`; a ticket that has this one as `parent` loses its parent |
@@ -126,12 +127,14 @@ The sidebar gets an entry **Tickets** (icon `list`, between Tasks and Alerts; `n
 - **List** (default): sections per state in the order in progress, in review, todo, backlog, done, dropped (done and
   dropped closed by default), each with its count. A row: key, title, priority mark, labels, project name (when "All
   projects"), assignee mark. A click, or Enter on the focused row, opens the detail pane. Quick add: an input at the top of
-  every section, "Add to <state>", Enter creates a ticket in that state in the selected project (with "All projects": the
-  Inbox).
+  every section, "Add to <state>". With "All projects" or the Inbox, Enter creates a ticket in that state in the Inbox; with a project
+  selected, Enter opens the New ticket panel with the title, that project, the kind `project` and that state (`factory.md` section 12.11).
 - **Board**: a column per state, a card per ticket (key, title, priority, labels), quick add at the top of every column. A
   card is dragged to another column to change its state (HTML drag and drop; the column is highlighted); the keyboard
   alternative is the **Move to** menu on every card (a button `Move <key>`, a menu with the six states, Escape closes it).
   A moved card also works with a focused card and the keys `[` and `]` (previous and next state).
+- **The desk on a card and a row** (`factory.md` section 12.11): what the list's `desk` says (queued, planning, plan ready, building, held
+  and why); a ticket with no kind says "No kind: will not start" and has the picker; the To do column says whether a move starts a plan.
 - **Mine now**: tickets in `in_progress` and `in_review` with the assignee `owner` or none, grouped by state.
 - **The detail pane** (right side of the view, below it at 700 px): every field edited in place and saved on blur or Enter
   with one PUT (title, description as a markdown text area with the rendered preview under it, state, priority, labels as
@@ -345,7 +348,8 @@ projects: {"<folder>": mode}}`, default `propose`, a project's entry wins. A fol
 owner's `off` is never ignored for a trailing slash. A change is an edit of the description or `doneWhen` of a
 ticket **by the owner** (his window, his voice; a change by the agent, a run, the desk's own notes or a capture never counts) on a ticket of
 kind `project` or `self` that is ready and `todo`, `in_progress` or `in_review` (never `backlog`, a `note`, a `machine` ticket or a ticket
-with no kind: only the owner gives a kind, so a page from outside has none).
+with no kind: only the owner gives a kind, so a page from outside has none). A ticket with `outsideText` never counts either: a kind given to
+a captured page and a done-when line typed with it plan nothing (`factory.md` section 12.3).
 - `off`: nothing is proposed or started.
 - `propose`: the desk's plan is offered as a proposal (`kind: "plan"`) when its plan is stale or when the desk waits for the click because
   `desk.autoPlan` is off: "KA-14 changed after its plan: plan it again?". `accept` calls the desk's Plan (`Trigger::Click`: its cap,

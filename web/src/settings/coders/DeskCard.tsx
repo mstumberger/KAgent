@@ -5,6 +5,7 @@ import { useStore } from "../../store";
 import { Field, GroupCard, Row, Toggle } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
 import { CODER_MODELS } from "./models";
+import DeskQueue from "./DeskQueue";
 
 interface DeskSettings {
   autoPlan: boolean;
@@ -76,6 +77,7 @@ export default function DeskCard() {
           </button>
         </div>
       </form>
+      <DeskQueue />
     </GroupCard>
   );
 }

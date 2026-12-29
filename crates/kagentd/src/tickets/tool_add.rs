@@ -68,6 +68,7 @@ impl TicketsTool {
             context: g.context,
             answers: g.answers,
             outside_text: false,
+            carried: Default::default(),
         };
         match hub.create(create, By::Agent) {
             Ok(t) => {

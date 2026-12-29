@@ -602,12 +602,28 @@
      "notTried": true
     },
     {
+     "id": "ticket-autowork-window",
+     "area": "Tickets and the desk",
+     "title": "The window shows why a ticket does not start",
+     "text": "Each card and ticket shows what the desk does with it: queued, planning, plan ready, building, or held and why. A ticket with no kind says so and gets one with a click. You switch starting on per project, pause the queue, press Start or Stop on a ticket, and move an Inbox ticket into a project.",
+     "steps": [
+      "Open Settings -> Projects, pick the project and switch on Start work when I move a ticket to todo.",
+      "Move a ready ticket to To do and read the state on its card.",
+      "On a card that says No kind: will not start, press the kind it is.",
+      "Quick add in a project opens the New ticket form: give one done-when line and press Create.",
+      "See the queue with Pause and Resume in Settings -> Coding agents -> Ticket plans.",
+      "Open an Inbox ticket and use Move to project: it is made again with a new key and the Inbox one is closed."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "ticket-move-plans",
      "area": "Tickets and the desk",
      "title": "Move a ticket to todo and it is planned",
      "text": "In a project where you switch it on, your own move of a ready ticket to todo starts its plan by itself, one ticket at a time. Only the plan: the build still waits for your Go. It is off by default, and a move by a model, a phone or a web page starts nothing.",
      "steps": [
-      "It has no switch in the window yet: the project's folder goes into desk.auto of the settings file, with on set to true.",
+      "Switch it on in Settings -> Projects -> the project.",
       "First look through tickets captured by an older version: they carry no mark, so a move would start them.",
       "Move a ready ticket to todo.",
       "Read on the ticket why it waits, or read its plan when it is there.",

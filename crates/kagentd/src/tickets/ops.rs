@@ -36,6 +36,9 @@ pub struct Create {
     /// Set only by the daemon, for a text it took from outside (a capture): factory.md section 12.3.
     #[serde(skip)]
     pub outside_text: bool,
+    /// What a move out of the Inbox takes along (factory.md section 12.11).
+    #[serde(skip)]
+    pub carried: super::out_of_inbox::Carried,
 }
 
 /// What a change may touch; a field left out is kept. `parent` and `assignee` take `null` to clear.
@@ -99,7 +102,7 @@ impl Tickets {
         Ok(ticket)
     }
 
-    fn create_saved(&self, input: Create, by: By) -> Result<Ticket, TicketError> {
+    pub(super) fn create_saved(&self, input: Create, by: By) -> Result<Ticket, TicketError> {
         let _guard = self.lock.lock().unwrap();
         let project = input.project.clone();
         let title = clean_title(&input.title)?;
@@ -112,10 +115,16 @@ impl Tickets {
         if input.kind == Some(Kind::SelfWork) && !labels.iter().any(|l| l == kind::SELF_LABEL) {
             labels.push(kind::SELF_LABEL.into());
         }
-        let notes = answer_notes(&input.answers, 0)?;
+        let mut notes = answer_notes(&input.answers, 0)?;
         let mut history = vec![entry(by, "created")];
         if !notes.is_empty() {
             history.push(entry(by, "the owner's answers noted"));
+        }
+        if let Some(text) = input.carried.note {
+            notes.push(Note { at: Utc::now(), by: By::Agent, text });
+        }
+        if input.carried.done_when_by_agent {
+            history.push(entry(By::Agent, "doneWhen"));
         }
         let missing = kind::missing(input.kind, project.is_some(), &done_when);
         if !missing.is_empty() {
@@ -154,6 +163,7 @@ impl Tickets {
             ready: false,
             context: input.context,
             outside_text: input.outside_text,
+            from_phone: input.carried.from_phone || kagent_core::audit::remote::current().is_some(),
             notes,
             history,
             out_of_line: Vec::new(),
@@ -257,6 +267,10 @@ impl Tickets {
                 t.done_when = d;
             }
         }
+        // A Paired device rewrote the text or the done-when lines: kept on the ticket (factory.md section 12.11).
+        if said.iter().any(|w| w == "title" || w == "description" || w == "doneWhen") && kagent_core::audit::remote::current().is_some() {
+            t.from_phone = true;
+        }
         if let Some(l) = &input.links {
             let l = clean_links(l)?;
             check_blocks(&file, Some(key), &l)?;
@@ -349,10 +363,10 @@ impl Tickets {
         let (files, _) = self.load_all();
         let mut projects: Vec<ProjectInfo> = files
             .iter()
-            .map(|f| ProjectInfo { id: project_id(f.project.as_deref()), path: f.project.clone(), name: project_name(f.project.as_deref()), prefix: f.prefix.clone(), count: f.tickets.len() })
+            .map(|f| ProjectInfo { id: project_id(f.project.as_deref()), path: f.project.clone(), name: project_name(f.project.as_deref()), prefix: f.prefix.clone(), count: f.tickets.len(), auto_start: None })
             .collect();
         if !projects.iter().any(|p| p.path.is_none()) {
-            projects.insert(0, ProjectInfo { id: "inbox".into(), path: None, name: "Inbox".into(), prefix: store::INBOX_PREFIX.into(), count: 0 });
+            projects.insert(0, ProjectInfo { id: "inbox".into(), path: None, name: "Inbox".into(), prefix: store::INBOX_PREFIX.into(), count: 0, auto_start: None });
         }
         projects.sort_by_key(|a| (a.path.is_some(), a.name.to_lowercase()));
         let text = filter.text.as_deref().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty());

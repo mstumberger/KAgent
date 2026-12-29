@@ -69,6 +69,8 @@ export interface Store {
   ticketsProject: string | null;
   /** A project folder Settings -> Project rules should start on, set by Settings -> Projects and read once by that page. */
   ruleFolder: string | null;
+  /** A project folder Settings -> Projects should pick, set by the Tickets board and read once by that page. */
+  projectFolder: string | null;
   /** Sessions the owner deleted whose 10 s of undo run (shell.md section 5): the sidebar does not list them. */
   hiddenSessions: string[];
   /** The running screen watch, as the daemon says (screen-watch.md section 4): the chip in the title bar reads only this. */
@@ -112,6 +114,7 @@ let store: Store = {
   addedProjects: null,
   ticketsProject: null,
   ruleFolder: null,
+  projectFolder: null,
   hiddenSessions: [],
   watch: null,
 };

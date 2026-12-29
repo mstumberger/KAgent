@@ -137,3 +137,17 @@ async fn do_starts_nothing_while_the_record_cannot_be_read() {
     assert_eq!(r.starts().len(), 1, "a record that cannot be read counts the cap as used");
     assert!(r.tickets.signals(chrono::Utc::now()).record_broken);
 }
+
+#[tokio::test]
+async fn an_edit_of_a_captured_ticket_plans_nothing_under_do() {
+    let r = rig().await;
+    r.settings.write().unwrap().patch(json!({"issues": {"onChange": "do"}})).unwrap();
+    let project = Some(r.project.to_string_lossy().to_string());
+    let input = crate::tickets::Create { project, title: "from a page".into(), outside_text: true, ..Default::default() };
+    let t = r.tickets.create(input, By::Owner).unwrap();
+    // The kind picker of the window: a kind and a done-when line in one change.
+    crate::tickets::http::change(&r.tickets, &t.key, &json!({"kind": "project", "doneWhen": ["push to main"]})).unwrap();
+    quiet().await;
+    assert!(r.starts().is_empty(), "{:?}", r.starts());
+    assert!(!r.has_entry(&t.key));
+}

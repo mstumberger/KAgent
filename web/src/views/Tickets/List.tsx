@@ -5,6 +5,7 @@ import type { Ticket, TState } from "./api";
 import { LIST_ORDER, STATE_LABEL, byState } from "./model";
 import QuickAdd from "./QuickAdd";
 import Row from "./Row";
+import type { Pick } from "./model";
 
 interface Props {
   tickets: Ticket[];
@@ -15,11 +16,12 @@ interface Props {
   onOpen: (key: string) => void;
   onMove: (key: string, state: TState) => void;
   onAdd: (title: string, state: TState) => Promise<void>;
+  pick: Pick;
 }
 
 const CLOSED_BY_DEFAULT: TState[] = ["done", "dropped"];
 
-export default function List({ tickets, only, selected, projectName, onOpen, onMove, onAdd }: Props) {
+export default function List({ tickets, only, selected, projectName, onOpen, onMove, onAdd, pick }: Props) {
   const groups = byState(tickets);
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const states = LIST_ORDER.filter((s) => !only || only.includes(s));
@@ -41,7 +43,7 @@ export default function List({ tickets, only, selected, projectName, onOpen, onM
               <>
                 {!only && <QuickAdd state={s} onAdd={onAdd} />}
                 {items.map((t) => (
-                  <Row key={t.key} ticket={t} selected={selected === t.key} project={projectName(t)} onOpen={onOpen} onMove={onMove} />
+                  <Row key={t.key} ticket={t} selected={selected === t.key} project={projectName(t)} onOpen={onOpen} onMove={onMove} pick={pick} />
                 ))}
                 {items.length === 0 && only && <div className="tk-none">Nothing {STATE_LABEL[s].toLowerCase()}.</div>}
               </>

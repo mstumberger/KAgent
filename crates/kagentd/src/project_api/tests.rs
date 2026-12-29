@@ -396,3 +396,10 @@ async fn deleting_a_session_removes_its_files_and_its_images_folder() {
     assert!(r.agent.store().meta(&r.id).await.is_err());
     assert!(!images.exists(), "the images folder goes with the conversation");
 }
+
+#[test]
+fn every_listed_project_says_whether_a_move_starts_there() {
+    let mut answer = json!({"projects": [{"path": "/p/a"}], "added": [{"path": "/p/b"}], "available": []});
+    super::with_switches(&mut answer, |folder| folder == "/p/b");
+    assert_eq!((&answer["projects"][0]["autoStart"], &answer["added"][0]["autoStart"]), (&json!(false), &json!(true)));
+}

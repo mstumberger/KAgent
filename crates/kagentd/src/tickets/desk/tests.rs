@@ -28,7 +28,7 @@ use crate::tickets::{By, Create, Kind, State, Ticket, Tickets};
 /// A ticket for the pure functions (no store).
 pub fn ticket(key: &str) -> Ticket {
     let now = Utc::now();
-    Ticket { key: key.into(), project: Some("/p/kagent".into()), title: "Add a parser test".into(), description: "add a parser test".into(), state: State::Todo, priority: Default::default(), labels: vec![], parent: None, links: vec![], assignee: None, done_when: vec!["cargo test parser passes".into()], kind: Some(Kind::Project), ready: true, context: None, outside_text: false, notes: vec![], history: vec![], out_of_line: vec![], jira: None, created_at: now, updated_at: now }
+    Ticket { key: key.into(), project: Some("/p/kagent".into()), title: "Add a parser test".into(), description: "add a parser test".into(), state: State::Todo, priority: Default::default(), labels: vec![], parent: None, links: vec![], assignee: None, done_when: vec!["cargo test parser passes".into()], kind: Some(Kind::Project), ready: true, context: None, outside_text: false, from_phone: false, notes: vec![], history: vec![], out_of_line: vec![], jira: None, created_at: now, updated_at: now }
 }
 
 /// Run tokens without agent routes: the desk's research run gets one, and nothing here reaches the routes (the routes are tested in
@@ -139,6 +139,11 @@ impl Rig {
     }
 
     /// The runs of the tool so far (the mode of each: `plan` or `edit`).
+    /// Whether the desk keeps anything of this ticket.
+    pub fn has_entry(&self, key: &str) -> bool {
+        self.desk.files.all().iter().any(|e| e.key == key)
+    }
+
     pub fn starts(&self) -> Vec<String> {
         std::fs::read_to_string(self.out("starts")).unwrap_or_default().lines().map(str::to_string).collect()
     }

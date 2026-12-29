@@ -9,6 +9,7 @@ import { Confirm, Field, GroupCard } from "../ui";
 import Select from "../Select";
 import { projectsApi } from "./api";
 import ProjectMemory from "./ProjectMemory";
+import AutoStart from "./AutoStart";
 
 const NOTE_CHARS = 2000;
 
@@ -92,6 +93,8 @@ export default function Detail({ entry, profiles, rule, tickets, onChanged, onRe
           </button>
         </div>
       </GroupCard>
+
+      <AutoStart path={entry.path} on={!!entry.autoStart} />
 
       <GroupCard title="Tickets">
         <p data-testid="pj-tickets">{tickets === null ? "Tickets: not read." : `${tickets} ${tickets === 1 ? "ticket" : "tickets"}`}</p>

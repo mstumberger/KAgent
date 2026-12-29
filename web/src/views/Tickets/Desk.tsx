@@ -50,7 +50,13 @@ function ModelLine({ what, run }: { what: string; run: ModelRun }) {
   );
 }
 
-export default function Desk({ ticket }: { ticket: Ticket }) {
+interface Props {
+  ticket: Ticket;
+  /** Stop of a ticket that only waits in the queue: it goes back to the backlog, which takes its record out. */
+  onUnqueue: () => Promise<void>;
+}
+
+export default function Desk({ ticket, onUnqueue }: Props) {
   const key = ticket.key;
   const [data, setData] = useState<{ key: string; view: DeskView } | null>(null);
   const [error, setError] = useState("");
@@ -99,6 +105,27 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
     }
   };
   const research = !!v?.research;
+  const listed = ticket.desk;
+  // What Stop stops: the plan run, the build, or the record that only waits.
+  const stop = (): Promise<unknown> | null => {
+    if (v?.phase === "planning" && v.planSession && v.planRun) return ticketsApi.stopPlan(v.planSession, v.planRun);
+    if (v?.phase === "building" && v.buildRun) return ticketsApi.stopBuild(v.buildRun);
+    return listed?.phase === "queued" ? onUnqueue() : null;
+  };
+  const canStop = v?.phase === "planning" || v?.phase === "building" || listed?.phase === "queued";
+  // Start and Stop answer with something else than the desk's view: it is read again.
+  const run = async (fn: () => Promise<unknown> | null) => {
+    setBusy(true);
+    try {
+      await fn();
+      setError("");
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setReload((n) => n + 1);
+      setBusy(false);
+    }
+  };
   const title = research ? "Research" : "Plan";
   return (
     <section className="tk-field tk-desk" aria-label={title} data-phase={v?.phase ?? ""} data-research={research ? "true" : undefined}>
@@ -124,7 +151,7 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
           {v.planModel && <ModelLine what={research ? "Research" : "Plan"} run={v.planModel} />}
           {v.buildModel && <ModelLine what="Build" run={v.buildModel} />}
           {v.buildChoice && <ChoiceLine choice={v.buildChoice} />}
-          {v.reason && <p className="tk-desk-reason">{v.reason}</p>}
+          {v.reason && v.reason !== listed?.reason && <p className="tk-desk-reason">{v.reason}</p>}
           {v.planBlocked && v.planBlocked !== v.reason && <p className="tk-desk-reason">{v.planBlocked}</p>}
           {v.security && v.phase === "planned" && <p className="tk-desk-reason">This plan touches the safety of the system ({v.securityPaths.join(", ") || "the label security"}): only your click here starts it.</p>}
           {v.stale && <p className="tk-desk-reason" role="status">The ticket changed after this plan was made: plan again before Go.</p>}
@@ -141,6 +168,12 @@ export default function Desk({ ticket }: { ticket: Ticket }) {
           )}
           {error && <div className="tk-error" role="alert">{error}</div>}
           <div className="tk-desk-actions">
+            {listed?.canStart && (
+              <button type="button" className="primary" disabled={busy} onClick={() => void run(() => ticketsApi.deskStart(key))}>Start</button>
+            )}
+            {canStop && (
+              <button type="button" disabled={busy} onClick={() => void run(stop)}>{listed?.phase === "queued" ? "Stop (back to Backlog)" : "Stop"}</button>
+            )}
             {v.canPlan && (research || v.phase !== "planned" || v.stale) && (
               <button type="button" disabled={busy} onClick={() => void act(() => ticketsApi.deskPlan(key))}>
                 {research ? (v.phase === "planned" ? "Research again" : "Research") : "Plan"}

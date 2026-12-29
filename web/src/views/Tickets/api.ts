@@ -49,12 +49,22 @@ export interface Ticket {
   missing?: Missing[];
   notes: { at: string; by: "owner" | "agent"; text: string }[];
   history: { at: string; by: "owner" | "agent"; what: string }[];
+  /** The desk's word on a listed ticket (factory.md section 12.11); left out while there is nothing to say. */
+  desk?: DeskSummary;
   /** Left out by the daemon while there is none. */
   outOfLine?: Mark[];
   /** The ticket's Jira issue (tickets.md section 16.2); left out while there is none. */
   jira?: JiraRecord;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface DeskSummary {
+  phase: "queued" | "planning" | "planned" | "building" | "built" | "held";
+  position: number | null;
+  reason: string;
+  /** Start would take it. */
+  canStart: boolean;
 }
 
 /** What a ticket keeps of its Jira issue (tickets.md section 16.2). */
@@ -115,6 +125,8 @@ export interface TProject {
   name: string;
   prefix: string;
   count: number;
+  /** A move to todo starts a plan here (factory.md section 12.11). */
+  autoStart?: boolean;
 }
 
 export interface RelatedItem {
@@ -140,6 +152,7 @@ export interface DeskView {
   round: number;
   reason: string;
   planRun: string | null;
+  planSession: string | null;
   buildRun: string | null;
   security: boolean;
   securityPaths: string[];
@@ -165,6 +178,22 @@ export interface DeskView {
   buildModel?: ModelRun | null;
   /** The model Claude Code alone would build the waiting plan with (factory.md section 5.6). */
   buildChoice?: { model: string | null; source: "plan" | "fallback" | "setting" | "security"; recommended: string | null; reason: string | null } | null;
+}
+
+/** `GET /api/desk/queue` (factory.md section 12.6). */
+export interface DeskQueueView {
+  paused: boolean;
+  why: string;
+  items: { key: string; title: string | null; state: "queued" | "started" | "held"; position: number; reason: string }[];
+  goes: { key: string }[];
+  unsaved: string | null;
+}
+
+/** `POST /api/tickets/:key/move`: out of the Inbox (factory.md section 12.11). */
+export interface MoveBody {
+  project: string;
+  kind: Kind;
+  doneWhen?: string[];
 }
 
 export interface ModelRun {
@@ -222,6 +251,7 @@ export const ticketsApi = {
   check: (body: { kind?: Kind; project?: string | null; doneWhen?: string[] }) => api.post<Check>("/api/tickets/check", body),
   create: (body: NewTicket) => api.post<Ticket>("/api/tickets", body),
   change: (key: string, body: Change) => api.put<Ticket>(`/api/tickets/${encodeURIComponent(key)}`, body),
+  move: (key: string, body: MoveBody) => api.post<{ ticket: Ticket; from: Ticket }>(`/api/tickets/${encodeURIComponent(key)}/move`, body),
   align: (key: string, mark: string, action: "accept" | "dismiss") => api.post<Ticket>(`/api/tickets/${encodeURIComponent(key)}/align`, { mark, action }),
   signals: () => api.get<Signals>("/api/tickets/signals"),
   answerProposal: (id: string, action: "accept" | "refuse") => api.post<{ ok: boolean }>("/api/tickets/proposals", { id, action }),
@@ -234,6 +264,13 @@ export const ticketsApi = {
   deskGo: (key: string, planHash: string, build?: DeskBuild) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/go`, build ? { planHash, build } : { planHash }),
   deskChanges: (key: string, text: string) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/changes`, { text }),
   deskDrop: (key: string) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/drop`, {}),
+  /** The owner looked at a ticket that waits and queues it as it is now (factory.md section 12.6). */
+  deskStart: (key: string) => api.post<DeskQueueView>(`/api/tickets/${encodeURIComponent(key)}/desk/start`, {}),
+  /** Stop of a plan run (a subagent of the desk's session) and of a build (a workflow run). */
+  stopPlan: (session: string, run: string) => api.post<unknown>(`/api/sessions/${encodeURIComponent(session)}/subagents/${encodeURIComponent(run)}/stop`, {}),
+  stopBuild: (run: string) => api.post<unknown>(`/api/runs/${encodeURIComponent(run)}/stop`, {}),
+  queue: () => api.get<DeskQueueView>("/api/desk/queue"),
+  queueTurn: (to: "pause" | "resume") => api.post<DeskQueueView>(`/api/desk/${to}`, {}),
   /** Who builds this ticket, kept on it (factory.md section 10.6). */
   deskBuild: (key: string, build: DeskBuild) => api.post<DeskView>(`/api/tickets/${encodeURIComponent(key)}/desk/build`, { build }),
 };

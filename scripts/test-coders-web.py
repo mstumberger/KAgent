@@ -51,6 +51,13 @@ def route(method, path, body):
         if method == "DELETE":
             return 200, {"deleted": name}
         return 200, {"name": (body or {}).get("rename") or name, "builtIn": False, "source": "owner", **{k: v for k, v in (body or {}).items() if k not in ("rename", "confirmSkip")}}
+    if path == "/api/desk/queue" or (path in ("/api/desk/pause", "/api/desk/resume") and method == "POST"):
+        if method == "POST":
+            lib.CALLS.append(f"POST {path}")
+            STATE["paused"] = path.endswith("pause")
+        paused = STATE.get("paused", False)
+        return 200, {"paused": paused, "why": "you pressed Pause" if paused else "", "goes": [], "unsaved": None,
+                     "items": [{"key": "KA-3", "title": "Add a parser test <img src=x>", "state": "queued", "position": 1, "reason": "10 plans today are used", "at": "2026-12-28T09:00:00Z", "notBefore": None, "tries": 0}]}
     if path == "/api/settings" and method == "PUT" and "desk" in (body or {}):
         STATE["puts"].append(body["desk"])
         lib.merge(lib.STUB["settings"], body)
@@ -267,6 +274,19 @@ async def research_checks(env, results, theme):
         await page.click_when("button[aria-label=\"Save the models\"]", "button[aria-label=\"Save the models\"]")
         await asyncio.sleep(0.4)
         results[f"{t}: Save puts the model for plans in the desk section"] = STATE["puts"][-1] == {"planModel": named}
+        STATE["paused"] = False
+        queue = "document.querySelector('.desk-queue')"
+        await page.until(f"!!{queue}?.querySelector('li')", "the queue")
+        results[f"{t}: the queue lists what waits and why, the title as text"] = await page.js(f"{queue}.querySelector('li').textContent") == "KA-3 Add a parser test <img src=x> (queued: 10 plans today are used)" and not await page.js(f"!!{queue}.querySelector('img')")
+        button = f"{queue}.querySelector('button')"
+        await page.js(f"{button}.focus()")
+        await page.key("Enter", "Enter", 13, text="\r")
+        await page.until(f"{button}.textContent === 'Resume'", "paused")
+        results[f"{t}: Pause pauses and the card says why"] = "POST /api/desk/pause" in lib.CALLS and "Paused: you pressed Pause" in await page.js(f"{queue}.textContent")
+        await page.js(f"{button}.click()")
+        await page.until(f"{button}.textContent === 'Pause'", "running again")
+        results[f"{t}: Resume starts the queue again"] = "POST /api/desk/resume" in lib.CALLS
+        results[f"{t}: the queue does not make the page scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
 
 
 COMMAND = {"id": "u1", "role": "user", "content": "use Claude Code to add a unit test for the parser"}
