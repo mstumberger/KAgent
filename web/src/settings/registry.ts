@@ -161,7 +161,7 @@ export const SECTIONS: Section[] = [
     group: "Models and voice",
     parent: "models",
     description: "What is on this machine: its graphics cards and memory, the installed models and their folder.",
-    keywords: ["gpu", "vram", "RAM", "library", "load", "unload", "speed", "models folder", "move", "gguf", "offline", "local", "offload"],
+    keywords: ["gpu", "vram", "RAM", "library", "llama.cpp", "load", "unload", "speed", "models folder", "move", "gguf", "offline", "local", "offload"],
     icon: "bot",
     component: LocalModels,
   },
