@@ -1321,8 +1321,8 @@ once more, with another set of features (no `testkit`, no `test-util`), which co
 nothing and says `the program the tests step built` when all of these hold:
 
 - the `tests` step of this very run ran its real command and it passed (not a stand-in, not left out, not before `--only` or `--from`),
-- no other build folder is set (`CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR`), so the program is the one under `target/debug`,
-- `target/debug/kagentd` is there and executable (a build wrapper may have cleared the folder since),
+- no other build folder is set (`CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR`), so the program is the one under the git-ignored `target/debug`,
+- the local `target/debug/kagentd` is there and executable (a build wrapper may have cleared the folder since),
 - its `--version` names the first 12 characters of `HEAD`.
 
 In every other case the step runs `cargo build -p kagentd`. The suites test the same sources: `testkit` only adds helpers for tests. That
@@ -1330,14 +1330,14 @@ the code also builds without them is proven by `release` in the same gate. The o
 the tests that uses a `testkit` helper is found by the whole gate only.
 
 The suite times are kept: with `KAGENT_GATE_TIMES=FILE` the `suites` step writes one line per suite (`suite NAME: ok P/T checks, N s`) to
-that file. A relative path is read from the repository's root. Name a place the leak sweep does not count, for example under `target/`.
+that file. A relative path is read from the repository's root. Name a place the leak sweep does not count, for example under the git-ignored `target/`.
 
 ### 11.2.3 Debug builds carry less debug information
 
 `Cargo.toml` and `window/Cargo.toml` set `debug = "line-tables-only"` for our own crates and `debug = false` for third-party packages in the
 `dev` profile (the test profile inherits it). A failing test still names file and line of our code. A debugger no longer shows variable
 values; for that build with `CARGO_PROFILE_DEV_DEBUG=2`. No check changes. Measured on the owner's machine 2026-12-29: a cold
-`cargo test --workspace --no-run` took 226 s instead of 292 s, and `target/debug` after it was 5.5 GB instead of 17 GB.
+`cargo test --workspace --no-run` took 226 s instead of 292 s, and the local `target/debug` after it was 5.5 GB instead of 17 GB.
 `codegen-units = 256` was measured too and left out: 248 s.
 
 ### 11.3 Silenced checks
