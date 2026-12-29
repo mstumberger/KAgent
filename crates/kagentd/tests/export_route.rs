@@ -3,12 +3,12 @@
 //! folders and daemon are never touched.
 
 use std::io::Read;
-use std::net::TcpListener;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+use kagent_core::testkit::spare_port;
 use serde_json::{json, Value};
 
 mod common;
@@ -28,10 +28,6 @@ impl Drop for Daemon {
         let _ = self.child.wait();
         let _ = std::fs::remove_dir_all(&self.home);
     }
-}
-
-fn spare_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
 /// A finished run with pins and one long message, as a restart finds it.

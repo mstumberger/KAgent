@@ -2,8 +2,10 @@
 //! Nothing here is in the release binary.
 
 use std::io::Write;
+use std::net::{Ipv4Addr, TcpListener};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Writes `body` to `path` and makes it executable (mode 755), the way a test makes a fake program.
 ///
@@ -29,6 +31,26 @@ pub fn write_program(path: impl AsRef<Path>, body: impl AsRef<[u8]>) {
     sent.unwrap_or_else(|e| panic!("write_program: sending the body of {} failed: {e}", path.display()));
 }
 
+/// A port of 127.0.0.1 for a program that a test starts and that binds it a moment later.
+///
+/// Never `bind("127.0.0.1:0")` for this: that port is given back, and the kernel hands it to the next program that asks for any
+/// port, or to an outgoing connection, before the test's program has bound it ("Address already in use"; about 1 run in 130 of
+/// `remote_door`, 2026-12-29). These ports lie below the range the kernel hands out (32768 and up on Linux) and below the ports of
+/// `scripts/gate_suites.py` (20000 to 31999), each is given once per test process, and two processes start at different places.
+pub fn spare_port() -> u16 {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    const FIRST: u32 = 10_000;
+    const COUNT: u32 = 10_000;
+    for _ in 0..COUNT {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let port = (FIRST + (std::process::id().wrapping_mul(64).wrapping_add(n)) % COUNT) as u16;
+        if TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok() {
+            return port;
+        }
+    }
+    panic!("spare_port: every port from {FIRST} on is taken");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,6 +73,23 @@ mod tests {
         write_program(&p, "#!/bin/sh\necho one\n");
         write_program(&p, "#!/bin/sh\necho two\n");
         assert_eq!(String::from_utf8_lossy(&Command::new(&p).output().unwrap().stdout), "two\n");
+    }
+
+    #[test]
+    fn a_spare_port_is_given_once_is_free_and_is_none_the_kernel_hands_out() {
+        let ports: Vec<u16> = (0..50).map(|_| spare_port()).collect();
+        let distinct: std::collections::BTreeSet<u16> = ports.iter().copied().collect();
+        assert_eq!(distinct.len(), ports.len(), "{ports:?}");
+        let range = std::fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range").unwrap();
+        let first: u16 = range.split_whitespace().next().unwrap().parse().unwrap();
+        assert!(ports.iter().all(|p| (10_000..20_000).contains(p) && *p < first), "{ports:?}, the kernel's start at {first}");
+    }
+
+    #[test]
+    fn a_port_somebody_listens_on_is_passed_over() {
+        let held: Vec<TcpListener> = (0..3).map(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, spare_port())).unwrap()).collect();
+        let taken: Vec<u16> = held.iter().map(|l| l.local_addr().unwrap().port()).collect();
+        assert!(!taken.contains(&spare_port()));
     }
 
     #[test]

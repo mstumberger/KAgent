@@ -3,13 +3,13 @@
 //! The owner's daemon on 7878 is never touched.
 
 use std::collections::BTreeMap;
-use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+use kagent_core::testkit::spare_port;
 use reqwest::Method;
 use serde_json::{json, Value};
 
@@ -39,10 +39,6 @@ impl Drop for Daemon {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
-}
-
-fn spare_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }
 
 /// A daemon whose `config/` holds `files` before its start.
