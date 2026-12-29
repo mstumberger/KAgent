@@ -87,6 +87,9 @@ def put_bodies():
 async def open_page(env, theme, section, ready, **settings):
     # The stand-in keeps what an earlier check saved: each page starts from what the check gives it.
     lib.STUB["settings"].update(json.loads(json.dumps(settings)))
+    if settings and not lib.STUB["on"]:  # a real test daemon answers a save with its own settings: it gets the same start
+        status, raw, _ = lib.daemon("PUT", "/api/settings", settings)
+        assert status == 200, f"the test daemon refused the start of {section}: {raw[:300]}"
     SAVED.clear()
     await env.open(theme, hash=f"&view=settings&section={section}")
     await env.page.until(ready, f"the page {section}")

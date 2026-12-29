@@ -24,7 +24,13 @@ SUB = {"models": ("Models", "Providers"), "model-settings": ("Models", "Model se
        "tracker-hours": ("Time tracker", "Work hours"), "tracker-breaks": ("Time tracker", "Tickets and breaks"),
        "tracker-evidence": ("Time tracker", "Evidence"), "tracker-jira": ("Time tracker", "Jira"), "markets": ("Markets", "Markets"),
        "market-feeds": ("Markets", "News and prices"), "market-alerts": ("Markets", "Alerts"), "remote-access": ("Remote access", "Remote access"),
-       "remote-devices": ("Remote access", "Paired devices")}
+       "remote-devices": ("Remote access", "Paired devices"),
+       "tools": ("Tools and permissions", "Permissions"), "tool-groups": ("Tools and permissions", "Tool groups"),
+       "tool-list": ("Tools and permissions", "All tools"), "turn-limits": ("Tools and permissions", "Limits"),
+       "coders": ("Coding agents", "Coding agents"), "coder-limits": ("Coding agents", "Limits and worktrees"),
+       "ticket-plans": ("Coding agents", "Ticket plans"), "coder-review": ("Coding agents", "Review and research"),
+       "workflows": ("Workflows", "Workflows"), "workflow-sandbox": ("Workflows", "Sandbox"),
+       "workflow-publish": ("Workflows", "Publishing"), "workflow-scorecard": ("Workflows", "Scorecard")}
 
 SHAPE = """[...document.querySelectorAll('aside#sidebar .settings-nav-group')].map(g => [g.querySelector('.settings-nav-heading').textContent,
   [...g.children].slice(1).map(c => c.classList.contains('settings-nav-branch') ? c.querySelector('.settings-nav-parent').textContent.trim() + '>' : c.textContent.trim())])"""

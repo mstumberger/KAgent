@@ -377,8 +377,8 @@ async def main():
         await budget_checks(env, results, "dark", S, fresh, put, click, pick, HASH)
         await score_checks(env, results, "dark", S, fresh, put, click, pick, SCORE)
         await push_card_checks(env, results, "dark", S, fresh, put, click, pick, PUBLISH)
-        await readiness_card_checks(env, results, "dark", S, fresh, put, click, pick, HASH)
-        await trigger_checks(env, results, "dark", S, fresh, put, click, pick, PUBLISH)
+        await readiness_card_checks(env, results, "dark", S, fresh, put, click, pick, PUBLISH)
+        await trigger_checks(env, results, "dark", S, fresh, put, click, pick, HASH)
         # The checks of the triggers are new (2026-12-28): in the light theme too.
         await trigger_checks(env, results, "light", S, fresh, put, click, pick, HASH)
         # The browser logs the refusals of the daemon that the suite provokes on purpose (status 400 of a Save, and of a refused sandbox

@@ -45,10 +45,10 @@ async def router(env, results, theme):
     results[f"{t}: an address that is not a place is replaced by the chat"] = (await hist(page))[1][-1].endswith("/chat") or "/chat/" in (await hist(page))[1][-1]
     # Reload opens the same place.
     await go_to(page, "/settings/tools")
-    await page.until("document.querySelector('.settings-nav-item.active').textContent.trim().startsWith('Tools')", "tools")
+    await page.until("document.querySelector('.settings-nav-item.active')?.textContent.trim() === 'Permissions'", "tools")
     await page.send("Page.reload")
     await page.until("!!document.querySelector('.settings-nav-item.active')", "the page again")
-    results[f"{t}: a reload opens the same place"] = await where(page) == "/settings/tools" and await page.js("document.querySelector('.settings-nav-item.active').textContent.trim().startsWith('Tools')")
+    results[f"{t}: a reload opens the same place"] = await where(page) == "/settings/tools" and await page.js("document.querySelector('.settings-nav-item.active')?.textContent.trim() === 'Permissions'")
     await click_nav(page, "Alerts")
     await page.until(f"{PATH} === '/alerts'", "alerts before a reload")
     # Alerts was reached through Back from Settings (the sidebar shows the menu while they are open), so the place before it is the chat.

@@ -95,9 +95,9 @@ async def desktop(env, results, theme):
     await sent(results, f"{t}: Window: the program saves footprint.windowHost", 'PUT /api/settings {"footprint": {"windowHost": "tauri"}}')
     await cards(env, results, theme, "screen-watch", ["Screen watch"], t)
     lib.CALLS.clear()
-    await page.js("document.querySelector('[aria-label=\"Confirm a hit with the cloud model\"]').click()")
-    # What the dark pass switched on is still on in the light pass: there the click switches it off.
-    await sent(results, f"{t}: Screen watch: the cloud switch saves screenWatch.cloudConfirm", 'PUT /api/settings {"screenWatch": {"cloudConfirm": %s}}' % ("true" if theme == "dark" else "false"))
+    # A real daemon keeps what the dark pass saved, the stand-in does not: the click saves the other of what the page shows.
+    was = await page.js("(() => { const b = document.querySelector('[aria-label=\"Confirm a hit with the cloud model\"]'), on = b.checked ?? b.getAttribute('aria-checked') === 'true'; b.click(); return on; })()")
+    await sent(results, f"{t}: Screen watch: the cloud switch saves screenWatch.cloudConfirm", 'PUT /api/settings {"screenWatch": {"cloudConfirm": %s}}' % ("false" if was else "true"))
     # The stand-in keeps what the first theme saved, so the second theme saves other values.
     close, logs, alive, battery = ("30", "80", "5", "false") if theme == "dark" else ("40", "90", "6", "true")
     await cards(env, results, theme, "footprint", ["Window", "What is kept", "Local models and power"], t)
