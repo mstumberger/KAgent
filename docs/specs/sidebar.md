@@ -582,12 +582,14 @@ amendments above where they differ.
 
 - The sidebar starts with a top bar (`.sb-bar`): the sidebar toggle (`#sidebar-toggle`), Back and Forward
   (`#nav-back`, `#nav-forward`), and and nothing else (since 2026-12-18 the window buttons are at the window's top right, `shell.md` section 10.13).
-  Under it a status row (`.sb-status`) shows Stop all, the screen watch chip, the time tracker chip and the voice chip
+  Under it a status row (`.sb-status`) shows the screen watch chip, the time tracker chip and the voice chip
   while they have something to show. In the rail both are a column of icon buttons with an `aria-label` and a `title`.
 - Below 900 px the sidebar is the rail (it was nothing): the toggle opens the drawer beside it (`left: 48px`, over the
   content, `aside#sidebar-drawer`), Escape and a click on the scrim close it and give the focus back to the toggle.
 - Maximize, the drag area and the resize edges are the system frame's. The widget layout is unchanged.
-- Keyboard order: the top bar, the status row, New session, the rest of the sidebar, the view.
+- Keyboard order: the top bar, the status row, the logo's line (Stop all), New session, the rest of the sidebar, the view.
+- Since 2026-12-29 Stop all is not in the status row: it stands on the logo's line, or at the end of the top bar where
+  there is no logo, and moves nothing (`shell.md` section 10.2).
 - Checks: `scripts/test-sidebar-web.py` and `scripts/test-shell-web.py`.
 
 ## Resizable panes (v0.0.3, 2026-12-06)

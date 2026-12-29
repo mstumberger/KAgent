@@ -355,7 +355,7 @@ still hold. The rows "Maximize, double click to maximize, drag, corner grip, res
   | Sidebar toggle (`#sidebar-toggle`) | first control of the sidebar's top bar (`.sb-bar`) |
   | Back, Forward (`#nav-back`, `#nav-forward`) | the sidebar's top bar, after the toggle |
   | "KAgent" (the logo) | the system title bar (the page's title) |
-  | Stop all (only while something runs) | the sidebar's status row (`.sb-status`), first |
+  | Stop all (only while something runs) | the logo's line, or the top bar where there is none (below, 2026-12-29); it was first in the status row until then |
   | Screen watch chip, time tracker chip, voice chip | the sidebar's status row, in that order, the same chips and menus |
   | Shrink to widget (app window only) | the window buttons at the top right (`.winbtns`, section 10.13); it was the sidebar's `.sb-win` until 2026-12-18 |
   | Hide to tray (app window only) | no sidebar button any more: Close window makes the same call (`ui-settings.md` section 22); the tray menu keeps its own "Hide to tray" |
@@ -366,8 +366,21 @@ still hold. The rows "Maximize, double click to maximize, drag, corner grip, res
   is the rail (it was nothing), and the toggle opens the drawer over the content beside the rail (`left: 48px`). In
   the rail the top bar and the status row are a column of icon buttons, each with an `aria-label` and a `title`: the
   chips show their icon alone, the voice chip is three icon buttons (voice view, mute, end), Stop all is the `stop`
-  icon. The keyboard order is the top bar (toggle, Back, Forward when enabled, Shrink, Hide), the status row, then New
-  session and the rest of the sidebar, then the view.
+  icon. The keyboard order is what is seen: the top bar (toggle, Back, Forward when enabled), the status row, Stop all
+  on the logo's line, then New session and the rest of the sidebar, then the view.
+- **Stop all** (2026-12-29, the owner: "we get Stop all button that moves whole menu down... fix it so it will be in
+  same line as logo, and make a border around it"). Shown only while something runs; one click posts `/api/stop-all`
+  with `{}`; title "Kill switch: cancel every running turn and tool"; accessible name "Stop all" in every form; exactly
+  one in the page. A border of 1 px in the danger colour, the small radius, 28 px high, with a hover and a focus ring.
+  Nothing above or below it moves when it appears or goes: every line that holds it keeps its height.
+  - **With the logo** (the si skin): at the right end of the logo's line. The logo stays centred while there is room;
+    with less room it moves left, and then the wordmark is cut, never the button.
+  - **A side menu under 280 px** (240 px is the narrowest and the usual width): the `stop` icon alone, same border.
+  - **Without the logo** (Settings, the KAgent skin): at the right end of the top bar (`.sb-bar`); it then comes right
+    after Forward in the keyboard order.
+  - **The rail** (48 px): the icon button stands where the mark stands, at the same height. In the KAgent skin, whose
+    rail has no mark, it stands at the foot of the rail's free space, above the views.
+  - **The drawer** has none: the rail beside it keeps the only one (the scrim does not cover the rail).
 - **Size and place**: while full, the window manager owns them. When the window leaves full mode (to the widget or the
   tray) the daemon reads its frame geometry (the client geometry widened by `_NET_FRAME_EXTENTS`) and stores it in
   `<data>/window.json` (`full`); when it comes back to full mode it is put there again (a sane size only: at least
@@ -935,6 +948,6 @@ at the end of the sidebar's top bar and the real window buttons were a separate 
   Settings, the pane as an overlay) it is in the view's strip `.winbar`. The strip holds only the group; a view may later put its own icons before it.
 - **Dragging.** The empty part of the strip, and of the pane's header, drags the window and a double click there maximizes (`startDrag`, `frame.ts`);
   a press on a button never starts a drag. The resize edges are unchanged.
-- **The sidebar has none of it**, expanded or rail; the keyboard order is the toggle, Back, Forward, Stop all, the chips, ... then the window buttons come
+- **The sidebar has none of it**, expanded or rail; the keyboard order is the toggle, Back, Forward, the chips, Stop all (section 10.2), ... then the window buttons come
   last (they stand after the view in the DOM, or in the pane). "Hide to tray" has no button of its own: Close posts `{mode: "hidden"}`, the same call.
 - A browser tab and the widget draw no window buttons. Settings takes over the sidebar and the view's strip stays at the top right.

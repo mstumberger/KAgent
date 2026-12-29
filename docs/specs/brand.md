@@ -105,6 +105,8 @@ it, and Auto, Dark and Light stay on the Appearance page. The KAgent skin still 
   the mark alone in the rail. Settings -> About shows the mark and the wordmark. On the
   light form the mark stands unchanged on a small Ink tile with rounded corners, never
   recoloured.
+- While something runs, Stop all stands on this line (at its end; in the rail in the mark's place) without moving
+  anything (`shell.md` section 10.2).
 - The tab icon of the page is the mark on an Ink tile (`web/public/favicon.svg`).
 - The voice orb is an animation, not a logo: it keeps its shape and takes the skin's
   colours through the tokens (section 5.1).

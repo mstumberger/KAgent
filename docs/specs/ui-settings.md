@@ -19,9 +19,9 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
   `models` and `tools`.
 - The list is defined once, in `web/src/nav.ts` (`VIEWS`), and used by `App.tsx`, the
   sidebar and `diag.ts`. The daemon's allow-list (`ui.rs`, `VIEWS`) holds the same ids.
-- The header is a 36 px title bar (amendment of 2026-11-27): the sidebar toggle,
-  "KAgent", the notice line (until S43 gives it toasts), Stop all (only while a turn
-  runs), the voice chip and, in KAgent's own window, the window controls. The permission
+- There is no header (`shell.md` section 10.2): the sidebar toggle, Back and Forward and the
+  status chips are at the top of the sidebar, Stop all (only while a turn runs) is on the
+  logo's line or, where there is none (Settings too), at the end of the top bar. The permission
   mode and the theme are at the foot of the sidebar, above Settings.
 - The widget layout (`views/Overlay.tsx`) has no header and no sidebar; it has a Sessions
   button that opens the list as a sheet (section 12).
