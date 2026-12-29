@@ -22,7 +22,7 @@ export default function RemoteAccess({ title, description }: SectionProps) {
           <SettingsForm view={view} reload={reload} />
           <KeyCard view={view} reload={reload} />
           <GroupCard>
-            <LinkRow text={`${phones === 0 ? "No phone is paired." : `Paired phones: ${phones}.`}${view.pairing ? " A pairing code is in force." : ""}`} linkLabel="Paired devices" section="remote-devices" />
+            <LinkRow text={`${phones === 0 ? "No phone is paired." : `Paired phones: ${phones}.`}${view.pairing ? " A pairing code is in force." : ""}${view.pairingStopped ? " Pairing was stopped after 5 wrong codes." : ""}`} linkLabel="Paired devices" section="remote-devices" />
           </GroupCard>
         </>
       )}

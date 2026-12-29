@@ -46,7 +46,7 @@ export default function CoderLimits({ title, description }: SectionProps) {
             <Select aria-label="Default profile" value={profile} disabled={!settings} onChange={(e) => setProfile(e.target.value)}>
               {[...new Set([profile, ...(view?.profiles.map((p) => p.name) ?? [])])].map((n) => (
                 <option key={n} value={n}>
-                  {n}
+                  {view?.profiles.some((p) => p.name === n && p.skipPermissions) ? `${n} (skips the tool's checks)` : n}
                 </option>
               ))}
             </Select>
@@ -78,7 +78,7 @@ export default function CoderLimits({ title, description }: SectionProps) {
             {dirty && !valid && <span className="ui-inline-bad">The limits are whole numbers in their range; a binary is empty or an absolute path.</span>}
           </div>
         </form>
-        <Row label="Login shell" hint="Run the tool through your login shell, as in your terminal. Turn it on if the Test says the tool is not logged in but it is in a terminal.">
+        <Row label="Login shell" hint="Run the tool through your login shell, as in your terminal. Turn it on if the Test on the page Coding agents says the tool is not logged in but it is in a terminal.">
           <Toggle checked={section?.loginShell ?? false} label="Login shell" disabled={!settings || busy} onChange={(on) => void save("coders", { loginShell: on })} />
         </Row>
       </GroupCard>

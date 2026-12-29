@@ -5,6 +5,7 @@ import type { SectionProps } from "../registry";
 import { GroupCard, SectionPage } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
 import CardState from "../form/CardState";
+import LinkRow from "../parts/LinkRow";
 import { useTools } from "../tools/useTools";
 import { groupAbout, groupLabel } from "../groups";
 
@@ -42,11 +43,12 @@ export default function ToolGroups({ title, description }: SectionProps) {
 
   return (
     <SectionPage title={title} description={description}>
+      <LinkRow text={`A call of these tools follows the permission mode: ${settings?.permissionMode ?? "ask"}.`} linkLabel="Permissions" section="tools" />
       <GroupCard title="Tool groups for chat" description="The groups the agent may call in a conversation. A tool of a group that is off is not offered to the model.">
         <CardState load={load}>{chips(chatOn, "toolGroups")}</CardState>
       </GroupCard>
 
-      <GroupCard title="Tool groups for MCP" description="The groups other agents can use over MCP, with the approvals made here.">
+      <GroupCard title="Tool groups for MCP" description="The groups other agents can use over MCP, with the approvals made in Permissions.">
         <p className="hint">
           <code>claude mcp add kagent -- kagentd mcp</code> lets Claude Code use them.
         </p>

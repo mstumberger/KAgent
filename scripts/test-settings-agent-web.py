@@ -3,7 +3,7 @@
 new page and on no other of its parent, saves the same request body as before, keeps every warning beside its control and every
 confirmation, and what is loosened is said on the first page. Screenshots go to /tmp/kagent-settings-agent-web-shots/. Run from the
 repo root with KAGENT_DIST set to a build of web/."""
-import asyncio, importlib, json, sys, tempfile
+import asyncio, importlib, json, sys, tempfile, threading
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
 
@@ -63,6 +63,21 @@ def remote_route(method, path, body):
 
 
 lib.ROUTES.insert(0, remote_route)
+
+# The read of the sandbox made to fail, or to stay unanswered until `release` is set.
+SANDBOX_READ = {"mode": "", "release": threading.Event()}
+
+
+def sandbox_route(method, path, body):
+    if path == "/api/checks/sandbox" and method == "GET":
+        if SANDBOX_READ["mode"] == "fail":
+            return 500, {"error": {"code": "internal", "message": "the approvals file cannot be read"}}
+        if SANDBOX_READ["mode"] == "hang":
+            SANDBOX_READ["release"].wait(20)
+    return None
+
+
+lib.ROUTES.insert(0, sandbox_route)
 
 
 def put_bodies():
@@ -137,7 +152,7 @@ PARENTS["tools"] = {
 TEXTS.update({
     "tools": ["read-only denies every mutating call; ask shows approval cards", "full control runs everything without asking except root (sudo) actions.",
               "Root, shells, interpreters and destructive commands are never allowed", "Each lets one tool run one kind of call without a card."],
-    "tool-groups": ["A tool of a group that is off is not offered to the model.", "with the approvals made here."],
+    "tool-groups": ["A tool of a group that is off is not offered to the model.", "with the approvals made in Permissions."],
 })
 
 
@@ -242,7 +257,7 @@ async def workflows_checks(env, results, theme):
     await open_page(env, theme, "workflows", "!!document.querySelector('.ui-link-row')", **off)
     await page.until("document.querySelector('.settings-detail').textContent.includes('without a sandbox')", "the line about the sandbox")
     text = await page.js(DETAIL)
-    results[f"{t}: Workflows says that checks run without a sandbox, and nothing about push while it is off"] = "Checks run without a sandbox, as you, in 1 project." in text and "may push" not in text
+    results[f"{t}: Workflows says that checks run without a sandbox, and nothing about push while it is off"] = "Checks and workers' commands run without a sandbox, as you, in 1 project." in text and "may push" not in text
     await open_page(env, theme, "workflows", "!!document.querySelector('.ui-link-row')", workflows={"push": {"enabled": True}, "prReadiness": {"enabled": True}})
     text = await page.js(DETAIL)
     results[f"{t}: Workflows says that push and the pull request watch are on"] = "Workflows may push a task's branch (each push asks you)." in text and "Pull requests of runs are watched" in text
@@ -277,7 +292,55 @@ async def pairing_checks(env, results, theme):
     results[f"{t}: Revoke of the Gateway key still asks"] = await page.js("!!document.querySelector('[role=alertdialog]')")
 
 
-CHECKS = [tools_checks, coders_checks, workflows_checks, pairing_checks]
+async def loosened_checks(env, results, theme):
+    """What the first pages say about a setting of their sub-pages, also when it cannot be read."""
+    page = env.page
+    t = f"1200x820 {theme}"
+    await env.size(1200, 820)
+    workflows.fresh()
+    SANDBOX_READ["mode"] = "fail"
+    await open_page(env, theme, "workflows", "!!document.querySelector('.ui-link-row')")
+    await asyncio.sleep(0.5)
+    text = await page.js(DETAIL)
+    results[f"{t}: a sandbox that cannot be read is said, never the neutral line"] = "The sandbox of your projects could not be read: the approvals file cannot be read" in text and "What the checks and workers of a project may reach." not in text
+    SANDBOX_READ.update(mode="hang")
+    SANDBOX_READ["release"].clear()
+    await open_page(env, theme, "workflows", "!!document.querySelector('.ui-link-row')")
+    text = await page.js(DETAIL)
+    results[f"{t}: a sandbox not answered yet is said to be read"] = "The sandbox of your projects is being read." in text and "What the checks and workers of a project may reach." not in text
+    SANDBOX_READ["release"].set()
+    SANDBOX_READ["mode"] = ""
+    await open_page(env, theme, "workflows", "!!document.querySelector('.ui-link-row')")
+    await asyncio.sleep(0.5)
+    text = await page.js(DETAIL)
+    results[f"{t}: without a sandbox the workers' commands are named with the checks"] = "Checks and workers' commands run without a sandbox, as you, in 1 project." in text
+    results[f"{t}: checks with network and granted folders are counted"] = "A check may use the network in 1 sandboxed project." in text and "Folders are granted in 1 sandboxed project." in text
+    await open_page(env, theme, "tool-groups", "!!document.querySelector('.chip input')", permissionMode="full", toolGroups=["files"], mcpToolGroups=["files"])
+    text = await page.js(DETAIL)
+    results[f"{t}: Tool groups names where the approvals are made, and the mode in use"] = "with the approvals made in Permissions." in text and "follows the permission mode: full." in text
+    linked = await page.js("[...document.querySelectorAll('.ui-link-row a')].some(a => a.textContent === 'Permissions')")
+    results[f"{t}: Tool groups links to Permissions"] = linked
+    skipping = [dict(p) for p in coders.OWNER]
+    coders.OWNER.append(dict(skipping[0], name="codex-yolo", skipPermissions=True))
+    await open_page(env, theme, "coder-limits", "!!document.querySelector('button[aria-label=\"Default profile\"]')", coders={"defaultProfile": "codex-yolo"})
+    await asyncio.sleep(0.4)
+    shown = await page.js("document.querySelector('button[aria-label=\"Default profile\"]').textContent")
+    results[f"{t}: a default profile that skips the tool's checks says so"] = "codex-yolo (skips the tool's checks)" in shown
+    del coders.OWNER[-1]
+    results[f"{t}: the Login shell hint says where Test is"] = "the Test on the page Coding agents" in await page.js(DETAIL)
+    REMOTE["pairingStopped"] = True
+    await open_page(env, theme, "remote-access", "!!document.querySelector('.remote-state')")
+    results[f"{t}: Remote access says that pairing was stopped"] = "Pairing was stopped after 5 wrong codes." in await page.js(DETAIL)
+    REMOTE["pairingStopped"] = False
+    await open_page(env, theme, "coders", "!!document.querySelector('.cd-tool')", desk={"autoPlan": True}, review={"enabled": True})
+    text = await page.js(DETAIL)
+    results[f"{t}: Coding agents says that Plan at once and the session review are on"] = "Plan at once is on" in text and "uses your subscription" in text and "The session review is allowed" in text
+    await open_page(env, theme, "coders", "!!document.querySelector('.cd-tool')", desk={"autoPlan": False}, review={"enabled": False})
+    text = await page.js(DETAIL)
+    results[f"{t}: Coding agents says that both are off"] = "Plan at once is off" in text and "The session review is off." in text
+
+
+CHECKS = [tools_checks, coders_checks, workflows_checks, pairing_checks, loosened_checks]
 
 
 async def main():

@@ -96,6 +96,9 @@ function ToolRow({ tool }: { tool: CoderToolView }) {
 export default function Coders({ title, description }: SectionProps) {
   const settings = useStore().state?.settings;
   const coders = settings?.coders as { worktree?: boolean; research?: boolean } | undefined;
+  // Both are on until the owner switches them off.
+  const autoPlan = (settings?.desk as { autoPlan?: boolean } | undefined)?.autoPlan ?? true;
+  const review = (settings?.review as { enabled?: boolean } | undefined)?.enabled ?? true;
   const selfQueue = (settings?.selfQueue as { enabled?: boolean } | undefined)?.enabled === true;
   const load = useCoders();
   const view = load.data;
@@ -198,8 +201,16 @@ export default function Coders({ title, description }: SectionProps) {
         )}
       </GroupCard>
       <LinkRow text={coders?.worktree === false ? "Own worktree for edit runs is off: they run in the project folder itself." : "Time limit, worktrees, notices and history."} linkLabel="Limits and worktrees" section="coder-limits" />
-      <LinkRow text={selfQueue ? "The self queue is on: on the weekend it spends your Claude Code subscription while you are away." : "Plans of ready tickets and the self queue."} linkLabel="Ticket plans" section="ticket-plans" />
-      <LinkRow text={(coders?.research ?? true) ? "Machine research by Claude Code is on: what it reads goes to Anthropic." : "Machine research is off. The session review is here too."} linkLabel="Review and research" section="coder-review" />
+      <LinkRow
+        text={`${autoPlan ? "Plan at once is on: a ready ticket is planned by Claude Code and uses your subscription." : "Plan at once is off: a ready ticket waits for its Plan button."} ${selfQueue ? "The self queue is on: on the weekend it spends your Claude Code subscription while you are away." : "The self queue is off."}`}
+        linkLabel="Ticket plans"
+        section="ticket-plans"
+      />
+      <LinkRow
+        text={`${(coders?.research ?? true) ? "Machine research by Claude Code is on: what it reads goes to Anthropic." : "Machine research is off."} ${review ? "The session review is allowed: on your word Claude Code reads finished sessions." : "The session review is off."}`}
+        linkLabel="Review and research"
+        section="coder-review"
+      />
     </SectionPage>
   );
 }

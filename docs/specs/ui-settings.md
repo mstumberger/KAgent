@@ -791,7 +791,7 @@ A parent in Connections, after Telegram: the other way to reach KAgent from a ph
 `sections/RemoteAccess.tsx`) and `remote-devices` (`sections/RemoteDevices.tsx`), parts in `web/src/settings/remote/`; `ui.rs` `SECTIONS` holds
 both. Each page reads `GET /api/remote` when it opens and on every `remoteChanged`, and saves through its own routes, not `PUT /api/settings`.
 The first page has the State, "How the phone reaches this machine" and the Gateway key, and one line with a link about the paired phones (and a
-code in force). The second page, **Paired devices**, has a line with the state and a link back (in mode `public` also the warning of
+code in force, and that pairing was stopped after 5 wrong codes). The second page, **Paired devices**, has a line with the state and a link back (in mode `public` also the warning of
 `remote.md` section 4.5), then Pair a phone and the list:
 
 | Card | What is there |
@@ -871,9 +871,12 @@ defaults, ranges, routes and saved bodies; no settings key changes. The first pa
 | | Scorecard (`workflow-scorecard`) | Scorecard, Backtest |
 
 **What is loosened stays in sight.** The first page of each parent keeps one line with a `LinkRow` for what moved away from it and widens what
-runs: how many tools are set to `allow` (All tools), the tool groups (Tool groups); an edit run without its own worktree, machine research on,
-the self queue on; checks that run without a sandbox, workers with the network, push on, pull requests watched. A line reads what it needs
-itself and no page waits for it.
+runs: how many tools are set to `allow` (All tools), the tool groups (Tool groups); an edit run without its own worktree; Plan at once on or
+off and the self queue on or off; machine research on or off and the session review allowed or off; checks and workers' commands that run
+without a sandbox, workers with the network, sandboxed projects where a check may use the network or folders are granted, push on, pull
+requests watched. A line reads what it needs itself and no page waits for it; the sandbox line says that it is being read, or that it could
+not be read with the reason, and never shows its neutral text then. Tool groups says where its approvals are made (Permissions) and the
+permission mode in use. The "Default profile" list of Limits and worktrees marks a profile that skips the tool's checks.
 
 **Reads.** A page reads what it shows with `useLoad`: `GET /api/tools` (All tools, Tool groups), `GET /api/coders` (Coding agents, the profile
 list of the Limits card), the sandbox and the approvals (Sandbox, Publishing). A failure shows the daemon's words with "Try again".
