@@ -476,7 +476,7 @@ the page paints white first and the layout and the window change in two unsynchr
 - The daemon unloads the script once the window exists and has been put in its mode (the script acts inside the `windowAdded` call; the
   daemon waits 300 ms after it sees the window), or after 30 s when no window appears. A launch that ends without a window logs one line
   ("window: the browser started but no window appeared in 6 s"; the script stays loaded until its 30 s end, so a late window is still put in its mode).
-- If the script cannot be loaded (no `qdbus6`), the launch goes on as before (the mode is applied after the window is found).
+- If the script cannot be loaded (no `qdbus6` and no `qdbus`), the launch goes on as before (the mode is applied after the window is found).
 
 **W2: shown when ready, one step per switch.**
 - `web/index.html` paints the stored theme's background before any script: an inline `<style>` with `html { background: #0b1020 }` (the page's dark `--night`) and, in a
@@ -903,6 +903,18 @@ NVIDIA GPU as the session runs it, a real microphone, hours of hiding. The owner
 request that touches `window/`): the measures above with their lines, 20 cycles and one after 120 s, the hidden switch, the veil and the
 traits printed as `MEASURED`, the real page from a throwaway daemon. It runs under a private D-Bus with temporary folders and checks
 before it starts anything that it cannot reach the owner's session. X11 stays checked by `scripts/test-window-x11.py`.
+
+### 10.16 The window on Plasma 5 (2026-12-29)
+
+Seen on Plasma 5.24 (Ubuntu 22.04, X11): the window's maximize button did nothing, close came only after the grace, and KDE's frame stayed.
+Every KWin script of the window is written for KWin 6, and three things differ in KWin 5: there is no `qdbus6`, a loaded script is run at `/<id>` and
+not at `/Scripting/Script<id>`, and `workspace.windowList`, `windowAdded`, `activeWindow`, `desktops[n]` and the window's `maximizedChanged` and
+`desktops` do not exist.
+
+- `kagent_core::tools::kwin` is the only place that talks to KWin's scripting. It asks the running KWin for its version once (`supportInformation`, with
+  the first of `qdbus6`, `qdbus`, `qdbus-qt5` that answers), and for a major version below 6 it uses the other path and `for_kwin5`, which renames those
+  names. On KWin 6 every script is sent unchanged. No answer: KWin 6 is taken, and the next call asks again.
+- A script that uses another KWin 6 name needs a line in `RENAMED`; the test over every script of the window fails on the known names only.
 
 ### 10.5 The look
 

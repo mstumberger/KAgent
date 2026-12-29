@@ -18,6 +18,7 @@ pub mod input;
 pub mod hardware;
 pub mod health;
 pub mod kernel;
+pub mod kwin;
 pub mod media;
 pub mod message;
 pub mod net_capture;
