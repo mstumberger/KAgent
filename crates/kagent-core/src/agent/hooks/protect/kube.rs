@@ -14,6 +14,13 @@ const K3S_FILE: &str = "/etc/rancher/k3s/k3s.yaml";
 /// The kubeconfig files of `settings.kube`, as absolute paths.
 static LISTED: RwLock<Vec<PathBuf>> = RwLock::new(Vec::new());
 
+/// How many files of `~/.kube` are named, how deep they are looked for, and how many entries are looked at for it.
+const FILES_MAX: usize = 100;
+const DEPTH_MAX: usize = 4;
+const ENTRIES_MAX: usize = 5_000;
+/// kubectl keeps the lists of a cluster's types there: many files, no sign-in.
+const LISTS: [&str; 2] = ["cache/discovery", "cache/http"];
+
 /// The daemon says which files the settings list, at its start and after a change; also while Kubernetes is switched off.
 pub fn follow(files: Vec<PathBuf>) {
     *LISTED.write().unwrap_or_else(|e| e.into_inner()) = files;
@@ -39,7 +46,34 @@ fn files_and_folder(home: &Path, env: Vec<PathBuf>, listed: Vec<PathBuf>) -> Vec
     let k3s = Some(PathBuf::from(K3S_FILE)).filter(|p| p.parent().is_some_and(Path::exists));
     // The files are named too, so that a search by name meets them (`find ~ -name config -exec cat {} +`) and the redactor knows them.
     let folder = real(home.join(".kube")).flat_map(|path| [Credential::file(path.join("config"), WHAT), Credential { path, what: WHAT, folder: true }]);
-    folder.chain(env.into_iter().chain(listed).chain(k3s).flat_map(real).map(|p| Credential::file(p, WHAT))).collect()
+    folder.chain(env.into_iter().chain(listed).chain(k3s).chain(files_in(&home.join(".kube"))).flat_map(real).map(|p| Credential::file(p, WHAT))).collect()
+}
+
+/// The regular files under `folder`, the nearest first, bounded. A link to a file counts, a link to a folder is not followed.
+fn files_in(folder: &Path) -> Vec<PathBuf> {
+    let (mut out, mut looked) = (Vec::new(), 0);
+    let mut level = vec![folder.to_path_buf()];
+    for _ in 0..DEPTH_MAX {
+        let mut next = Vec::new();
+        for dir in level.iter().filter(|d| !LISTS.iter().any(|l| **d == folder.join(l))) {
+            // The entries in the order of their names: the redactor compares one list with the next.
+            let mut entries: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).take(ENTRIES_MAX).collect();
+            entries.sort();
+            for path in entries {
+                looked += 1;
+                if out.len() >= FILES_MAX || looked > ENTRIES_MAX {
+                    return out;
+                }
+                match std::fs::symlink_metadata(&path).map(|m| m.file_type()) {
+                    Ok(t) if t.is_dir() => next.push(path),
+                    Ok(_) if path.is_file() => out.push(path),
+                    _ => {}
+                }
+            }
+        }
+        level = next;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -83,6 +117,30 @@ mod tests {
             assert!(all.iter().any(|c| c.holds(p)), "{}", p.display());
         }
         assert!(!all.iter().any(|c| c.holds(&d.path().join("other.yaml"))));
+    }
+
+    /// Named one by one, for the redactor and for a search by name; bounded, and without the lists kubectl keeps of a cluster's types.
+    #[test]
+    fn the_files_in_the_folder_are_named_and_bounded() {
+        let d = tempfile::tempdir().unwrap();
+        let kube = d.path().join(".kube");
+        for dir in ["cache/oidc-login", "cache/discovery/h_6443", "config.d", "a/b/c/d/e/f"] {
+            std::fs::create_dir_all(kube.join(dir)).unwrap();
+        }
+        for file in ["prod.yaml", "config.d/lab", "cache/oidc-login/abc", "cache/discovery/h_6443/servergroups.json", "a/b/c/d/e/f/deep"] {
+            std::fs::write(kube.join(file), "x").unwrap();
+        }
+        std::os::unix::fs::symlink("/etc", kube.join("out")).unwrap();
+        let named = || files_and_folder(d.path(), Vec::new(), Vec::new()).into_iter().filter(|c| !c.folder).map(|c| c.path).collect::<Vec<_>>();
+        let all = named();
+        for file in ["config", "prod.yaml", "config.d/lab", "cache/oidc-login/abc"] {
+            assert!(all.contains(&kube.join(file)), "{file}: {all:?}");
+        }
+        assert!(!all.iter().any(|p| p.ends_with("servergroups.json") || p.ends_with("deep") || p.starts_with("/etc")), "{all:?}");
+        for i in 0..500 {
+            std::fs::write(kube.join(format!("config.d/{i}")), "x").unwrap();
+        }
+        assert!(named().len() < 200 && named().contains(&kube.join("prod.yaml")), "{}", named().len());
     }
 
     #[tokio::test]
