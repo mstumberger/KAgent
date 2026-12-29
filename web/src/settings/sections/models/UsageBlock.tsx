@@ -106,7 +106,7 @@ export default function UsageBlock({ p }: { p: ProviderView }) {
   }, [p.id]);
   if (!usage) return null;
   return (
-    <section className="ub" aria-label="Usage">
+    <section className="ui-card ub" aria-label="Usage">
       <h4 className="ub-title">Usage</h4>
       {usage.local ? (
         <p className="hint">A local provider has no limits: only what went through KAgent is counted.</p>

@@ -64,7 +64,7 @@ pub fn lock_gate(locked: bool) -> Option<&'static str> {
 pub fn cannot_start(missing_stt: &str, missing_tts: &str, chat_model_ok: bool) -> Option<String> {
     let mut parts: Vec<&str> = [missing_stt, missing_tts].into_iter().filter(|m| !m.is_empty()).collect();
     if !chat_model_ok {
-        parts.push("Pipeline voice also needs a chat model: pick one in Settings -> Models.");
+        parts.push("Pipeline voice also needs a chat model: pick one in Settings -> Models -> Model settings.");
     }
     (!parts.is_empty()).then(|| format!("Pipeline voice cannot start. {}", parts.join(" ")))
 }

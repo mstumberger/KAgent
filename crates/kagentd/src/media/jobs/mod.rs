@@ -208,7 +208,7 @@ impl Media {
             }
             None => {}
         }
-        let adapter = self.job_adapter(&s.provider_id).map_err(|why| ToolOutput::not_done(&why, "tell the owner; he picks a Gemini model in Settings -> Models -> Defaults"))?;
+        let adapter = self.job_adapter(&s.provider_id).map_err(|why| ToolOutput::not_done(&why, "tell the owner; he picks a Gemini model in Settings -> Models -> Model settings"))?;
         let now = self.now_ms();
         let deadline_min = if s.kind == JobKind::Music { MUSIC_DEADLINE_MIN } else { VIDEO_DEADLINE_MIN };
         let params = match s.kind {

@@ -1,9 +1,9 @@
-// One provider (models.md section 7.3): its name, whether it is on, its API format,
-// address and key (a field saves as it is left: one `PUT` each), what can be done to
-// it, and below it its models.
+// One provider, a screen of its own (models.md section 7.3): its name, its switch and Test connection in the header;
+// then its models, its connection (a field saves as it is left: one `PUT` each), credentials, usage and Delete.
 import { useRef, useState, type KeyboardEvent } from "react";
 import { api, type ProviderView, type Settings, type Template } from "../../../api";
-import { Badge, Confirm, Toggle, type BadgeTone } from "../../ui";
+import { Badge, Confirm, GroupCard, Toggle } from "../../ui";
+import DetailPage from "../../parts/DetailPage";
 import Dropdown from "../../Dropdown";
 import { Logo } from "./Catalog";
 import CredentialsBlock from "./CredentialsBlock";
@@ -11,25 +11,32 @@ import ModelList from "./ModelList";
 import { testModel } from "./modelTest";
 import UsageBlock from "./UsageBlock";
 import { apiFormatOptions, type Run } from "./present";
-import { statusOf, STATUS_LABEL, type Status } from "./shared";
-
-const TONE: Record<Status, BadgeTone> = { ok: "ok", error: "bad", nokey: "warn", off: "neutral" };
+import { statusOf, STATUS_LABEL, STATUS_TONE } from "./shared";
 
 export default function ProviderCard({
   p,
   template,
   settings,
   busy,
+  switching,
   run,
   reload,
+  onBack,
+  onEnabled,
+  onDelete,
 }: {
   p: ProviderView;
   template?: Template;
   settings?: Settings;
   busy: boolean;
+  /** The switch waits for its answer. */
+  switching: boolean;
   run: Run;
-  /** The lists are read again after a field was saved. */
+  /** The providers are read again after a field was saved. */
   reload: () => void;
+  onBack: () => void;
+  onEnabled: (enabled: boolean) => void;
+  onDelete: () => void;
 }) {
   const [name, setName] = useState(p.name);
   const [baseUrl, setBaseUrl] = useState(p.api.baseUrl);
@@ -90,92 +97,103 @@ export default function ProviderCard({
   };
 
   return (
-    <div className="pv-provider">
-      <div className="pv-detail-head">
-        <div className="pv-title">
+    <DetailPage
+      back={{ label: "providers", onBack }}
+      title={
+        <span className="pv-title">
           <Logo name={p.name || "?"} />
-          <div className="pv-title-text">
-            <input className="pv-title-input" aria-label="Provider name" value={name} onChange={(e) => setName(e.target.value)} onBlur={leave(name !== p.name, () => saveField({ name }))} onKeyDown={onKey(() => setName(p.name))} />
-            <Badge tone={TONE[st]}>{STATUS_LABEL[st]}</Badge>
+          <input className="pv-title-input" aria-label="Provider name" value={name} onChange={(e) => setName(e.target.value)} onBlur={leave(name !== p.name, () => saveField({ name }))} onKeyDown={onKey(() => setName(p.name))} />
+        </span>
+      }
+      state={
+        <>
+          <Badge tone={STATUS_TONE[st]}>{STATUS_LABEL[st]}</Badge>
+          <Toggle label="Enabled" checked={p.enabled} disabled={busy || switching} onChange={onEnabled} />
+        </>
+      }
+      actions={
+        <button disabled={busy || testing} aria-busy={testing} onClick={() => void test()}>
+          {testing && <span className="spinner" aria-hidden="true" />}
+          Test connection
+        </button>
+      }
+    >
+      <div className="pv-provider">
+        {p.lastError && <div className="pv-feedback bad">{p.lastError}</div>}
+        {note && (
+          <div className={`pv-feedback ${note.failed ? "bad" : "ok"}`} role="status">
+            {note.text}
           </div>
-        </div>
-        <Toggle
-          label="Enabled"
-          checked={p.enabled}
-          disabled={busy}
-          onChange={(v) => void run(v ? "Enable" : "Disable", async () => void (await api.put(`/api/providers/${p.id}`, { enabled: v })))}
-        />
-      </div>
-      {p.lastError && <div className="pv-feedback bad">{p.lastError}</div>}
+        )}
 
-      <div className="pv-form">
-        <div className="pv-field">
-          <span id="pv-api-format">API format</span>
-          <Dropdown id="pv-api-format-value" ariaLabel="API format" value={p.api.type} options={apiFormatOptions()} onChange={(type) => void saveField({ apiType: type })} />
-        </div>
-        <label className="pv-field">
-          <span>Base URL</span>
-          <input
-            value={custom ? baseUrl : p.api.baseUrl}
-            readOnly={!custom}
-            title={custom ? undefined : "The address of its template (read only)"}
-            placeholder={template?.api.baseUrl || "https://api.example.com/v1"}
-            onChange={(e) => setBaseUrl(e.target.value)}
-            onBlur={leave(baseUrl !== p.api.baseUrl, () => saveField({ baseUrl }))}
-            onKeyDown={onKey(() => setBaseUrl(p.api.baseUrl))}
-          />
-        </label>
-        <label className="pv-field">
-          <span>API key</span>
-          <span className="pv-key">
+        <section className="ui-card" aria-label="Models">
+          <ModelList p={p} template={template} settings={settings} busy={busy} run={run} reload={reload} />
+        </section>
+
+        <GroupCard title="Connection">
+          <div className="pv-form">
+          <div className="pv-field">
+            <span id="pv-api-format">API format</span>
+            <Dropdown id="pv-api-format-value" ariaLabel="API format" value={p.api.type} options={apiFormatOptions()} onChange={(type) => void saveField({ apiType: type })} />
+          </div>
+          <label className="pv-field">
+            <span>Base URL</span>
             <input
-              type={showKey ? "text" : "password"}
-              autoComplete="off"
-              aria-label="API key"
-              placeholder={p.hasKey ? `Stored (${p.apiKeyMasked}) - type to replace` : "Paste the API key"}
-              value={key}
-              onChange={(e) => {
-                setKey(e.target.value);
-                skip.current = false;
-              }}
-              onBlur={leave(key.trim() !== "", saveKey)}
-              onKeyDown={onKey(() => setKey(""))}
+              value={custom ? baseUrl : p.api.baseUrl}
+              readOnly={!custom}
+              title={custom ? undefined : "The address of its template (read only)"}
+              placeholder={template?.api.baseUrl || "https://api.example.com/v1"}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              onBlur={leave(baseUrl !== p.api.baseUrl, () => saveField({ baseUrl }))}
+              onKeyDown={onKey(() => setBaseUrl(p.api.baseUrl))}
             />
-            <button type="button" onClick={() => setShowKey(!showKey)}>
-              {showKey ? "Hide" : "Show"}
+          </label>
+          <label className="pv-field">
+            <span>API key</span>
+            <span className="pv-key">
+              <input
+                type={showKey ? "text" : "password"}
+                autoComplete="off"
+                aria-label="API key"
+                placeholder={p.hasKey ? `Stored (${p.apiKeyMasked}) - type to replace` : "Paste the API key"}
+                value={key}
+                onChange={(e) => {
+                  setKey(e.target.value);
+                  skip.current = false;
+                }}
+                onBlur={leave(key.trim() !== "", saveKey)}
+                onKeyDown={onKey(() => setKey(""))}
+              />
+              <button type="button" onClick={() => setShowKey(!showKey)}>
+                {showKey ? "Hide" : "Show"}
+              </button>
+            </span>
+            {template?.keyUrl && (
+              <a className="hint" href={template.keyUrl} target="_blank" rel="noreferrer">
+                Get a key
+              </a>
+            )}
+          </label>
+            <div className="row">
+              <button disabled={busy} onClick={() => void run("Fetch models", async () => void (await api.post(`/api/providers/${p.id}/fetch-models`)))}>
+                Fetch models
+              </button>
+            </div>
+          </div>
+        </GroupCard>
+
+        <CredentialsBlock p={p} reload={reload} />
+
+        <UsageBlock p={p} />
+
+        <GroupCard title="Delete" description="Removes the provider and its models from KAgent.">
+          <div className="row">
+            <button className="danger" disabled={busy} onClick={() => setAskDelete(true)}>
+              Delete
             </button>
-          </span>
-          {template?.keyUrl && (
-            <a className="hint" href={template.keyUrl} target="_blank" rel="noreferrer">
-              Get a key
-            </a>
-          )}
-        </label>
-        <div className="row">
-          <button disabled={busy || testing} aria-busy={testing} onClick={() => void test()}>
-            {testing && <span className="spinner" aria-hidden="true" />}
-            Test connection
-          </button>
-          <button disabled={busy} onClick={() => void run("Fetch models", async () => void (await api.post(`/api/providers/${p.id}/fetch-models`)))}>
-            Fetch models
-          </button>
-          <span className="spacer" />
-          <button className="danger" disabled={busy} onClick={() => setAskDelete(true)}>
-            Delete
-          </button>
-        </div>
+          </div>
+        </GroupCard>
       </div>
-      {note && (
-        <div className={`pv-feedback ${note.failed ? "bad" : "ok"}`} role="status">
-          {note.text}
-        </div>
-      )}
-
-      <CredentialsBlock p={p} reload={reload} />
-
-      <UsageBlock p={p} />
-
-      <ModelList p={p} template={template} settings={settings} busy={busy} run={run} reload={reload} />
 
       {askDelete && (
         <Confirm
@@ -186,11 +204,10 @@ export default function ProviderCard({
           onCancel={() => setAskDelete(false)}
           onConfirm={() => {
             setAskDelete(false);
-            void run("Delete", async () => void (await api.del(`/api/providers/${p.id}`)));
+            onDelete();
           }}
         />
       )}
-    </div>
+    </DetailPage>
   );
 }
-

@@ -153,7 +153,7 @@ Nothing here carries a prompt, an answer or a key.
 ## 9. The UI
 
 - The chooser (`chooser.md` section 7) shows routes as a first group "Routes" of the providers column, for the places whose job matches.
-- Settings -> Models gets a card **Routes** after Defaults: the routes as cards (name, job, the entries as an ordered list with a state
+- Settings -> Models -> Routes holds the card **Routes**: the routes as cards (name, job, the entries as an ordered list with a state
   chip each, move up and down, remove, add an entry through the chooser with an optional credential, Save as you leave a field), "Add route", and the rule of
   section 5. The provider card has a **Credentials** block: the names with Remove and "Add credential" (a dialog: the rule, a name, a key).
 - Defaults' four fields offer the routes (the chooser does).

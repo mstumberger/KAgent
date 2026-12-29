@@ -192,7 +192,7 @@ impl Media {
     pub async fn authorize(&self, tool: &str, estimate: &Estimate, session: &str, provider: &str, model: &str, who: &str) -> Result<Ticket, Refusal> {
         // The conversation's project rule decides the media model before anything is counted or spent (routes.md section 12.12.3).
         if let Some(what) = self.rule_refusal(tool, session, provider, model).await {
-            return Err(Refusal { what, next: "tell the owner: the project's rule is his to change in Settings -> Projects, or he picks an allowed model in Settings -> Models -> Media. Do not try another model to get around it".into() });
+            return Err(Refusal { what, next: "tell the owner: the project's rule is his to change in Settings -> Projects, or he picks an allowed model in Settings -> Models -> Media and recipes. Do not try another model to get around it".into() });
         }
         // A paid media job asks the owner on a card every time and is refused before any card where nobody answers (`nobody_answers`):
         // where it gets here, an approved card was the owner's answer, Telegram included, so it needs no media budget (review 3, S4).
@@ -216,7 +216,7 @@ impl Media {
         };
         // Dropped on every refusal below, so the count of this call goes again.
         let mut hold = Ticket { hub: self.usage.clone(), meta: meta.clone(), kind: None, made };
-        let next_owner = "tell the owner; the budget is his to change in Settings -> Models -> Media. Do not try another model or a smaller call to get around it";
+        let next_owner = "tell the owner; the budget is his to change in Settings -> Models -> Media and recipes. Do not try another model or a smaller call to get around it";
         match estimate {
             Estimate::Free => Ok(hold),
             Estimate::Unknown { .. } => {
@@ -232,7 +232,7 @@ impl Media {
             Estimate::Priced { micro, currency, .. } => {
                 let limits = self.limits_of(currency);
                 if unattended && !limits.is_set() {
-                    return Err(Refusal { what: format!("an unattended call may only spend inside a media budget, and none is set for {currency}"), next: "tell the owner (Settings -> Models -> Media); do not retry".into() });
+                    return Err(Refusal { what: format!("an unattended call may only spend inside a media budget, and none is set for {currency}"), next: "tell the owner (Settings -> Models -> Media and recipes); do not retry".into() });
                 }
                 match self.usage.counters.spend_reserve(self.usage.now_local(), currency, *micro, limits.day_micro(), limits.month_micro(), limits.conversation_micro(), &meta) {
                     Ok(id) => {
@@ -256,12 +256,12 @@ impl Media {
             }
         };
         if let Some(tx) = self.events.get() {
-            let text = format!("Media limit of this conversation reached: {what}. Raise it in Settings -> Models -> Media.");
+            let text = format!("Media limit of this conversation reached: {what}. Raise it in Settings -> Models -> Media and recipes.");
             if let AgentEvent::Notice { level, text, key, kind, action, actions, ms, .. } = AgentEvent::keyed_notice("warn", text, format!("media:conversation:{session}:{which}")) {
                 let _ = tx.send(AgentEvent::Notice { level, text, key, session_id: Some(session.to_string()), kind, action, actions, ms });
             }
         }
-        Refusal { what, next: "tell the owner; the limit is his to change in Settings -> Models -> Media. Do not try another model, a smaller call or a new conversation to get around it".into() }
+        Refusal { what, next: "tell the owner; the limit is his to change in Settings -> Models -> Media and recipes. Do not try another model, a smaller call or a new conversation to get around it".into() }
     }
 
     /// The line the card shows under the estimate: `Budget left: 1.92 USD today, 17.92 USD this month`; none when no budget is set for it.

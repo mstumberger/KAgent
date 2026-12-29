@@ -181,8 +181,10 @@ async def main():
                 await page.js("document.querySelector('.mm-trigger').click()")
                 await page.until("!!document.querySelector('.mm-pop')", "reopen 3")
                 await page.js("document.querySelector('.mm-manage').click()")
-                await page.until("!document.querySelector('.composer') && document.body.innerText.includes('Defaults')", "settings at models")
-                results[f"{t}: Manage models opens Settings at Models and closes the menu"] = await page.js("!document.querySelector('.mm-pop') && document.body.innerText.includes('Default chat model')")
+                await page.until("!document.querySelector('.composer') && !!document.querySelector('.settings[data-section=models] .ui-section-head')", "settings at models")
+                results[f"{t}: Manage models opens Settings at Models and closes the menu"] = await page.js("!document.querySelector('.mm-pop') && location.pathname === '/settings/models'")
+                await page.js("history.pushState(null, '', '/settings/model-settings'); window.dispatchEvent(new PopStateEvent('popstate'))")
+                await page.until("document.body.innerText.includes('Default chat model')", "the Model settings page")
                 results[f"{t}: Defaults has no Reasoning level row"] = await page.js("!document.body.innerText.includes('Reasoning level') && document.body.innerText.includes('Temperature')")
                 await page.shot(f"settings-models-{t}")
 

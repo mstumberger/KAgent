@@ -1,0 +1,53 @@
+/* Models -> Providers: the list and the screen of one provider (ui-settings.md section 29). Colours by token only. */
+
+/* ---- the list */
+.pv-providers .pv-logo {
+  flex: 0 0 26px;
+}
+
+@container (width < 420px) {
+  .pv-providers .ur-bar .uc-bar {
+    display: none;
+  }
+}
+
+/* A badge never leaves a narrow row: the name gives way first, down to a few letters. */
+.pv-providers .ui-item > .ui-item-name {
+  min-width: 3.5em;
+}
+
+@container (width < 340px) {
+  .pv-providers .pv-logo {
+    display: none;
+  }
+}
+
+/* ---- one provider */
+.ui-section-title .pv-title {
+  min-width: 0;
+}
+
+.ui-section-title input.pv-title-input {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.pv-provider .pv-feedback {
+  margin-top: 0;
+}
+
+.pv-provider .pv-form {
+  margin: 0;
+}
+
+.pv-provider .ui-card.cr,
+.pv-provider .ui-card.ub {
+  margin: 0 0 14px;
+  padding: 16px 20px;
+  border: 1px solid var(--rim);
+}
+
+.pv-provider .cr-title,
+.pv-provider .ub-title {
+  font-size: 14px;
+}

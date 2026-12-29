@@ -14,6 +14,7 @@ import tempfile
 import asyncio, json, os, re, shutil, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, dd_open, dd_set, report
+from models_web_lib import open_provider
 
 SHOTS = tempfile.gettempdir() + "/kagent-settings-layout-shots"
 SIZES = [(2560, 1440), (1920, 1080), (1200, 820), (800, 600), (360, 640)]
@@ -377,6 +378,7 @@ async def low_switch(env, results, theme):
     await env.size(1913, 1181)
     many = [lib.model("anthropic", "Anthropic", f"model-{i:02d}") for i in range(45)]
     await open_(env, theme, hash="&view=settings&section=models", models=many)
+    await open_provider(page, "Anthropic")
     await page.until("document.querySelectorAll('.pv-model').length >= 45", "the 45 models")
     await asyncio.sleep(0.4)
     body = "document.querySelector('.settings-detail [data-scroll-root=page]')"

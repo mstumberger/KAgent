@@ -1847,7 +1847,7 @@ browser), `cargo test -p kagentd --bin kagentd health_weekly media usage` (a run
 The owner's:
 1. System -> Health check: Run now twice a few minutes apart; the card lists each finding with better, worse or same and since when.
 2. System -> Disk -> Browser caches: List; close the browser first, tick one cache folder, Remove: it goes to the trash and cookies, history and logins are untouched.
-3. Settings -> Models -> Media: set "Calls per conversation" to 2; ask for three pictures in one conversation: the third is refused and a toast says how to raise the limit.
+3. Settings -> Models -> Media and recipes: set "Calls per conversation" to 2; ask for three pictures in one conversation: the third is refused and a toast says how to raise the limit.
 
 ## S-small5 Re-renders, a PDF on a message, the morning report, diff comments (2026-12-05)
 

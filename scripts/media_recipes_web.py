@@ -1,13 +1,13 @@
 """The Recipes card and Save as recipe checks of the media suite (moved from test-media-web.py)."""
 import asyncio
-from media_web_lib import CFG, HASH, ICON, STATE, button, fresh, type_in
+from media_web_lib import CFG, HASH_MEDIA, ICON, STATE, button, fresh, type_in
 
 
 async def recipes_checks(env, results, theme, w, h):
     page = env.page
     t = f"{theme} {w}x{h} recipes"
     fresh()
-    await env.open(theme, hash=HASH, ready=".rc-list", **CFG)
+    await env.open(theme, hash=HASH_MEDIA, ready=".rc-list", **CFG)
     await page.until("document.querySelectorAll('.rc-item').length === 3", "the recipes")
     text = await page.js("document.querySelector('[data-recipe=flat-icon]').textContent")
     results[f"{t}: the row of an owner's recipe names kind, source, prompt and variables"] = all(x in text for x in ("picture", "mine", "A flat icon of {{subject}} in {{style}}", "Variables: subject*, style"))

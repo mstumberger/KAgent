@@ -11,7 +11,8 @@ import tempfile
 import asyncio, json, os, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, model_menu, report, setting_puts
-from media_web_lib import APPROVAL, CFG, CHIP, HASH, ROW, SHOTS, STATE, button, fresh, route, type_in
+from models_web_lib import open_provider
+from media_web_lib import APPROVAL, CFG, CHIP, HASH, HASH_MEDIA, HASH_SETTINGS, ROW, SHOTS, STATE, button, fresh, route, type_in
 from media_price_web import composer_checks, price_checks
 from media_recipes_web import recipes_checks, save_as_recipe_checks
 
@@ -25,7 +26,8 @@ async def dialog_checks(env, results, theme):
     page = env.page
     t = f"{theme} dialog"
     fresh()
-    await env.open(theme, hash=HASH, ready=".pv-search", **CFG)
+    await env.open(theme, hash=HASH, ready=".pv-providers", **CFG)
+    await open_provider(page)
     await model_menu(page, "flux")
     await page.until("!!document.querySelector('.md-form')", "the dialog")
     group = lambda name: f"document.querySelector('.md-caps [role=group][aria-label={json.dumps(name)}]')"
@@ -63,7 +65,7 @@ async def defaults_checks(env, results, theme, w, h):
     page = env.page
     t = f"{theme} {w}x{h} defaults"
     fresh()
-    await env.open(theme, hash=HASH, ready=".ui-section-head", **dict(CFG, image=""))
+    await env.open(theme, hash=HASH_SETTINGS, ready=".ui-section-head", **dict(CFG, image=""))
     await page.until("!!document.querySelector('.mc-trigger[aria-label=\"Image model\"]')", "the Image model field")
     results[f"{t}: the Defaults card has an Image model field with a chooser"] = True
     await page.click_when(".mc-trigger[aria-label=\"Image model\"]", ".mc-trigger[aria-label=\"Image model\"]")
@@ -128,7 +130,7 @@ async def media_checks(env, results, theme, w, h):
     t = f"{theme} {w}x{h} media"
     fresh()
     lib.daemon("PUT", "/api/settings", {"voice": {"ttsProvider": "openai", "sttProvider": "openai"}})
-    await env.open(theme, hash=HASH, ready=".mc-bars", **CFG)
+    await env.open(theme, hash=HASH_MEDIA, ready=".mc-bars", **CFG)
     await page.until("document.querySelectorAll('.mc-budget-bar').length === 3", "the bars")
     results[f"{t}: a bar per window of each budget (USD day and month, EUR month) and none for a currency with no budget"] = await page.js("[...document.querySelectorAll('.mc-budget-bar')].map(b => b.dataset.currency + ':' + b.dataset.window)") == ["USD:today", "USD:this month", "EUR:this month"]
     bar = "document.querySelector('.mc-budget-bar[data-currency=USD][data-window=today]')"

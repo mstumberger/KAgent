@@ -35,7 +35,7 @@ impl CreateImage {
     pub fn new(cell: MediaCell) -> Self {
         let contract = ToolContract::read_only(
             "create_image",
-            "Make a picture from a description with the image model the owner set (Settings -> Models -> Defaults). The pictures are shown to the owner in the chat as cards with Save; you do not get the pixels back. It costs money on a cloud provider and sends the prompt there, so call it only when the owner asked for a picture. `from` is the id of a picture of this conversation (a made one or one the owner attached) to edit it, for a model that takes images in. If a provider refuses the prompt, say so plainly; do not rephrase to get around the refusal.",
+            "Make a picture from a description with the image model the owner set (Settings -> Models -> Model settings). The pictures are shown to the owner in the chat as cards with Save; you do not get the pixels back. It costs money on a cloud provider and sends the prompt there, so call it only when the owner asked for a picture. `from` is the id of a picture of this conversation (a made one or one the owner attached) to edit it, for a model that takes images in. If a provider refuses the prompt, say so plainly; do not rephrase to get around the refusal.",
             json!({"type":"object","properties":{
                 "prompt":{"type":"string","description":"What the picture shows, in full sentences (up to 4000 characters)."},
                 "size":{"type":"string","enum": SIZES,"description":"Width x height; leave out for the provider's default."},
@@ -202,11 +202,11 @@ pub(super) async fn run(media: &Arc<Media>, input: Input, ctx: &ToolContext, mod
     }
     let n = input.n.unwrap_or(1) as u8;
     let Some(plan) = plan(media, model) else {
-        return ToolOutput::not_done("no image model is set", "ask the owner to pick one in Settings -> Models -> Defaults (Image model)");
+        return ToolOutput::not_done("no image model is set", "ask the owner to pick one in Settings -> Models -> Model settings (Image model)");
     };
     let mut r = match media.providers.resolve(&plan.model_ref) {
         Ok(r) if r.provider.enabled && r.model.enabled && r.model.roles.iter().any(|x| x == "image") => r,
-        _ => return ToolOutput::not_done(&format!("the image model {} is switched off or no longer makes images", plan.model_ref), "ask the owner to pick another in Settings -> Models -> Defaults"),
+        _ => return ToolOutput::not_done(&format!("the image model {} is switched off or no longer makes images", plan.model_ref), "ask the owner to pick another in Settings -> Models -> Model settings"),
     };
     if r.provider.api_key.is_empty() && !plan.local {
         return ToolOutput::not_done(&ImageError::NoKey.plain(&plan.provider), "tell the owner to add the key in Settings -> Models");

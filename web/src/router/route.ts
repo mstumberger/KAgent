@@ -77,10 +77,17 @@ export function fromLegacy(view: string | null, section: string | null, session:
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).replace(/-/g, " ");
 
+// The titles of the settings pages, told by their list (settings/registry.ts) so that this file imports none of the pages.
+const titles = new Map<string, string>();
+
+export function nameSections(sections: { id: string; title: string }[]) {
+  for (const s of sections) titles.set(s.id, s.title);
+}
+
 /** What the Back and Forward buttons call a place ("Settings: Models"). `title` is the conversation's title when known. */
 export function labelOf(p: Place, title?: string): string {
   if (p.view === "chat") return title ? `Chat: ${title}` : "Chat";
-  if (p.view === "settings") return p.section ? `Settings: ${cap(p.section)}` : "Settings";
+  if (p.view === "settings") return p.section ? `Settings: ${titles.get(p.section) ?? cap(p.section)}` : "Settings";
   if (p.view === "tickets" && p.id) return `Tickets: ${p.id}`;
   if (p.view === "runs" && p.id) return `Runs: ${p.id}`;
   return cap(p.view);

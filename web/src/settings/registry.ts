@@ -2,9 +2,13 @@
 // render switch all come from this list. A new page is one file under sections/ plus
 // one entry here, and its id in `ui.rs` SECTIONS. The order here is the order of the menu (tree.ts).
 import type { ComponentType } from "react";
+import { nameSections } from "../router/route";
 import General from "./sections/General";
 import Appearance from "./sections/Appearance";
-import ModelsSection from "./sections/models/ModelsSection";
+import ProvidersSection from "./sections/models/ProvidersSection";
+import ModelSettingsSection from "./sections/models/ModelSettingsSection";
+import RoutesSection from "./sections/models/RoutesSection";
+import MediaSection from "./sections/models/MediaSection";
 import VoiceSection from "./sections/Voice";
 import BrowserSection from "./sections/Browser";
 import Desktop from "./sections/Desktop";
@@ -112,10 +116,40 @@ export const SECTIONS: Section[] = [
     title: "Providers",
     group: "Models and voice",
     parent: "models",
-    description: "The providers, their models, and which model does which job. Keys stay in your desktop keyring.",
-    keywords: ["provider", "API key", "chat model", "fallback", "vision", "fast", "temperature", "tokens", "Gemini", "Ollama"],
+    description: "The providers and their models. Keys stay in your desktop keyring.",
+    keywords: ["provider", "API key", "credential", "connection", "base URL", "test", "usage", "limits", "tokens", "Gemini", "Ollama"],
     icon: "box",
-    component: ModelsSection,
+    component: ProvidersSection,
+  },
+  {
+    id: "model-settings",
+    title: "Model settings",
+    group: "Models and voice",
+    parent: "models",
+    description: "Which model does which job, and the temperature.",
+    keywords: ["default", "chat model", "fallback", "fast", "vision", "temperature", "decision model", "image model", "video model", "music model"],
+    icon: "sliders",
+    component: ModelSettingsSection,
+  },
+  {
+    id: "model-routes",
+    title: "Routes",
+    group: "Models and voice",
+    parent: "models",
+    description: "Ordered lists of models for a job: when one cannot answer, the next takes over.",
+    keywords: ["route", "rotation", "reliability", "order", "fallback", "limit", "key"],
+    icon: "list",
+    component: RoutesSection,
+  },
+  {
+    id: "model-media",
+    title: "Media and recipes",
+    group: "Models and voice",
+    parent: "models",
+    description: "What pictures and speech may cost, and saved ways to make them.",
+    keywords: ["media", "budget", "cost", "price", "speech prices", "recipe", "picture", "image"],
+    icon: "image",
+    component: MediaSection,
   },
   {
     id: "local-models",
@@ -364,6 +398,9 @@ export const SECTIONS: Section[] = [
     component: HomeAssistant,
   },
 ];
+
+// What Back and Forward call a page.
+nameSections(SECTIONS);
 
 /** The order of the menu groups. A group without a page is not shown. */
 export const GROUPS: SectionGroup[] = ["General", "Models and voice", "Agent", "Work", "Watching", "Connections"];

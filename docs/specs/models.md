@@ -167,7 +167,7 @@ tool goes through the same check.
 
 ## 6. Settings
 
-- `options.temperature` stays, in the Defaults card. `options.reasoningLevel` is no longer
+- `options.temperature` stays, on the Model settings page. `options.reasoningLevel` is no longer
   read since S41: the effort is chosen per conversation (`picker.md`; `config.md` section 2).
 - `options.maxOutputTokens` is no longer read: the model's own value is the only
   source. A value in an old file is ignored (`config.md` says so).
@@ -176,16 +176,14 @@ tool goes through the same check.
 
 ## 7. The section (`web/src/settings/sections/models/`)
 
-The page: the description; "Refresh" and "Add provider" on the right; one card with
-two columns, the provider list on the left and the detail on the right (KAgent's
-`ListDetail`, as today); the Defaults card under it.
+The pages under Models (`ui-settings.md` section 29): Providers is the list, one provider is a screen of its own,
+and the defaults are on the page Model settings.
 
 ### 7.1 Provider list (`ProviderList.tsx`)
 
-- The owner's providers in their order: logo letter, name, status dot (as today). A
-  drag reorders them (`PUT /api/providers/order`, which exists). Below 900 px of
-  viewport width the list is a `Dropdown` (7.8).
-- "Add provider" at the end of the list opens 7.2.
+- The page Providers (`ui-settings.md` section 29): the owner's providers in their order, one row each: handle, switch, logo letter, name,
+  state badge, models on, usage bar. A drag reorders them (`PUT /api/providers/order`, which exists).
+- "Add provider" in the page header opens 7.2.
 
 ### 7.2 Add provider (`AddProvider.tsx`)
 
@@ -195,6 +193,8 @@ two columns, the provider list on the left and the detail on the right (KAgent's
 - A template provider asks for its key only, as today.
 
 ### 7.3 Provider card (`ProviderCard.tsx`)
+
+A screen of its own, `/settings/models/<provider id>` (`ui-settings.md` section 29).
 
 - Rows: Name (an input in the title), Enabled (a toggle), API format (a `Dropdown` of
   the four), Base URL (an input; read-only with the template's address for every template
@@ -219,7 +219,7 @@ two columns, the provider list on the left and the detail on the right (KAgent's
   shown as the reason). One menu is open at a time; Escape closes it and gives the focus back to "...". "Test all" of the provider is in the
   head (section 17.4).
 - The buttons "Use for chat", "Fallback" and "Use for voice" go: roles are given in
-  the Defaults card.
+  the Model settings page.
 
 ### 7.5 The model dialog (`ModelDialog.tsx`)
 
@@ -253,8 +253,8 @@ Over the page with `settings/dialog.tsx` (`wide`). Title "Edit model" or "Add mo
 
 ### 7.6 Defaults (`Defaults.tsx`, replaces `Roles.tsx`)
 
-- One `GroupCard`, "Defaults": Default chat model, Fallback, Fast, Vision. Four
-  fields that open the model chooser (`chooser.md`: providers first, search and chips) over the models with role `chat` (the list
+- The page Model settings (`ui-settings.md` section 29), two `GroupCard`s: "Text" (Default chat model, Fallback, Fast, Vision, Decision model,
+  Temperature) and "Pictures, video and music". The text fields that open the model chooser (`chooser.md`: providers first, search and chips) over the models with role `chat` (the list
   of the Roles card today; an empty value for none). Vision offers only models whose resolved config has `supportsImage` (v0.0.3).
 - A field whose model cannot be used keeps it as the current row and shows why under it: "provider
   switched off", "model switched off" or "unknown model".
@@ -266,7 +266,7 @@ Over the page with `settings/dialog.tsx` (`wide`). Title "Edit model" or "Add mo
 
 ```
 web/src/settings/sections/models/
-  ModelsSection.tsx   the section: header actions, the two columns, Defaults
+  ProvidersSection.tsx  the page Providers: the list, or the screen of one provider
   ProviderList.tsx    7.1
   AddProvider.tsx     7.2 (changed)
   Catalog.tsx         unchanged
@@ -274,6 +274,8 @@ web/src/settings/sections/models/
   ModelList.tsx       7.4
   ModelDialog.tsx     7.5
   Defaults.tsx        7.6
+  ModelSettingsSection.tsx, RoutesSection.tsx, MediaSection.tsx   the other pages (`ui-settings.md` section 29)
+  useProviders.ts     the templates and providers of the pages
   shared.ts           unchanged
 ```
 
@@ -285,7 +287,7 @@ one at the end of 7.8. `Tools.tsx` gets the card of section 6.
 ### 7.8 Dropdown (`web/src/settings/Dropdown.tsx`)
 
 Every picker of this section is `Dropdown`, not a native `<select>`: the four of the
-Defaults card, the API format of the provider card and the provider list under 900 px.
+Model settings page and the API format of the provider card.
 The popup of a native select is drawn by the browser, and in Brave on Linux it is a
 white list, also in the dark theme; the owner rejected it on 2026-11-27 ("fix dropdown
 styles": the Fallback picker, pale text on white and `gemini::models/...` as labels).

@@ -11,7 +11,8 @@ MENU = [
     ("Watching", ["Watchers", "Network", "Markets"]),
     ("Connections", ["Browser", "Web", "Telegram", "Remote access", "Agents", "Home Assistant"]),
 ]
-SUB = {"models": ("Models", "Providers"), "local-models": ("Models", "Local models"), "projects": ("Projects", "Projects"),
+SUB = {"models": ("Models", "Providers"), "model-settings": ("Models", "Model settings"), "model-routes": ("Models", "Routes"),
+       "model-media": ("Models", "Media and recipes"), "local-models": ("Models", "Local models"), "projects": ("Projects", "Projects"),
        "project-rules": ("Projects", "Project rules"), "about": ("About", "About"), "whats-new": ("About", "What's new")}
 
 SHAPE = """[...document.querySelectorAll('aside#sidebar .settings-nav-group')].map(g => [g.querySelector('.settings-nav-heading').textContent,

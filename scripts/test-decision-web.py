@@ -9,9 +9,11 @@ screenshots go to /tmp/kagent-decision-shots/. Run from the repo root after a bu
 import asyncio, json, sys, tempfile
 import picker_web_lib as lib
 from picker_web_lib import Env, model_menu, report, setting_puts
+from models_web_lib import open_provider
 
 SHOTS = tempfile.gettempdir() + "/kagent-decision-shots"
 HASH = "&view=settings&section=models"
+HASH_SETTINGS = "&view=settings&section=model-settings"
 REF = "gw::nemotron-decision-8b"
 STATE = {"value": ""}
 
@@ -80,7 +82,7 @@ async def choose(page, trigger, what):
 async def field_checks(env, results, t):
     page = env.page
     STATE["value"] = ""
-    await env.open(t.split()[0], hash=HASH, ready=".ui-section-head")
+    await env.open(t.split()[0], hash=HASH_SETTINGS, ready=".ui-section-head")
     await page.until(f"!!{TRIGGER}", "the Decision model field")
     results[f"{t}: the field says what it is for, and starts with none"] = await page.js("document.body.textContent.includes('Answers pick-one and yes-or-no questions for KAgent itself. It never chats.')") and "(none)" in await page.js(f"{TRIGGER}.textContent")
     await choose(page, TRIGGER, "Decision model")
@@ -95,7 +97,7 @@ async def field_checks(env, results, t):
     results[f"{t}: a chat job's chooser has no decision model"] = await page.js(REFS) == ["gw::qwen"]
     await page.key("Escape", "Escape", 27)
     STATE["value"] = "gw::qwen"
-    await env.open(t.split()[0], hash=HASH, ready=".ui-section-head")
+    await env.open(t.split()[0], hash=HASH_SETTINGS, ready=".ui-section-head")
     await page.until(f"!!{TRIGGER} && {TRIGGER}.textContent.includes('qwen')", "the kept value")
     await page.js(f"{TRIGGER}.click()")
     await page.until("!!document.querySelector('.mc-pop .mc')", "the chooser of the kept value")
@@ -106,7 +108,8 @@ async def field_checks(env, results, t):
 async def card_checks(env, results, t):
     page = env.page
     STATE["value"] = ""
-    await env.open(t.split()[0], hash=HASH, ready=".pv-search")
+    await env.open(t.split()[0], hash=HASH, ready=".pv-providers")
+    await open_provider(env.page)
     for mid in ("nemotron-decision-8b", "old-decision"):
         r = CARD_ROW % mid
         await page.until(f"!!{r}", f"the row of {mid}")

@@ -72,7 +72,7 @@ fn the_prompt_says_who_the_agent_is_and_which_model_it_runs_on() {
     assert!(text.contains("- The owner's newest message wins: it replaces an earlier task, also the starting task a session opened with (an alert to investigate)."));
     let m = machine();
     let other = build(&PromptInput { persona_name: "Jarvis", brain: "", ..input(&m) });
-    assert!(other.contains("you are Jarvis, the KAgent agent of this machine, a local agent program") && other.contains("is not chosen yet (Settings > Models)"), "{other}");
+    assert!(other.contains("you are Jarvis, the KAgent agent of this machine, a local agent program") && other.contains("is not chosen yet (Settings > Models > Model settings)"), "{other}");
 }
 
 #[test]

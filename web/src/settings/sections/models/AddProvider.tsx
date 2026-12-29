@@ -46,7 +46,7 @@ export default function AddProvider({
     <div className="pv-add">
       <div className="pv-detail-head">
         <h3>{custom ? "Create custom provider" : "Add model provider"}</h3>
-        {onCancel && <button onClick={onCancel}>Back to provider details</button>}
+        {onCancel && <button onClick={onCancel}>Back to providers</button>}
       </div>
       {!pick ? (
         <Catalog templates={templates} existing={existing} onPick={setPick} />

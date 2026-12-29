@@ -43,7 +43,7 @@ For a turn whose message has images:
    puts the answer in place of the image: `[image 1, read by <model id>: ...]`. The
    description is stored with the message so it is made once.
 3. Else (no vision model): the turn is refused before it starts, with the notice "The
-   Brain cannot read images: pick a vision model in Settings -> Models."
+   Brain cannot read images: pick a vision model in Settings -> Models -> Model settings."
 
 - Context: an image costs tokens. Compaction (`compaction.md`) replaces the images of
   summarised messages by their description (made then, if there is none) and keeps the

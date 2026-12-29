@@ -50,7 +50,10 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | General | `desktop` | Desktop and apps | Editor, project folders, the Screen watch card, the Footprint and window card (section 14b) | S19 |
 | General | `about` | About / About | The mark and wordmark, the user guide, the link "What's new in vN" (a row of the sections table that was missing; section 26) | v0.0.3 |
 | General | `whats-new` | About / What's new | `whats-new.md` section 7: the versions, the features with steps and pictures, "Also in this version" (section 26) | v0.0.3 |
-| Models and voice | `models` | Models / Providers | The Providers page as it is (provider list, catalog, models, roles) plus "Roles" (fallback, vision, fast) and "Advanced" (reasoning level, max output tokens, temperature, max iterations, approval timeout) | S19 |
+| Models and voice | `models` | Models / Providers | The owner's providers, one row each; one provider is its own screen at `/settings/models/<provider id>` (section 29) | S19, v0.0.3 |
+| Models and voice | `model-settings` | Models / Model settings | Which model does which job: the cards "Text" and "Pictures, video and music" (`models.md` section 7.6, section 29) | v0.0.3 |
+| Models and voice | `model-routes` | Models / Routes | The card Routes (`routes.md` section 9) | v0.0.3 |
+| Models and voice | `model-media` | Models / Media and recipes | The cards Media and Recipes (`media.md` sections 8.5 and 8.6) | v0.0.3 |
 | Models and voice | `local-models` | Models / Local models | `local-models.md` section 4: the machine, the recommended models per job, downloads through Ollama | S47 |
 | Models and voice | `voice` | Voice | Live model, voice, pause media; brain and context from S26; the card "At start" (v0.0.3): Listen on start, the idle time, Say the greeting out loud (`voice.md` section 14); the card "Speech" (v0.0.3): speech-to-text and text-to-speech providers with their links, keys, models, voices and a Test row each, the engine switch, the privacy line (`voice-providers.md` section 8) | S19 |
 | Models and voice | `usage` | Usage | `usage.md` section 13: the range, the totals, the bars by day, the table by provider and model, the limits now, the export (v0.0.3) | P4 |
@@ -88,7 +91,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
   compares the two lists).
 - A section with `parent` is a sub-page. The parents are a second list, `PARENTS:
   {id, title, group, icon}[]` in `settings/tree.ts`: **Models** (`models` "Providers",
-  `local-models`), **Projects** (`projects`, `project-rules`) and **About** (`about`,
+  `model-settings`, `model-routes`, `model-media`, `local-models`), **Projects** (`projects`, `project-rules`) and **About** (`about`,
   `whats-new`). The first section of a parent is what a click on the parent opens. A parent
   is not a page: ids and addresses are those of the sections, flat.
 - The order of the menu is the order of `SECTIONS`; the sections of a parent stand together.
@@ -118,7 +121,7 @@ rules in `parts/parts.css` with colour tokens only, R20):
 |---|---|---|
 | `DetailPage` | `back: {label, onBack}, title, state?, actions?, children` | one item of a page (`/settings/<page>/<item>`): a `SectionPage` frame with "Back to ..." above the title |
 | `ItemList` | `label, children, empty?` | a named list; `empty` is shown when it has no row |
-| `ItemRow` | `name, title?, onOpen?, grip?, switch?: {checked, onChange, label, disabled?}, badges?, info?, actions?, state?` | one item on ONE line at every width: only the name shrinks (ellipsis, `title` holds it all), the rest never does; in a list under 520 px `info` is hidden. With `onOpen` the name is a button |
+| `ItemRow` | `name, title?, onOpen?, grip?, lead?, switch?: {checked, onChange, label, disabled?}, badges?, info?, actions?, state?` | one item on ONE line at every width: only the name shrinks (ellipsis, `title` holds it all), the rest never does; `lead` (a logo) stands between the switch and the name; in a list under 520 px `info` is hidden. With `onOpen` the name is a button |
 | `StatusCard` | `title, state: {label, tone}, text?, facts?: {label, value}[], action?, children?` | a state in words, the facts, one main action |
 | `ProgressRow` | `name, title?, done, total, format, state: running\|paused\|failed\|done, note?, onPause?, onResume?, onCancel?, busy?` | a long job: a `progressbar` with a name and its values; a `total` of null has no percentage |
 | `MeterRow` | `label, used, total, format, tone?, hint?` | a `meter` with its numbers as text, never colour alone |
@@ -179,7 +182,7 @@ web/src/settings/ui.tsx             section 4
 web/src/settings/settings.css       shell, menu, list-detail, form controls
 web/src/settings/sections/          one file per section, < 300 lines each
   General.tsx  Appearance.tsx  Voice.tsx  Browser.tsx  Desktop.tsx  Watchers.tsx  Tools.tsx
-  models/ModelsSection.tsx  models/ProviderDetail.tsx  models/AddProvider.tsx  models/Catalog.tsx
+  models/ProvidersSection.tsx  models/ProviderCard.tsx  models/AddProvider.tsx  models/Catalog.tsx
 ```
 - `views/Settings.tsx`, `views/Tools.tsx` and `views/Providers.tsx` are deleted once
   their content lives in the sections (413-line `Providers.tsx` split in four).
@@ -401,7 +404,7 @@ number fields full width) to full screen; `scripts/test-settings-layout-web.py` 
 
 ## 15. The model chooser and usage (v0.0.3)
 
-Specs: `chooser.md`, `usage.md`. Settings -> Models: the four fields of the Defaults card and the model of the subagent profile
+Specs: `chooser.md`, `usage.md`. Settings -> Models -> Model settings: the four fields of the card "Text" and the model of the subagent profile
 form are chooser fields (`components/chooser/ChooserField.tsx`); each provider row in the list has a thin bar with the
 percentage of its tightest limit (none when it has no limit), and the provider card has a "Usage" block after its form
 (`sections/models/UsageBlock.tsx`): its limits as bars, today's and this month's requests and tokens through KAgent, per model,
@@ -453,7 +456,7 @@ Specs: `mcp-client.md` section 7, `import.md` section 6. Both are pages of the g
 
 Specs: `routes.md` section 9, `usage.md` section 13, `chooser.md` section 7.
 
-- **Settings -> Models** gets a card **Routes** after Defaults (`sections/models/RoutesCard.tsx`): a block for each route (name, job, `route::<name>`, Delete
+- **Settings -> Models -> Routes** holds the card **Routes** (`sections/models/RoutesCard.tsx`): a block for each route (name, job, `route::<name>`, Delete
   route after a question) with its entries in order, each with the model and its provider (and the key's name), a state chip (ready, cooling, out, kept for you, no key,
   switched off) with the reason in the daemon's words, a key by name when its provider holds some (a select: "Default key" and the names), Up, Down and Remove,
   "Add a model..." (the chooser) and "New route" (a name, a job, a first model, Create route; a name that is held or has a bad character says so and Create stays
@@ -740,3 +743,22 @@ on every `remoteChanged`, and saves through its own routes, not `PUT /api/settin
 **Revoke a Paired device** (`remote.md` section 10.1). "Revoke" is a danger button on each device's row, named for a screen reader with the device (`Revoke Pixel`). It opens the dialog of section 4, "Revoke <name>?": the phone's sessions end at once, the work it started is stopped, and it has to be paired again. The dialog opens on Cancel; Cancel, Escape and a click outside send nothing. Confirm sends one `DELETE /api/remote/devices/:id`; that row's button is disabled until the answer is there, the other rows' are not. Then the view is read again, so the row goes without a reload, and the header says `Revoked <name>`, with the number of turns and runs that were stopped when there were any. A refusal stands in the card, word for word, until the next revoke; the row stays for as long as the daemon lists the device. A dialog whose device goes out meanwhile (revoked from a phone) closes. The focus goes to the next row's button (else the one before, else the sentence of the empty list); after a refusal back to the same button.
 
 **The address before the first Save** (`remote.md` section 6.5). While no address is saved, the `address` field holds the `preferred` candidate of the chosen mode: of kind `lan` in mode `lan`, of kind `vpn` in mode `vpn`; empty in mode `public` and `off`, and where no candidate is preferred. `port` and `pairingPort` show their defaults and the other fields are empty, so one Save is enough. Under the field, in every mode but `off`, the candidates whose `modes` name the mode stand as buttons, `192.168.0.45 (enp5s0)`; a click puts the address into the field, which stays free text. They are left out when the only one is already in the field. What the owner typed, chose or cleared, and what is saved, is never replaced by a suggestion. Nothing is saved by opening the page, and the acknowledgement is never filled in. Names and addresses are shown as plain text.
+
+## 29. The pages of Models (v0.0.3)
+
+Under the parent **Models**, in this order: Providers (`models`), Model settings (`model-settings`), Routes (`model-routes`), Media and
+recipes (`model-media`), Local models (`local-models`). Each page reads only what it shows; a failed read says why, with "Try again".
+
+- **Providers** (`/settings/models`), full width: a row per provider in an `ItemList`: the drag handle (reorders, only with two or more), the
+  switch, logo and name (the name opens the provider), the state badge, "3 of 16 models on" (rows of the group "Not used by KAgent" are not
+  counted) and the usage bar. The header has Refresh and "Add provider"; the add form takes the place of the list, with "Back to providers".
+  With no provider the page shows an empty state.
+- **One provider** (`/settings/models/<provider id>`), a `DetailPage` with "Back to providers": the logo and the editable name, the state
+  badge, the switch and Test connection in the header; the last error and "Saved" or "Not saved: reason" under it; then the cards Models,
+  Connection (API format, base URL, API key, Fetch models), Credentials, Usage, Delete. A provider id is `<template>` or `<template>-N`,
+  which the address takes as it is. Back, Forward, a reload and a direct link work; an id that names nothing says "This provider does not
+  exist any more." with the way back. Deleting returns to the list; adding opens the new provider.
+- Switching a provider on or off changes its own row at once, sends one `PUT`, and reads nothing again. A refusal puts the switch back and is
+  said in the page header. The templates are read once; the providers are read again only after an action that changes them.
+- **Model settings**: the card "Text" (default chat model, fallback, fast, vision, decision model, temperature) and the card "Pictures, video
+  and music". A line with a link says that the live voice model is set in Voice.

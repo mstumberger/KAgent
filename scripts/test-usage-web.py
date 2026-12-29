@@ -11,6 +11,7 @@ import tempfile
 import asyncio, json, sys
 import picker_web_lib
 from picker_web_lib import CALLS, CFG, MODELS, Env, dd_set, model, report, setting_puts, usage_set
+from models_web_lib import open_provider
 
 SHOTS = tempfile.gettempdir() + "/kagent-v003-chooser-shots"
 HASH_MODELS = "&view=settings&section=models"
@@ -144,11 +145,11 @@ async def settings_checks(env, results, theme, w, h):
                    models=[{"model": "gemini-3.8-flash", "today": {"requests": 9, "inputTokens": 2400, "outputTokens": 800}, "month": {"requests": 90, "inputTokens": 52000, "outputTokens": 9000}}],
                    checkedAt="2099-01-01T08:00:00Z", knownLimits=[{"window": "day", "unit": "requests", "total": 1500}])
     ant = provider("anthropic", "Anthropic", [])
-    await env.open(theme, ready=".pv-nav", hash=HASH_MODELS, usage=view(ant, gem))
-    await page.until("document.querySelectorAll('.pv-nav-item').length >= 2", "the provider rows")
-    results[f"{t}: a provider row with a limit has a bar with the percentage, one without has none"] = await page.js("(() => { const rows = [...document.querySelectorAll('.pv-nav-item')]; const by = (n) => rows.find(r => r.textContent.includes(n)); const g = by('Google Gemini').querySelector('.ur-bar'); return !!g && g.textContent.includes('94 %') && g.dataset.level === 'nearlyOut' && !by('Anthropic').querySelector('.ur-bar'); })()")
+    await env.open(theme, ready=".pv-providers", hash=HASH_MODELS, usage=view(ant, gem))
+    await page.until("document.querySelectorAll('.pv-providers .ui-item').length >= 2", "the provider rows")
+    results[f"{t}: a provider row with a limit has a bar with the percentage, one without has none"] = await page.js("(() => { const rows = [...document.querySelectorAll('.pv-providers .ui-item')]; const by = (n) => rows.find(r => r.textContent.includes(n)); const g = by('Google Gemini').querySelector('.ur-bar'); return !!g && g.textContent.includes('94 %') && g.dataset.level === 'nearlyOut' && !by('Anthropic').querySelector('.ur-bar'); })()")
     await page.shot(f"rows-{theme}-{w}x{h}")
-    await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('Google Gemini')).click()")
+    await open_provider(page, "Google Gemini")
     await page.until("!!document.querySelector('.ub')", "the Usage block")
     results[f"{t}: the Usage block lists the limits as bars"] = await page.js("document.querySelectorAll('.ub .uc-limit').length") == 2
     results[f"{t}: it says today's and this month's requests and tokens through KAgent"] = await page.js("(() => { const d = document.querySelector('.ub [data-count=today]').textContent, m = document.querySelector('.ub [data-count=month]').textContent; return d.includes('12 requests') && d.includes('30k in') && d.includes('4000 out') && m.includes('340 requests') && m.includes('900k in'); })()")
@@ -167,9 +168,9 @@ async def settings_checks(env, results, theme, w, h):
     puts = [p for p in setting_puts() if '"usage"' in p]
     results[f"{t}: Save limits sends the whole list of the provider in one PUT"] = bool(puts) and json.loads(puts[-1]) == {"usage": {"knownLimits": {"gemini": [{"window": "day", "unit": "requests", "total": 1500}, {"window": "month", "unit": "tokens", "total": 2000000}]}}}
     # a local provider
-    await env.open(theme, ready=".pv-nav", hash=HASH_MODELS, usage=view(provider("anthropic", "Anthropic", [limit(10)], local=True), gem), localProviders=["anthropic"])
-    await page.until("document.querySelectorAll('.pv-nav-item').length >= 2", "rows")
-    await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('Anthropic')).click()")
+    await env.open(theme, ready=".pv-providers", hash=HASH_MODELS, usage=view(provider("anthropic", "Anthropic", [limit(10)], local=True), gem), localProviders=["anthropic"])
+    await page.until("document.querySelectorAll('.pv-providers .ui-item').length >= 2", "rows")
+    await open_provider(page, "Anthropic")
     await page.until("!!document.querySelector('.ub')", "the Usage block of a local provider")
     results[f"{t}: a local provider says it has no limits, shows counters and has no known-limit fields"] = await page.js("document.querySelector('.ub').textContent.includes('no limits') && !document.querySelector('.ub-known') && !!document.querySelector('.ub [data-count=today]') && !document.querySelector('.ub .uc-limit')")
 
@@ -194,10 +195,10 @@ async def quota_checks(env, results, theme, w, h):
     page = env.page
     t = f"{theme} {w}x{h}"
     extra = dict(extraProviders=[("openrouter", "OpenRouter")], models=MODELS + [model("openrouter", "OpenRouter", "anthropic/claude-opus-5"), model("openrouter", "OpenRouter", "meta-llama/llama-3.3-70b-instruct:free", free=True)])
-    await env.open(theme, ready=".pv-nav", hash=HASH_MODELS, usage=view(quota_provider()), **extra)
-    await page.until("document.querySelectorAll('.pv-nav-item').length >= 1", "the provider row")
-    results[f"{t}: the row bar is the key's credit (93 of 500 credits is 19 %), not the free-model count"] = await page.js("(() => { const b = document.querySelector('.pv-nav-item .ur-bar'); return !!b && b.dataset.level === 'fine' && b.textContent.includes('19 %'); })()")
-    await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('OpenRouter')).click()")
+    await env.open(theme, ready=".pv-providers", hash=HASH_MODELS, usage=view(quota_provider()), **extra)
+    await page.until("document.querySelectorAll('.pv-providers .ui-item').length >= 1", "the provider row")
+    results[f"{t}: the row bar is the key's credit (93 of 500 credits is 19 %), not the free-model count"] = await page.js("(() => { const b = document.querySelector('.pv-providers .ur-bar'); return !!b && b.dataset.level === 'fine' && b.textContent.includes('19 %'); })()")
+    await open_provider(page, "OpenRouter")
     await page.until("!!document.querySelector('.ub [data-quota]')", "the quota note in the Usage block")
     results[f"{t}: the credit is said in credits with its reset word, the free count says it is for :free models only"] = await page.js("(() => { const c = document.querySelector('.ub [data-limit=credit]'), f = document.querySelector('.ub [data-limit=free-requests]'); return c.querySelector('.uc-amount').textContent === '93.46 credits / 500.00 credits' && c.querySelector('.uc-meta').textContent.includes('resets weekly') && f.querySelector('.uc-amount').textContent === '412 / 1000' && f.querySelector('[data-scope=freeModels]').textContent.includes(':free') && !c.querySelector('[data-scope]'); })()")
     results[f"{t}: it says how long ago the provider was asked and what the key used"] = await page.js("(() => { const q = document.querySelector('.ub [data-quota]'); return q.querySelector('[data-asked]').textContent.startsWith('Asked from OpenRouter ') && q.querySelector('[data-asked]').textContent.includes('days ago') && q.querySelector('[data-key-usage]').textContent.includes('in all 420.01 credits') && q.querySelector('[data-key-usage]').textContent.includes('today 93.46 credits'); })()")
@@ -213,20 +214,22 @@ async def quota_checks(env, results, theme, w, h):
     CFG["usage_refresh_wait"] = 0
     # a key with no cap, an old answer, a refused field and a failed ask
     nolimit = provider("openrouter", "OpenRouter", [], quota=dict(quota_provider()["quota"], noLimit=True, askedAt="2099-01-01T08:57:00Z"))
-    await env.open(theme, ready=".pv-nav", hash=HASH_MODELS, usage=view(nolimit), **extra)
-    await page.until("document.querySelectorAll('.pv-nav-item').length >= 1", "row")
-    await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('OpenRouter')).click()")
+    await env.open(theme, ready=".pv-providers", hash=HASH_MODELS, usage=view(nolimit), **extra)
+    await page.until("document.querySelectorAll('.pv-providers .ui-item').length >= 1", "row")
+    nobar = not await page.js("!!document.querySelector('.pv-providers .ur-bar')")
+    await open_provider(page, "OpenRouter")
     await page.until("!!document.querySelector('.ub [data-quota]')", "block")
-    results[f"{t}: a key with no cap says 'No limit on this key', never 0 % or 100 %, and no 'no limit known'"] = await page.js("(() => { const b = document.querySelector('.ub'); return !!b.querySelector('[data-no-limit]') && !b.querySelector('.uc-limit') && !b.textContent.includes('No limit known') && !document.querySelector('.pv-nav-item .ur-bar'); })()")
+    results[f"{t}: a key with no cap says 'No limit on this key', never 0 % or 100 %, and no 'no limit known'"] = await page.js("(() => { const b = document.querySelector('.ub'); return !!b.querySelector('[data-no-limit]') && !b.querySelector('.uc-limit') && !b.textContent.includes('No limit known'); })()") and nobar
     bad = quota_provider(stale=True, refused=["`limit` is negative: not shown"], error="OpenRouter did not answer well (HTTP 500)", backoffSeconds=120)
     for l in bad["limits"]:
         l["stale"] = True
     bad["tightest"] = None
-    await env.open(theme, ready=".pv-nav", hash=HASH_MODELS, usage=view(bad), **extra)
-    await page.until("document.querySelectorAll('.pv-nav-item').length >= 1", "row")
-    await page.js("[...document.querySelectorAll('.pv-nav-main')].find(b => b.textContent.includes('OpenRouter')).click()")
+    await env.open(theme, ready=".pv-providers", hash=HASH_MODELS, usage=view(bad), **extra)
+    await page.until("document.querySelectorAll('.pv-providers .ui-item').length >= 1", "row")
+    nobar = not await page.js("!!document.querySelector('.pv-providers .ur-bar')")
+    await open_provider(page, "OpenRouter")
     await page.until("!!document.querySelector('.ub [data-quota]')", "block")
-    results[f"{t}: an old answer is dimmed and says it is old, with no row bar or ring (it is not current)"] = await page.js("(() => { const b = document.querySelector('.ub'); return b.querySelectorAll('.uc-stale').length === 2 && b.querySelector('[data-old]').textContent.includes('old, not used to decide') && b.querySelector('.uc-quota-old').textContent.includes('(old)') && !document.querySelector('.pv-nav-item .ur-bar'); })()")
+    results[f"{t}: an old answer is dimmed and says it is old, with no row bar or ring (it is not current)"] = await page.js("(() => { const b = document.querySelector('.ub'); return b.querySelectorAll('.uc-stale').length === 2 && b.querySelector('[data-old]').textContent.includes('old, not used to decide') && b.querySelector('.uc-quota-old').textContent.includes('(old)'); })()") and nobar
     results[f"{t}: a refused field and a failed ask are said in words, with the next try"] = await page.js("(() => { const q = document.querySelector('.ub [data-quota]'); return q.querySelector('[data-refused]').textContent.includes('negative') && q.querySelector('[data-quota-error]').textContent.includes('HTTP 500') && q.querySelector('[data-quota-error]').textContent.includes('Next try in 120 s'); })()")
     await page.shot(f"quota-bad-{theme}-{w}x{h}")
     # the ring and the card of the chooser: a credit in credits, the free count apart

@@ -36,7 +36,7 @@ pub struct PromptInput<'a> {
 /// product.
 fn identity(name: &str, brain: &str) -> String {
     let who = if name.trim().eq_ignore_ascii_case("kagent") { "KAgent,".to_string() } else { format!("{name}, the KAgent agent of this machine,") };
-    let brain = if brain.trim().is_empty() { "not chosen yet (Settings > Models)".to_string() } else { brain.to_string() };
+    let brain = if brain.trim().is_empty() { "not chosen yet (Settings > Models > Model settings)".to_string() } else { brain.to_string() };
     format!(
         "Identity: you are {who} a local agent program, not a product of a model vendor. Your Brain, the chat model \
         you run on, is {brain}. Asked who you are or which model answers, say so: KAgent, running on that model. \

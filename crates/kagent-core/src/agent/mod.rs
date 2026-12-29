@@ -120,7 +120,7 @@ impl Agent {
         }
         let (mut recompacted, mut asked_again) = (false, false);
         if config.model_ref.trim().is_empty() {
-            anyhow::bail!("no chat model selected - pick one in Settings -> Providers");
+            anyhow::bail!("no chat model selected - pick one in Settings -> Models -> Model settings");
         }
         // The models this turn may walk over (routes.md section 3): the first is the model of the first request.
         let mut walk = self.start_walk(session_id, turn_id, &mut config)?;

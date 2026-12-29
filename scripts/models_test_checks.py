@@ -126,7 +126,7 @@ async def toast_checks(env, results, theme, h):
             print("GOT", repr(got))
         await page.js(f"{toast(k)}.querySelector('.toast-close').click()")
     # The provider card's button uses the same toast with the provider's name alone.
-    await page.js("[...document.querySelectorAll('.pv-form button')].find(b => b.textContent.includes('Test connection')).click()")
+    await page.js("[...document.querySelectorAll('.ui-section-actions button')].find(b => b.textContent.includes('Test connection')).click()")
     await page.until(f"{text_of('model-test:gw')} === '{NAME} connected'", "the card's test")
     results[f"{t}: Test connection is the same toast, named by the provider alone"] = True
     await page.js("document.querySelectorAll('.toast-close').forEach(b => b.click())")

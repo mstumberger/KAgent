@@ -954,10 +954,11 @@
      "id": "settings-subpages",
      "area": "Settings and safety",
      "title": "Settings with sub-pages and search",
-     "text": "The settings menu is sorted into six groups, pages that belong together fold under Models, Projects and About, and a search field finds a page by any word about it.",
+     "text": "The settings menu is sorted into six groups, pages that belong together fold under Models, Projects and About, and a search field finds a page by any word about it. Models is split into Providers, Model settings, Routes, Media and recipes and Local models, and each provider opens on its own screen.",
      "steps": [
       "Open Settings from the side menu.",
-      "Press Models to see its pages, Providers and Local models.",
+      "Press Models to see its pages: Providers, Model settings, Routes, Media and recipes and Local models.",
+      "Press a provider's name to open its screen with its models, connection and keys, then press Back to providers.",
       "Type a word such as quiet hours in Search settings and press Enter."
      ],
      "pictures": [],
