@@ -3,7 +3,7 @@
 // asks him on the run's page.
 import { useEffect, useState } from "react";
 import { useStore } from "../../store";
-import { Field, Toggle } from "../ui";
+import { GroupCard, Row, Toggle } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
 
 interface PushSettings {
@@ -27,16 +27,16 @@ export default function PushCard() {
   const put = (patch: PushSettings) => void save("workflows", { push: patch });
   const list = (text: string) => text.split(",").map((s) => s.trim()).filter(Boolean);
   return (
-    <section className="wf-push" aria-label="Push">
-      <h4>Push</h4>
-      <Toggle label="Workflows may push a task's branch (each push asks you)" checked={push.enabled === true} disabled={!settings || busy} onChange={(enabled) => put({ enabled })} />
-      <p className="hint">A workflow with a push step sends each finished task's branch to the remote you name in it, only after you answer its card on the run's page. Never to a protected or the default branch, never over someone else's commits, never a merge or a tag.</p>
-      <Field label="Branch prefix" hint="The branches are named <prefix><run>/t<N> by KAgent.">
-        <input value={prefix} disabled={!settings || busy} onChange={(e) => setPrefix(e.target.value)} onBlur={() => prefix !== (push.prefix ?? "kagent/") && put({ prefix })} />
-      </Field>
-      <Field label="More protected branches" hint={`Always protected: ${BUILT_IN.join(", ")}. Add yours, separated by commas; * stands for any text within one part of the name.`}>
-        <input value={extra} disabled={!settings || busy} placeholder="prod, hotfix/*" onChange={(e) => setExtra(e.target.value)} onBlur={() => list(extra).join(",") !== (push.protected ?? []).join(",") && put({ protected: list(extra) })} />
-      </Field>
-    </section>
+    <div className="wf-push" role="region" aria-label="Push">
+      <GroupCard title="Push" description="A workflow with a push step sends each finished task's branch to the remote you name in it, only after you answer its card on the run's page. Never to a protected or the default branch, never over someone else's commits, never a merge or a tag.">
+        <Toggle label="Workflows may push a task's branch (each push asks you)" checked={push.enabled === true} disabled={!settings || busy} onChange={(enabled) => put({ enabled })} />
+        <Row label="Branch prefix" hint="The branches are named <prefix><run>/t<N> by KAgent.">
+          <input aria-label="Branch prefix" value={prefix} disabled={!settings || busy} onChange={(e) => setPrefix(e.target.value)} onBlur={() => prefix !== (push.prefix ?? "kagent/") && put({ prefix })} />
+        </Row>
+        <Row label="More protected branches" hint={`Always protected: ${BUILT_IN.join(", ")}. Add yours, separated by commas; * stands for any text within one part of the name.`}>
+          <input aria-label="More protected branches" value={extra} disabled={!settings || busy} placeholder="prod, hotfix/*" onChange={(e) => setExtra(e.target.value)} onBlur={() => list(extra).join(",") !== (push.protected ?? []).join(",") && put({ protected: list(extra) })} />
+        </Row>
+      </GroupCard>
+    </div>
   );
 }

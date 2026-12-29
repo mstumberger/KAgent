@@ -340,7 +340,42 @@ async def loosened_checks(env, results, theme):
     results[f"{t}: Coding agents says that both are off"] = "Plan at once is off" in text and "The session review is off." in text
 
 
-CHECKS = [tools_checks, coders_checks, workflows_checks, pairing_checks, loosened_checks]
+# A section or heading of the page that is in no card. The shared list with its detail (.pv-layout) has its own frame.
+UNFRAMED = """[...document.querySelectorAll('.settings-detail section, .settings-detail h3, .settings-detail h4')]
+  .filter(e => !e.closest('.ui-card') && !e.closest('.pv-layout') && !(e.tagName === 'SECTION' && e.querySelector('.settings-head, h2')))
+  .map(e => e.tagName + ' ' + (e.getAttribute('aria-label') || e.textContent.slice(0, 40)))"""
+FRAMED = (("workflows", ".wf-triggers"), ("workflow-sandbox", ".wf-sandbox-project"), ("workflow-publish", ".wf-approval-list li"), ("workflow-scorecard", "[data-scorecard] select, [data-scorecard] button"))
+# The buttons of every installed tool, its badge and the column the badge stands in.
+TOOLS = """[...document.querySelectorAll('.cd-tool[data-state="installed"]')].map(t => {
+  const [a, b] = t.querySelectorAll('.cd-test button');
+  const head = t.querySelector('.cd-tool-head'), badge = head.lastElementChild;
+  return {tops: [a.getBoundingClientRect().top, b.getBoundingClientRect().top], badge: badge.getBoundingClientRect().width, column: head.getBoundingClientRect().width};
+})"""
+
+
+async def look_checks(env, results, theme):
+    """The workflow pages stand in cards, and a coding tool's two buttons stand on one line."""
+    page = env.page
+    await env.size(1200, 820)
+    workflows.fresh()
+    for section, ready in FRAMED:
+        await open_page(env, theme, section, f"!!document.querySelector({json.dumps(ready)})")
+        await asyncio.sleep(0.5)
+        loose = await page.js(UNFRAMED)
+        cards = await page.js("document.querySelectorAll('.settings-detail .ui-card').length")
+        results[f"1200x820 {theme} {section}: every section is in a card ({loose})"] = not loose and cards > 0
+    for w, h in ((1200, 820), (700, 640), (360, 640)):
+        await env.size(w, h)
+        await open_page(env, theme, "coders", "!!document.querySelector('.cd-tool')")
+        await asyncio.sleep(0.4)
+        tools = await page.js(TOOLS)
+        results[f"{w}x{h} {theme} coders: Check and Test stand on one line"] = bool(tools) and all(abs(t["tops"][0] - t["tops"][1]) < 1 for t in tools)
+        results[f"{w}x{h} {theme} coders: the badge is narrower than its column"] = bool(tools) and all(t["badge"] < t["column"] - 8 for t in tools)
+        results[f"{w}x{h} {theme} coders: no horizontal scroll"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await env.size(1200, 820)
+
+
+CHECKS = [tools_checks, coders_checks, workflows_checks, pairing_checks, loosened_checks, look_checks]
 
 
 async def main():

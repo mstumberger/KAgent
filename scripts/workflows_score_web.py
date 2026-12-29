@@ -123,4 +123,4 @@ async def score_checks(env, results, theme, WS, fresh, put, click, pick, HASH):
     await page.shot(f"score-narrow-{theme}")
 
 
-TXT_HINT = "document.querySelector('[data-scorecard] > .hint').textContent"
+TXT_HINT = "document.querySelector('[data-scorecard] .ui-card-head .hint').textContent"
