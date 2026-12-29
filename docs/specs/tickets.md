@@ -451,7 +451,7 @@ and makes ONE issue per ticket, ever (16.4). Comments, attachments, the assignee
 
 Typed with `deny_unknown_fields` (a typo fails loudly) and validated on load and on `PUT /api/settings`. PROTECTED: `tickets.jiraMirror` is
 in `PROTECTED_KEYS` of the `settings` tool (the agent can neither switch it on nor change the project); `PUT /api/settings` is the owner's
-route (an agent token is 403, a capture key never reaches `/api`). The owner sets it in Settings -> Time tracker, card **Mirror tickets to
+route (an agent token is 403, a capture key never reaches `/api`). The owner sets it in Settings -> Time tracker -> Jira, card **Mirror tickets to
 Jira** (beside Logging to Jira). Which Jira and which credential: `tracker.jira` (`time-tracker.md` section 12.3), unchanged.
 
 ### 16.2 What a ticket keeps
@@ -588,7 +588,7 @@ prompt, a note or a tool result. An error never carries the credential, a header
 
 On the detail pane, a block **Jira** under the title:
 
-- Mirror off: "Mirroring to Jira is off: Settings -> Time tracker -> Mirror tickets to Jira." and no button.
+- Mirror off: "Mirroring to Jira is off: Settings -> Time tracker -> Jira -> Mirror tickets to Jira." and no button.
 - No backend, or a backend that cannot write: its words, no button that writes.
 - Not mirrored: **Mirror to Jira**. It opens the confirmation: the target (site), the project, the type, the summary and the description
   exactly as the daemon will send them (and "Secrets were taken out" when `removed`, "N hidden characters removed" when `hidden`, and

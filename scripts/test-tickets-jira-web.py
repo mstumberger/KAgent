@@ -105,7 +105,7 @@ async def checks(env, results, theme, w, h):
     page, t = env.page, f"{theme} {w}px"
     await open_ticket(env, theme, w, h, enabled=False)
     results[f"{t}: off: a line says where to switch it on, and no button writes"] = await page.js(
-        f"{q('jira-off')}.innerText.includes('Settings -> Time tracker -> Mirror tickets to Jira') && !{q('jira-mirror')} && !{q('jira-update')}")
+        f"{q('jira-off')}.innerText.includes('Settings -> Time tracker -> Jira -> Mirror tickets to Jira') && !{q('jira-mirror')} && !{q('jira-update')}")
 
     await open_ticket(env, theme, w, h, canWrite=False, backend="mcp")
     results[f"{t}: a backend that cannot write says so and offers no Mirror"] = await page.js(f"{q('jira-why')}.innerText.includes('use REST') && !{q('jira-mirror')}")
@@ -249,7 +249,7 @@ async def card(env, results, theme):
     reset_state()
     lib.STUB["settings"]["tickets"] = {"jiraMirror": {"enabled": False, "project": "KA", "issueType": "Task"}}
     await env.size(1200, 820)
-    await env.open(theme, hash="&view=settings&section=time-tracker")
+    await env.open(theme, hash="&view=settings&section=tracker-jira")
     await page.until(f"!!{q('mirror-switch')}", "the Mirror tickets to Jira card")
     results[f"{t}: the card shows the switch off"] = await page.js(f"!{q('mirror-switch')}.querySelector('input').checked")
     await page.js(f"{q('mirror-switch')}.querySelector('input').click()")

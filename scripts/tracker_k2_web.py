@@ -2,7 +2,7 @@
 import asyncio, json
 import picker_web_lib as lib
 from picker_web_lib import calls, ticket
-from tracker_web_lib import CHIP, HASH, NOW, button, emit, open_page
+from tracker_web_lib import BREAKS, CHIP, EVIDENCE, HASH, NOW, button, emit, open_page
 
 
 TICKETS = [ticket("KA-31", "The time tracker", "in_progress", priority="high"), ticket("KA-2", "Review the usage card", "todo")]
@@ -37,7 +37,7 @@ async def k2_checks(env, results, theme):
     await asyncio.sleep(7)
     results[f"{t}: the question stays longer than an info toast (no answer is no change)"] = await page.js("!!document.querySelector('.toast')")
     # Settings: the current ticket and the switching question.
-    await open_page(env, theme, 1200, 820, hash=HASH, settings={"enabled": True}, currentTicket={"key": "KA-30", "since": NOW})
+    await open_page(env, theme, 1200, 820, hash=BREAKS, settings={"enabled": True}, currentTicket={"key": "KA-30", "since": NOW})
     await page.until("!!document.querySelector('[data-testid=current-ticket]')", "the card")
     results[f"{t}: the page shows the current ticket"] = await page.js("document.querySelector('[data-testid=current-ticket]').textContent") == "KA-30"
     await page.js("(() => { const i = document.querySelector('input[aria-label=\"Set the current ticket\"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'cyb-77'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
@@ -60,6 +60,7 @@ async def k2_checks(env, results, theme):
     results[f"{t}: Speak the question is saved"] = any('"switch": {"spoken": true}' in c for c in calls())
     await page.shot(f"switching-{theme}")
     # Today: the ticket and why.
+    await open_page(env, theme, 1200, 820, hash=HASH, settings={"enabled": True}, currentTicket={"key": "KA-30", "since": NOW})
     await page.until("!!document.querySelector('.trk-block')", "today")
     results[f"{t}: Today shows each block's ticket and why"] = await page.js("document.querySelector('.trk-ticket').textContent") == "KA-31" and "branch" in await page.js("document.querySelector('.trk-ticket').title")
     # The ticket's detail pane.
@@ -97,7 +98,7 @@ async def breaks_checks(env, results, theme):
         await page.js(f"[...document.querySelectorAll('.toast .toast-action')].find(b => b.textContent.trim() === {json.dumps(label)}).click()")
         await page.until("!document.querySelector('.toast')", f"closed after {label}")
         results[f"{t}: {label} posts the answer {answer} for the rule"] = f'POST /api/tracker/reminder {{"answer": "{answer}", "rule": "stretch"}}' in calls()
-    await open_page(env, theme, 1200, 820, hash=HASH, settings={"enabled": True})
+    await open_page(env, theme, 1200, 820, hash=BREAKS, settings={"enabled": True})
     await page.until("!!document.querySelector('input[aria-label=\"Stretch reminder\"]')", "the breaks card")
     results[f"{t}: the breaks card shows the defaults: stretch 50, eyes 20, lunch from 12:00"] = await page.js("(() => { const q = (l) => document.querySelector(`[aria-label=\"${l}\"]`); return q('Stretch reminder').checked && q('Eyes reminder').checked && q('Lunch reminder').checked && q('Lunch from').value === '12:00' && !q('Speak the reminders').checked; })()")
     await page.js("document.querySelector('input[aria-label=\"Stretch reminder\"]').click()")
@@ -112,7 +113,7 @@ async def breaks_checks(env, results, theme):
 async def evidence_checks(env, results, theme):
     page = env.page
     t = f"{theme}/1200x820 evidence"
-    await open_page(env, theme, 1200, 820, hash=HASH, settings={"enabled": True, "evidence": {"git": True, "shell": True, "gh": True}})
+    await open_page(env, theme, 1200, 820, hash=EVIDENCE, settings={"enabled": True, "evidence": {"git": True, "shell": True, "gh": True}})
     await page.until("!!document.querySelector('[data-testid=evidence-git]')", "the evidence card")
     text = lambda n: page.js(f"document.querySelector('[data-testid=evidence-state-{n}]').textContent")
     results[f"{t}: there is one switch per source, eight in all, all off unless the owner turned them on"] = await page.js("document.querySelectorAll('[data-testid^=evidence-state-]').length") == 8 and await text("microphone") == "Off"

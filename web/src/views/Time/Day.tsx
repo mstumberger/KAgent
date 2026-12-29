@@ -152,7 +152,7 @@ export default function Day({ date, review = false }: { date: string; review?: b
       }} />
       <h3>Planned worklog</h3>
       {!day.folder.set ? (
-        <p className="hint" data-testid="time-no-folder">No work log folder is set. Choose one in Settings, Time tracker, Work log files: the planned rows are kept there, one file a day.</p>
+        <p className="hint" data-testid="time-no-folder">No work log folder is set. Choose one in Settings, Time tracker, Jira, Work log files: the planned rows are kept there, one file a day.</p>
       ) : (
         <>
           <Rows rows={rows} slotMin={day.slotMin} onChange={edit} jiraConnected={jira !== "loading" && jira.ok} editLogged={day.logging} />
@@ -192,7 +192,7 @@ export default function Day({ date, review = false }: { date: string; review?: b
               }}
             />
           ) : (
-            <p className="hint" data-testid="time-logging-off">Logging to Jira is off. Switch it on in Settings, Time tracker, Logging to Jira.</p>
+            <p className="hint" data-testid="time-logging-off">Logging to Jira is off. Switch it on in Settings, Time tracker, Jira, Logging to Jira.</p>
           )}
         </>
       )}

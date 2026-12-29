@@ -2,8 +2,10 @@
 // by deleting it, nothing else; the window titles are shown here, on the owner's own screen.
 import { useEffect, useState } from "react";
 import { events } from "../../events";
-import { clock, deleteActivity, duration, readDay, type TrackedBlock, type TrackerDay } from "../../tracker";
+import { clock, deleteActivity, duration, readDay, type TrackedBlock } from "../../tracker";
+import CardState from "../form/CardState";
 import { EmptyState, GroupCard } from "../ui";
+import { useLoad } from "../useLoad";
 
 const label = (b: TrackedBlock) => (b.kind === "work" ? b.project || "work" : b.kind === "outside" ? "outside work" : "excluded");
 const SOURCE: Record<string, string> = { branch: "from the branch", title: "from a window title", "in progress": "in progress in Tickets", chosen: "you chose it" };
@@ -47,45 +49,46 @@ function Block({ b, onDelete }: { b: TrackedBlock; onDelete: (id: number) => voi
 }
 
 export default function Today() {
-  const [day, setDay] = useState<TrackerDay | null>(null);
+  const [again, setAgain] = useState(0);
+  const load = useLoad(() => readDay(), [again]);
+  const day = load.data;
   const [error, setError] = useState("");
-  const load = () => {
-    readDay().then(
-      (d) => {
-        setDay(d);
-        setError("");
-      },
-      (e) => setError(e instanceof Error ? e.message : String(e)),
-    );
-  };
   useEffect(() => {
-    load();
-    const again = setInterval(load, 30_000);
+    const read = () => setAgain((n) => n + 1);
+    const timer = setInterval(read, 30_000);
     const off = events.on((ev) => {
-      if (ev.type === "trackerChanged") load();
+      if (ev.type === "trackerChanged") read();
     });
     return () => {
-      clearInterval(again);
+      clearInterval(timer);
       off();
     };
   }, []);
   const remove = (id: number) => {
-    void deleteActivity(id).then(load, (e) => setError(e instanceof Error ? e.message : String(e)));
+    void deleteActivity(id).then(
+      () => {
+        setError("");
+        load.reload();
+      },
+      (e) => setError(e instanceof Error ? e.message : String(e)),
+    );
   };
   return (
     <GroupCard title="Today" description="What was recorded today, grouped into blocks of one project. Open a block to see its activities; an activity can be deleted, nothing else is edited.">
       {error && <p className="ui-inline-bad">{error}</p>}
-      {day && day.blocks.length === 0 && <EmptyState title="Nothing recorded today" hint="Time is recorded inside your work hours while the tracker is on and not paused." />}
-      {day && day.blocks.length > 0 && (
-        <>
-          <p className="hint">Work today: {duration(day.workSeconds)}</p>
-          <ul className="trk-blocks" aria-label="Today's blocks">
-            {day.blocks.map((b) => (
-              <Block key={`${b.start}-${b.kind}`} b={b} onDelete={remove} />
-            ))}
-          </ul>
-        </>
-      )}
+      <CardState load={load}>
+        {day && day.blocks.length === 0 && <EmptyState title="Nothing recorded today" hint="Time is recorded inside your work hours while the tracker is on and not paused." />}
+        {day && day.blocks.length > 0 && (
+          <>
+            <p className="hint">Work today: {duration(day.workSeconds)}</p>
+            <ul className="trk-blocks" aria-label="Today's blocks">
+              {day.blocks.map((b) => (
+                <Block key={`${b.start}-${b.kind}`} b={b} onDelete={remove} />
+              ))}
+            </ul>
+          </>
+        )}
+      </CardState>
     </GroupCard>
   );
 }

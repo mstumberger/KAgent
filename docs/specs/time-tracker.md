@@ -146,10 +146,11 @@ minutes (eyes spaces itself by its own interval) and Snooze says it again after 
 - **Chip** in the title bar (next to the screen watch chip): a clock icon, "tracking" and the current ticket; a popover with the
   state, the current ticket, Pause 15 / 30 / 60 minutes or until resumed, Resume, Forget the last 15 minutes, and the open question when
   there is one. It shows whenever the daemon says the tracker records or is paused; nothing in the page can hide it.
-- **Settings -> Time tracker**: the switch (the only place it can be turned on), work days and hours, work folders, the include list,
-  exclusions, retention, the switching and break rules, a card "What is recorded and where" (first run), the session support line, and
-  Delete everything.
-- **Today** (same page, under the switches): blocks with their durations, the ticket and why ("branch", "title", "in progress"), a
+- **Settings -> Time tracker** has five sub-pages (`ui-settings.md` section 19). **Time tracker**: the card "What is recorded and where" (first run),
+  the switch, the session support line, Today, retention and Delete everything. **Work hours**: work days and hours, work folders, the include list,
+  exclusions. **Tickets and breaks**: the current ticket, the switching and break rules. **Evidence** (section 11.5). **Jira** (sections 12 and 13,
+  `tickets.md` section 16.1). While the tracker is off, a sub-page says so and links to the switch.
+- **Today** (the first page): blocks with their durations, the ticket and why ("branch", "title", "in progress"), a
   block opens to its activities, each with a Delete button.
 - The ticket detail pane shows "Time today: 1 h 05 min".
 
@@ -248,7 +249,7 @@ pull requests); `GH_DEBUG` or `DEBUG` can make `gh` print a token into the outpu
 
 ### 11.5 UI
 
-Settings -> Time tracker -> **Evidence** card: one switch per collector with its state (`on`, `off`, `not available: <why>`, the last run
+Settings -> Time tracker -> Evidence, the **Evidence** card: one switch per collector with its state (`on`, `off`, `not available: <why>`, the last run
 and its count), a short line of what it reads, and **Collect today**. A collector's state is never hidden when it is off.
 
 ### 11.6 Tests
@@ -437,7 +438,7 @@ only the native window holds is planned for v0.0.4 (`docs/TODO.md`).
 | `tracker.worklog.reviewAt` | `"16:00"` | `HH:MM` or `""` | The review notice (13.6); empty: none. |
 
 The whole `tracker` section is a protected key of the `settings` tool (P2), so the agent can neither switch logging on nor read it; the test
-`the_agent_cannot_switch_logging_on` names the new keys. Settings -> Time tracker has a card **Logging to Jira** with the switch, the cap and the
+`the_agent_cannot_switch_logging_on` names the new keys. Settings -> Time tracker -> Jira has a card **Logging to Jira** with the switch, the cap and the
 review time; `PUT /api/settings` is the owner's route (owner token only).
 
 ### 13.2 The writes have one caller

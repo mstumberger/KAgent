@@ -1,0 +1,1 @@
+Time tracker and Markets in Settings are split into sub-pages; this is part of the entry about settings with sub-pages.

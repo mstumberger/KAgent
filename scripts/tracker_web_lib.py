@@ -3,6 +3,7 @@ import asyncio, json, time
 import picker_web_lib as lib
 
 HASH = "&view=settings&section=time-tracker"
+HOURS, BREAKS, EVIDENCE = (f"&view=settings&section=tracker-{p}" for p in ("hours", "breaks", "evidence"))
 NOW = int(time.time())
 SUPPORT = {"reader": "x11", "note": None}
 

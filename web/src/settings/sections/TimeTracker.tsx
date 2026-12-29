@@ -1,4 +1,5 @@
-// Settings -> Time tracker (time-tracker.md section 9): the one place the tracker can be switched on, what it records, and Today.
+// Settings -> Time tracker (time-tracker.md section 9): the one place the tracker can be switched on, what it records, Today and your data.
+// Its other cards are the sub-pages Tracker*.tsx.
 import { useState } from "react";
 import { notify } from "../../components/toasts";
 import { useStore } from "../../store";
@@ -7,13 +8,6 @@ import type { SectionProps } from "../registry";
 import { Confirm, GroupCard, Row, SectionPage, Toggle } from "../ui";
 import { useDraft } from "../useDraft";
 import { useSettingPatch } from "../useSettingPatch";
-import { Hours, Scope } from "../tracker/Scope";
-import Breaks from "../tracker/Breaks";
-import Evidence from "../tracker/Evidence";
-import Jira from "../tracker/Jira";
-import Logging from "../tracker/Logging";
-import Mirror from "../tracker/Mirror";
-import { Current, Switching } from "../tracker/Tickets";
 import Today from "../tracker/Today";
 import "../tracker/tracker.css";
 
@@ -134,17 +128,8 @@ export default function TimeTracker({ title, description }: SectionProps) {
     <SectionPage title={title} description={description}>
       <FirstRun />
       <Switch />
-      <Hours />
-      <Scope />
-      <Current />
-      <Switching />
-      <Breaks />
-      <Evidence />
-      <Jira />
-      <Logging />
-      <Mirror />
-      <Data />
       <Today />
+      <Data />
     </SectionPage>
   );
 }

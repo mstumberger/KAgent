@@ -23,7 +23,7 @@ pub fn from_the_window(headers: &HeaderMap, port: u16) -> bool {
 
 pub fn status_of(e: LogError) -> HttpError {
     match e {
-        LogError::Off => HttpError(StatusCode::FORBIDDEN, "logging_off", "logging to Jira is off: switch it on in Settings -> Time tracker -> Logging to Jira".into()),
+        LogError::Off => HttpError(StatusCode::FORBIDDEN, "logging_off", "logging to Jira is off: switch it on in Settings -> Time tracker -> Jira -> Logging to Jira".into()),
         LogError::Bad(m) => HttpError(StatusCode::BAD_REQUEST, "invalid", m),
         LogError::Busy => HttpError(StatusCode::CONFLICT, "busy", "a log of this day is already running".into()),
         LogError::Conflict => HttpError(StatusCode::CONFLICT, "conflict", "the file changed on disk; reload the day".into()),

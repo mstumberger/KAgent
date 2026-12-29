@@ -2,10 +2,12 @@
 // stock price key (markets.md section 5).
 import { useState } from "react";
 import { api } from "../../api";
-import { fmtTime, type MarketFeed, type MarketState } from "../../markets";
+import { fmtTime, type MarketFeed } from "../../markets";
+import CardState from "../form/CardState";
 import Select from "../Select";
 import { GroupCard, Row, Toggle } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
+import type { useMarketState } from "./useMarketState";
 
 interface Own {
   id: string;
@@ -13,6 +15,8 @@ interface Own {
   url: string;
   kind: string;
 }
+
+type Load = ReturnType<typeof useMarketState>;
 
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "feed";
 
@@ -26,7 +30,8 @@ function State({ f }: { f: MarketFeed }) {
   );
 }
 
-export function Feeds({ state, disabled, custom }: { state: MarketState | null; disabled: string[]; custom: Own[] }) {
+export function Feeds({ load, disabled, custom }: { load: Load; disabled: string[]; custom: Own[] }) {
+  const state = load.data;
   const { save } = useSettingPatch();
   const [draft, setDraft] = useState<Own>({ id: "", name: "", url: "", kind: "news" });
   const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null);
@@ -37,6 +42,7 @@ export function Feeds({ state, disabled, custom }: { state: MarketState | null; 
   };
   return (
     <GroupCard title="News feeds" description="Published feeds, read at most once every 5 minutes each, through the same guard as the web tools. Only the headline, link, a short summary and the date are kept.">
+      <CardState load={load}>{null}</CardState>
       <ul className="mkset-list" data-testid="feeds">
         {(state?.feeds ?? []).filter((f) => !f.custom).map((f) => (
           <li key={f.id} className="mkset-item" data-feed={f.id}>
@@ -96,7 +102,8 @@ export function Feeds({ state, disabled, custom }: { state: MarketState | null; 
   );
 }
 
-export function Prices({ state, reload }: { state: MarketState | null; reload: () => void }) {
+export function Prices({ load }: { load: Load }) {
+  const { data: state, reload } = load;
   const [key, setKey] = useState("");
   const [error, setError] = useState("");
   const av = state?.sources.find((s) => s.class === "stock");
@@ -112,6 +119,7 @@ export function Prices({ state, reload }: { state: MarketState | null; reload: (
     );
   return (
     <GroupCard title="Prices" description="Public market data, read within each source's limits. Quotes that are late say so.">
+      <CardState load={load}>{null}</CardState>
       <Row label="Crypto: Kraken" hint="Public market data, no key. At most 20 requests a minute; one poll of all your coins a minute.">
         <span data-testid="source-crypto">{kr ? (kr.error ? `failing: ${kr.error}` : "ready") : "..."}</span>
       </Row>

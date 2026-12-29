@@ -24,6 +24,7 @@ async def time_calendar_markets(s):
     await s.sees("what is recorded, and where", "off until you switch it on")
     await s.page.js("document.querySelector('input[aria-label=\"Record my time\"]').click()")
     await s.wait(lambda: s.api("GET", "/api/state")["settings"]["tracker"]["enabled"], "the tracker to be on")
+    await s.settings("tracker-jira")
     await s.fill('input[aria-label="Work log folder"]', folder)
     await s.click("Save folder", "button")
     await s.open("/time", ready="main")

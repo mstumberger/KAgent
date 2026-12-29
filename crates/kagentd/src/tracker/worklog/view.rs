@@ -73,7 +73,7 @@ impl Tracker {
 
     /// `PUT /api/time/day`: `Err("conflict")` is the 409.
     pub fn time_save_day(&self, date: &str, version: &str, rows: Vec<Row>) -> Result<Value, String> {
-        let folder = self.worklog_folder().ok_or("set the work log folder in Settings -> Time tracker first")?;
+        let folder = self.worklog_folder().ok_or("set the work log folder in Settings -> Time tracker -> Jira first")?;
         let date = date_of(date)?;
         let saved = save(&folder, date, version, rows)?;
         self.changed();
