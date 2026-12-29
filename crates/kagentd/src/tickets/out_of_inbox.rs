@@ -101,10 +101,20 @@ impl Tickets {
             None if on => self.create_as(create, By::Owner, Mover::OwnerWindow.unless_a_phone())?,
             _ => self.create_saved(create, foreign.unwrap_or(By::Owner))?,
         };
-        self.update(key, Update { state: Some(TState::Dropped), ..Default::default() }, By::Owner)?;
         let note = format!("Moved to {} ({}).", new.key, project_name(new.project.as_deref()));
-        let (old, _) = self.update(key, Update { note: Some(note), ..Default::default() }, By::Agent)?;
-        Ok((new, old))
+        let closed = self
+            .update(key, Update { note: Some(note), ..Default::default() }, By::Agent)
+            .and_then(|_| self.update(key, Update { state: Some(TState::Dropped), ..Default::default() }, By::Owner));
+        match closed {
+            Ok((old, _)) => Ok((new, old)),
+            // All or nothing: the copy goes again, so a retry never makes a second one.
+            Err(e) => {
+                if let Err(left) = self.delete(&new.key) {
+                    tracing::warn!("{key} was not moved and its copy {} stays: {}", new.key, left.message());
+                }
+                Err(e)
+            }
+        }
     }
 }
 

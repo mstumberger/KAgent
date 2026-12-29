@@ -184,3 +184,17 @@ async fn a_move_into_a_project_that_is_off_starts_nothing() {
         assert!(!r.has_entry(&new.key), "{state:?}: {:?}", r.desk.view(&new.key).map(|v| v.phase));
     }
 }
+
+#[tokio::test]
+async fn a_move_that_cannot_close_the_inbox_ticket_leaves_no_second_one() {
+    let r = queue_rig().await;
+    let old = inbox(&r, State::Backlog, By::Owner);
+    let count = r.tickets.list(&Default::default()).tickets.len();
+    r.tickets.inbox_refuses.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(r.tickets.move_out(&old.key, to(&r, Kind::Project)).is_err());
+    assert_eq!(r.tickets.list(&Default::default()).tickets.len(), count, "the copy was taken back");
+    assert_eq!(r.tickets.get(&old.key).unwrap(), old);
+    r.tickets.inbox_refuses.store(false, std::sync::atomic::Ordering::SeqCst);
+    r.tickets.move_out(&old.key, to(&r, Kind::Project)).unwrap();
+    assert_eq!(r.tickets.list(&Default::default()).tickets.len(), count + 1, "a retry makes one copy");
+}

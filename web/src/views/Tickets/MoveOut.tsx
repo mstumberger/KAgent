@@ -40,7 +40,7 @@ export default function MoveOut({ ticket, projects, onMove }: Props) {
   return (
     <div className="tk-field tk-moveout" role="group" aria-label="Move to project">
       <span>Move to project</span>
-      <p className="tk-desk-reason">A ticket of the Inbox is planned by no move. It is made again in the project, with a new key, and closed here.</p>
+      <p className="tk-desk-reason">A ticket of the Inbox is planned by no move. It is made again in the project, with a new key, and closed here. Notes, links and the parent are not copied.</p>
       <div className="tk-grid">
         <label className="tk-field" htmlFor="tk-move-project">
           <span>Project</span>

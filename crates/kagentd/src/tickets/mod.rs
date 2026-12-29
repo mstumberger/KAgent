@@ -305,6 +305,9 @@ pub struct Tickets {
     lock: Mutex<()>,
     /// One move out of the Inbox at a time.
     move_lock: Mutex<()>,
+    /// The Inbox file cannot be written (a test of a move that fails half way).
+    #[cfg(test)]
+    pub(crate) inbox_refuses: std::sync::atomic::AtomicBool,
     conversation: OnceLock<Arc<dyn conversation::Conversation>>,
     /// The registry of the projects, for the names the tool takes (factory.md section 3.4).
     projects: OnceLock<Arc<crate::projects::Registry>>,
@@ -326,7 +329,7 @@ pub struct Tickets {
 
 impl Tickets {
     pub fn new(dir: impl Into<PathBuf>, events: broadcast::Sender<AgentEvent>) -> Arc<Self> {
-        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), move_lock: Mutex::new(()), conversation: OnceLock::new(), projects: OnceLock::new(), rules: OnceLock::new(), desk: OnceLock::new(), review: OnceLock::new(), self_queue: OnceLock::new(), workers: OnceLock::new(), files_look: std::sync::atomic::AtomicBool::new(false), jira_busy: Default::default() })
+        Arc::new(Self { dir: dir.into(), events, lock: Mutex::new(()), move_lock: Mutex::new(()), #[cfg(test)] inbox_refuses: Default::default(), conversation: OnceLock::new(), projects: OnceLock::new(), rules: OnceLock::new(), desk: OnceLock::new(), review: OnceLock::new(), self_queue: OnceLock::new(), workers: OnceLock::new(), files_look: std::sync::atomic::AtomicBool::new(false), jira_busy: Default::default() })
     }
 
     /// The agent whose sessions' folders and messages the tool reads.

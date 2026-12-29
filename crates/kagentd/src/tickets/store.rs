@@ -128,6 +128,10 @@ impl Tickets {
     pub(super) fn save(&self, file: &ProjectFile) -> Result<(), TicketError> {
         let fail = |e: &dyn std::fmt::Display| TicketError::Failed(format!("cannot write the tickets of {}: {e}", project_name(file.project.as_deref())));
         std::fs::create_dir_all(&self.dir).map_err(|e| fail(&e))?;
+        #[cfg(test)]
+        if file.project.is_none() && self.inbox_refuses.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(fail(&"refused by the test"));
+        }
         let path = self.path_of(&project_id(file.project.as_deref()));
         let bytes = serde_json::to_vec_pretty(file).map_err(|e| fail(&e))?;
         kagent_core::atomic::write_with(&path, &bytes, kagent_core::atomic::Options::PRIVATE_SYNCED).map_err(|e| fail(&e))
