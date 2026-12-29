@@ -74,7 +74,7 @@ fn class_i_capture_and_firewall_programs_are_refused() {
 /// Class L (kubernetes.md section 8): cluster programs, by name, by any ending of kubectl, and by the file a link ends at.
 #[test]
 fn class_l_cluster_programs_are_refused() {
-    for p in ["kubectl", "kubectl-neat", "oc", "helm", "k9s", "k3s", "minikube", "/usr/local/bin/kubectl"] {
+    for p in ["kubectl", "kubectl-neat", "oc", "helm", "k9s", "k3s", "minikube", "rke2", "microk8s.kubectl", "microk8s.helm3", "/usr/local/bin/kubectl"] {
         let why = refused(p, vec![lit("get"), lit("pods")]);
         assert!(why.contains("class L"), "{p}: {why}");
     }
