@@ -270,6 +270,8 @@ subagent, a coding agent or a workflow either.
   path). At daemon exit `Background::shutdown` sends TERM, waits 2 s and sends KILL
   itself (after the server returns: the thread of `kill_group` dies with the daemon).
   Whether a process group is still alive is read from `/proc`.
+- A process group is always given to `kill` after `--` (`kill -TERM -- -<group>`). Without it the `kill` of procps 3.3.17
+  (Ubuntu 22.04) reads the group as an option and signals its caller's own group: the daemon ended instead of the task.
 - Completion sends the starting session the same kind of notification message:
   `[Task <taskId> finished, exit 0]`.
 

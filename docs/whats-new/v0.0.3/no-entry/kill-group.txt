@@ -1,0 +1,1 @@
+Stopping a command, a hook, a local model server or a skills download on Ubuntu 22.04 ends that program and no longer KAgent itself.
