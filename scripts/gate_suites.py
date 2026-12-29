@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""The suites step of scripts/gate.sh (docs/specs/factory.md section 11.6): every UI and voice suite, at most two at once, each with ports of
+"""The suites step of scripts/gate.sh (docs/specs/factory.md section 11.6): every UI and voice suite, `--jobs` (1 to 8) at once, each with ports of
 its own, against the fresh web/dist and the debug daemon the gate built.
+
+Ports: a gate run has the block of 200 from 20000 + (pid % 60) * 200; slot k has KAGENT_TEST_PORT = block + 10 * k and may use that port, +1, +100
+and +101 (so 8 slots end at block + 171 and never meet). KAGENT_TEST_CDP = 9400 + (pid % 60) * 8 + k: 9400 to 9879, the same stride for every
+`--jobs`, so two runs with different numbers never meet either. The `--serial` suites run after the others, one at a time;
+only a suite of BESIDE_SERIAL may still be running then. The LONG suites start first.
 
 Usage: gate_suites.py --root DIR --work DIR [--jobs 2] [--timeout 900] [--changed FILE] [--serial a.py,b.py] [--all-failed]
 `--all-failed` (the gate's --keep-going): the output of EVERY failed suite is printed, each under a line naming the suite and cut to its FAIL lines
@@ -12,9 +17,14 @@ A suite has `--timeout` seconds, or what a line `# gate-timeout: N` among its fi
 process group: SIGTERM, `--grace` seconds in which its traps run, then SIGKILL for what is left."""
 import argparse, concurrent.futures, glob, os, re, signal, subprocess, sys, threading, time
 
+MAX_JOBS = 8
 VOICE = ["test-live.py", "test-pipeline.py"]
 # Shell suites with no daemon and no browser (the install script against a temporary home).
 SHELL = ["test-install.sh", "test-plasmoid.sh"]
+# Longest first, so that no long suite starts when the others are done. test-install.sh (about 10 minutes) is as long as all the others together.
+LONG = ["test-install.sh", "test-shell-web.py", "test-work-web.py", "test-network-web.py", "test-settings-layout-web.py", "test-model-usage-web.py", "test-runs-web.py"]
+# May still be running while the serial suites run: a shell script that mostly waits, with no browser and no daemon.
+BESIDE_SERIAL = ["test-install.sh"]
 
 
 def suites(root):
@@ -112,6 +122,8 @@ def main():
     ap.add_argument("--serial", default="")
     ap.add_argument("--all-failed", action="store_true")
     a = ap.parse_args()
+    if not 1 <= a.jobs <= MAX_JOBS:
+        ap.error("--jobs takes a number from 1 to %d" % MAX_JOBS)
     names = suites(a.root)
     if a.changed:
         changed = {l.strip() for l in open(a.changed) if l.strip()}
@@ -120,9 +132,9 @@ def main():
         print("SUITES ok 0 suites (none touched by the change)")
         return 0
     serial = [n for n in a.serial.split(",") if n]
-    # Ports of this gate: a block of 200 by its pid, two slots of 50 inside it (a suite uses base, +1, +100 and +101).
+    # Ports of this gate and of each slot: see the module docstring.
     block = 20000 + (os.getpid() % 60) * 200
-    slots = [{"KAGENT_TEST_PORT": str(block + 50 * k), "KAGENT_TEST_CDP": str(9400 + (os.getpid() % 60) * 2 + k)} for k in range(max(1, a.jobs))]
+    slots = [{"KAGENT_TEST_PORT": str(block + 10 * k), "KAGENT_TEST_CDP": str(9400 + (os.getpid() % 60) * MAX_JOBS + k)} for k in range(a.jobs)]
     free, lock = list(range(len(slots))), threading.Lock()
     outdir = os.path.join(a.work, "suites")
     os.makedirs(outdir, exist_ok=True)
@@ -148,12 +160,17 @@ def main():
         passed, total = (int(m[-1][0]), int(m[-1][1])) if m else (0, 0)
         results[name] = (rc, passed, total, time.time() - t0, out)
 
-    parallel = [n for n in names if n not in serial]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, a.jobs)) as pool:
-        list(pool.map(one, parallel))
-    for n in names:
-        if n in serial:
-            one(n)
+    parallel = [n for n in LONG if n in names and n not in serial] + [n for n in names if n not in serial and n not in LONG]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as pool:
+        running = {n: pool.submit(one, n) for n in parallel}
+        for n in parallel:
+            if n not in BESIDE_SERIAL:
+                running[n].result()
+        for n in names:
+            if n in serial:
+                one(n)
+        for n in parallel:
+            running[n].result()
     bad = [n for n in names if results[n][0] != 0]
     for n in names:
         rc, p, t, secs, _ = results[n]

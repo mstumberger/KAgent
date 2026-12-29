@@ -20,7 +20,7 @@ prefix="kagent-gate-selftest"
 ignore="^("
 for ((i = 0; i < ${#prefix}; i++)); do ignore+="${prefix:0:i}[^${prefix:i:1}]|"; done
 ignore="${ignore%|})"
-unset TMPDIR
+unset TMPDIR KAGENT_GATE_SUITE_JOBS
 
 mk() { # a fresh repository with the gate copied in and one commit on master
   local d="$work/$1"
@@ -211,6 +211,57 @@ out=$(suites --all-failed)
 check "suites with --all-failed print each failed suite under its own line, bounded to its FAIL lines and last 60 lines" "$(has "$out" '=== the output of test-a-web.py' && has "$out" '=== the output of test-b-web.py' && has "$out" 'the check of suite a' && has "$out" 'the check of suite b' && ! has "$out" 'noise-a-first' && ! has "$out" 'test-c-web.py (FAIL' && ! has "$out" '=== the output of test-c-web.py' && has "$out" 'filler b 100' && ! has "$out" 'filler b 20' && echo 0 || echo 1)" "$out"
 out=$(cd "$d" && KAGENT_GATE_CMD_SUITES= bash -c 'sed -n "/--all-failed/p" scripts/gate.sh | head -1')
 check "the gate passes --all-failed to the suites only with --keep-going" "$(has "$out" 'all=(--all-failed)' && grep -q 'KEEP" = 1 \] && all=' "$d/scripts/gate.sh" && echo 0 || echo 1)" "$out"
+
+# 9e. KAGENT_GATE_SUITE_JOBS and the ports of the slots. The step runs for real; google-chrome is a stand-in that is never started.
+mkdir -p "$work/chrome"; printf '#!/bin/sh\nexit 1\n' >"$work/chrome/google-chrome"; chmod +x "$work/chrome/google-chrome"
+d=$(mk jobs)
+jobsgate() { (cd "$d" && env -u KAGENT_GATE_CMD_SUITES PATH="$work/chrome:$PATH" KAGENT_GATE_SUITE_JOBS="$1" bash scripts/gate.sh --only suites 2>&1); }
+for v in 0 9 12 two -1 "2 "; do
+  out=$(jobsgate "$v"); rc=$?
+  check "KAGENT_GATE_SUITE_JOBS='$v' fails the step with one sentence" "$([ $rc = 1 ] && has "$out" "KAGENT_GATE_SUITE_JOBS must be a number from 1 to 8, not '$v'." && has "$out" 'FAILED at suites' && echo 0 || echo 1)" "$out"
+done
+for v in 1 8; do
+  out=$(jobsgate "$v"); rc=$?
+  check "KAGENT_GATE_SUITE_JOBS=$v is taken" "$([ $rc = 0 ] && has "$out" ", $v at once" && echo 0 || echo 1)" "$out"
+done
+default=$(sed -n 's/^SUITE_JOBS_DEFAULT=//p' "$repo/scripts/gate.sh")
+out=$(jobsgate ""); rc=$?
+check "without the variable the script's default is used" "$([ $rc = 0 ] && has "$out" ", $default at once" && echo 0 || echo 1)" "$out"
+# eight suites at once, each writes down the ports of its slot
+d=$(mk ports); mkdir -p "$work/portsgot"
+for n in a b c d e f g h; do printf 'import os, time\nopen("%s/portsgot/%s", "w").write(os.environ["KAGENT_TEST_PORT"] + " " + os.environ["KAGENT_TEST_CDP"])\ntime.sleep(2)\n' "$work" "$n" >"$d/scripts/test-$n-web.py"; done
+cat >"$work/port-rule.py" <<'PY'
+import os, sys
+got = [tuple(map(int, open(os.path.join(sys.argv[1], f)).read().split())) for f in os.listdir(sys.argv[1])]
+ports = [p + o for p, _ in got for o in (0, 1, 100, 101)]
+block = min(p for p, _ in got)
+first = 9400 + (block - 20000) // 200 * 8
+assert len(got) == 8 and len(set(ports)) == 32, "a port is used twice: %s" % sorted(got)
+assert 20000 <= block and (block - 20000) % 200 == 0 and max(ports) < block + 200, "outside the block: %s" % sorted(got)
+assert sorted(c for _, c in got) == list(range(first, first + 8)), "DevTools ports: %s" % sorted(got)
+PY
+mkdir -p "$work/sw3"; out=$(cd "$d" && python3 scripts/gate_suites.py --root "$d" --work "$work/sw3" --jobs 8 2>&1); rc=$?
+rule=$(python3 "$work/port-rule.py" "$work/portsgot" 2>&1); rrc=$?
+check "eight slots get ports of their own inside the gate's block, and DevTools ports of their own" "$([ $rc = 0 ] && [ $rrc = 0 ] && echo 0 || echo 1)" "$out $rule"
+out=$(cd "$d" && python3 scripts/gate_suites.py --root "$d" --work "$work/sw3" --jobs 9 2>&1); rc=$?
+check "the suites script itself refuses more than 8" "$([ $rc = 2 ] && has "$out" '--jobs takes a number from 1 to 8' && echo 0 || echo 1)" "$out"
+check "the perf suite runs alone" "$(grep -q 'serial="test-live.py,test-pipeline.py,test-perf-web.py"' "$repo/scripts/gate.sh" && echo 0 || echo 1)" ""
+
+# 9f. The long install suite starts first, and only it may run beside a serial suite.
+d=$(mk order); mkdir -p "$work/ordergot" "$work/sw4"
+stamp='import sys, time\nopen("%s/ordergot/%s", "w").write("%%f" %% time.time())\ntime.sleep(%s)\nopen("%s/ordergot/%s.end", "w").write("%%f" %% time.time())\n'
+for n in "a 1" "b 1" "live 1"; do set -- $n; f="test-$1-web.py"; [ "$1" = live ] && f=test-live.py; printf "$stamp" "$work" "$1" "$2" "$work" "$1" >"$d/scripts/$f"; done
+printf 'date +%%s.%%N >"%s/ordergot/install"\nsleep 5\ndate +%%s.%%N >"%s/ordergot/install.end"\n' "$work" "$work" >"$d/scripts/test-install.sh"
+out=$(cd "$d" && python3 scripts/gate_suites.py --root "$d" --work "$work/sw4" --jobs 2 --serial test-live.py 2>&1); rc=$?
+order=$(python3 - "$work/ordergot" <<'PY' 2>&1
+import os, sys
+t = {f: float(open(os.path.join(sys.argv[1], f)).read()) for f in os.listdir(sys.argv[1])}
+assert t["install"] < t["b"], "install started late: %s" % t
+assert t["live"] >= max(t["a.end"], t["b.end"]), "the serial suite ran beside another: %s" % t
+assert t["live"] < t["install.end"], "the serial suite waited for the install suite: %s" % t
+PY
+); orc=$?
+check "the install suite starts first, and a serial suite waits for every other one" "$([ $rc = 0 ] && [ $orc = 0 ] && echo 0 || echo 1)" "$out $order"
 
 # 9d. A suite out of time is ended with its children, after its traps ran; a suite can name a limit of its own.
 d=$(mk slow); mkdir -p "$work/slow"
