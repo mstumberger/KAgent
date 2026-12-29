@@ -10,6 +10,8 @@ use serde_json::Value;
 
 use crate::agent::hooks::protect::{self, Credential};
 
+mod kubeconfig;
+
 /// One secret and the name that takes its place.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret {
@@ -288,7 +290,8 @@ fn of_file(path: &Path, what: &str) -> Vec<Secret> {
         _ => return Vec::new(),
     }
     let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
-    values(&text, which).into_iter().map(|value| Secret { label: label.to_string(), value }).collect()
+    let values = if what == protect::kube::WHAT { kubeconfig::secrets(&text) } else { values(&text, which) };
+    values.into_iter().map(|value| Secret { label: label.to_string(), value }).collect()
 }
 
 /// Every text of a JSON value through `f` (the input of a call in the audit log).
@@ -303,3 +306,5 @@ pub fn value(v: &Value, f: &dyn Fn(&str) -> String) -> Value {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_kube;

@@ -6,7 +6,8 @@ use std::sync::RwLock;
 
 use super::Credential;
 
-const WHAT: &str = "the sign-in to a Kubernetes cluster";
+/// What each of these files is; the redactor knows a kubeconfig by it.
+pub(crate) const WHAT: &str = "the sign-in to a Kubernetes cluster";
 /// The kubeconfig k3s keeps for root.
 const K3S_FILE: &str = "/etc/rancher/k3s/k3s.yaml";
 
@@ -26,11 +27,11 @@ pub(super) fn credentials(home: &Path) -> Vec<Credential> {
 }
 
 fn files_and_folder(home: &Path, env: Vec<PathBuf>, listed: Vec<PathBuf>) -> Vec<Credential> {
-    let forms = |p: PathBuf| std::fs::canonicalize(&p).ok().filter(|real| *real != p).into_iter().chain([p]);
+    let real = |p: PathBuf| std::fs::canonicalize(&p).ok().filter(|real| *real != p).into_iter().chain([p]);
     let k3s = Some(PathBuf::from(K3S_FILE)).filter(|p| p.parent().is_some_and(Path::exists));
-    // The one file is named too, so that a search by name meets it (`find ~ -name config -exec cat {} +`).
-    let folder = forms(home.join(".kube")).flat_map(|path| [Credential::file(path.join("config"), WHAT), Credential { path, what: WHAT, folder: true }]);
-    folder.chain(env.into_iter().chain(listed).chain(k3s).flat_map(forms).map(|p| Credential::file(p, WHAT))).collect()
+    // The files are named too, so that a search by name meets them (`find ~ -name config -exec cat {} +`) and the redactor knows them.
+    let folder = real(home.join(".kube")).flat_map(|path| [Credential::file(path.join("config"), WHAT), Credential { path, what: WHAT, folder: true }]);
+    folder.chain(env.into_iter().chain(listed).chain(k3s).flat_map(real).map(|p| Credential::file(p, WHAT))).collect()
 }
 
 #[cfg(test)]
