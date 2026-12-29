@@ -31,6 +31,8 @@ LONG = ["test-settings-agent-web.py", "test-install.sh", "test-sidebar-web.py", 
         "test-settings-layout-web.py", "test-settings-work-web.py", "test-shell-web.py", "test-work-web.py", "test-settings-split-web.py", "test-network-web.py"]
 # May still be running while the serial suites run: a shell script that mostly waits, with no browser and no daemon.
 BESIDE_SERIAL = ["test-install.sh"]
+# Serial suites that run beside each other, and beside no other suite: both wait on the clock and hardly compute.
+PAIRS = [("test-live.py", "test-pipeline.py")]
 
 
 def suites(root):
@@ -181,6 +183,15 @@ def waited(path, note):
         f.write(str(int(time.monotonic() - t0)))
 
 
+def groups(serial):
+    """The serial suites in the order they run: the members of a pair together, every other one alone."""
+    out = []
+    for n in serial:
+        if not any(n in g for g in out):
+            out.append(next(([m for m in p if m in serial] for p in PAIRS if n in p), [n]))
+    return out
+
+
 def run_all(names, parallel, serial, one, a):
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs)
     futures = {n: pool.submit(one, n) for n in parallel}
@@ -189,9 +200,10 @@ def run_all(names, parallel, serial, one, a):
             futures[n].result()
     if a.serial_after and any(n in serial for n in names):
         waited(a.serial_after, os.path.join(a.work, "waited"))
-    for n in names:
-        if n in serial:
-            pool.submit(one, n).result()  # never in this thread: SIGTERM is taken here, and must not meet a half started suite
+    for group in groups([n for n in names if n in serial]):
+        # Never in this thread: SIGTERM is taken here, and must not meet a half started suite.
+        for f in [pool.submit(one, n) for n in group]:
+            f.result()
     for n in parallel:
         futures[n].result()
     pool.shutdown()

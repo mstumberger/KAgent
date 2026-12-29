@@ -1426,7 +1426,8 @@ number of jobs); `KAGENT_TEST_DAEMON_PORT` is unset, so a suite picks a free one
 path; the Rust tests keep the machine's `/tmp`, because some of them test the sandbox's own `/tmp`), and the same fresh `web/dist` read only. `KAGENT_NO_BUILD=1` stops `test-live.py` and `test-pipeline.py` from building the daemon
 themselves (the gate did). A suite that fails when run beside another is named in the script's serial list and runs alone after the others: the voice suites `test-live.py` and
 `test-pipeline.py` (their `return` scenario waits on the clock: beside another suite it failed 3 runs of 3, alone 3 of 3 passed), and `test-perf-web.py` (it
-measures frames, which drop when the machine is busy; seen 2026-12-28). In lanes these wait for every other step (11.2.4). The long suites start first (`LONG` in `gate_suites.py`), and one
+measures frames, which drop when the machine is busy; seen 2026-12-28). In lanes these wait for every other step (11.2.4). The two voice suites run
+beside each other (`PAIRS` in `gate_suites.py`; 5 runs of 5 passed, 2026-12-29), and beside no other suite but `test-install.sh`. The long suites start first (`LONG` in `gate_suites.py`), and one
 of them may still be running beside a serial suite: `test-install.sh` (`BESIDE_SERIAL`), a shell script that mostly waits, starts no browser
 and takes as long as all the others together.
 

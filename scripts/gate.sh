@@ -213,6 +213,7 @@ step_daemon() {
 step_release() { wrapped cargo build --release --workspace; }
 step_suites() {
   # The voice suites wait on the clock (a pause of 1.5 s, an open call): beside another suite their `return` scenario failed 3 runs of 3, alone 3 of 3 passed.
+  # Beside each other they pass (gate_suites.py, PAIRS).
   # test-perf-web.py measures frames: they drop when the machine is busy (seen 2026-12-28), so it runs alone too.
   # "Alone" is beside test-install.sh only, which mostly waits and is as long as all the others together (gate_suites.py, BESIDE_SERIAL).
   local changed=() all=() after=() program="" serial="test-live.py,test-pipeline.py,test-perf-web.py" jobs="${KAGENT_GATE_SUITE_JOBS:-$SUITE_JOBS_DEFAULT}"
