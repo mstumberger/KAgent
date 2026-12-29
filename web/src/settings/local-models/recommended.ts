@@ -68,8 +68,9 @@ export function rowsOf(m: Recommended, downloads: Download[]): Download[] {
   return m.engine === "llama" ? downloads.filter((d) => d.repo === m.repo && files.includes(d.file)) : [];
 }
 
-/** By job, the recommended one of a job first; Ollama's entries only while it answers. */
+/** All jobs: what is installed or can be installed here first. Then by job, the recommended one of a job first; Ollama's entries only while it answers. */
 export function listed(view: LocalModelsView, f: Filters): Recommended[] {
+  const here = (m: Recommended) => f.job !== "all" || m.installed || (m.engine === "llama" && !fitOf(m, view).blocked);
   const rank = (m: Recommended) => {
     const job = f.job === "all" ? (JOBS.find((j) => m.jobs.includes(j.job))?.job ?? "stt") : f.job;
     return JOBS.findIndex((j) => j.job === job) * 2 + (m.recommendedFor.includes(job) ? 0 : 1);
@@ -79,5 +80,5 @@ export function listed(view: LocalModelsView, f: Filters): Recommended[] {
     .filter((m) => f.job === "all" || m.jobs.includes(f.job))
     .filter((m) => f.runtime === "all" || runtimeOf(m) === f.runtime)
     .filter((m) => !f.fitsOnly || !fitOf(m, view).blocked)
-    .sort((a, b) => rank(a) - rank(b));
+    .sort((a, b) => Number(here(b)) - Number(here(a)) || rank(a) - rank(b));
 }

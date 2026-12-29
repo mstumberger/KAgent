@@ -787,7 +787,7 @@ No route and no request body changes.
   models (the actions in a "..." menu: Use for vision, Use as fallback, Use as Brain, Add to Models, Usage, Remove; a model that is
   not on the shipped list offers only Usage, when Settings -> Models has it), "Move Ollama's models to llama.cpp".
 - **Download models** (`model-downloads`): "Downloading" (only when something is; pause, resume and cancel where the API has
-  them; the shards of one llama.cpp entry are one row), "Recommended" (one list for both runtimes, filters: job, runtime, "Only what
+  them; the shards of one llama.cpp entry are one row), "Recommended" (one list for both runtimes, what is installed or can be installed here first, and with a job picked the recommended one of that job first; filters: job, runtime, "Only what
   fits" which is off at first), "Find models", "Download from Hugging Face", "My list". A row is one line: name (the id and the
   note in its tooltip), badges, job, fit in words (why in its tooltip), size, runtime, one action; a failure is said under the row.
   "Too big" never offers a download. A model Ollama does not have says "Not from here" and the card says why

@@ -102,6 +102,14 @@ async def main():
             release()
             await page.until("![...document.querySelectorAll('.ui-section [role=status]')].some(p => p.textContent === 'Loading...')", "the probe answered")
 
+        # ---- the order of "Recommended" with one model installed in Ollama
+        await show("dark", "model-downloads", build(installed=["nomic-embed-text"]))
+        every = await page.js("[...document.querySelectorAll('.lm-rec')].map(r => r.dataset.id)")
+        can = await page.js("[...document.querySelectorAll('.lm-rec')].map(r => [...r.querySelectorAll('button')].some(b => b.textContent === 'Install') || [...r.querySelectorAll('.ui-badge')].some(b => b.textContent === 'Installed'))")
+        results["order: what is installed or can be installed here stands before the rest"] = any(can) and not all(can) and can == sorted(can, reverse=True)
+        if can != sorted(can, reverse=True):
+            print("  the order", list(zip(every, can)))
+
         # ---- the filters of "Recommended"
         small = {k: "tooBig" for k in FITS}
         small.update({"qwen2.5:7b-instruct": "tight", "nomic-embed-text": "fits", "unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ2_XS.gguf": "fits"})

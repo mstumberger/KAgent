@@ -104,7 +104,9 @@ async def main():
             results[f"{t}: one list for both runtimes, with the four jobs as a filter"] = await page.js("document.querySelectorAll('.lm-recs').length === 1 && !!document.querySelector('.lm-rec[data-id^=\"unsloth/\"]') && !!document.querySelector('.lm-rec[data-id=\"qwen2.5:7b-instruct\"]') && !!document.querySelector('[aria-label=\"Job\"]')")
             chips = await page.js("[...document.querySelectorAll('.lm-rec[data-fit]')].filter(r => !r.dataset.id.startsWith('unsloth/')).map(r => r.dataset.fit + ':' + r.querySelector('.lm-rec-fit .ui-badge').textContent)")
             results[f"{t}: a chip per row says Fits or Tight"] = all(c in ("fits:Fits", "tight:Tight") for c in chips) and "tight:Tight" in chips and "fits:Fits" in chips
+            await dd_set(page, ".lm-filters [aria-label='Job']", "chat")
             results[f"{t}: Recommended sits first of Chat (Llama 3.1)"] = await page.js("document.querySelector('.lm-rec').dataset.id === 'llama3.1:8b' && document.querySelector('.lm-rec').textContent.includes('Recommended')")
+            await dd_set(page, ".lm-filters [aria-label='Job']", "all")
             for job, first in (("vision", "gemma3:4b"), ("embedding", "bge-m3")):
                 await dd_set(page, ".lm-filters [aria-label='Job']", job)
                 await page.until(f"document.querySelector('.lm-rec').dataset.id === '{first}'", f"the {job} filter")
