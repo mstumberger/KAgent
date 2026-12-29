@@ -2928,3 +2928,15 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 4. **[auto]** A planted marker in every text position of the lines is in no alert, stored state, audit record, trace or answer.
 5. **[auto]** Three failed reads: one alert, then one try an hour.
 6. **[owner]** On a server of your own, switch the watch on, ask for 40 missing pages from another machine and wait for the alert.
+## S-diagrams-D1 Diagrams in an answer, sequence and waterfall (`diagrams.md` sections 1-8)
+
+1. **[auto]** `cargo test -p kagent-core diagram::`: every limit at its edge, each refusal's text, several problems at once, unknown field and type, a list sent as a
+   JSON text, loops in parents.
+2. **[auto]** `cargo test -p kagentd diagrams::`: the stored form (0600 in 0700 folders), the count and the overwrite after 200, a link not followed, the files gone with
+   the session and its subagents, the route's 400 and 404; `widgets::` unchanged on the shared store.
+3. **[auto]** `scripts/test-diagram-web.py`, dark and light, 1280 and 700 px: both types draw from the real route; no two texts overlap at 12 actors, 40 messages and
+   200 spans; hostile labels show as text and run nothing; the page never scrolls sideways; Full size opens and closes by keyboard; a missing and a malformed diagram leave
+   the answer readable.
+4. **[local model, the coordinator]** "Draw how a login request goes through the API to the database" and "show where the time of this request went": the model calls
+   `diagram_show` and puts the marker in its answer; counted over 10 runs per type, 8 valid after one repair.
+5. **[auto]** Voice and Telegram drop the marker line; the session export writes `[diagram <n>]`; an outside agent and session `mcp` cannot call the tool.

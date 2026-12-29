@@ -158,7 +158,26 @@ fn the_contract() {
     println!("diagram_show: {size} characters of JSON");
     assert!(size <= 2_600, "{size}");
     // The shared schema check lets the lists and enums through to the tool's own refusals.
-    for bad in [json!({"title": "t", "type": "flow", "evidence": "x", "actors": "nope", "spans": 3})] {
-        assert!(kagent_core::util::validate_schema(&c.input_schema, &bad).is_empty());
+    let bad = json!({"title": "t", "type": "flow", "evidence": "x", "actors": "nope", "spans": 3});
+    assert!(kagent_core::util::validate_schema(&c.input_schema, &bad).is_empty());
+}
+
+/// diagrams.md section 6: the bundled skill is there, short, reserved, and says what the model has to decide.
+#[test]
+fn the_bundled_skill() {
+    let raw = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/diagram-design/SKILL.md")).unwrap();
+    assert!(raw.starts_with("---\nname: diagram-design\n"), "{}", &raw[..40.min(raw.len())]);
+    assert!(raw.lines().count() <= 60, "{} lines", raw.lines().count());
+    assert!(!raw.contains('\u{2014}'), "no em dashes");
+    assert!(kagent_core::skills::author::RESERVED.contains(&"diagram-design"), "a user skill cannot take its name");
+    for said in ["diagram_show", "sequence", "waterfall", "widget_show", "measured", "from_source", "illustrative", "one or two lines", "marker line"] {
+        assert!(raw.contains(said), "the skill says '{said}'");
+    }
+    // Each example of the skill is a diagram the tool accepts.
+    let examples: Vec<&str> = raw.split("```json\n").skip(1).map(|p| p.split("```").next().unwrap()).collect();
+    assert_eq!(examples.len(), 2);
+    for example in examples {
+        let value: Value = serde_json::from_str(example).unwrap();
+        diagram::check(&value).unwrap_or_else(|e| panic!("{e}"));
     }
 }
