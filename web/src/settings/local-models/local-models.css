@@ -384,3 +384,8 @@ button.lm-more-button { display: inline-flex; align-items: center; }
 .ui-status-card > .hint + .ui-row {
   margin-top: 8px;
 }
+
+/* Ollama's one fact is its address: the whole width, so it does not break in the middle. */
+.ui-status-card[aria-label="Ollama"] .ui-facts {
+  grid-template-columns: minmax(0, 1fr);
+}
