@@ -19,6 +19,22 @@ icondir="$HOME/.local/share/icons/hicolor/512x512/apps"
 icons="$repo/assets/icons"
 runners="$HOME/.local/share/krunner/dbusplugins"
 
+# A program's path as `Exec=` wants it: in double quotes, so a folder with a space stays one argument. Inside them " ` $ and \ get a
+# backslash, each backslash is then doubled (the entry's own string escape), and % is doubled (it starts a field code).
+exec_path() {
+  local s="$1" bs='\'
+  s="${s//"$bs"/"$bs$bs"}"; s="${s//\"/"$bs\""}"; s="${s//\`/"$bs\`"}"; s="${s//\$/"$bs\$"}"
+  s="${s//"$bs"/"$bs$bs"}"; s="${s//%/%%}"
+  printf '"%s"' "$s"
+}
+# The same path for a GNOME shortcut: a shell word in single quotes, with the rest of the command, as a GVariant string.
+gnome_command() {
+  local s="$1" bs='\' q="'"
+  s="'${s//"$q"/"$q$bs$q$q"}'${2:+ $2}"
+  s="${s//"$bs"/"$bs$bs"}"; s="${s//\"/"$bs\""}"
+  printf '"%s"' "$s"
+}
+
 # The menu shows the entries at once; without the program, or when it fails, at the next login.
 refresh_menu() {
   if ! command -v update-desktop-database >/dev/null || ! update-desktop-database "$apps" 2>/dev/null; then
@@ -41,7 +57,7 @@ cat > "$apps/kagent-talk.desktop" <<DESK
 Type=Application
 Name=KAgent Talk
 Comment=Open the KAgent overlay and start talking
-Exec=$repo/scripts/kagent-overlay.sh --talk
+Exec=$(exec_path "$repo/scripts/kagent-overlay.sh") --talk
 Icon=$icons/icon.png
 Categories=Utility;
 DESK
@@ -50,7 +66,7 @@ cat > "$apps/kagent.desktop" <<DESK
 Type=Application
 Name=KAgent
 Comment=Local system agent
-Exec=$repo/scripts/kagent-open.sh
+Exec=$(exec_path "$repo/scripts/kagent-open.sh")
 Icon=$icons/icon.png
 Categories=System;Utility;
 DESK
@@ -70,7 +86,7 @@ if [[ -n "$host" && -f "$host" && -x "$host" ]]; then
 Type=Application
 Name=KAgent window
 Comment=Show KAgent's window (the program chosen in Settings -> Desktop and apps -> Window)
-Exec=$repo/scripts/kagent-open.sh
+Exec=$(exec_path "$repo/scripts/kagent-open.sh")
 Icon=kagent
 Categories=System;Utility;
 DESK
@@ -94,7 +110,7 @@ case "${desktop,,}" in
     fi
     schema="org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:$path"
     gsettings set "$schema" name "KAgent Talk"
-    gsettings set "$schema" command "$repo/scripts/kagent-overlay.sh --talk"
+    gsettings set "$schema" command "$(gnome_command "$repo/scripts/kagent-overlay.sh" --talk)"
     # The binding is in assets/integration-hotkeys.txt, which the daemon reads too: the `input` tool refuses the same keys.
     binding=$(awk '$1 == "gnome" { print $2 }' "$repo/assets/integration-hotkeys.txt")
     gsettings set "$schema" binding "${binding:-<Super><Alt>space}"
