@@ -3,7 +3,7 @@
 new page and on no other of its parent, saves the same request body as before, keeps every warning beside its control and every
 confirmation, and what is loosened is said on the first page. Screenshots go to /tmp/kagent-settings-agent-web-shots/. Run from the
 repo root with KAGENT_DIST set to a build of web/."""
-import asyncio, json, sys, tempfile
+import asyncio, importlib, json, sys, tempfile
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
 
@@ -40,6 +40,8 @@ def route(method, path, body):
 
 
 lib.ROUTES.insert(0, route)
+# The mock of `GET /api/coders` and its history is the coders suite's own (it adds its route on import).
+coders = importlib.import_module("test-coders-web")
 
 
 def put_bodies():
@@ -150,7 +152,46 @@ async def tools_checks(env, results, theme):
     results[f"{t}: the limits save the same body"] = put_bodies()[-1:] == [{"maxIterations": 55}]
 
 
-CHECKS = [tools_checks]
+PARENTS["coders"] = {
+    "coders": ["Tools", "Profiles"],
+    "coder-limits": ["Limits", "Worktrees and notices", "History"],
+    "ticket-plans": ["Ticket plans", "Self queue"],
+    "coder-review": ["Machine research", "Session review"],
+}
+TEXTS.update({
+    "coders": ["A run asks you the first time in each conversation, and every time from voice.", "The shipped profiles cannot be changed"],
+    "coder-limits": ["A model that loops cannot burn your subscription.", "KAgent never merges or pushes a run's branch", "their text is never an instruction to it."],
+    "ticket-plans": ["Each plan run uses your subscription.", "it spends your Claude Code subscription while you are away", "Nothing is built before you say so."],
+    "coder-review": ["What it reads goes to Anthropic.", "each with your card.", "on your subscription. It proposes tickets"],
+})
+
+
+async def coders_checks(env, results, theme):
+    page = env.page
+    t = f"1200x820 {theme}"
+    await env.size(1200, 820)
+    start = {"coders": {"worktree": True, "research": True, "loginShell": False}, "selfQueue": {"enabled": False}, "review": {"enabled": True}, "desk": {"autoPlan": True}}
+    await open_page(env, theme, "coders", "!!document.querySelector('.cd-tool')", **start)
+    text = await page.js(DETAIL)
+    results[f"{t}: Coding agents says that machine research is on, and not that a worktree or the self queue is"] = "Machine research by Claude Code is on" in text and "edit runs is off" not in text and "self queue is on" not in text
+    await open_page(env, theme, "coders", "!!document.querySelector('.cd-tool')", coders={"worktree": False, "research": False}, selfQueue={"enabled": True})
+    text = await page.js(DETAIL)
+    results[f"{t}: Coding agents says that the own worktree is off and the self queue on"] = "Own worktree for edit runs is off" in text and "The self queue is on" in text and "Machine research is off" in text
+    for section, label, key, body in (("coder-limits", "Worktree", "coders", {"coders": {"worktree": False}}), ("coder-limits", "Login shell", "coders", {"coders": {"loginShell": True}}),
+                                      ("ticket-plans", "Self queue", "selfQueue", {"selfQueue": {"enabled": True}}), ("coder-review", "Session review", "review", {"review": {"enabled": False}})):
+        toggle = f"[...document.querySelectorAll('.settings-detail .ui-toggle')].find(l => l.textContent.trim() === {json.dumps(label)})?.querySelector('input')"
+        await open_page(env, theme, section, f"!!{toggle}", **start)
+        await press(page, toggle)
+        if put_bodies()[-1:] != [body]:
+            print("  ", label, put_bodies())
+        results[f"{t}: {label} on {section} saves the same body"] = put_bodies()[-1:] == [body]
+    for section in PARENTS["coders"]:
+        await open_page(env, theme, section, "!!document.querySelector('.ui-card')", **start)
+        controls = (await page.js("[...document.querySelectorAll('.settings-detail button, .settings-detail label')].map(e => e.textContent).join(' ')")).lower()
+        results[f"{t}: no control of {section} skips a tool's permission checks"] = not any(w in controls for w in ("dangerously", "skip permission", "bypass"))
+
+
+CHECKS = [tools_checks, coders_checks]
 
 
 async def main():

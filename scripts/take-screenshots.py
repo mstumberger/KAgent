@@ -247,7 +247,7 @@ async def main():
             await page.js("[...document.querySelectorAll('h3, .card-title, .gc-title, h2')].find(e => e.textContent.trim() === 'Ticket plans')?.scrollIntoView({block: 'start'})")
             await asyncio.sleep(0.4)
 
-        await view("settings-ticket-plans", "Ticket plans", hash="&view=settings&section=coders", ready=".settings", h=500, after=to_plans, **SETTINGS)
+        await view("settings-ticket-plans", "Ticket plans", hash="&view=settings&section=ticket-plans", ready=".settings", h=500, after=to_plans, **SETTINGS)
         await view("voice", "Nothing is removed", hash="&view=voice", ready=".sb-list", **VOICE)
         await view("widget", "", query="?compact", w=340, h=460, ready=".widget-status", **CHAT)
 

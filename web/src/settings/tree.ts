@@ -17,6 +17,7 @@ export const PARENTS: Parent[] = [
   { id: "models", title: "Models", group: "Models and voice", icon: "box" },
   { id: "voice", title: "Voice", group: "Models and voice", icon: "mic" },
   { id: "tools", title: "Tools and permissions", group: "Agent", icon: "shield" },
+  { id: "coders", title: "Coding agents", group: "Agent", icon: "terminal" },
   { id: "projects", title: "Projects", group: "Work", icon: "folder" },
   { id: "calendar", title: "Calendar", group: "Work", icon: "calendar" },
   { id: "telegram", title: "Telegram", group: "Connections", icon: "talk" },

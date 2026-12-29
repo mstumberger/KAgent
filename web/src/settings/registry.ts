@@ -40,6 +40,9 @@ import ToolList from "./sections/ToolList";
 import TurnLimits from "./sections/TurnLimits";
 import Subagents from "./sections/Subagents";
 import Coders from "./sections/Coders";
+import CoderLimits from "./sections/CoderLimits";
+import TicketPlans from "./sections/TicketPlans";
+import CoderReview from "./sections/CoderReview";
 import Workflows from "./sections/Workflows";
 import Hooks from "./sections/Hooks";
 import TasksSection from "./sections/Tasks";
@@ -396,10 +399,41 @@ export const SECTIONS: Section[] = [
     id: "coders",
     title: "Coding agents",
     group: "Agent",
-    description: "Claude Code, Antigravity, OpenCode and Codex as workers for a programming job: which are installed, the profiles (yours too), what a run may do, and for how long.",
-    keywords: ["coding", "claude code", "antigravity", "agy", "opencode", "codex", "programming", "coder", "implement"],
+    parent: "coders",
+    description: "Claude Code, Antigravity, OpenCode and Codex as workers for a programming job: which are installed, and the profiles (yours too) that say what a run may do.",
+    keywords: ["coding", "claude code", "antigravity", "agy", "opencode", "codex", "programming", "coder", "implement", "profile"],
     icon: "terminal",
     component: Coders,
+  },
+  {
+    id: "coder-limits",
+    title: "Limits and worktrees",
+    group: "Agent",
+    parent: "coders",
+    description: "For how long a run may go, where it works, when it tells you, and the conversations the tools kept.",
+    keywords: ["time limit", "timeout", "binary", "login shell", "worktree", "notify", "history", "conversations"],
+    icon: "sliders",
+    component: CoderLimits,
+  },
+  {
+    id: "ticket-plans",
+    title: "Ticket plans",
+    group: "Agent",
+    parent: "coders",
+    description: "A ready ticket planned by Claude Code, and the weekend self queue.",
+    keywords: ["desk", "plan runs", "ticket", "self queue", "weekend", "model for builds"],
+    icon: "list",
+    component: TicketPlans,
+  },
+  {
+    id: "coder-review",
+    title: "Review and research",
+    group: "Agent",
+    parent: "coders",
+    description: "Machine research by Claude Code, and the review of finished sessions.",
+    keywords: ["research", "session review", "Anthropic", "machine"],
+    icon: "shield",
+    component: CoderReview,
   },
   {
     id: "workflows",
