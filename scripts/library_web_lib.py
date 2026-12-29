@@ -5,6 +5,8 @@ from picker_web_lib import calls
 
 SHIPPED = json.load(open("config/local-models.json"))["models"]
 HASH = "&view=settings&section=local-models"
+LLAMA = "&view=settings&section=llama-cpp"
+OLLAMA = "&view=settings&section=ollama"
 FITS = {"qwen2.5:7b-instruct": "fits", "llama3.1:8b": "fits", "qwen2.5:14b-instruct": "tight", "gemma3:4b": "fits", "gemma3:12b": "tight", "llama3.2-vision:11b": "tight",
         "nomic-embed-text": "fits", "bge-m3": "fits", "whisper-large-v3-turbo": "fits", "whisper-small": "fits",
         "unsloth/Qwen4-35B-A3B-GGUF/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf": "tooBig", "unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-IQ2_XS.gguf": "fits"}
@@ -92,3 +94,35 @@ def btn(group, mid, text):
     return f"[...{row(group, mid)}.querySelectorAll('button')].find(b => b.textContent.startsWith({json.dumps(text)}))"
 
 
+
+
+# The pages after the split (ui-settings.md section 30).
+DOWNLOADS = "&view=settings&section=model-downloads"
+
+
+def rec(mid):
+    """A model's line in "Recommended" on Download models."""
+    return f"document.querySelector('.lm-rec[data-id=\"{mid}\"]')"
+
+
+def rec_btn(mid, text):
+    return f"(s => s ? [...s.querySelectorAll('button')].find(b => b.textContent === {json.dumps(text)}) : undefined)({rec(mid)})"
+
+
+async def open_menu(page, scope):
+    """Opens the "..." menu of the row `scope` and answers its items as (label, disabled, title)."""
+    await page.until(f"!!{scope} && !!{scope}.querySelector('.lm-more-button')", "the row's menu button")
+    await page.js(f"{scope}.querySelector('.lm-more-button').click()")
+    await page.until("!!document.querySelector('[role=menu]')", "the menu")
+    return await page.js("[...document.querySelectorAll('[role=menu] [role=menuitem]')].map(i => [i.querySelector('.pop-text').textContent, i.getAttribute('aria-disabled') === 'true', i.title])")
+
+
+async def close_menu(page):
+    await page.key("Escape", "Escape", 27)
+    await page.until("!document.querySelector('[role=menu]')", "the menu closed")
+
+
+async def pick(page, scope, label):
+    """Picks `label` of the row's menu."""
+    await open_menu(page, scope)
+    await page.js(f"[...document.querySelectorAll('[role=menu] [role=menuitem]')].find(i => i.querySelector('.pop-text').textContent === {json.dumps(label)}).click()")

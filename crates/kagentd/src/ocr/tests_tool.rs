@@ -170,5 +170,5 @@ async fn with_no_engine_it_says_where_to_get_one() {
     let r = rig(None).await;
     let file = write_png(r.dir.path(), "a.png");
     let out = run(&r, json!({"image": {"file": file}})).await;
-    assert!(out.is_error && out.content.contains("Settings -> Local models") && out.content.starts_with("not done:"), "{}", out.content);
+    assert!(out.is_error && out.content.contains("Settings -> Models -> Text from images") && out.content.starts_with("not done:"), "{}", out.content);
 }

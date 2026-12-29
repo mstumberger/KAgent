@@ -22,7 +22,7 @@ bounds, secrets, held-out, duplicates).
    reach no model prompt.
 4. **The same downloader as models.** Resume, the free-space check, pause, cancel and "verify before rename" are the downloader's; this
    feature adds a caller and one more check (the git blob id of a small file), never a second downloader.
-5. **No new secret.** The existing token slot `HF_TOKEN` (Settings -> Local models) goes to `huggingface.co` only. The viewer client has no
+5. **No new secret.** The existing token slot `HF_TOKEN` (Settings -> Models -> Download models) goes to `huggingface.co` only. The viewer client has no
    token at all.
 6. **Remove deletes only what KAgent wrote** and follows no link.
 7. **KAgent does not check a licence.** It shows what the card says, asks the owner to read it, and hands the text to the registry's own rule.
@@ -217,7 +217,7 @@ JSON Lines items never need it. Fallback if the owner wants Parquet without the 
 - State: `<data>/training/hub-datasets.json` (`{schemaVersion: 1, items}`, temporary name and rename), and in each item folder
   `kagent-dataset.json`, the manifest of every relative path KAgent wrote there, the only list Remove deletes from. Previews live in memory:
   the last 30 minutes, at most 8.
-- Rows of the downloader (`training-dataset` group) also show in Settings -> Local models -> Downloads. After a restart they come back
+- Rows of the downloader (`training-dataset` group) also show in Settings -> Models -> Download models. After a restart they come back
   `paused` (the existing rule); the card shows "paused" and Resume.
 - **After a stop of the daemon** (security work), when the datasets part starts and before the done hook is set: an item left `preparing`
   becomes `needsPrepare` ("the preparation was cut off when KAgent stopped: press Prepare") and its partial rows files
@@ -254,7 +254,7 @@ JSON Lines items never need it. Fallback if the owner wants Parquet without the 
 - Bad id: 400 `"<x>" is not a dataset id (author/name)`; the Hub URL forms `https://huggingface.co/datasets/<a>/<b>` are accepted.
 - 404 on the info call: "the Hub has no dataset <repo>, or it is private (the Hub answers the same for both)" (U8).
 - 401 or 403 without a token: 409 "<repo> is gated or private: accept its terms on https://huggingface.co/datasets/<repo> in your browser, then
-  paste a Hugging Face token in Settings -> Local models". With a token: 409 "the Hub refused the token for <repo>: accept the dataset's terms on
+  paste a Hugging Face token in Settings -> Models -> Download models". With a token: 409 "the Hub refused the token for <repo>: accept the dataset's terms on
   the site with that account" (U8, U9). A gated card (`gated` not "no") says this before anything else; the viewer never gets the token, so a
   gated dataset has no viewer preview (F34).
 - 429 of the Hub or the viewer: the page gets 429 with `{error, waitS, bucket}` and the text "the Hub's rate limit for <bucket> requests is used up:

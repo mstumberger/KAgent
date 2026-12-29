@@ -12,7 +12,7 @@ import tempfile
 import asyncio, base64, json, struct, sys, zlib
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, dd_set, dd_values, report
-from library_web_lib import HASH, build
+from library_web_lib import build
 
 SHOTS = tempfile.gettempdir() + "/kagent-ocr-shots"
 SUMMARY = "OCRia-nano-1 is not open source: it is free for personal use and research, and for commercial use only under 2 million USD of revenue and funding; anything that competes with LlamaParse is excluded; its output may not train another model; the publisher may restrict it later. KAgent downloads it from the publisher when you click, and never bundles it."
@@ -81,7 +81,7 @@ async def main():
         async def show(theme, name, v, w=1200, h=820, **cfg):
             STATE["view"] = v
             await env.size(w, h)
-            await env.open(theme, ready=".ocr-card", hash=HASH, local=build(), **cfg)
+            await env.open(theme, ready=".ocr-card", hash="&view=settings&section=ocr", local=build(), **cfg)
             await page.js("document.querySelector('.ocr-card').closest('.ui-card').scrollIntoView({block: 'start'})")
             await asyncio.sleep(0.2)
             await page.shot(f"{name}-{theme}-{w}x{h}")

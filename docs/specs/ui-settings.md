@@ -54,7 +54,11 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Models and voice | `model-settings` | Models / Model settings | Which model does which job: the cards "Text" and "Pictures, video and music" (`models.md` section 7.6, section 29) | v0.0.3 |
 | Models and voice | `model-routes` | Models / Routes | The card Routes (`routes.md` section 9) | v0.0.3 |
 | Models and voice | `model-media` | Models / Media and recipes | The cards Media and Recipes (`media.md` sections 8.5 and 8.6) | v0.0.3 |
-| Models and voice | `local-models` | Models / Local models | `local-models.md` section 4: the machine, the recommended models per job, downloads through Ollama | S47 |
+| Models and voice | `local-models` | Models / Local models | What is on this machine: the graphics cards and memory, the installed models, the models folder (section 30) | S47, v0.0.3 |
+| Models and voice | `llama-cpp` | Models / llama.cpp | State, version and router, set up or update, the owner's own server (section 30) | v0.0.3 |
+| Models and voice | `ollama` | Models / Ollama | State, address and how to start it, its models, the move out of its store (section 30) | v0.0.3 |
+| Models and voice | `model-downloads` | Models / Download models | Running downloads, recommended models, search on Hugging Face, my list (section 30) | v0.0.3 |
+| Models and voice | `ocr` | Models / Text from images | The OCR card (`ocr.md` section 10.4, section 30) | v0.0.3 |
 | Models and voice | `voice` | Voice | Live model, voice, pause media; brain and context from S26; the card "At start" (v0.0.3): Listen on start, the idle time, Say the greeting out loud (`voice.md` section 14); the card "Speech" (v0.0.3): speech-to-text and text-to-speech providers with their links, keys, models, voices and a Test row each, the engine switch, the privacy line (`voice-providers.md` section 8) | S19 |
 | Models and voice | `usage` | Usage | `usage.md` section 13: the range, the totals, the bars by day, the table by provider and model, the limits now, the export (v0.0.3) | P4 |
 | Models and voice | `training` | Training | `training.md` section 15: the runs, "New run" in five steps, a run's page, the sandbox and the environment, the night window, the default teacher | v0.0.3 |
@@ -91,7 +95,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
   compares the two lists).
 - A section with `parent` is a sub-page. The parents are a second list, `PARENTS:
   {id, title, group, icon}[]` in `settings/tree.ts`: **Models** (`models` "Providers",
-  `model-settings`, `model-routes`, `model-media`, `local-models`), **Projects** (`projects`, `project-rules`) and **About** (`about`,
+  `model-settings`, `model-routes`, `model-media`, `local-models`, `llama-cpp`, `ollama`, `model-downloads`, `ocr`), **Projects** (`projects`, `project-rules`) and **About** (`about`,
   `whats-new`). The first section of a parent is what a click on the parent opens. A parent
   is not a page: ids and addresses are those of the sections, flat.
 - The order of the menu is the order of `SECTIONS`; the sections of a parent stand together.
@@ -316,6 +320,8 @@ they differ). The number is 12, not 11: S41 took 11.
 
 ## 13. The Local models page (S47)
 
+From v0.0.3 the cards described here stand on five pages (section 30); what each card does is unchanged unless section 30 says otherwise.
+
 Section `local-models`, group Models and voice, under Models after Providers (`sections/LocalModels.tsx`; one file per piece under
 `settings/local-models/`: `Machine`, `Group`, `Row`, `jobs.ts`, `api.ts`, `local-models.css`). The menu has 17 pages; the
 deep link is `#view=settings&section=local-models` (the link parser accepts a hyphen), and `ui show` takes the same id.
@@ -375,7 +381,7 @@ as text in a `<pre>` (never HTML; no image is loaded; a link in it is listed as 
 
 A card on Desktop and apps, after "Project folders" (`settings/screen-watch/Card.tsx`, imported by `sections/Desktop.tsx`). Rows: "Allow
 screen watch" (`screenWatch.enabled`), "Model" (from `GET /api/screen-watch/model`: the model id in mono and where it runs, or the
-refusal in red with a button "Open Local models"), "Default length" (a select, 5 minutes to 2 hours), "Look every" (a select, 5 to
+refusal in red with a button "Open Download models"), "Default length" (a select, 5 minutes to 2 hours), "Look every" (a select, 5 to
 60 seconds), "Confirm a hit with the cloud model" (`cloudConfirm`, with the words "one frame goes to your cloud vision model") and
 "Also tell me on Telegram". Each control saves on change with `PUT /api/settings {"screenWatch": {...}}`; a missing field reads as its
 default. The chip is `components/WatchChip.tsx` (`watch.css`): see `screen-watch.md` section 4. Verified by
@@ -747,7 +753,7 @@ on every `remoteChanged`, and saves through its own routes, not `PUT /api/settin
 ## 29. The pages of Models (v0.0.3)
 
 Under the parent **Models**, in this order: Providers (`models`), Model settings (`model-settings`), Routes (`model-routes`), Media and
-recipes (`model-media`), Local models (`local-models`). Each page reads only what it shows; a failed read says why, with "Try again".
+recipes (`model-media`), Local models (`local-models`), then the pages of section 30. Each page reads only what it shows; a failed read says why, with "Try again".
 
 - **Providers** (`/settings/models`), full width: a row per provider in an `ItemList`: the drag handle (reorders, only with two or more), the
   switch, logo and name (the name opens the provider), the state badge, "3 of 16 models on" (rows of the group "Not used by KAgent" are not
@@ -762,3 +768,28 @@ recipes (`model-media`), Local models (`local-models`). Each page reads only wha
   said in the page header. The templates are read once; the providers are read again only after an action that changes them.
 - **Model settings**: the card "Text" (default chat model, fallback, fast, vision, decision model, temperature) and the card "Pictures, video
   and music". A line with a link says that the live voice model is set in Voice.
+
+## 30. The pages of local models (v0.0.3)
+
+Under the parent **Models**, after Media and recipes. Each page reads only what it shows, every card draws as soon as its own
+read answers (a slow probe of the machine does not hold back the others), "Loading..." and a failed read with "Try again" per card.
+The hooks are in `settings/local-models/` (`useMachine`, `useLibrary`, `useDownloads`, `useHub`). A page reads again on the events
+that change what it shows; the one timer (the router's status while a model loads) runs only while the Library is shown.
+No route and no request body changes.
+
+- **Local models** (`local-models`): "This machine" (graphics cards, memory, Offload to RAM; the switch also counts on Download
+  models), "Library" (the installed model files: Load or Unload, Measure speed, the speed, and in one "..." menu Register with
+  Ollama or Unregister, Forget, Delete), "Models folder" with the Move. With nothing installed here or in Ollama: "No models yet"
+  and a button to Download models. A model of the library has no "Usage": the daemon does not say its provider and model id.
+- **llama.cpp** (`llama-cpp`): a status card (state, version, router, one line when options are missing or it is not installed),
+  the owner's own server, "Set up llama.cpp".
+- **Ollama** (`ollama`): a status card (state, address; when it does not answer, how to start it; "Check again"), its installed
+  models (the actions in a "..." menu: Use for vision, Use as fallback, Use as Brain, Add to Models, Usage, Remove; a model that is
+  not on the shipped list offers only Usage, when Settings -> Models has it), "Move Ollama's models to llama.cpp".
+- **Download models** (`model-downloads`): "Downloading" (only when something is; pause, resume and cancel where the API has
+  them; the shards of one llama.cpp entry are one row), "Recommended" (one list for both runtimes, what is installed or can be installed here first, and with a job picked the recommended one of that job first; filters: job, runtime, "Only what
+  fits" which is off at first), "Find models", "Download from Hugging Face", "My list". A row is one line: name (the id and the
+  note in its tooltip), badges, job, fit in words (why in its tooltip), size, runtime, one action; a failure is said under the row.
+  "Too big" never offers a download. A model Ollama does not have says "Not from here" and the card says why
+  (`models-folder.md` section 12).
+- **Text from images** (`ocr`): the card of `ocr.md` section 10.4.

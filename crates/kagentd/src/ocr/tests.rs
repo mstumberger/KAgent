@@ -150,7 +150,7 @@ async fn with_only_tesseract_installed_it_reads() {
 async fn with_nothing_installed_the_error_says_where_to_get_it() {
     let env = Env::new();
     let e = read(&env.ocr("auto"), &image(&env)).await.unwrap_err();
-    assert!(matches!(&e, OcrError::NotInstalled(m) if m.contains("Settings -> Local models") && m.contains("OCR")), "{e}");
+    assert!(matches!(&e, OcrError::NotInstalled(m) if m.contains("Settings -> Models -> Text from images") && m.contains("OCR")), "{e}");
     assert!(!env.ocr("auto").any_installed());
 }
 

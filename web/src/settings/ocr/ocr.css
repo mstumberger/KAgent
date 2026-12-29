@@ -1,4 +1,4 @@
-/* The OCR card of the Local models page (OcrCard.tsx). Shared controls keep their rules in controls.css. */
+/* The OCR card of Settings -> Models -> Text from images (OcrCard.tsx). Shared controls keep their rules in controls.css. */
 .ocr-control {
   display: flex;
   align-items: center;

@@ -33,7 +33,7 @@ async fn model_files_are_items_a_split_model_is_list_only_a_named_preset_is_in_u
     assert!(eyes.removable && eyes.how == "moved to the trash" && eyes.bytes >= 9_000, "{eyes:?}");
     let big = find(&l, "models:own:kagent/hf/unsloth/Big-GGUF/Big-00001-of-00002.gguf");
     assert!(!big.removable && big.state == State::ListOnly && big.bytes >= 30_000 && big.bytes < 60_000, "the size of both parts: {big:?}");
-    assert!(big.warning.as_deref().unwrap().starts_with("a model of 2 parts: remove it on the Local models page"));
+    assert!(big.warning.as_deref().unwrap().starts_with("a model of 2 parts: remove it on the Download models page"));
     assert!(l.items.iter().all(|i| !i.id.contains("00002-of") && !i.id.contains("mmproj")), "no later shard, no projector as a model");
     let coder = find(&l, "models:own:kagent/trained/coder-v1/coder-v1.gguf");
     assert_eq!((coder.state, coder.warning.as_deref()), (State::InUse, Some("in use by KAgent: a model in the settings is coder-v1")));

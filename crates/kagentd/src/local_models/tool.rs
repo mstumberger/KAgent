@@ -1,6 +1,6 @@
 //! `local_models` (local-models.md section 5): the machine and the list with each fit, so
 //! "which local model should I use for vision?" has an answer. It never pulls: the owner
-//! downloads from Settings -> Local models.
+//! downloads from Settings -> Models -> Download models.
 
 use std::sync::{Arc, OnceLock};
 
@@ -21,7 +21,7 @@ impl LocalModelsTool {
     pub fn new(cell: LocalModelsCell) -> Self {
         let contract = ToolContract::read_only(
             "local_models",
-            "What this machine can run locally and what KAgent recommends: the graphics card and its free memory, whether Ollama is running, the models installed, and the shipped list of recommended local models per job (chat, vision, embedding, speech to text) with a fit verdict (fits, tight, too big, slow). Use it for 'which local model should I use for vision?'. It never downloads: say the owner can press Download in Settings -> Local models.",
+            "What this machine can run locally and what KAgent recommends: the graphics card and its free memory, whether Ollama is running, the models installed, and the shipped list of recommended local models per job (chat, vision, embedding, speech to text) with a fit verdict (fits, tight, too big, slow). Use it for 'which local model should I use for vision?'. It never downloads: say the owner can press Download in Settings -> Models -> Download models.",
             json!({"type":"object","properties":{}}),
         );
         Self { contract, cell }
@@ -73,7 +73,7 @@ pub fn describe(view: &Value) -> String {
             out.push(format!("{job}:\n{}", lines.join("\n")));
         }
     }
-    out.push("To install one the owner presses Download in Settings -> Local models; you cannot download it.".into());
+    out.push("To install one the owner presses Download in Settings -> Models -> Download models; you cannot download it.".into());
     out.join("\n")
 }
 

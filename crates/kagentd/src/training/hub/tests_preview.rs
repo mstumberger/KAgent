@@ -134,7 +134,7 @@ async fn a_gated_dataset_without_a_token_says_accept_the_terms() {
     f.hub.json(&format!("/api/datasets/{REPO}"), 200, info);
     f.hub.status(&format!("/api/datasets/{REPO}/tree/{SHA}"), 401);
     let Err(Error::Conflict(text)) = f.ds.preview(REPO).await else { panic!("a 409") };
-    assert!(text.contains("https://huggingface.co/datasets/acme/rust-tasks") && text.contains("Settings -> Local models"), "{text}");
+    assert!(text.contains("https://huggingface.co/datasets/acme/rust-tasks") && text.contains("Settings -> Models -> Download models"), "{text}");
     assert!(text.starts_with("acme/rust-tasks is gated or private: accept its terms"), "{text}");
     // With every call answered, the gated sentence is still said, before anything else.
     let f2 = fx().await;
@@ -142,7 +142,7 @@ async fn a_gated_dataset_without_a_token_says_accept_the_terms() {
     info["gated"] = json!("auto");
     f2.hub.json(&format!("/api/datasets/{REPO}"), 200, info);
     let p = f2.ds.preview(REPO).await.unwrap();
-    assert!(p.gated_text.as_deref().unwrap().contains("Settings -> Local models"));
+    assert!(p.gated_text.as_deref().unwrap().contains("Settings -> Models -> Download models"));
 }
 
 #[tokio::test]

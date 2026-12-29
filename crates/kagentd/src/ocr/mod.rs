@@ -104,7 +104,7 @@ use crate::settings::Settings;
 /// What a result ends with when the mean confidence is low.
 pub const HARD_TO_READ: &str = "parts of this were hard to read";
 /// Said when no engine is installed.
-pub const NONE_INSTALLED: &str = "No OCR engine is installed: install one in Settings -> Local models -> Text from images (OCR).";
+pub const NONE_INSTALLED: &str = "No OCR engine is installed: install one in Settings -> Models -> Text from images.";
 /// The mean line confidence (0 to 1) under which a page is `low_confidence`.
 pub const LOW_CONFIDENCE: f64 = 0.6;
 const LANGS_FOR: Duration = Duration::from_secs(30);
@@ -259,9 +259,9 @@ impl Ocr {
         let (ocria, tess) = (self.ocria_installed(), self.tesseract_present());
         let lit = lit::Lit { loc: self.loc.clone() };
         match self.engine_setting() {
-            Engine::Ocria if !ocria => Err(OcrError::NotInstalled("OCRia-nano-1 is not installed: install it in Settings -> Local models -> Text from images (OCR).".into())),
+            Engine::Ocria if !ocria => Err(OcrError::NotInstalled("OCRia-nano-1 is not installed: install it in Settings -> Models -> Text from images.".into())),
             Engine::Ocria => lit.read(image, opts).await,
-            Engine::Tesseract if !tess => Err(OcrError::NotInstalled("Tesseract is not installed on this system: install it with your package manager, or pick another engine in Settings -> Local models -> Text from images (OCR).".into())),
+            Engine::Tesseract if !tess => Err(OcrError::NotInstalled("Tesseract is not installed on this system: install it with your package manager, or pick another engine in Settings -> Models -> Text from images.".into())),
             Engine::Tesseract => self.tesseract_engine().await.read(image, opts).await,
             Engine::Auto if !ocria && !tess => Err(OcrError::NotInstalled(NONE_INSTALLED.into())),
             Engine::Auto if !ocria => self.tesseract_engine().await.read(image, opts).await,

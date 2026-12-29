@@ -140,7 +140,7 @@ pub fn items(cx: &Cx, holders: &Holders, seen: &[PathBuf]) -> Vec<Item> {
             let item = Item::new(id, KIND, title, bytes).path(f).used(scan::newest_use(f, 0, &cx.budget));
             items.push(match in_use {
                 Some(why) => item.blocked(State::InUse, why),
-                None => item.blocked(State::ListOnly, format!("a model of {of} parts: remove it on the Local models page (Remove), which removes every part")),
+                None => item.blocked(State::ListOnly, format!("a model of {of} parts: remove it on the Download models page (Remove), which removes every part")),
             });
         } else if let Some(parent) = f.parent() {
             items.push(models::trash_item(cx, holders, id, KIND, title, f, parent, in_use));

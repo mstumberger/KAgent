@@ -1,10 +1,8 @@
 // Card 1 of the Local models page (local-models.md sections 4 and 8): every graphics card with its
-// memory, their total, RAM, and Ollama's state.
-import { Badge, GroupCard, Row, Toggle, type BadgeTone } from "../ui";
-import type { NewProvider } from "../../api";
-import type { RouterState, RouterView } from "./library-api";
+// memory, their total, RAM and the offload switch.
+import StatusCard from "../parts/StatusCard";
+import { Row, Toggle } from "../ui";
 import { cardsOf, size, type Gpu, type LocalModelsView } from "./api";
-import OwnServerRow from "./OwnServerRow";
 
 function Card({ gpu }: { gpu: Gpu }) {
   const used = Math.max(0, gpu.vramTotalMb - gpu.vramFreeMb);
@@ -24,26 +22,11 @@ function Card({ gpu }: { gpu: Gpu }) {
   );
 }
 
-const ROUTER_STATE: Record<RouterState, { label: string; tone: BadgeTone }> = {
-  notInstalled: { label: "Not installed", tone: "neutral" },
-  stopped: { label: "Router stopped: it starts at the first local request", tone: "neutral" },
-  starting: { label: "Router starting", tone: "accent" },
-  running: { label: "Router running", tone: "ok" },
-  failed: { label: "Router failed", tone: "bad" },
-};
-
-function RouterBadge({ router }: { router?: RouterView }) {
-  if (!router) return null;
-  const s = ROUTER_STATE[router.state] ?? { label: router.state, tone: "neutral" as BadgeTone };
-  return <Badge tone={s.tone}>{router.state === "running" && router.port ? `${s.label} on port ${router.port}` : s.label}</Badge>;
-}
-
-export default function Machine({ view, offload, onOffload, busy, onUseOwn }: { view: LocalModelsView; offload: boolean; onOffload: (on: boolean) => void; busy: boolean; onUseOwn: (p: NewProvider) => void }) {
-  const { ollama } = view;
-  const own = view.runtimes?.llamaServer.yours ?? null;
+export default function Machine({ view, offload, onOffload }: { view: LocalModelsView; offload: boolean; onOffload: (on: boolean) => void }) {
   const cards = cardsOf(view);
+  const state = cards.length > 0 ? { label: cards.length > 1 ? `${cards.length} graphics cards` : "1 graphics card", tone: "ok" as const } : { label: "No graphics card", tone: "warn" as const };
   return (
-    <GroupCard title="This machine" description="What the models below are judged against.">
+    <StatusCard title="This machine" state={state} text="What the models are judged against.">
       <Row label={cards.length > 1 ? `Graphics cards (${cards.length})` : "Graphics card"} hint={cards[0] ? `Read with ${cards[0].source}.` : undefined} stacked={cards.length > 1}>
         {cards.length > 0 ? (
           <div className="lm-gpus">
@@ -68,30 +51,6 @@ export default function Machine({ view, offload, onOffload, busy, onUseOwn }: { 
           <Toggle checked={offload} onChange={onOffload} label="Offload" />
         </Row>
       )}
-      <Row label="Ollama" hint={ollama.baseUrl}>
-        {ollama.reachable ? <Badge tone="ok">Running{ollama.version ? ` ${ollama.version}` : ""}</Badge> : <Badge tone="neutral">Not running</Badge>}
-      </Row>
-      {own && <OwnServerRow server={own} busy={busy} onUse={onUseOwn} />}
-      {view.runtimes && (
-        <Row label={own ? "KAgent's own llama-server" : "llama-server (llama.cpp)"} hint={view.runtimes.llamaServer.path ?? undefined} stacked={!view.runtimes.llamaServer.installed}>
-          {view.runtimes.llamaServer.installed ? (
-            <span className="lm-router" data-router={view.runtimes.llamaServer.router?.state ?? "stopped"}>
-              <Badge tone="ok">Installed{view.runtimes.llamaServer.missing.length > 0 ? `, ${view.runtimes.llamaServer.missing.length} options missing` : ""}</Badge>{" "}
-              <RouterBadge router={view.runtimes.llamaServer.router} />
-              {view.runtimes.llamaServer.router?.error && (
-                <span className="lm-error" role="alert">
-                  {" "}
-                  {view.runtimes.llamaServer.router.error}
-                </span>
-              )}
-            </span>
-          ) : (
-            <p className="hint lm-llama-missing" data-runtime="llama-server">
-              {view.runtimes.llamaServer.hint}
-            </p>
-          )}
-        </Row>
-      )}
-    </GroupCard>
+    </StatusCard>
   );
 }

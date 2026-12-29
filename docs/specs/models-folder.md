@@ -72,7 +72,7 @@ the identity it showed (see the round's report).
 exists, a missing `~/models` is `missing` (an unmounted home, a folder removed by hand): never made again and pinned anew silently.
 
 **A setting that does not read** (fix round, S12). A `settings.models` section that does not parse makes the folder `unsafe` ("the
-setting models does not read (...): fix it in Settings -> Local models"), never the default `~/models`.
+setting models does not read (...): fix it in Settings -> Models -> Local models"), never the default `~/models`.
 
 **The router is asked again at every access** (fix round, M2). An idle model of the router sleeps and closes its file, so the disk can be
 unmounted, remounted or swapped while the router runs with presets that name paths under the mount point. `ensure_router` therefore asks
@@ -157,7 +157,7 @@ the cache. KAgent's router gets ONLY the presets of admitted files:
   KAgent's router provider into an address (`ProviderStore::reach`: chat, completions, embeddings, the vision and screen looks, the
   market and image calls) asks the daemon's hook `LocalRouter::admits(id)` after the router runs, and an id that is not one of the
   presets the running router was started with is refused: "<id> is not a model of KAgent's router: only files of the models folder are
-  served (Settings -> Local models)". The owner's Load (`POST /models/load`) and Unload take only such ids too, and "Fetch models" of
+  served (Settings -> Models -> Local models)". The owner's Load (`POST /models/load`) and Unload take only such ids too, and "Fetch models" of
   that provider keeps only preset ids, so an id the router found elsewhere never becomes a row.
 - **The router's endpoints KAgent calls** are exactly `GET /models`, `POST /models/load` and `POST /models/unload?wait=1` (and the
   OpenAI routes under `/v1` through the providers): never `POST /models` (download) or `DELETE /models`. A source test lists them.
@@ -450,7 +450,7 @@ name, never the owner's own service). After the run it starts again when `models
 
 ## 9. The page (part 9)
 
-The **Models folder** card of Settings, Local models (`settings/local-models/FolderCard.tsx`, `MoveCard.tsx`, `folder-api.ts`), above the
+The **Models folder** card of Settings -> Models -> Local models (`settings/local-models/FolderCard.tsx`, `MoveCard.tsx`, `folder-api.ts`), above the
 Library card. It replaces the old "Folder for models" row of the Library card: the folder changes only through
 `POST /api/local-models/folder`, which runs the same checks as a save of `models.dir` (section 8). Everything the daemon says (a path, a
 sentence, a file name, a reason) is shown as plain text, never as markup; long paths wrap anywhere.

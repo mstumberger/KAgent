@@ -100,7 +100,7 @@ impl Env for Fake {
     }
     async fn local_model(&self) -> Result<LocalModel, String> {
         if self.no_model.load(Ordering::SeqCst) {
-            return Err("Screen watch needs a local vision model: Settings -> Local models recommends gemma3:4b for this machine.".into());
+            return Err("Screen watch needs a local vision model: Settings -> Models -> Download models recommends gemma3:4b for this machine.".into());
         }
         Ok(LocalModel { id: "gemma3:4b".into(), base: "http://127.0.0.1:11434".into(), api: Api::Ollama })
     }

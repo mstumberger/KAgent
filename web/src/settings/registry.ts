@@ -31,6 +31,10 @@ import Telegram from "./sections/Telegram";
 import HomeAssistant from "./sections/HomeAssistant";
 import CalendarSection from "./sections/Calendar";
 import LocalModels from "./sections/LocalModels";
+import LlamaCpp from "./sections/LlamaCpp";
+import Ollama from "./sections/Ollama";
+import Ocr from "./sections/Ocr";
+import ModelDownloads from "./sections/ModelDownloads";
 import Mcp from "./sections/Mcp";
 import ImportGuide from "./sections/Import";
 import UsageSection from "./sections/Usage";
@@ -156,10 +160,50 @@ export const SECTIONS: Section[] = [
     title: "Local models",
     group: "Models and voice",
     parent: "models",
-    description: "What this machine can run, the models KAgent recommends for each job, and a Download button. They run in Ollama.",
-    keywords: ["ollama", "gpu", "vram", "download", "gemma", "qwen", "llama", "vision", "embedding", "offline", "local"],
+    description: "What is on this machine: its graphics cards and memory, the installed models and their folder.",
+    keywords: ["gpu", "vram", "RAM", "library", "llama.cpp", "load", "unload", "speed", "models folder", "move", "gguf", "offline", "local", "offload"],
     icon: "bot",
     component: LocalModels,
+  },
+  {
+    id: "llama-cpp",
+    title: "llama.cpp",
+    group: "Models and voice",
+    parent: "models",
+    description: "The runtime KAgent drives itself: its state, setting it up, and your own server.",
+    keywords: ["llama.cpp", "llama-server", "router", "build", "update", "CUDA", "Vulkan", "runtime", "gguf"],
+    icon: "terminal",
+    component: LlamaCpp,
+  },
+  {
+    id: "ollama",
+    title: "Ollama",
+    group: "Models and voice",
+    parent: "models",
+    description: "Whether Ollama runs, its models, and moving them to llama.cpp.",
+    keywords: ["ollama", "serve", "systemctl", "installed", "migrate", "move", "remove", "vision", "fallback"],
+    icon: "box",
+    component: Ollama,
+  },
+  {
+    id: "model-downloads",
+    title: "Download models",
+    group: "Models and voice",
+    parent: "models",
+    description: "Recommended models, a search of Hugging Face and your list. Nothing downloads until you press.",
+    keywords: ["download", "recommended", "install", "Hugging Face", "token", "gemma", "qwen", "llama", "vision", "embedding", "gguf", "my list", "progress"],
+    icon: "download",
+    component: ModelDownloads,
+  },
+  {
+    id: "ocr",
+    title: "Text from images",
+    group: "Models and voice",
+    parent: "models",
+    description: "Read the text of pictures and documents on this machine.",
+    keywords: ["OCR", "OCRia", "Tesseract", "scan", "PDF", "screenshot", "read text", "Slovenian", "licence"],
+    icon: "image",
+    component: Ocr,
   },
   {
     id: "voice",

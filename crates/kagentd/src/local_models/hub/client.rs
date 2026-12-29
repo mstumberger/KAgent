@@ -51,7 +51,7 @@ pub enum HubError {
 impl std::fmt::Display for HubError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unauthorized { token_set: false } => write!(f, "this repository is gated: it needs a Hugging Face token (and the licence accepted on the Hub). Paste a token in Settings -> Local models."),
+            Self::Unauthorized { token_set: false } => write!(f, "this repository is gated: it needs a Hugging Face token (and the licence accepted on the Hub). Paste a token in Settings -> Models -> Download models."),
             Self::Unauthorized { token_set: true } => write!(f, "the Hub refused the token: it may be wrong, or the licence of this repository is not accepted on huggingface.co with that account"),
             Self::NotFound => write!(f, "the Hub has no such repository or file"),
             Self::Status(c) => write!(f, "the Hub answered {c}"),

@@ -1,9 +1,12 @@
 // The library card of the Local models page (local-models.md section 9): the folder models are kept in
 // with its free space, the files in it and the ones added from disk, each with what its header says.
 import { useState } from "react";
-import { Badge, GroupCard, Row, type BadgeTone } from "../ui";
+import type { MenuItem } from "../../components/Menu";
+import { setSection } from "../../store";
+import { Badge, EmptyState, GroupCard, Row, type BadgeTone } from "../ui";
 import { size, type LlamaServer, type PlaceClass } from "./api";
 import type { LibraryFile, LibraryView, RouterModelStatus } from "./library-api";
+import MoreMenu from "./MoreMenu";
 import { OLLAMA_STORE } from "./ollama-store";
 
 /** The status of a file's model in the llama.cpp router (local-models.md section 13.7). */
@@ -27,7 +30,6 @@ export interface LibraryActions {
   busy: boolean;
   add: (path: string) => void;
   forget: (path: string) => void;
-  register: (path: string) => void;
   unregister: (path: string) => void;
   /** Load the file's model in the llama.cpp router (it starts when needed). */
   load: (model: string) => void;
@@ -46,7 +48,7 @@ function Speed({ f }: { f: LibraryFile }) {
   );
 }
 
-function FileRow({ f, actions, llama }: { f: LibraryFile; actions: LibraryActions; llama: LlamaServer | null }) {
+function FileRow({ f, actions, llama }: { f: LibraryFile; actions: LibraryActions; llama: LlamaServer | null | undefined }) {
   const h = f.header;
   const place = PLACE[f.placement.class];
   const reg = f.ollama?.registered ?? false;
@@ -55,7 +57,15 @@ function FileRow({ f, actions, llama }: { f: LibraryFile; actions: LibraryAction
   const up = rm?.status === "loaded" || rm?.status === "sleeping" || rm?.status === "loading";
   const canLoad = !!llama?.installed && !!rm && !f.headerError;
   const missing = llama?.available ? "KAgent has no llama-server of its own to load it with" : "llama-server is not installed";
-  const loadWhy = !llama?.installed ? `${missing}: see Local models, This machine` : !rm ? "Not in the router's presets: it does not fit this machine, or its header could not be read" : "Load it in the llama.cpp router now (the first request would load it too)";
+  const loadWhy = llama === undefined ? "Reading this machine..." : !llama?.installed ? `${missing}: see Models -> llama.cpp` : !rm ? "Not in the router's presets: it does not fit this machine, or its header could not be read" : "Load it in the llama.cpp router now (the first request would load it too)";
+  const rare: MenuItem[] = [
+    reg
+      ? { id: "unregister", label: "Unregister", title: "Remove it from Ollama; the file stays", disabled: actions.busy }
+      : { id: "register", label: "Register with Ollama", title: OLLAMA_STORE, disabled: true },
+  ];
+  if (f.source === "disk") rare.push({ id: "forget", label: "Forget", title: "Take it off this list; the file stays where it is", disabled: actions.busy });
+  if (f.source === "downloaded") rare.push({ id: "delete", label: "Delete", icon: "trash", danger: true, separated: true, title: `Delete ${f.name} from this machine`, disabled: actions.busy });
+  const pick = (id: string) => (id === "unregister" ? actions.unregister(f.path) : id === "forget" ? actions.forget(f.path) : actions.remove(f));
   return (
     <div className="lm-row lm-file" data-file={f.name} data-source={f.source} data-place={f.placement.class}>
       <div className="lm-main">
@@ -90,9 +100,9 @@ function FileRow({ f, actions, llama }: { f: LibraryFile; actions: LibraryAction
           )}{" "}
           <Speed f={f} />
         </p>
-        {f.needsLlama && !llama?.installed && (
+        {f.needsLlama && llama !== undefined && !llama?.installed && (
           <p className="hint" data-needs="llama-server">
-            This needs llama-server (a split across cards, or part in RAM): {llama?.available ? "KAgent has none of its own (Set up llama.cpp below)" : "it is not installed"}. Ollama can still try it.
+            This needs llama-server (a split across cards, or part in RAM): {llama?.available ? "KAgent has none of its own (set it up under Models -> llama.cpp)" : "it is not installed"}. Ollama can still try it.
           </p>
         )}
         {rm?.failed && (
@@ -107,15 +117,6 @@ function FileRow({ f, actions, llama }: { f: LibraryFile; actions: LibraryAction
           <span>{place.label}</span>
         </Badge>
         <div className="lm-actions">
-          {!reg ? (
-            <button type="button" disabled data-ollama-store="" title={OLLAMA_STORE}>
-              Register with Ollama
-            </button>
-          ) : (
-            <button type="button" disabled={actions.busy} title="Remove it from Ollama; the file stays" onClick={() => actions.unregister(f.path)}>
-              Unregister
-            </button>
-          )}
           {rm && up ? (
             <button type="button" disabled={actions.busy || rm.status === "loading"} title="Free its memory now; the next request loads it again" onClick={() => actions.unload(rm.id)}>
               Unload
@@ -130,23 +131,15 @@ function FileRow({ f, actions, llama }: { f: LibraryFile; actions: LibraryAction
               Measure speed
             </button>
           )}
-          {f.source === "disk" && (
-            <button type="button" disabled={actions.busy} title="Take it off this list; the file stays where it is" onClick={() => actions.forget(f.path)}>
-              Forget
-            </button>
-          )}
-          {f.source === "downloaded" && (
-            <button type="button" className="danger" disabled={actions.busy} title={`Delete ${f.name} from this machine`} onClick={() => actions.remove(f)}>
-              Delete
-            </button>
-          )}
+          <MoreMenu name={f.name} items={rare} onPick={pick} />
         </div>
       </div>
     </div>
   );
 }
 
-export default function Library({ lib, actions, llama }: { lib: LibraryView; actions: LibraryActions; llama: LlamaServer | null }) {
+/** `elsewhere`: the models Ollama has, or null while that is not known. */
+export default function Library({ lib, actions, llama, elsewhere }: { lib: LibraryView; actions: LibraryActions; llama: LlamaServer | null | undefined; elsewhere: number | null }) {
   const [path, setPath] = useState("");
   return (
     <GroupCard title="Library" description="Model files KAgent downloaded, and files you pointed it at. Nothing here is downloaded or run without your click.">
@@ -167,7 +160,7 @@ export default function Library({ lib, actions, llama }: { lib: LibraryView; act
       </Row>
       {(lib.notInLayout?.length ?? 0) > 0 && (
         <div className="hint lm-notin" data-not-in-layout>
-          <p>These files of KAgent are not in the folder&apos;s layout (<code>kagent/</code>), so they are not loaded until you move them (Move from the old folder, above):</p>
+          <p>These files of KAgent are not in the folder&apos;s layout (<code>kagent/</code>), so they are not loaded until you move them (Move from the old folder, below):</p>
           <ul>
             {lib.notInLayout?.map((p) => (
               <li key={p}>
@@ -177,7 +170,17 @@ export default function Library({ lib, actions, llama }: { lib: LibraryView; act
           </ul>
         </div>
       )}
-      {lib.files.length === 0 ? (
+      {lib.files.length === 0 && elsewhere === 0 ? (
+        <EmptyState
+          title="No models yet"
+          hint={`${lib.dir.path} has none and nothing was added from disk.`}
+          actions={
+            <button type="button" className="primary" onClick={() => setSection("model-downloads")}>
+              Download models
+            </button>
+          }
+        />
+      ) : lib.files.length === 0 ? (
         <p className="hint lm-none">No model files yet: {lib.dir.path} has none and nothing was added from disk.</p>
       ) : (
         <div className="lm-list" role="list" aria-label="Library files">

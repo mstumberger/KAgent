@@ -30,7 +30,7 @@ next, and an entry can use a named key of its provider. Pick the route in the ch
 
 ![A route of four models, the first one out of quota](../web/public/whats-new/routes-1.png)
 
-No cloud key? Settings, Local models lists models that fit your graphics card: install them from the Hub into your models folder (KAgent runs them with llama.cpp). KAgent no longer downloads into Ollama's own store, which is outside the models folder; models Ollama already has keep working.
+No cloud key? Settings, Models, Download models lists models that fit your graphics card: install them from the Hub into your models folder (KAgent runs them with llama.cpp). KAgent no longer downloads into Ollama's own store, which is outside the models folder; models Ollama already has keep working.
 
 ![Settings, Local models](images/settings-local-models.png)
 
@@ -222,7 +222,7 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![Settings, Usage for 7 days](../web/public/whats-new/usage-spend-1.png)
 
-- **Reading text from pictures**: Settings, Local models, the card for reading text. Tick that you read the licence and press **Install**.
+- **Reading text from pictures**: Settings, Models, Text from images. Tick that you read the licence and press **Install**.
 
   ![Reading text on this machine](../web/public/whats-new/local-models-ocr-1.png)
 
@@ -278,7 +278,7 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![A server with its tools](../web/public/whats-new/telegram-mcp-extension-1.png)
 
-- **Local models without Ollama**: Settings, Local models, the card Models for llama.cpp. Each row says what the model needs and whether it
+- **Local models without Ollama**: Settings, Models, Download models, the list Recommended. Each row says what the model needs and whether it
   fits this machine; **Install** downloads and checks every part, **Remove** frees the disk.
 
   ![The models for llama.cpp](../web/public/whats-new/llama-models-1.png)
@@ -328,7 +328,7 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![The models listed on the Disk page](../web/public/whats-new/llama-callers-1.png)
 
-- **One folder for models**: Settings, Local models, **Models folder**. It shows where KAgent keeps every model and whether it is ready. To
+- **One folder for models**: Settings, Models, Local models, **Models folder**. It shows where KAgent keeps every model and whether it is ready. To
   use another disk, make sure the folder already exists there (KAgent never makes it), type its full path, press **Save folder** and confirm.
   KAgent then loads, downloads and keeps models only in that folder; if the disk is not mounted it says so, loads nothing and downloads
   nothing, and **Check again** finds it when the disk is back.

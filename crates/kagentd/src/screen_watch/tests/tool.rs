@@ -105,7 +105,7 @@ async fn a_start_without_a_local_model_is_refused_and_says_what_to_do() {
     let r = rig();
     r.fake.no_model.store(true, std::sync::atomic::Ordering::SeqCst);
     let (err, text) = run(&tool(&r), json!({"action": "start", "goal": "g"})).await;
-    assert!(err && text.contains("Settings -> Local models recommends gemma3:4b"), "{text}");
+    assert!(err && text.contains("Settings -> Models -> Download models recommends gemma3:4b"), "{text}");
     assert!(r.sw.current().is_none());
 }
 

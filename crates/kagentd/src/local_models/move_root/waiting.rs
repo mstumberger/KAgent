@@ -82,7 +82,7 @@ impl Waiting {
 
     /// The answer of an install route for `what` when the Move would bring `from`.
     pub fn refusal(what: &str, from: &Path) -> String {
-        format!("{what} is {IN_OLD_FOLDER}: {} (Settings -> Local models, Move from the old folder)", from.display())
+        format!("{what} is {IN_OLD_FOLDER}: {} (Settings -> Models -> Local models, Move from the old folder)", from.display())
     }
 }
 

@@ -73,7 +73,7 @@ Tool `screen_watch` (group `desktop`):
 | `stop` | RO-equivalent | `{}` | Ends it as `stopped`. "Stop watching" by voice is also caught by the daemon's stop phrases when a watch runs. |
 
 - No local vision model: `start` is refused with "Screen watch needs a local vision
-  model: Settings -> Local models recommends <id> for this machine."
+  model: Settings -> Models -> Download models recommends <id> for this machine."
 - Settings section `screenWatch`: `{enabled: true, cloudConfirm: false, telegram: false,
   defaultMinutes: 20, everySec: 10}` on the Desktop and apps page (a card "Screen
   watch"), with the model it uses named there. `cloudConfirm` is a protected key of the

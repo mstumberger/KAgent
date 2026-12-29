@@ -7,3 +7,6 @@ export const JOBS: { job: Job; title: string; description: string }[] = [
   { job: "embedding", title: "Embedding", description: "Turns text into numbers so it can be searched by meaning." },
   { job: "stt", title: "Speech to text", description: "KAgent cannot use a local speech model yet (planned); these are listed for when it can." },
 ];
+
+/** The settings that name a model, in words. */
+export const USED: Record<string, string> = { chatModel: "Brain", fastModel: "fast model", fallbackModel: "fallback", visionModel: "vision", liveModel: "voice" };

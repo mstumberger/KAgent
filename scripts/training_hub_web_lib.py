@@ -10,7 +10,7 @@ import picker_web_lib as lib
 SOURCE = "from documentation, not recorded"
 HOSTILE = "<img src=x onerror=alert(1)>"
 REV = "a1b2c3d4" * 5
-GATED_TEXT = "acme/gated is gated or private: accept its terms on https://huggingface.co/datasets/acme/gated in your browser, then paste a Hugging Face token in Settings -> Local models"
+GATED_TEXT = "acme/gated is gated or private: accept its terms on https://huggingface.co/datasets/acme/gated in your browser, then paste a Hugging Face token in Settings -> Models -> Download models"
 LIMITED = {"error": {"code": "rate_limited", "message": "the Hub's rate limit for api requests is used up: try again in 120 s"}, "waitS": 120, "bucket": "api"}
 LIMITS = {"maxFiles": 64, "maxTotalGb": 20, "warnGb": 2, "maxFileGb": 5}
 MB, GB = 1024 ** 2, 1024 ** 3
