@@ -4,12 +4,19 @@
 import type { ComponentType } from "react";
 import { nameSections } from "../router/route";
 import General from "./sections/General";
+import RootAccess from "./sections/RootAccess";
+import WindowHost from "./sections/WindowHost";
+import ScreenWatch from "./sections/ScreenWatch";
+import Footprint from "./sections/Footprint";
 import Appearance from "./sections/Appearance";
 import ProvidersSection from "./sections/models/ProvidersSection";
 import ModelSettingsSection from "./sections/models/ModelSettingsSection";
 import RoutesSection from "./sections/models/RoutesSection";
 import MediaSection from "./sections/models/MediaSection";
 import VoiceSection from "./sections/Voice";
+import VoiceAudio from "./sections/VoiceAudio";
+import Speech from "./sections/Speech";
+import VoiceThinking from "./sections/VoiceThinking";
 import BrowserSection from "./sections/Browser";
 import Desktop from "./sections/Desktop";
 import ProjectRules from "./sections/ProjectRules";
@@ -28,8 +35,12 @@ import Workflows from "./sections/Workflows";
 import Hooks from "./sections/Hooks";
 import TasksSection from "./sections/Tasks";
 import Telegram from "./sections/Telegram";
+import TelegramNotices from "./sections/TelegramNotices";
+import TelegramVoice from "./sections/TelegramVoice";
 import HomeAssistant from "./sections/HomeAssistant";
 import CalendarSection from "./sections/Calendar";
+import CalendarPlaces from "./sections/CalendarPlaces";
+import MorningReport from "./sections/MorningReport";
 import LocalModels from "./sections/LocalModels";
 import LlamaCpp from "./sections/LlamaCpp";
 import Ollama from "./sections/Ollama";
@@ -72,10 +83,21 @@ export const SECTIONS: Section[] = [
     id: "general",
     title: "General",
     group: "General",
-    description: "Who KAgent is to you, how it starts, and how it may act as root.",
-    keywords: ["persona", "name", "language", "startup", "greeting", "widget", "root helper", "privilege", "sudo", "root shell", "system update", "upgrade"],
+    parent: "general",
+    description: "Who KAgent is to you and how it starts.",
+    keywords: ["persona", "name", "language", "startup", "greeting", "widget"],
     icon: "sliders",
     component: General,
+  },
+  {
+    id: "root",
+    title: "Root access",
+    group: "General",
+    parent: "general",
+    description: "The root helper, and what may run as root.",
+    keywords: ["root helper", "privilege", "sudo", "pkexec", "root shell", "system update", "upgrade"],
+    icon: "shield",
+    component: RootAccess,
   },
   {
     id: "appearance",
@@ -90,10 +112,41 @@ export const SECTIONS: Section[] = [
     id: "desktop",
     title: "Desktop and apps",
     group: "General",
+    parent: "desktop",
     description: "The editor that opens your code, and the folders that hold your projects.",
     keywords: ["editor", "VS Code", "projects", "folders", "apps"],
     icon: "monitor",
     component: Desktop,
+  },
+  {
+    id: "window",
+    title: "Window",
+    group: "General",
+    parent: "desktop",
+    description: "The program that shows KAgent's own window.",
+    keywords: ["window", "Brave", "Tauri", "widget"],
+    icon: "monitor",
+    component: WindowHost,
+  },
+  {
+    id: "screen-watch",
+    title: "Screen watch",
+    group: "General",
+    parent: "desktop",
+    description: "Whether KAgent may watch your screen when asked, and which local model looks.",
+    keywords: ["screen", "watch", "vision", "monitor", "cloud", "telegram"],
+    icon: "monitor",
+    component: ScreenWatch,
+  },
+  {
+    id: "footprint",
+    title: "Storage and power",
+    group: "General",
+    parent: "desktop",
+    description: "What KAgent keeps on this machine and how its own window behaves when hidden. The defaults suit most machines.",
+    keywords: ["footprint", "memory", "logs", "cache", "clean up", "screenshots", "battery", "hidden window", "keep alive", "audit"],
+    icon: "box",
+    component: Footprint,
   },
   {
     id: "about",
@@ -209,10 +262,41 @@ export const SECTIONS: Section[] = [
     id: "voice",
     title: "Voice",
     group: "Models and voice",
-    description: "The live model, the voice and the look of a voice session.",
-    keywords: ["live model", "Gemini live", "orb", "pause media", "microphone"],
+    parent: "voice",
+    description: "The live model, the voice, the look of the orb and what starts by itself.",
+    keywords: ["live model", "Gemini live", "orb", "pause media", "volume", "listen on start", "greeting"],
     icon: "mic",
     component: VoiceSection,
+  },
+  {
+    id: "voice-audio",
+    title: "Audio",
+    group: "Models and voice",
+    parent: "voice",
+    description: "Where the microphone and the speaker of a voice session are.",
+    keywords: ["audio", "microphone", "speaker", "echo cancellation", "PipeWire"],
+    icon: "mic",
+    component: VoiceAudio,
+  },
+  {
+    id: "speech",
+    title: "Speech",
+    group: "Models and voice",
+    parent: "voice",
+    description: "Speech to text and text to speech: the providers, their keys and the voice engine.",
+    keywords: ["speech to text", "text to speech", "pipeline", "engine", "whisper", "Piper", "ElevenLabs", "API key"],
+    icon: "mic",
+    component: Speech,
+  },
+  {
+    id: "voice-thinking",
+    title: "Thinking",
+    group: "Models and voice",
+    parent: "voice",
+    description: "Who understands what you say and acts on it.",
+    keywords: ["thinking", "brain", "tools", "context", "vocabulary", "chat model"],
+    icon: "mic",
+    component: VoiceThinking,
   },
   {
     id: "usage",
@@ -355,10 +439,31 @@ export const SECTIONS: Section[] = [
     id: "calendar",
     title: "Calendar",
     group: "Work",
-    description: "Google Calendar: what KAgent may see and add, places for events, and the morning report.",
-    keywords: ["calendar", "google", "events", "meeting", "schedule", "oauth", "maps", "places", "morning report", "koledar"],
+    parent: "calendar",
+    description: "Google Calendar: the connection, and what KAgent may see and add.",
+    keywords: ["calendar", "google", "events", "meeting", "schedule", "oauth", "koledar"],
     icon: "calendar",
     component: CalendarSection,
+  },
+  {
+    id: "calendar-places",
+    title: "Places and travel",
+    group: "Work",
+    parent: "calendar",
+    description: "Places for events, and when to leave for them.",
+    keywords: ["maps", "places", "travel", "home address", "leave by", "API key"],
+    icon: "calendar",
+    component: CalendarPlaces,
+  },
+  {
+    id: "morning-report",
+    title: "Morning report",
+    group: "Work",
+    parent: "calendar",
+    description: "The report of the day, sent and spoken at its time.",
+    keywords: ["morning report", "daily", "spoken", "telegram", "reminders", "weekends"],
+    icon: "calendar",
+    component: MorningReport,
   },
   {
     id: "watchers",
@@ -409,10 +514,31 @@ export const SECTIONS: Section[] = [
     id: "telegram",
     title: "Telegram",
     group: "Connections",
-    description: "Talk to KAgent from your phone, and get alerts, approvals and automation results in Telegram.",
-    keywords: ["bot", "BotFather", "token", "pairing", "chat", "notifications", "approvals", "phone"],
+    parent: "telegram",
+    description: "Talk to KAgent from your phone: the bot and the chat paired with it.",
+    keywords: ["bot", "BotFather", "token", "pairing", "chat", "phone"],
     icon: "talk",
     component: Telegram,
+  },
+  {
+    id: "telegram-notices",
+    title: "What is sent",
+    group: "Connections",
+    parent: "telegram",
+    description: "Alerts, approvals, run progress and results that go to the chat.",
+    keywords: ["notifications", "alerts", "approvals", "run progress", "morning report", "root actions"],
+    icon: "talk",
+    component: TelegramNotices,
+  },
+  {
+    id: "telegram-voice",
+    title: "Voice notes",
+    group: "Connections",
+    parent: "telegram",
+    description: "Voice notes and audio files sent to the bot, and spoken replies.",
+    keywords: ["voice notes", "audio", "voice replies", "speech"],
+    icon: "talk",
+    component: TelegramVoice,
   },
   {
     id: "remote-access",

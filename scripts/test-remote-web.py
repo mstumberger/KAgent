@@ -380,7 +380,7 @@ async def checks(page, home, token, results):
     await page.js("window.dispatchEvent(new Event('blur')); document.dispatchEvent(new Event('visibilitychange'))")
     results["a window that only loses the focus ends nothing: the code stays and is drawn"] = await ends() == sent and await pairing() is not None and await page.js(f"!!{SVG}")
 
-    await page.js(section("General"))
+    await page.js(section("Appearance"))
     gone = await ended()
     await back()
     results["another settings section: the code is ended on the daemon, and on return nothing is drawn and there is nothing to stop"] = (
@@ -400,7 +400,7 @@ async def checks(page, home, token, results):
 
     sent = await ends()
     await page.js("window.__made = null")
-    await page.js(f"(() => {{ {BUTTON('Pair a phone')}.click(); {section('General')}; }})()")
+    await page.js(f"(() => {{ {BUTTON('Pair a phone')}.click(); {section('Appearance')}; }})()")
     await page.until(f"!!window.__made && (window.__ends || 0) === {sent + 1}", "the answer of a code whose page was left")
     results["left while the code is being made: it ends when it arrives"] = await ended()
     await back()
@@ -409,7 +409,7 @@ async def checks(page, home, token, results):
     await page.until(f"!!{BUTTON('Stop')}", "a code made elsewhere")
     told = "A pairing code is in force." in await page.js(PAGE_TEXT) and await page.js(f"!{SVG}")
     sent = await ends()
-    await page.js(section("General"))
+    await page.js(section("Appearance"))
     await page.until("!document.querySelector('.remote-state')", "the section left")
     kept = await ends() == sent and await pairing() is not None
     await back()

@@ -149,12 +149,12 @@ async fn statuses_become_plain_sentences_and_the_key_is_in_none() {
 async fn a_missing_key_voice_or_region_is_said_before_any_request() {
     let r = hosted("elevenlabs").await;
     r.settings.write().unwrap().patch(json!({"voice": {"ttsVoice": ""}})).unwrap();
-    assert_eq!(r.speech.missing(Kind::Tts), "ElevenLabs needs a voice id: type it in Settings -> Voice (Speech).");
+    assert_eq!(r.speech.missing(Kind::Tts), "ElevenLabs needs a voice id: type it in Settings -> Voice -> Speech.");
     assert_eq!(r.speech.missing(Kind::Stt), "", "speech to text needs no voice");
     let r = rig().await;
     r.settings.write().unwrap().patch(json!({"voice": {"sttProvider": "deepgram", "ttsProvider": "elevenlabs", "ttsVoice": "abc"}})).unwrap();
-    assert_eq!(r.speech.missing(Kind::Stt), "Deepgram needs an API key: add it in Settings -> Voice.");
-    assert_eq!(r.speech.missing(Kind::Tts), "ElevenLabs needs an API key: add it in Settings -> Voice.");
+    assert_eq!(r.speech.missing(Kind::Stt), "Deepgram needs an API key: add it in Settings -> Voice -> Speech.");
+    assert_eq!(r.speech.missing(Kind::Tts), "ElevenLabs needs an API key: add it in Settings -> Voice -> Speech.");
     // A voice handed in by a tool is checked too: it never reaches the path unchecked.
     let r = hosted("elevenlabs").await;
     let e = r.speech.speak_as("Hi.", AudioFormat::Mp3, Some("../../v1/user")).await.unwrap_err();

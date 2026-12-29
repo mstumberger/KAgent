@@ -1,5 +1,5 @@
 //! How long the last brain turns took (voice-control.md section 3): the daemon keeps the
-//! last 5 in memory, and `GET /api/state` shows their median, so Settings -> Voice can
+//! last 5 in memory, and `GET /api/state` shows their median, so Settings -> Voice -> Thinking can
 //! warn when every request waits too long for the Brain.
 
 use std::collections::VecDeque;

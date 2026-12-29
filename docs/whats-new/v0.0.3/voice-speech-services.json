@@ -1,7 +1,7 @@
 {
  "area": "Voice",
  "title": "Speech services you pick",
- "text": "Pipeline voice turns your speech into text, lets the Brain answer and reads the answer aloud, with the speech services you pick in Settings -> Voice, local and free ones first. A key is stored once and never shown again, and Test shows what was heard.",
+ "text": "Pipeline voice turns your speech into text, lets the Brain answer and reads the answer aloud, with the speech services you pick in Settings -> Voice -> Speech, local and free ones first. A key is stored once and never shown again, and Test shows what was heard.",
  "steps": [
   "Open Settings, then Voice.",
   "Under Voice engine choose Pipeline voice.",

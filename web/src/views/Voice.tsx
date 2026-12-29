@@ -17,7 +17,7 @@ export default function Voice() {
   const [theme, setTheme] = useState<OrbTheme>(() => normalizeTheme(localStorage.getItem("kagent.orb")));
   const [typed, setTyped] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+  const transcript = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     localStorage.setItem("kagent.orb", theme);
@@ -46,10 +46,11 @@ export default function Voice() {
   const pendingLen = v.pending.length;
   const historyLen = history.length;
 
-  // Braces matter: newer Chrome returns a Promise from scrollIntoView, and React would
-  // call a returned value as the effect's cleanup ("destroy is not a function").
+  // The transcript scrolls inside its own box: `scrollIntoView` would scroll `main` around it too. Braces matter: newer
+  // Chrome returns a Promise from a scroll call, and React would call a returned value as the effect's cleanup.
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    const el = transcript.current;
+    el?.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   }, [lines, sid, historyLen, pendingLen]);
 
   // Make sure the conversation's history is loaded when the tab opens.
@@ -111,7 +112,7 @@ export default function Voice() {
         {engine === "pipeline" && (
           <details className="voice-details">
             <summary>Details</summary>
-            <div>{v.providers.stt || v.providers.tts ? `Speech to text: ${v.providers.stt}. Text to speech: ${v.providers.tts}.` : "Speech to text and text to speech: set in Voice settings."}</div>
+            <div>{v.providers.stt || v.providers.tts ? `Speech to text: ${v.providers.stt}. Text to speech: ${v.providers.tts}.` : "Speech to text and text to speech: set in Voice settings, under Speech."}</div>
             <div>{t ? `Last answer: stt ${t.sttMs} ms, Brain ${t.brainMs} ms, tts ${t.ttsMs} ms, ${(t.totalMs / 1000).toFixed(1)} s to the first sound.` : "No answer yet."}</div>
           </details>
         )}
@@ -141,7 +142,7 @@ export default function Voice() {
             Open in chat
           </button>
         </div>
-        <div className="transcript">
+        <div className="transcript" ref={transcript}>
           {history.length === 0 && pendingHere.length === 0 && <div className="empty">Press Talk and speak. Everything goes into this conversation.</div>}
           {history.map((m, i) => (
             <div key={`h-${i}`} className={`tline ${m.role === "user" ? "user" : "assistant"}`}>
@@ -158,7 +159,6 @@ export default function Voice() {
               {l.text}
             </div>
           ))}
-          <div ref={endRef} />
         </div>
         <form
           className="composer"

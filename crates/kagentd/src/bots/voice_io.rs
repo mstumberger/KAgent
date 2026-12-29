@@ -136,7 +136,7 @@ pub fn is_owners_language(language: Option<&str>) -> bool {
 
 /// Which providers a voice note needs, for the line that says where to set them.
 pub fn none_set_line() -> &'static str {
-    "Voice notes need a speech-to-text provider: Settings -> Voice (Speech)."
+    "Voice notes need a speech-to-text provider: Settings -> Voice -> Speech."
 }
 
 #[cfg(test)]

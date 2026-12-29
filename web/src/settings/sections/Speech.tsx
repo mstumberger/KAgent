@@ -1,11 +1,13 @@
-// The card "Speech" of Settings -> Voice (voice-providers.md section 8): the speech-to-text and text-to-speech providers with their links,
+// Voice -> Speech: the card "Speech" (voice-providers.md section 8): the speech-to-text and text-to-speech providers with their links,
 // keys, models and voices, a Test row each, and the engine switch (live voice or pipeline voice).
-import { useCallback, useEffect, useState } from "react";
 import { useStore } from "../../store";
-import { GroupCard, Row } from "../ui";
+import type { SectionProps } from "../registry";
+import { GroupCard, Row, SectionPage } from "../ui";
+import CardState from "../form/CardState";
+import { useLoad } from "../useLoad";
 import { useSettingPatch } from "../useSettingPatch";
 import KindBlock from "../speech/KindBlock";
-import { speechApi, type VoiceProviders } from "../speech/api";
+import { speechApi } from "../speech/api";
 import "../speech/speech.css";
 
 const PRIVACY = "With a hosted provider, what you say goes to that provider. A local server keeps it on your machine or your network. Gemini Live is unchanged.";
@@ -14,24 +16,12 @@ const ENGINES = [
   { id: "pipeline", label: "Pipeline voice", hint: "Speech to text, then the Brain, then text to speech, from the providers below. Slower (about 1 to 3 s to the first sound with a fast Brain); what is mis-heard comes from the speech-to-text provider; it works offline with local parts and a local Brain." },
 ] as const;
 
-export default function SpeechCard() {
+function SpeechCard() {
   const settings = useStore().state?.settings;
   const { save } = useSettingPatch();
-  const [view, setView] = useState<VoiceProviders | null>(null);
-  const [failed, setFailed] = useState("");
-  const reload = useCallback(() => {
-    void speechApi
-      .get()
-      .then((v) => {
-        setView(v);
-        setFailed("");
-      })
-      .catch((e) => setFailed(e instanceof Error ? e.message : String(e)));
-  }, []);
   // The settings change (a pick, an address): read the providers again so `missing` and the forms follow.
-  useEffect(() => {
-    reload();
-  }, [reload, settings?.voice]);
+  const load = useLoad(() => speechApi.get(), [settings?.voice]);
+  const { data: view, reload } = load;
   const engine = settings?.voice?.engine ?? "live";
   return (
     <GroupCard title="Speech" description="Providers that turn speech into text and text into speech. Used by pipeline voice and by Telegram voice notes.">
@@ -50,7 +40,7 @@ export default function SpeechCard() {
           {[view.stt.missing, view.tts.missing].filter(Boolean).join(" ")} The next voice session will not start until both are set.
         </p>
       )}
-      {failed && <p className="ui-inline-bad">{failed}</p>}
+      <CardState load={load}>{null}</CardState>
       {view && (
         <>
           <KindBlock kind="stt" providers={view.providers} pick={view.stt} usage={view.usage} elevenlabs={view.elevenlabs} reload={reload} />
@@ -58,5 +48,13 @@ export default function SpeechCard() {
         </>
       )}
     </GroupCard>
+  );
+}
+
+export default function SpeechPage({ title, description }: SectionProps) {
+  return (
+    <SectionPage title={title} description={description}>
+      <SpeechCard />
+    </SectionPage>
   );
 }

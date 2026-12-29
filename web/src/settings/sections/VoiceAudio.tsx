@@ -1,25 +1,27 @@
 // Settings -> Voice -> Audio: where the microphone and the speaker are (voice-audio.md section 7). In the window, the browser's; in KAgent,
 // the daemon's own through PipeWire, so no window is needed. The four keys are protected: only this card sets them.
-import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { useStore } from "../../store";
-import { GroupCard, Row, Toggle } from "../ui";
+import type { SectionProps } from "../registry";
+import { GroupCard, Row, SectionPage, Toggle } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
 import Select from "../Select";
+import CardState from "../form/CardState";
+import { useLoad } from "../useLoad";
 
 interface Devices {
   mics: { name: string }[];
   speakers: { name: string }[];
 }
 
-export default function AudioCard() {
+const NONE: Devices = { mics: [], speakers: [] };
+
+function AudioCard() {
   const voice = useStore().state?.settings?.voice;
   const { save } = useSettingPatch();
-  const [devices, setDevices] = useState<Devices>({ mics: [], speakers: [] });
   const daemon = voice?.audio === "daemon";
-  useEffect(() => {
-    if (daemon) void api.get<Devices>("/api/voice/devices").then(setDevices).catch(() => setDevices({ mics: [], speakers: [] }));
-  }, [daemon]);
+  const load = useLoad(() => (daemon ? api.get<Devices>("/api/voice/devices") : Promise.resolve(NONE)), [daemon]);
+  const devices = load.data ?? NONE;
   const pick = (key: "micDevice" | "speakerDevice", list: { name: string }[], label: string) => {
     const value = voice?.[key] ?? "";
     const names = [...new Set([...(value ? [value] : []), ...list.map((d) => d.name)])];
@@ -50,6 +52,7 @@ export default function AudioCard() {
       </Row>
       {daemon && (
         <>
+          <CardState load={load}>{null}</CardState>
           {pick("micDevice", devices.mics, "Microphone")}
           {pick("speakerDevice", devices.speakers, "Speaker")}
           <Row label="Echo cancellation" hint="PipeWire's echo cancel for the session, so you can cut in while KAgent speaks. Off: the microphone is silent while KAgent speaks (headphones recommended).">
@@ -58,5 +61,13 @@ export default function AudioCard() {
         </>
       )}
     </GroupCard>
+  );
+}
+
+export default function VoiceAudioPage({ title, description }: SectionProps) {
+  return (
+    <SectionPage title={title} description={description}>
+      <AudioCard />
+    </SectionPage>
   );
 }

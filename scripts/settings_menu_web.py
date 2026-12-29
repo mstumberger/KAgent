@@ -4,17 +4,23 @@ import asyncio
 
 # The menu as it is meant: the groups in their order, their entries, the sub-pages of the parents.
 MENU = [
-    ("General", ["General", "Appearance", "Desktop and apps", "About>"]),
-    ("Models and voice", ["Models>", "Voice", "Usage", "Training"]),
+    ("General", ["General>", "Appearance", "Desktop>", "About>"]),
+    ("Models and voice", ["Models>", "Voice>", "Usage", "Training"]),
     ("Agent", ["Skills", "Memory", "Tools and permissions", "Subagents", "Coding agents", "Workflows", "Automations", "Hooks", "MCP servers", "Import"]),
-    ("Work", ["Projects>", "Time tracker", "Calendar"]),
+    ("Work", ["Projects>", "Time tracker", "Calendar>"]),
     ("Watching", ["Watchers", "Network", "Markets"]),
-    ("Connections", ["Browser", "Web", "Telegram", "Remote access", "Agents", "Home Assistant"]),
+    ("Connections", ["Browser", "Web", "Telegram>", "Remote access", "Agents", "Home Assistant"]),
 ]
 SUB = {"models": ("Models", "Providers"), "model-settings": ("Models", "Model settings"), "model-routes": ("Models", "Routes"),
-       "model-media": ("Models", "Media and recipes"), "local-models": ("Models", "Local models"), "llama-cpp": ("Models", "llama.cpp"), "ollama": ("Models", "Ollama"), "ocr": ("Models", "Text from images"), "model-downloads": ("Models", "Download models"),
-       "projects": ("Projects", "Projects"),
-       "project-rules": ("Projects", "Project rules"), "about": ("About", "About"), "whats-new": ("About", "What's new")}
+       "model-media": ("Models", "Media and recipes"), "local-models": ("Models", "Local models"), "llama-cpp": ("Models", "llama.cpp"),
+       "ollama": ("Models", "Ollama"), "ocr": ("Models", "Text from images"), "model-downloads": ("Models", "Download models"),
+       "projects": ("Projects", "Projects"), "project-rules": ("Projects", "Project rules"), "about": ("About", "About"),
+       "whats-new": ("About", "What's new"), "general": ("General", "General"), "root": ("General", "Root access"),
+       "desktop": ("Desktop", "Desktop and apps"), "window": ("Desktop", "Window"), "screen-watch": ("Desktop", "Screen watch"),
+       "footprint": ("Desktop", "Storage and power"), "voice": ("Voice", "Voice"), "voice-audio": ("Voice", "Audio"), "speech": ("Voice", "Speech"),
+       "voice-thinking": ("Voice", "Thinking"), "calendar": ("Calendar", "Calendar"), "calendar-places": ("Calendar", "Places and travel"),
+       "morning-report": ("Calendar", "Morning report"), "telegram": ("Telegram", "Telegram"), "telegram-notices": ("Telegram", "What is sent"),
+       "telegram-voice": ("Telegram", "Voice notes")}
 
 SHAPE = """[...document.querySelectorAll('aside#sidebar .settings-nav-group')].map(g => [g.querySelector('.settings-nav-heading').textContent,
   [...g.children].slice(1).map(c => c.classList.contains('settings-nav-branch') ? c.querySelector('.settings-nav-parent').textContent.trim() + '>' : c.textContent.trim())])"""
@@ -81,10 +87,10 @@ async def tree_menu(env, results, theme, open_, sections):
     await asyncio.sleep(0.2)
     results[f"{theme}: opening another parent leaves only that one unfolded"] = await page.js(OPEN) == ["Projects"]
 
-    await goto(page, "general")
+    await goto(page, "appearance")
     await page.js(f"{parent('Models')}.focus()")
     await arrow(page, "Right")
-    results[f"{theme}: Right unfolds a parent without leaving the page"] = await page.js(OPEN) == ["Models"] and await page.js("document.querySelector('.settings').dataset.section") == "general"
+    results[f"{theme}: Right unfolds a parent without leaving the page"] = await page.js(OPEN) == ["Models"] and await page.js("document.querySelector('.settings').dataset.section") == "appearance"
     await arrow(page, "Down")
     down = await page.js(FOCUS)
     await arrow(page, "Left")

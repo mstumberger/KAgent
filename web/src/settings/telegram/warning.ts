@@ -1,0 +1,2 @@
+/** The line about remote control (bots.md section 7): where the bot is set up and paired, and where what goes to the chat is chosen. */
+export const WARNING = "Only your own Telegram account, in its private chat with the bot, can talk to KAgent: a message from anyone else, a group or a channel gets no answer. What you write there can ask KAgent to do things; anything that always asks, or can destroy something, asks again in the chat. In @BotFather turn off Allow Groups and Inline Mode for this bot.";

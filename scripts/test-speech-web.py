@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The card "Speech" of Settings -> Voice (voice-providers.md section 8) in headless Chrome against a mocked API, with a fake microphone.
+"""The card "Speech" of Settings -> Voice -> Speech (voice-providers.md section 8) in headless Chrome against a mocked API, with a fake microphone.
 
 The mock and the page driver are picker_web_lib.py; this suite adds the `/api/voice/providers` routes to it (its `ROUTES` hook) from the
 real catalog file, so the page is checked against the shipped providers, not a copy. No provider is ever asked: the Test routes answer from
@@ -45,7 +45,7 @@ async def card(env, results, theme, w, h):
     results[f"{t}: the engine is Live voice by default"] = await page.js(f"{engine('Live voice')}.getAttribute('aria-checked') === 'true'") and not await page.js("document.body.textContent.includes('The next voice session will not start')")
     await page.js(f"{engine('Pipeline voice')}.click()")
     await page.until(f"{engine('Pipeline voice')}.getAttribute('aria-checked') === 'true' && document.body.textContent.includes('The next voice session will not start until both are set')", "Pipeline voice picked, with its warning")
-    results[f"{t}: Pipeline voice is saved and the warning names what is missing"] = saved().get("engine") == "pipeline" and await page.js("document.body.textContent.includes('No speech-to-text provider is set') && document.body.textContent.includes('slower')")
+    results[f"{t}: Pipeline voice is saved and the warning names what is missing"] = saved().get("engine") == "pipeline" and await page.js("document.body.textContent.includes('No speech-to-text provider is set') && document.body.textContent.includes('Slower (about 1 to 3 s to the first sound')")
 
     # Groq for speech to text: the key.
     await pick_radio(page, RADIO('stt', 'groq'), "Groq")

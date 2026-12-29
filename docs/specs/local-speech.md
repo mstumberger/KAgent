@@ -126,7 +126,7 @@ Piper on, its terms apply to that copy. (KAgent's reading, not legal advice.) Pi
   `POST /api/voice/local/{engine}/install {choice, licenceAccepted}`, `DELETE /api/voice/local/{engine}/{choice}`. Nothing else starts a
   download: not a model, a tool, the `settings` tool, an agent token or `/api/agent/*`, the MCP server, the Telegram bot, voice, a
   scheduled task. A model asked for local speech that is not installed reads only: "<engine> is not installed: the owner installs it in
-  Settings -> Voice (Speech)."
+  Settings -> Voice -> Speech."
 - A choice whose file is still in the old place (`<data>/speech`, or the previous models folder) is not installed again: the view's
   `inOldFolder` names the file, the card says the Move brings it, and the install answers 409 with the same words (models-folder.md
   section 13).
@@ -244,7 +244,7 @@ size), or when the sandbox is not proven. A run's failure is a `VoiceError` with
 the others (`voice:local-whisper`, `stt:<model>`), and costs nothing: the entries are `local` (spend.md: a local provider is free, shown
 as "on this machine").
 
-## 8. The card (Settings -> Voice, Speech)
+## 8. The card (Settings -> Voice -> Speech)
 
 The two entries are radio rows of their kinds with the badges "Local" and "Free", the note and the link "Project page". When picked,
 the form shows:

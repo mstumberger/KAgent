@@ -88,7 +88,7 @@ async fn the_checks_come_first() {
     }
     r.media.settings.write().unwrap().patch(json!({"voice": {"ttsProvider": ""}})).unwrap();
     let out = speech(&r, json!({"text": "hi"})).await;
-    assert!(out.content.contains("No text-to-speech provider is set") && out.content.contains("ask the owner to set the provider in Settings -> Voice"), "{}", out.content);
+    assert!(out.content.contains("No text-to-speech provider is set") && out.content.contains("ask the owner to set the provider in Settings -> Voice -> Speech"), "{}", out.content);
     speak_with(&r, "local");
     r.fake.script.lock().unwrap().tts = (401, b"{}".to_vec());
     let out = speech(&r, json!({"text": "hi"})).await;

@@ -1,4 +1,4 @@
-//! The choice of the window's host on the screen and the way back (shell.md section 10.14): what Settings -> Desktop and apps ->
+//! The choice of the window's host on the screen and the way back (shell.md section 10.14): what Settings -> Desktop ->
 //! Window reads, the button "Switch now", and the toast and the browser when KAgent's own window ends twice at its start.
 
 use std::sync::Arc;
@@ -15,7 +15,7 @@ pub const BUILD: &str = "cargo build --release --manifest-path window/Cargo.toml
 /// What nobody has seen yet (T0 of the plan): said on the card.
 pub const NOT_KNOWN: &str = "Not known yet: how it looks and whether it flickers on your graphics card and monitors, the echo with speakers, and the memory it uses. On Wayland hide and show were checked in a nested compositor only, and the widget is not kept above other windows there.";
 /// The toast of the way back.
-pub const FALLBACK_TOAST: &str = "KAgent's own window stopped twice at its start: the Brave window is open instead. Settings -> Desktop and apps -> Window has the switch.";
+pub const FALLBACK_TOAST: &str = "KAgent's own window stopped twice at its start: the Brave window is open instead. Settings -> Desktop -> Window has the switch.";
 
 /// What `GET /api/ui/window-host` answers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

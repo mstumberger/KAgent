@@ -294,7 +294,7 @@ impl ScreenWatch {
     pub async fn start(self: &Arc<Self>, a: StartArgs) -> Result<Watch, String> {
         let cfg = self.env.config();
         if !cfg.enabled {
-            return Err("Screen watch is switched off: the owner turns it on in Settings -> Desktop and apps -> Screen watch.".into());
+            return Err("Screen watch is switched off: the owner turns it on in Settings -> Desktop -> Screen watch.".into());
         }
         let goal = a.goal.split_whitespace().collect::<Vec<_>>().join(" ");
         if goal.is_empty() {

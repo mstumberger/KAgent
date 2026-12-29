@@ -71,7 +71,7 @@
      "steps": [
       "Install the widget with kpackagetool6 from the project folder.",
       "Add KAgent Voice to a panel.",
-      "Click it and press Listen (Settings -> Voice must use the daemon for audio)."
+      "Click it and press Listen (Settings -> Voice -> Audio must use the daemon for audio)."
      ],
      "pictures": [],
      "notTried": true
@@ -93,7 +93,7 @@
      "id": "voice-speech-services",
      "area": "Voice",
      "title": "Speech services you pick",
-     "text": "Pipeline voice turns your speech into text, lets the Brain answer and reads the answer aloud, with the speech services you pick in Settings -> Voice, local and free ones first. A key is stored once and never shown again, and Test shows what was heard.",
+     "text": "Pipeline voice turns your speech into text, lets the Brain answer and reads the answer aloud, with the speech services you pick in Settings -> Voice -> Speech, local and free ones first. A key is stored once and never shown again, and Test shows what was heard.",
      "steps": [
       "Open Settings, then Voice.",
       "Under Voice engine choose Pipeline voice.",
@@ -800,7 +800,7 @@
      "text": "KAgent's own window was checked on Wayland in a nested KWin: it hides and shows again with the page, its state and the microphone kept. There the widget is an ordinary window, not kept above the others.",
      "steps": [
       "Log in to a Plasma Wayland session.",
-      "Settings -> Desktop and apps -> Window: KAgent's own window, Switch now.",
+      "Settings -> Desktop -> Window: KAgent's own window, Switch now.",
       "Hide it from the tray and show it again."
      ],
      "pictures": [],

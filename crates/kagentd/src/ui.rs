@@ -22,7 +22,7 @@ const VIEWS: [&str; 12] = ["chat", "voice", "tasks", "tickets", "time", "runs", 
 /// Settings sections `show` may open (ui-settings.md section 3). The former tabs
 /// `providers` and `tools` are two of them. A stage that adds a section adds its id here
 /// and in `web/src/settings/registry.ts`.
-const SECTIONS: [&str; 40] = ["general", "appearance", "models", "model-settings", "model-routes", "model-media", "local-models", "llama-cpp", "ollama", "model-downloads", "ocr", "usage", "voice", "browser", "desktop", "projects", "project-rules", "watchers", "network", "web", "skills", "memory", "tools", "agents", "coders", "workflows", "tasks", "calendar", "home-assistant", "hooks", "telegram", "remote-access", "mcp", "import", "time-tracker", "markets", "outside-agents", "training", "about", "whats-new"];
+const SECTIONS: [&str; 51] = ["general", "root", "appearance", "models", "model-settings", "model-routes", "model-media", "local-models", "llama-cpp", "ollama", "model-downloads", "ocr", "usage", "voice", "voice-audio", "speech", "voice-thinking", "browser", "desktop", "window", "screen-watch", "footprint", "projects", "project-rules", "watchers", "network", "web", "skills", "memory", "tools", "agents", "coders", "workflows", "tasks", "calendar", "calendar-places", "morning-report", "home-assistant", "hooks", "telegram", "telegram-notices", "telegram-voice", "remote-access", "mcp", "import", "time-tracker", "markets", "outside-agents", "training", "about", "whats-new"];
 
 #[derive(Default)]
 pub struct UiHub {

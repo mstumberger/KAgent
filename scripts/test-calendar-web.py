@@ -221,7 +221,7 @@ async def main():
                 await page.send(f"{domain}.enable")
             await page.send("Emulation.setDeviceMetricsOverride", width=1200, height=820, deviceScaleFactor=1, mobile=False)
 
-            async def open_page(theme, mode, calendars=None, **kw):
+            async def open_page(theme, mode, calendars=None, section="calendar", ready=".cal-status", **kw):
                 # The real daemon's calendar settings for this state.
                 patch = {"calendar": {"enabled": mode in ("connected", "reconnect"), "calendars": calendars or ["primary", "family@group.calendar.google.com"], "defaultCalendar": "primary",
                                       "clientId": "" if mode == "off" else "123-mock.apps.googleusercontent.com", "home": "Glavni trg 5, 2000 Maribor"}}
@@ -229,8 +229,8 @@ async def main():
                 set_mode(mode, **kw)
                 await page.send("Page.navigate", url="about:blank")
                 await page.send("Page.addScriptToEvaluateOnNewDocument", source=f"try {{ localStorage.setItem('kagent.theme','{theme}'); }} catch (e) {{}} window.__opened=[]; window.open=(u)=>{{window.__opened.push(u);return null}};")
-                await page.send("Page.navigate", url=f"http://127.0.0.1:{PORT}/#ticket=abc123&view=settings&section=calendar")
-                await page.until("!!document.querySelector('.cal-status')", f"the connection card ({mode}, {theme})")
+                await page.send("Page.navigate", url=f"http://127.0.0.1:{PORT}/#ticket=abc123&view=settings&section={section}")
+                await page.until(f"!!document.querySelector({json.dumps(ready)})", f"the page {section} ({mode}, {theme})")
                 await asyncio.sleep(0.4)
 
             async def shots(name):
@@ -282,9 +282,9 @@ async def main():
             await open_page("dark", "connected", calendars=["primary"])
             results["connected: the last calendar that is on cannot be switched off"] = await page.js("[...document.querySelectorAll('.cal-item')].find(r => r.textContent.includes('Personal')).querySelector('input[type=checkbox]').disabled")
             # Report card.
-            await open_page("dark", "connected", paired=False)
+            await open_page("dark", "connected", paired=False, section="morning-report", ready=".cal-send")
             results["report: Telegram is disabled with 'pair the bot first' when no chat is paired"] = await page.js("(() => { const row = [...document.querySelectorAll('.ui-row')].find(r => r.textContent.startsWith('Telegram')); return row.querySelector('input').disabled && row.textContent.includes('Pair the bot first'); })()")
-            await open_page("dark", "connected")
+            await open_page("dark", "connected", section="morning-report", ready=".cal-send")
             results["report: Telegram is enabled when a chat is paired"] = await page.js("[...document.querySelectorAll('.ui-row')].find(r => r.textContent.startsWith('Telegram')).querySelector('input').disabled === false")
             await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Send now').click()")
             await page.until("document.querySelector('.cal-last pre')?.textContent.includes('Good morning')", "the text of Send now")
@@ -293,9 +293,11 @@ async def main():
             await asyncio.sleep(0.6)
             results["report: switching the weekend time off saves an empty time"] = settings()["calendar"]["report"]["weekends"] == ""
             # Places.
+            await open_page("dark", "connected", section="calendar-places", ready="input[placeholder^=Street]")
             await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Test').click()")
             await page.until("document.body.textContent.includes('Found Ljubljana: Ljubljana, Slovenia')", "the maps test result")
             results["places: Test shows what the key found"] = True
+            await open_page("dark", "connected")
             await page.js("[...document.querySelectorAll('button')].find(b => b.textContent === 'Disconnect').click()")
             await asyncio.sleep(0.6)
             results["connected: Disconnect asked the daemon"] = any("POST /api/calendar/disconnect" in c for c in json.loads(urllib.request.urlopen(f"http://127.0.0.1:{PORT}/__calls").read())["calls"])

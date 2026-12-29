@@ -117,9 +117,9 @@ async def swap(env, results, theme):
     results[f"{theme}: Settings put Back and the menu in the sidebar"] = await page.js("!!document.querySelector('aside#sidebar .sb-back') && !!document.querySelector('aside#sidebar nav.settings-nav .settings-nav-item')")
     results[f"{theme}: the list of sessions and the views are gone while Settings are open"] = await page.js("!document.querySelector('aside#sidebar .sb-list') && !document.querySelector('aside#sidebar .sb-nav')")
     results[f"{theme}: there is one sidebar, the page has no menu column of its own"] = await page.js("document.querySelectorAll('aside.sidebar').length === 1 && document.querySelectorAll('nav.settings-nav').length === 1 && !document.querySelector('.settings > nav, .settings-detail ~ nav')")
-    await page.js("[...document.querySelectorAll('.settings-nav-item')].find(b => b.textContent.trim() === 'Voice').click()")
-    await page.until("document.querySelector('.settings')?.dataset.section === 'voice'", "the page of the menu item")
-    results[f"{theme}: a menu item opens its page and is the current one"] = await page.js("document.querySelector('.settings-nav-item.active').textContent.trim() === 'Voice'")
+    await page.js("[...document.querySelectorAll('.settings-nav-item')].find(b => b.textContent.trim() === 'Usage').click()")
+    await page.until("document.querySelector('.settings')?.dataset.section === 'usage'", "the page of the menu item")
+    results[f"{theme}: a menu item opens its page and is the current one"] = await page.js("document.querySelector('.settings-nav-item.active').textContent.trim() === 'Usage'")
     await page.js("document.querySelector('.sb-back').click()")
     await page.until("!document.querySelector('.sb-back')", "Back")
     view = await page.js("location.hash + ' ' + location.pathname")
@@ -266,9 +266,9 @@ async def footprint_card(env, results, theme):
     """The card of ui-settings.md 14b: the same ranges as the daemon, Save off while one is wrong, one patch with the changed keys."""
     page = env.page
     await env.size(360, 640)
-    await open_(env, theme, hash="&view=settings&section=desktop")
+    await open_(env, theme, hash="&view=settings&section=footprint")
     await page.until("!!document.querySelector('input[aria-label=\"Logs may take (MB)\"]')", "the footprint card")
-    save = "[...document.querySelectorAll('.ui-card')].find(c => c.querySelector('h3')?.textContent === 'Footprint and window').querySelector('button.primary')"
+    save = "[...document.querySelectorAll('.ui-card')].find(c => c.querySelector('h3')?.textContent === 'What is kept').querySelector('button.primary')"
     results[f"{theme}: footprint card: Save is off until something changes"] = await page.js(f"{save}.disabled")
     await page.js(f"{SET_NUM}('Logs may take (MB)', '4')")
     await page.settle(0.2)
@@ -307,9 +307,9 @@ async def window_card(env, results, theme):
     """shell.md 10.14: the choice, the sentence and the exact command when the program is not installed, what is not known, Switch now."""
     page = env.page
     await env.size(900, 700)
-    await open_(env, theme, hash="&view=settings&section=desktop")
+    await open_(env, theme, hash="&view=settings&section=window")
     await page.until("!!document.querySelector('[data-testid=window-not-installed]')", "the window card")
-    card = "[...document.querySelectorAll('.ui-card')].find(c => c.querySelector('h3')?.textContent === 'Window')"
+    card = "[...document.querySelectorAll('.ui-card')].find(c => c.querySelector('h3')?.textContent === 'Window program')"
     trigger = f"{card}.querySelector('button.dd-trigger')"
     results[f"{theme}: window card: the choice shown is the default, Brave"] = await page.js(f"{trigger}.textContent.trim() === 'Brave (as today)'")
     await dd_open(page, 'button[aria-label="Window host"]')
@@ -329,7 +329,7 @@ async def window_card(env, results, theme):
     await page.settle(0.5)
     results[f"{theme}: window card: Switch now asks the daemon and says what happened"] = "POST /api/ui/window-host/apply" in lib.CALLS and await page.js(f"{card}.textContent.includes('opened again')")
     HOST["fellBack"] = True
-    await open_(env, theme, hash="&view=settings&section=desktop")
+    await open_(env, theme, hash="&view=settings&section=window")
     await page.until("!!document.querySelector('[data-testid=window-fell-back]')", "the way-back warning")
     results[f"{theme}: window card: opened again, the choice shown is the saved one"] = await page.js(f"{trigger}.textContent.trim() === \"KAgent's own window\"")
     results[f"{theme}: window card: the way back is said, and the choice is kept"] = await page.js("document.querySelector('[data-testid=window-fell-back]').textContent.includes('stopped twice')")

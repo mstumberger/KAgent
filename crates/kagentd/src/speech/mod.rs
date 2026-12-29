@@ -1,6 +1,6 @@
 //! Speech providers in the daemon (voice-providers.md): which provider does speech to text and which does text to speech (the
 //! `voice.*` settings), their keys, the requests, the counters and the plain messages. The pipeline voice, the Telegram voice
-//! notes and the Test rows of Settings -> Voice all go through `Speech`; the adapters are in `kagent_providers::voice`.
+//! notes and the Test rows of Settings -> Voice -> Speech all go through `Speech`; the adapters are in `kagent_providers::voice`.
 
 pub mod http;
 pub mod keys;
@@ -29,8 +29,8 @@ use crate::settings::Settings;
 use crate::usage::UsageHub;
 
 /// Said when the owner has not picked a provider yet.
-pub const SET_STT: &str = "No speech-to-text provider is set: pick one in Settings -> Voice (Speech).";
-pub const SET_TTS: &str = "No text-to-speech provider is set: pick one in Settings -> Voice (Speech).";
+pub const SET_STT: &str = "No speech-to-text provider is set: pick one in Settings -> Voice -> Speech.";
+pub const SET_TTS: &str = "No text-to-speech provider is set: pick one in Settings -> Voice -> Speech.";
 
 /// Why a request was not made or did not succeed, as a sentence.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,7 +122,7 @@ impl Speech {
         if entry.api != "elevenlabs" {
             return Ok(base.to_string());
         }
-        elevenlabs::host(region).map(String::from).ok_or_else(|| SpeechError::NotSet(format!("The ElevenLabs region '{region}' is not one of the documented hosts: pick one in Settings -> Voice (Speech).")))
+        elevenlabs::host(region).map(String::from).ok_or_else(|| SpeechError::NotSet(format!("The ElevenLabs region '{region}' is not one of the documented hosts: pick one in Settings -> Voice -> Speech.")))
     }
 
     /// Attach the local engines (once, at start).
@@ -159,7 +159,7 @@ impl Speech {
         }
         let base = match &entry.base {
             Some(base) => self.hosted_base(&entry, base, &v.elevenlabs_region)?,
-            None if url.trim().is_empty() => return Err(SpeechError::NotSet(format!("{} needs its address: type it in Settings -> Voice (Speech).", entry.name))),
+            None if url.trim().is_empty() => return Err(SpeechError::NotSet(format!("{} needs its address: type it in Settings -> Voice -> Speech.", entry.name))),
             None => check_base(&url).map_err(|why| SpeechError::NotSet(format!("The address of {} is not usable: {why}.", entry.name)))?,
         };
         let key = self.keys.get(&entry.id);
@@ -169,7 +169,7 @@ impl Speech {
         let model = if model.trim().is_empty() { entry.models(kind).first().cloned().unwrap_or_default() } else { model.trim().to_string() };
         let voice = if voice.trim().is_empty() { entry.voices.first().cloned().unwrap_or_default() } else { voice.trim().to_string() };
         if kind == Kind::Tts && entry.voice_typed && voice.is_empty() {
-            return Err(SpeechError::NotSet(format!("{} needs a voice id: type it in Settings -> Voice (Speech).", entry.name)));
+            return Err(SpeechError::NotSet(format!("{} needs a voice id: type it in Settings -> Voice -> Speech.", entry.name)));
         }
         let adapter = Adapter::new(&entry.api, self.http.clone(), &base, &key);
         Ok(Picked { entry, model, voice, adapter, key })
@@ -184,7 +184,7 @@ impl Speech {
         let local = self.local.get().ok_or_else(|| SpeechError::NotSet(local::not_installed(&entry.name)))?;
         let ready = local.ready(&entry.id, &choice).map_err(SpeechError::NotSet)?;
         let what = local.catalog.engine(&ready.engine).map(|e| e.program.clone()).unwrap_or_default();
-        let program = local::program::check(&ready.program.display().to_string(), &what, &local.forbidden(), entry.api == "piper").map_err(|why| SpeechError::NotSet(format!("The program of {}: {why}. Fix it in Settings -> Voice (Speech).", entry.name)))?;
+        let program = local::program::check(&ready.program.display().to_string(), &what, &local.forbidden(), entry.api == "piper").map_err(|why| SpeechError::NotSet(format!("The program of {}: {why}. Fix it in Settings -> Voice -> Speech.", entry.name)))?;
         let forbidden = local.forbidden();
         let masks = program.binds.iter().flat_map(|b| kagent_core::sandbox::grants::masks(b, &forbidden)).collect();
         let mut read_only = program.binds;

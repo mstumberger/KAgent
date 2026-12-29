@@ -215,7 +215,7 @@ async fn a_long_answer_comes_in_several_messages_and_text_telegram_cannot_parse_
 async fn a_voice_note_needs_a_provider_or_a_gemini_model_and_is_text_once_transcribed() {
     let r = paired();
     r.bot.handle(&voice(1, CHAT, "f1"), now(0)).await;
-    assert_eq!(r.api.texts(), ["Voice notes need a speech-to-text provider: Settings -> Voice (Speech)."]);
+    assert_eq!(r.api.texts(), ["Voice notes need a speech-to-text provider: Settings -> Voice -> Speech."]);
 
     let r = with(FakeAgent { transcriber: Some(Arc::new(FakeTranscriber("Switch the router off."))), ..Default::default() });
     r.bot.pair(Pairing { bot_username: "kagent_bot".into(), chat_id: CHAT, user_id: 42, first_name: "Marko".into(), paired_at: String::new() }).unwrap();

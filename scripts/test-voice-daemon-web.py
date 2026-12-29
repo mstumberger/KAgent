@@ -129,7 +129,7 @@ async def card(env, results, w, h):
     t = f"{w}x{h}"
     await env.size(w, h)
     set_voice(audio="page", micDevice="", speakerDevice="", echoCancel=True)
-    await env.open("dark", ready=".ui-section-scroll", hash="&view=settings&section=voice")
+    await env.open("dark", ready=".ui-section-scroll", hash="&view=settings&section=voice-audio")
     await page.until("[...document.querySelectorAll('[aria-label=Audio] button')].length === 2", "the card Audio")
     radios = "[...document.querySelectorAll('[aria-label=Audio] button')]"
     results[f"{t}: the card has the two places and the window is the default"] = await page.js(f"{radios}[0].getAttribute('aria-checked') === 'true' && {radios}[1].getAttribute('aria-checked') === 'false' && {radios}[1].textContent.includes('not yet verified')")

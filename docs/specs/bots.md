@@ -85,7 +85,7 @@ FLAC, WAV), or a document whose type is `audio/*`. All three are the same thing 
    crate is added for it (there is no transcoder in the codebase, and `ffmpeg` is not assumed). Another format (AAC, AMR, WMA, AIFF, an unknown
    one) is refused with a sentence that names it: "That audio is <format>, which the speech-to-text providers do not take. Send it as Ogg, MP3,
    M4A, FLAC or WAV, or type instead."
-4. A speech-to-text provider must be set (`voice.sttProvider`), else "Voice notes need a speech-to-text provider: Settings -> Voice (Speech)."
+4. A speech-to-text provider must be set (`voice.sttProvider`), else "Voice notes need a speech-to-text provider: Settings -> Voice -> Speech."
    Only a voice note (Ogg) may still go to the Gemini chat model of S29 (`generateContent` with `inlineData`, `bots/voice.rs`) when no provider
    is set, because an owner who has a Gemini model should not lose it; an audio file never does.
 5. The download: `getFile`, then the path Telegram gives (a plain relative path only, section 8) from api.telegram.org. The bytes stay in memory
@@ -116,7 +116,7 @@ buttons. No text-to-speech provider: the text stands. A failed request or a file
 the line says so.
 
 **Settings.** `telegram.voiceReplies` is one of the Telegram keys, in the protected `telegram` section: the `settings` tool cannot change it
-(section 10). The providers, models and voices are Settings -> Voice (Speech); the limits (20 MB, 300 s) are fixed.
+(section 10). The providers, models and voices are Settings -> Voice -> Speech; the limits (20 MB, 300 s) are fixed.
 
 **Tests** (`bots/telegram/voice_tests.rs`, a fake Bot API and a fake speech provider on no network; invented bytes; fixtures of the `audio`
 update are from documentation, not recorded): a voice note, an audio file and an audio document are heard, echoed and handled; the format
@@ -219,19 +219,22 @@ api.md section 6. `telegramStatus` is emitted on every change of the polling sta
 
 ## 7. UI: Settings -> Telegram (group "Connections")
 
+Three pages: **Telegram** (the status card, the token, the pairing), **What is sent** (`telegram-notices`, the toggles) and **Voice notes**
+(`telegram-voice`, the Voice card). Without a token or a paired chat the last two say so with a link to the first; controls that are off stay off.
+
 - Status card: off; not configured; waiting for pairing (with the bot username);
   connected (chat id, since when); error.
 - Token field (paste, Save), "Show pairing code" (the code and its expiry), Unpair.
 - The owner: first name and id, the chat, since when.
 - Strangers: "N messages from strangers ignored", "last attempt <time>" (section 10).
 - The Voice card (T2): which speech-to-text and text-to-speech provider will be used, each with a link to the Speech card (Settings ->
-  Voice), or "No speech-to-text provider set: voice notes are not read" and "No text-to-speech provider set: answers stay text";
+  Voice -> Speech), or "No speech-to-text provider set: voice notes are not read" and "No text-to-speech provider set: answers stay text";
   "Send my answers as voice notes" with `when I speak` (default), `always`, `never`; the limits (20 MB, 5 minutes) and the formats taken; one
   line of privacy: the audio of a clip goes to the speech-to-text provider, an answer's text to the text-to-speech provider.
 - Toggles: run progress, push alerts, the morning report (the calendar's `report.telegram`), forward approvals and
   its delay, allow root actions, and "Tell me about a card nobody answered" with its minutes (section 4.1; the minutes field is disabled while it is off).
 - "Send test message".
-- A line about remote control: "Whoever can write in this Telegram chat can ask KAgent
+- A line about remote control, on Telegram and on What is sent: "Whoever can write in this Telegram chat can ask KAgent
   to do things. Approvals follow the permission mode."
 - The page handles `telegramStatus` itself and reads the status again. No Telegram icon
   exists in `Icon.tsx`: the menu item uses `talk`.

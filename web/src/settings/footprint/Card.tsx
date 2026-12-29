@@ -1,5 +1,5 @@
-// The card "Footprint and window" of Desktop and apps (ui-settings.md section 14b, footprint.md sections 7.1 and 8.2):
-// every key of settings.footprint. Switches save on change; the numbers are one form with Save.
+// The cards of Desktop -> Storage and power (ui-settings.md section 14b, footprint.md sections 7.1 and 8.2):
+// every key of settings.footprint. Switches save on change; the numbers of a card are one form with its own Save.
 import { useStore } from "../../store";
 import { GroupCard, Row, Toggle } from "../ui";
 import { useDraft } from "../useDraft";
@@ -29,7 +29,6 @@ const KEPT_NUMS: NumKey[] = [
   { key: "auditRotateMb", label: "Start a new audit file at (MB)", hint: "1 to 1000.", def: 50, lo: 1, hi: 1000 },
 ];
 const MODEL_NUMS: NumKey[] = [{ key: "keepAliveMinutes", label: "Keep a local model loaded (minutes)", hint: "0 to 240; 0 unloads it when the answer is done.", def: 10, lo: 0, hi: 240 }];
-const ALL = [...WINDOW_NUMS, ...KEPT_NUMS, ...MODEL_NUMS];
 
 /** The server's wording for a value out of range, or an empty text when it is fine. */
 function rangeProblem(k: NumKey, text: string): string {
@@ -37,22 +36,34 @@ function rangeProblem(k: NumKey, text: string): string {
   return ok ? "" : `${k.label.replace(/ \(.*\)$/, "")} must be between ${k.lo} and ${k.hi}`;
 }
 
-export default function FootprintCard() {
+interface Switch {
+  key: "windowKeepWarm" | "windowFlags" | "unloadIdle" | "batterySaver";
+  label: string;
+  hint: string;
+  def: boolean;
+}
+
+const WINDOW_SWITCHES: Switch[] = [
+  { key: "windowKeepWarm", label: "Keep a hidden window warm", hint: "On: the window's browser stays alive when hidden (faster to show, more memory). Off: it is closed and reopened where you were.", def: false },
+  { key: "windowFlags", label: "Memory flags on the window", hint: "Start the window's browser with the memory-saving flags. Turn off if the microphone or the orb breaks.", def: true },
+];
+const MODEL_SWITCHES: Switch[] = [
+  { key: "unloadIdle", label: "Unload an idle local model", hint: "Unload a local model KAgent loaded when nobody used it for its keep-alive.", def: true },
+  { key: "batterySaver", label: "Save power on battery", hint: "Slow the background work while on battery.", def: true },
+];
+const NO_SWITCHES: Switch[] = [];
+
+function Card({ title, switches, nums }: { title: string; switches: Switch[]; nums: NumKey[] }) {
   const settings = useStore().state?.settings;
   const cfg = settings?.footprint ?? {};
   const { save, busy } = useSettingPatch();
-  const [drafts, setDrafts, dirty] = useDraft<Record<string, string>>(Object.fromEntries(ALL.map((k) => [k.key, String(cfg[k.key] ?? k.def)])));
-  const problems = ALL.map((k) => rangeProblem(k, drafts[k.key] ?? "")).filter(Boolean);
+  const [drafts, setDrafts, dirty] = useDraft<Record<string, string>>(Object.fromEntries(nums.map((k) => [k.key, String(cfg[k.key] ?? k.def)])));
+  const problems = nums.map((k) => rangeProblem(k, drafts[k.key] ?? "")).filter(Boolean);
   const put = (patch: Record<string, unknown>) => void save("footprint", patch);
-  const num = (k: NumKey) => (
-    <Row key={k.key} label={k.label} hint={k.hint}>
-      <input type="number" min={k.lo} max={k.hi} step={1} aria-label={k.label} value={drafts[k.key] ?? ""} disabled={!settings} onChange={(e) => setDrafts({ ...drafts, [k.key]: e.target.value })} />
-    </Row>
-  );
   const submit = () => {
     if (!dirty || problems.length) return;
     const patch: Record<string, number> = {};
-    for (const k of ALL) {
+    for (const k of nums) {
       const v = Number(drafts[k.key]);
       if (v !== (cfg[k.key] ?? k.def)) patch[k.key] = v;
     }
@@ -60,20 +71,17 @@ export default function FootprintCard() {
   };
 
   return (
-    <GroupCard title="Footprint and window" description="What KAgent keeps on this machine and how its own window behaves when hidden. The defaults suit most machines.">
-      <Row label="Keep a hidden window warm" hint="On: the window's browser stays alive when hidden (faster to show, more memory). Off: it is closed and reopened where you were.">
-        <Toggle title="Keep a hidden window warm" checked={cfg.windowKeepWarm ?? false} disabled={!settings} onChange={(v) => put({ windowKeepWarm: v })} />
-      </Row>
-      <Row label="Memory flags on the window" hint="Start the window's browser with the memory-saving flags. Turn off if the microphone or the orb breaks.">
-        <Toggle title="Memory flags on the window" checked={cfg.windowFlags ?? true} disabled={!settings} onChange={(v) => put({ windowFlags: v })} />
-      </Row>
-      <Row label="Unload an idle local model" hint="Unload a local model KAgent loaded when nobody used it for its keep-alive.">
-        <Toggle title="Unload an idle local model" checked={cfg.unloadIdle ?? true} disabled={!settings} onChange={(v) => put({ unloadIdle: v })} />
-      </Row>
-      <Row label="Save power on battery" hint="Slow the background work while on battery.">
-        <Toggle title="Save power on battery" checked={cfg.batterySaver ?? true} disabled={!settings} onChange={(v) => put({ batterySaver: v })} />
-      </Row>
-      {[...WINDOW_NUMS, ...KEPT_NUMS, ...MODEL_NUMS].map(num)}
+    <GroupCard title={title}>
+      {switches.map((t) => (
+        <Row key={t.key} label={t.label} hint={t.hint}>
+          <Toggle title={t.label} checked={cfg[t.key] ?? t.def} disabled={!settings} onChange={(v) => put({ [t.key]: v })} />
+        </Row>
+      ))}
+      {nums.map((k) => (
+        <Row key={k.key} label={k.label} hint={k.hint}>
+          <input type="number" min={k.lo} max={k.hi} step={1} aria-label={k.label} value={drafts[k.key] ?? ""} disabled={!settings} onChange={(e) => setDrafts({ ...drafts, [k.key]: e.target.value })} />
+        </Row>
+      ))}
       <div className="row">
         <button className="primary" disabled={!dirty || problems.length > 0 || busy || !settings} onClick={submit}>
           Save
@@ -85,5 +93,15 @@ export default function FootprintCard() {
         ))}
       </div>
     </GroupCard>
+  );
+}
+
+export default function FootprintCards() {
+  return (
+    <>
+      <Card title="Window" switches={WINDOW_SWITCHES} nums={WINDOW_NUMS} />
+      <Card title="What is kept" switches={NO_SWITCHES} nums={KEPT_NUMS} />
+      <Card title="Local models and power" switches={MODEL_SWITCHES} nums={MODEL_NUMS} />
+    </>
   );
 }

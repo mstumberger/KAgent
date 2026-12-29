@@ -134,7 +134,7 @@ async fn nothing_set_is_one_line_that_says_where_and_a_provider_error_is_its_own
     let r = with(FakeAgent::default());
     r.bot.pair(Pairing { bot_username: "kagent_bot".into(), chat_id: CHAT, user_id: 42, first_name: "Marko".into(), paired_at: String::new() }).unwrap();
     r.bot.handle(&voice(1, CHAT, "f1"), now(0)).await;
-    assert_eq!(texts(&r.api), ["Voice notes need a speech-to-text provider: Settings -> Voice (Speech)."], "the line replaces `not supported yet`");
+    assert_eq!(texts(&r.api), ["Voice notes need a speech-to-text provider: Settings -> Voice -> Speech."], "the line replaces `not supported yet`");
     assert!(r.api.downloads.lock().unwrap().is_empty() && r.agent.sends().is_empty());
 
     let io = FakeVoice::new("x");
@@ -246,7 +246,7 @@ async fn an_audio_file_is_capped_like_a_note_and_never_goes_to_the_gemini_fallba
     let r = with(FakeAgent { transcriber: Some(Arc::new(FakeTranscriber("From Gemini."))), ..Default::default() });
     r.bot.pair(Pairing { bot_username: "kagent_bot".into(), chat_id: CHAT, user_id: 42, first_name: "Marko".into(), paired_at: String::new() }).unwrap();
     r.bot.handle(&audio(1, CHAT, "a1", Some("audio/ogg"), None), now(0)).await;
-    assert_eq!(texts(&r.api), ["Voice notes need a speech-to-text provider: Settings -> Voice (Speech)."]);
+    assert_eq!(texts(&r.api), ["Voice notes need a speech-to-text provider: Settings -> Voice -> Speech."]);
     assert!(r.api.downloads.lock().unwrap().is_empty());
 }
 

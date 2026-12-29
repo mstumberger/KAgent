@@ -205,15 +205,18 @@ code {
 }
 
 /* ---------------------------------------------------------------- voice */
-.voice { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr); gap: 16px; height: 100%; padding: 16px; box-sizing: border-box; }
-.voice-stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+/* The view is never taller than `main`: the stage and the column beside it (or under it) scroll inside themselves. */
+.voice { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(320px, 1fr); grid-template-rows: minmax(0, 1fr); gap: 16px; height: 100%; min-height: 0; overflow-y: auto; padding: 16px; box-sizing: border-box; }
+.voice-stage { display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 14px; min-height: 0; overflow-y: auto; }
+.voice-stage > * { flex-shrink: 0; }
 .voice-status { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
 .voice-status.st-live { color: var(--ok); }
 .voice-status.st-error { color: var(--bad); }
 button.big { font-size: 16px; padding: 10px 28px; border-radius: 999px; }
 .voice-settings { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
 .voice-settings label { display: flex; flex-direction: column; font-size: 12px; gap: 4px; }
-.voice-side { display: flex; flex-direction: column; min-height: 0; gap: 8px; }
+.voice-side { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; gap: 8px; }
+.voice-side .transcript { min-height: 96px; }
 .transcript { flex: 1; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
 .tline { margin: 6px 0; line-height: 1.4; }
 .tline .who { font-size: 11px; text-transform: uppercase; opacity: 0.6; margin-right: 8px; }
@@ -222,7 +225,8 @@ button.big { font-size: 16px; padding: 10px 28px; border-radius: 999px; }
 .hint { font-size: 12px; }
 .approval-preview { max-height: 220px; overflow: auto; font-size: 12px; background: rgba(127,127,127,0.12); padding: 8px; border-radius: 6px; white-space: pre-wrap; }
 .approval-card.privileged { border-color: var(--bad); }
-@media (max-width: 800px) { .voice { grid-template-columns: 1fr; } }
+@media (max-width: 750px) { .voice { grid-template-columns: 1fr; grid-template-rows: minmax(0, max-content) minmax(240px, 1fr); gap: 8px; padding: 8px; }
+  .voice-stage { gap: 8px; } }
 
 /* ---------------------------------------------------------------- overlay */
 html.overlay-mode, html.overlay-mode body, html.overlay-mode #root { background: transparent !important; }

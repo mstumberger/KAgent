@@ -124,7 +124,7 @@ pub fn older_helper_refusal() -> String {
         PackageManager::Pacman => "sudo pacman -Syu",
         PackageManager::Unknown => "the package manager's own update",
     };
-    format!("not done: the installed root helper is older than this KAgent and cannot update or upgrade packages. The owner reinstalls it (Settings -> General -> Root shows the commands), or runs `{by_hand}` in a terminal himself. Tell him that in one sentence; do not call it again and do not ask him to confirm it again: confirming cannot help.")
+    format!("not done: the installed root helper is older than this KAgent and cannot update or upgrade packages. The owner reinstalls it (Settings -> General -> Root access shows the commands), or runs `{by_hand}` in a terminal himself. Tell him that in one sentence; do not call it again and do not ask him to confirm it again: confirming cannot help.")
 }
 
 /// Before any card or spoken question: refused when the helper cannot do it (priv-ops.md section 6.7).

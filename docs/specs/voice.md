@@ -176,7 +176,7 @@ Open alerts: 3, high: 1
 
 ## 9. UI
 
-- Settings -> Voice: "Thinking" radio with `Chat model (smarter, a little slower)`,
+- Settings -> Voice -> Thinking: "Thinking" radio with `Chat model (smarter, a little slower)`,
   `Live model (fastest)`, `Live model decides`; "Tools for the live model" chips (the
   groups of `/api/tools`); toggles "Conversation context" and "Custom vocabulary".
 - Voice tab: the status line shows "Thinking" while a brain turn runs (from the `think`
@@ -745,7 +745,7 @@ later session, a reconnect of the same one and a session started by a click neve
   the settings (defaults, ranges, protected keys in the key walk of the `settings` tool).
 - Web (`scripts/test-listen-web.py`, headless Chrome with a fake microphone): a page opened
   with a valid marker starts a session; one without, one with a used marker and one with an
-  invented marker do not; the card of Settings -> Voice saves its three keys and shows the
+  invented marker do not; the card of Settings -> Voice -> Speech saves its three keys and shows the
   greeting switch disabled while Listen on start is off.
 - Not tested without an owner: a real login, a real microphone, the lock screen.
 
@@ -763,7 +763,7 @@ The microphone and the speaker stay in the page, as for live voice, unless `voic
 `web/src/voice/resample.ts` averages the input over `rate / 16000` samples with the real (fractional) ratio, keeps its state across the
 worklet's blocks and allocates nothing per block. It decimated by `round(rate / 16000)` before, so a 44.1 kHz context sent 14.7 kHz
 labelled 16 kHz (speech 8 % slow). The daemon takes the 16 kHz as labelled: `live/pipeline/vad.rs`, the levels hub (`voice_levels.rs`, which
-splits a chunk by its length, not by a rate) and the Settings -> Voice Test (`testAudio.ts`, which opens its context at 16 kHz and reports the
+splits a chunk by its length, not by a rate) and the Settings -> Voice -> Speech Test (`testAudio.ts`, which opens its context at 16 kHz and reports the
 rate it got) make no other assumption. Protocol additions (api.md section 5):
 
 - Server: `{"type": "engine", "engine": "live"|"pipeline", "stt": "<provider / model>", "tts": "..."}` right after `session` (the
@@ -773,7 +773,7 @@ rate it got) make no other assumption. Protocol additions (api.md section 5):
 - Client: unchanged (`audio`, `text`, `start`, `stop`). A typed `text` is a turn without speech to text.
 - With `pipeline` chosen and a part missing, the session ends at once with `status: error` and the detail "Pipeline voice cannot start."
   followed by the sentence of each missing part (`SET_STT`, `SET_TTS` of `speech/mod.rs`: "No speech-to-text provider is set: pick one
-  in Settings -> Voice (Speech)."; a provider with no key or no address says that instead) and, when there is none, "Pipeline voice also
+  in Settings -> Voice -> Speech."; a provider with no key or no address says that instead) and, when there is none, "Pipeline voice also
   needs a chat model: pick one in Settings -> Models -> Model settings." Live voice is not affected: set `voice.engine` back to `live`, or add the parts.
 - `{"type": "notice", "text": "..."}` carries the plain sentence of a provider that failed (speech to text or text to speech) to the
   status line for a few seconds; the session goes on. Screen-watch hits (`screen-watch.md` section 3) reach a pipeline session as
@@ -836,7 +836,7 @@ stt 640 ms, Brain 1300 ms, tts 520 ms, 2.5 s to the first sound"). They are also
   lists the stt and tts provider and the last timing.
 - The Talk button needs a live model only for live voice; with the pipeline it needs the two parts, and says what is missing from
   the daemon's status.
-- The switch itself is in Settings -> Voice (card "Speech", `voice-providers.md` section 8).
+- The switch itself is in Settings -> Voice -> Speech (card "Speech", `voice-providers.md` section 8).
 
 ### 15.6 Tests
 

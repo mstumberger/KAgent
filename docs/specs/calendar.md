@@ -31,7 +31,7 @@ KAgent talks to Google's APIs directly with the owner's own OAuth client.
   notice; nothing is deleted.
 - Disconnect: revokes the token at Google, deletes it locally, keeps the settings.
 
-## 2. Settings (`calendar` section; the page is Settings -> Calendar)
+## 2. Settings (`calendar` section; the pages are Settings -> Calendar, Places and travel, Morning report)
 
 ```json
 "calendar": {
@@ -220,7 +220,7 @@ crates/kagentd/src/calendar/http.rs      the routes
 crates/kagentd/src/calendar/settings.rs  the section, its checks
 crates/kagentd/src/calendar/fake.rs, fake_api.rs, fake_maps.rs   a fake Google for the tests (as bots/fakes.rs)
 skills/calendar-event/SKILL.md           the interview
-web/src/settings/sections/Calendar.tsx, web/src/settings/calendar/*
+web/src/settings/sections/{Calendar,CalendarPlaces,MorningReport}.tsx, web/src/settings/calendar/*
 ```
 
 ## 9. Tests (no network: every Google host is the fake)

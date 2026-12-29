@@ -18,11 +18,11 @@ export default function VoiceCard({ settings, onReplies }: { settings: Settings 
   const replies = settings?.telegram?.voiceReplies ?? "whenSpoken";
   return (
     <GroupCard title="Voice" description="Voice notes and audio files you send are read by the speech-to-text provider; an answer can come back as a voice note, with its text.">
-      <Row label="Providers" hint="Chosen on the Speech card of the Voice page, the same ones as in a voice session.">
+      <Row label="Providers" hint="Chosen on the Speech page under Voice, the same ones as in a voice session.">
         <div className="tg-voice" data-fact="voice-providers">
           <p data-fact="stt" data-set={stt ? "yes" : "no"}>{providerLine("stt", stt)}</p>
           <p data-fact="tts" data-set={tts ? "yes" : "no"}>{providerLine("tts", tts)}</p>
-          <a href="#view=settings&section=voice">Open the Speech card</a>
+          <a href="#view=settings&section=speech">Open the Speech card</a>
         </div>
       </Row>
       <Row label="Voice replies" hint="When an answer also comes back as a voice note. The text is always sent first and in full; cards, alerts and run messages stay text.">

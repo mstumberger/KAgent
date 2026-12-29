@@ -85,7 +85,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* Settings -> General -> Root: the commands the owner runs as root. */
+/* Settings -> General -> Root access: the commands the owner runs as root. */
 .root-commands {
   margin: 6px 0;
   min-width: 0;

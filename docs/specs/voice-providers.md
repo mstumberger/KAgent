@@ -7,7 +7,7 @@ speech (`s2s`), is Gemini Live and stays as it is (`voice.md`).
 ## 1. What is built, and what is not
 
 Built (V1): the provider layer for `stt` and `tts`, a catalog of three entries, the OpenAI-compatible adapter (OpenAI, Groq and "a
-local server" are the same code with another address), keys in the keyring, the settings, the Speech card of Settings -> Voice with a
+local server" are the same code with another address), keys in the keyring, the settings, the Speech card of Settings -> Voice -> Speech with a
 Test row each, the counters. V3 (pipeline voice, `voice.md` section 15) and T2 (Telegram voice notes, `bots.md` section 3.1) use it.
 
 Built (V4, part 1, A-v4): Deepgram and ElevenLabs, each for speech to text and text to speech, batch requests (section 10).
@@ -119,7 +119,7 @@ Every answered request is one request of the provider `voice:<id>` and the model
 no tokens. A failed request is not counted. `GET /api/usage` has `speech: [{id, name, today, month, models}]`; the Speech card shows
 "N requests today". These providers are not in the model providers' list: they have no limits and no tightest-limit bar.
 
-## 8. The page: Settings -> Voice, card "Speech" (`web/src/settings/sections/Speech.tsx`)
+## 8. The page: Settings -> Voice -> Speech, card "Speech" (`web/src/settings/sections/Speech.tsx`)
 
 - A line of privacy at the top: "With a hosted provider, what you say goes to that provider. A local server keeps it on your
   machine or your network." and, for Gemini Live, nothing changes.
@@ -198,7 +198,7 @@ documented host over https, the shared client follows no redirect, and the key i
 - `voice_id` is a path segment: 1 to 64 characters of ASCII letters, digits, `_` and `-`, checked on the settings patch and again
   before the request (a tool's `voice` too). Anything else (a `/`, a `.`, a space, `%`) is refused; no free text reaches the URL. KAgent
   ships no voice list (the page names "Get voices" without its shape): the owner types the id, and text to speech is not set until he
-  does ("ElevenLabs needs a voice id: type it in Settings -> Voice (Speech).").
+  does ("ElevenLabs needs a voice id: type it in Settings -> Voice -> Speech.").
 - `model_id`: default `eleven_multilingual_v2`; the list `eleven_multilingual_v2`, `eleven_flash_v2_5`, `eleven_flash_v2`, `eleven_v3`,
   `eleven_v4`. The characters per request by model are the page's table (`eleven_v4` 100000, `eleven_v3` 5000, `eleven_flash_v2_5`
   40000, `eleven_flash_v2` 30000, `eleven_multilingual_v2` and `_v1` 10000; a model not in it: 5000, the smallest); the cap is the

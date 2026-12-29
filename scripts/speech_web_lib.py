@@ -115,7 +115,7 @@ def route(method, path, body):
         return 200, {"audio": base64.b64encode(pcm).decode(), "rate": 24000, "sentence": "This is KAgent. Can you hear me?", "tookMs": 520, "provider": "OpenAI", "model": "tts-1", "voice": "alloy"}
     return None
 
-HASH = "&view=settings&section=voice"
+HASH = "&view=settings&section=speech"
 BLOCK = lambda kind: f"document.querySelector('section[aria-label={json.dumps('Speech to text' if kind == 'stt' else 'Text to speech')}]')"
 PROV = lambda kind, pid: f"{BLOCK(kind)}.querySelector('[data-provider={json.dumps(pid)}]')"
 RADIO = lambda kind, pid: f"{PROV(kind, pid)}.querySelector('[role=radio]')"

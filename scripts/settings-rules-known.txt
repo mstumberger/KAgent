@@ -13,8 +13,9 @@ calendar/Connection.tsx tsx-input-type
 calendar/Places.tsx tsx-blur-save
 calendar/Places.tsx tsx-input-type
 calendar/Report.tsx tsx-input-type
-sections/Telegram.tsx tsx-blur-save
 sections/Telegram.tsx tsx-input-type
+sections/TelegramNotices.tsx tsx-blur-save
+sections/TelegramNotices.tsx tsx-input-type
 sections/Voice.tsx tsx-blur-save
 sections/Voice.tsx tsx-input-type
 speech/KindBlock.tsx tsx-blur-save
