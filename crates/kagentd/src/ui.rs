@@ -141,6 +141,12 @@ pub mod http {
         if let Some(m) = body.get("maximize") {
             return maximize_for(&st.windows, m).await;
         }
+        if body.get("minimize") == Some(&Value::Bool(true)) {
+            return match st.windows.minimize().await {
+                Ok(()) => Json(json!({"ok": true})),
+                Err(e) => Json(json!({"ok": false, "error": e})),
+            };
+        }
         match body.get("mode").and_then(Value::as_str).and_then(crate::appwin::Mode::parse) {
             Some(m) => {
                 crate::tray::set_window(&st, m).await;
