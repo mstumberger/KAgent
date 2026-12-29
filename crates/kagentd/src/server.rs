@@ -241,7 +241,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/tickets/{key}/related", get(crate::tickets::http::related))
         .route("/tickets/{key}/comments", post(crate::diff::comments::post_ticket))
         .route("/tickets/{key}/align", post(crate::tickets::http::align))
-        .route("/tickets/{key}/move", post(crate::tickets::out_of_inbox::post))
+        .route("/tickets/{key}/move", post(crate::tickets::out_of_inbox::post::<Arc<AppState>>))
         .route("/tickets/{key}/jira", get(crate::tickets::jira::http::get))
         .route("/tickets/{key}/jira/remote", get(crate::tickets::jira::http::remote))
         .route("/tickets/{key}/jira/create", post(crate::tickets::jira::http::create))

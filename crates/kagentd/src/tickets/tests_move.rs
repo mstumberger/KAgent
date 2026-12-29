@@ -19,10 +19,12 @@ fn to(r: &Rig, kind: Kind) -> MoveInput {
     MoveInput { project: r.project.to_string_lossy().to_string(), kind, done_when: vec![] }
 }
 
-/// Nothing is queued and a pass starts nothing.
-async fn nothing_starts(r: &Rig, who: &str) {
+/// Nothing is queued, the desk has no entry for the moved ticket and a pass starts nothing, also after what the move woke has run.
+async fn nothing_starts(r: &Rig, who: &str, key: &str) {
     assert!(items(r).is_empty(), "{who} left a record");
     r.desk.pass(chrono::Utc::now()).await;
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    assert!(!r.has_entry(key), "{who}: the desk took {key}");
     assert!(r.starts().is_empty(), "{who} started {:?}", r.starts());
 }
 
@@ -72,7 +74,7 @@ async fn a_text_that_is_not_the_owners_keeps_its_origin_and_starts_nothing() {
         if who.starts_with("a model") {
             assert_eq!(new.history[0].by, By::Agent, "{who}: the history keeps who wrote it");
         }
-        nothing_starts(&r, who).await;
+        nothing_starts(&r, who, &new.key).await;
         let said = r.desk.summaries(std::slice::from_ref(&new)).remove(&new.key).unwrap_or_else(|| panic!("{who}: says nothing"));
         assert!(!said.reason.is_empty(), "{who}: {said:?}");
     }
@@ -147,7 +149,7 @@ async fn a_done_when_line_of_a_model_or_a_phone_makes_the_ticket_foreign() {
     assert!(r.tickets.get(&on_phone.key).unwrap().from_phone, "a phone's line marks the ticket");
     for (who, old) in [("a model's line", by_model), ("a phone's line", on_phone)] {
         let (new, _) = r.tickets.move_out(&old.key, to(&r, Kind::Project)).unwrap();
-        nothing_starts(&r, who).await;
+        nothing_starts(&r, who, &new.key).await;
         assert_eq!(new.done_when, ["push to main"], "{who}");
     }
     // The owner's own lines, typed in the move block, replace the copied ones: then nothing of the other hand is taken along.
@@ -178,9 +180,7 @@ async fn a_move_into_a_project_that_is_off_starts_nothing() {
     switch(&r, false);
     for state in [State::Todo, State::Backlog] {
         let (new, _) = r.tickets.move_out(&inbox(&r, state, By::Owner).key, to(&r, Kind::Project)).unwrap();
-        // Long enough for a plan at creation, which runs on a task of its own.
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        nothing_starts(&r, "a move with the switch off").await;
+        nothing_starts(&r, "a move with the switch off", &new.key).await;
         assert!(!r.has_entry(&new.key), "{state:?}: {:?}", r.desk.view(&new.key).map(|v| v.phase));
     }
 }
@@ -197,4 +197,37 @@ async fn a_move_that_cannot_close_the_inbox_ticket_leaves_no_second_one() {
     r.tickets.inbox_refuses.store(false, std::sync::atomic::Ordering::SeqCst);
     r.tickets.move_out(&old.key, to(&r, Kind::Project)).unwrap();
     assert_eq!(r.tickets.list(&Default::default()).tickets.len(), count + 1, "a retry makes one copy");
+}
+
+/// The route as the daemon serves it, over a real socket; `remote` lays the remote gate's mark on the request.
+async fn post_move(r: &Rig, remote: bool, origin: Option<&str>) -> (u16, String) {
+    let key = inbox(r, State::Backlog, By::Owner).key;
+    let mut app = axum::Router::new().route("/tickets/{key}/move", axum::routing::post(super::out_of_inbox::post::<std::sync::Arc<Tickets>>)).with_state(r.tickets.clone());
+    if remote {
+        app = app.layer(axum::Extension(phone().unwrap()));
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let mut request = reqwest::Client::new().post(format!("http://{addr}/tickets/{key}/move")).json(&serde_json::json!({"project": r.project.to_string_lossy(), "kind": "project"}));
+    if let Some(o) = origin {
+        request = request.header("origin", o);
+    }
+    let answer = request.send().await.unwrap();
+    let out = (answer.status().as_u16(), answer.text().await.unwrap());
+    server.abort();
+    out
+}
+
+#[tokio::test]
+async fn the_route_refuses_a_call_that_is_not_the_window() {
+    let r = queue_rig().await;
+    let own = format!("http://127.0.0.1:{}", crate::paths::port());
+    for (who, remote, origin) in [("a program with the token", false, None), ("a phone", true, Some(own.as_str()))] {
+        let (status, body) = post_move(&r, remote, origin).await;
+        assert_eq!(status, 403, "{who}: {body}");
+        assert!(body.contains("not_the_window"), "{who}: {body}");
+    }
+    let (status, body) = post_move(&r, false, Some(&own)).await;
+    assert_eq!(status, 201, "{body}");
 }

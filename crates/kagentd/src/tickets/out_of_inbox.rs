@@ -128,11 +128,28 @@ pub fn may_move(remote: bool, headers: &HeaderMap) -> Result<(), HttpError> {
     Ok(())
 }
 
+/// What the route needs of the daemon, so that a test serves the real handler with the tickets alone.
+pub trait MoveState: Clone + Send + Sync + 'static {
+    fn tickets(&self) -> &Tickets;
+}
+
+impl MoveState for Arc<AppState> {
+    fn tickets(&self) -> &Tickets {
+        &self.tickets
+    }
+}
+
+impl MoveState for Arc<Tickets> {
+    fn tickets(&self) -> &Tickets {
+        self
+    }
+}
+
 /// `POST /api/tickets/:key/move`: the answer is `{ticket, from}`.
-pub async fn post(State(st): State<Arc<AppState>>, Path(key): Path<String>, remote: Option<Extension<RemoteOrigin>>, headers: HeaderMap, Json(body): Json<Value>) -> ApiResult<Response> {
+pub async fn post<S: MoveState>(State(st): State<S>, Path(key): Path<String>, remote: Option<Extension<RemoteOrigin>>, headers: HeaderMap, Json(body): Json<Value>) -> ApiResult<Response> {
     may_move(remote.is_some(), &headers)?;
     let mut input: MoveInput = serde_json::from_value(body).map_err(|e| HttpError(StatusCode::BAD_REQUEST, "invalid_input", format!("a move is {{project, kind, doneWhen?}}: {e}")))?;
     input.project = crate::project_api::check(input.project.trim()).await?.to_string_lossy().to_string();
-    let (ticket, from) = st.tickets.move_out(&key, input)?;
+    let (ticket, from) = st.tickets().move_out(&key, input)?;
     Ok((StatusCode::CREATED, Json(json!({"ticket": super::http::ticket_json(&ticket), "from": super::http::ticket_json(&from)}))).into_response())
 }
