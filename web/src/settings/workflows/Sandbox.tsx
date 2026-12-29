@@ -5,7 +5,9 @@
 // are shown as text.
 import { useEffect, useState } from "react";
 import { Confirm } from "../ui";
-import { workflowsApi, type CheckApproval, type ProjectSandbox, type SandboxMode, type SandboxView } from "./api";
+import CardState from "../form/CardState";
+import { useLoad } from "../useLoad";
+import { workflowsApi, type CheckApproval, type ProjectSandbox, type SandboxMode } from "./api";
 import { argvText } from "./Checks";
 
 interface Draft {
@@ -130,38 +132,16 @@ function ProjectCard({ p, commands, onSaved }: { p: ProjectSandbox; commands: Ch
 
 /** The Sandbox card. `round` reads it again. */
 export function SandboxCard({ round, onChanged }: { round: number; onChanged: (message: string, bad?: boolean) => void }) {
-  const [view, setView] = useState<SandboxView | null>(null);
-  const [approvals, setApprovals] = useState<CheckApproval[]>([]);
-  const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
-  useEffect(() => {
-    let open = true;
-    Promise.all([workflowsApi.sandbox(), workflowsApi.approvals()]).then(
-      ([v, a]) => {
-        if (open) {
-          setView(v);
-          setApprovals(a.approvals ?? []);
-          setError("");
-        }
-      },
-      (e: unknown) => {
-        if (open) setError(e instanceof Error ? e.message : String(e));
-      },
-    );
-    return () => {
-      open = false;
-    };
-  }, [round, tick]);
+  const load = useLoad(() => Promise.all([workflowsApi.sandbox(), workflowsApi.approvals()]), [round, tick]);
+  const view = load.data?.[0] ?? null;
+  const approvals = load.data?.[1].approvals ?? [];
   const st = view?.state;
   const projects = view?.projects ?? [];
   return (
     <section className="wf-sandbox" aria-label="Sandbox for checks and workers">
       <h3>Sandbox for checks and workers</h3>
-      {error && (
-        <p className="sb-error" role="alert">
-          {error}
-        </p>
-      )}
+      <CardState load={load}>{null}</CardState>
       {st && (
         <p className="wf-sandbox-state" data-available={st.available ? "yes" : "no"}>
           {st.available ? (
@@ -184,7 +164,7 @@ export function SandboxCard({ round, onChanged }: { round: number; onChanged: (m
               <ProjectCard
                 key={p.project}
                 p={p}
-                commands={(approvals ?? []).filter((a) => a.project === p.project)}
+                commands={approvals.filter((a) => a.project === p.project)}
                 onSaved={(m, bad) => {
                   onChanged(m, bad);
                   setTick((n) => n + 1);

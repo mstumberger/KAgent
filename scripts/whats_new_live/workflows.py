@@ -140,7 +140,7 @@ async def pr_readiness(s):
     os.chmod(gh_dir, 0o700)
     s.script(os.path.join(gh_dir, "gh"), f'echo "$@" >> "{s.work}/gh.log"\ncase "$1 $2" in "auth status") exit 0;; "pr view") cat "{s.work}/gh-view.json";; "pr checks") cat "{s.work}/gh-checks.json";; "api --hostname") cat "{s.work}/gh-threads.json";; *) exit 1;; esac')
     await s.restart(PATH=f"{gh_dir}:{s.fakebin}:/usr/bin:/bin")
-    await s.settings("workflows")
+    await s.settings("workflow-publish")
     await s.sees("pull requests")
     await s.page.js("document.querySelector('[aria-label=\"Pull requests\"] input[type=checkbox]').click()")
     await asyncio.sleep(0.5)

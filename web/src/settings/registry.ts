@@ -44,6 +44,9 @@ import CoderLimits from "./sections/CoderLimits";
 import TicketPlans from "./sections/TicketPlans";
 import CoderReview from "./sections/CoderReview";
 import Workflows from "./sections/Workflows";
+import WorkflowSandbox from "./sections/WorkflowSandbox";
+import WorkflowPublish from "./sections/WorkflowPublish";
+import WorkflowScorecard from "./sections/WorkflowScorecard";
 import Hooks from "./sections/Hooks";
 import TasksSection from "./sections/Tasks";
 import Telegram from "./sections/Telegram";
@@ -64,6 +67,7 @@ import UsageSection from "./sections/Usage";
 import OutsideAgents from "./sections/OutsideAgents";
 import Training from "./sections/Training";
 import RemoteAccess from "./sections/RemoteAccess";
+import RemoteDevices from "./sections/RemoteDevices";
 import About from "./sections/About";
 import WhatsNew from "./sections/WhatsNew";
 
@@ -439,10 +443,41 @@ export const SECTIONS: Section[] = [
     id: "workflows",
     title: "Workflows",
     group: "Agent",
+    parent: "workflows",
     description: "The recipes a run follows: who plans, who builds, who reviews. Duplicate a shipped one, edit your own, and start a run on a schedule.",
-    keywords: ["workflow", "run", "plan", "implement", "review", "schedule", "worker", "step", "loop", "rounds", "approval"],
+    keywords: ["workflow", "run", "plan", "implement", "review", "schedule", "trigger", "worker", "step", "loop", "rounds"],
     icon: "list",
     component: Workflows,
+  },
+  {
+    id: "workflow-sandbox",
+    title: "Sandbox",
+    group: "Agent",
+    parent: "workflows",
+    description: "What the checks and the workers of a project may read and reach.",
+    keywords: ["sandbox", "bubblewrap", "network", "checks", "workers", "folders"],
+    icon: "shield",
+    component: WorkflowSandbox,
+  },
+  {
+    id: "workflow-publish",
+    title: "Publishing",
+    group: "Agent",
+    parent: "workflows",
+    description: "What leaves this machine: pushed branches and watched pull requests, and the check commands you approved.",
+    keywords: ["push", "branch", "pull request", "gh", "approval", "approved commands", "revoke"],
+    icon: "globe",
+    component: WorkflowPublish,
+  },
+  {
+    id: "workflow-scorecard",
+    title: "Scorecard",
+    group: "Agent",
+    parent: "workflows",
+    description: "What your own runs recorded per role, worker and model, and what a backtest needs.",
+    keywords: ["scorecard", "backtest", "tokens", "retries", "disk"],
+    icon: "list",
+    component: WorkflowScorecard,
   },
   {
     id: "tasks",
@@ -680,10 +715,21 @@ export const SECTIONS: Section[] = [
     id: "remote-access",
     title: "Remote access",
     group: "Connections",
+    parent: "remote-access",
     description: "Reach KAgent from a Paired device through the Gateway. Off unless you turn it on.",
-    keywords: ["remote", "phone", "Android", "Gateway", "Gateway key", "pairing", "QR code", "paired device", "vpn", "lan", "public"],
+    keywords: ["remote", "Android", "Gateway", "Gateway key", "vpn", "lan", "public"],
     icon: "shield",
     component: RemoteAccess,
+  },
+  {
+    id: "remote-devices",
+    title: "Paired devices",
+    group: "Connections",
+    parent: "remote-access",
+    description: "The phones that may reach KAgent: pair one with a code, or revoke one.",
+    keywords: ["phone", "pairing", "QR code", "paired device", "revoke", "Android"],
+    icon: "shield",
+    component: RemoteDevices,
   },
   {
     id: "outside-agents",

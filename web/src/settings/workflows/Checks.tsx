@@ -1,6 +1,8 @@
 // The checks of a definition, read-only, and the owner's approvals of check commands with Revoke (workflows.md sections 16.3 and 16.7).
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Confirm } from "../ui";
+import CardState from "../form/CardState";
+import { useLoad } from "../useLoad";
 import { workflowsApi, type CheckApproval, type CheckCommand } from "./api";
 
 /** One argument per entry, quoted when it holds a space or is empty: what will be passed, verbatim. */
@@ -43,27 +45,10 @@ export function ChecksTable({ checks }: { checks: CheckCommand[] }) {
 
 /** Every approved command, newest first, with Revoke (a confirm). `round` reads the list again. */
 export function Approvals({ round, onChanged }: { round: number; onChanged: (message: string, bad?: boolean) => void }) {
-  const [rows, setRows] = useState<CheckApproval[] | null>(null);
-  const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
   const [revoking, setRevoking] = useState<CheckApproval | null>(null);
-  useEffect(() => {
-    let open = true;
-    workflowsApi.approvals().then(
-      (r) => {
-        if (open) {
-          setRows(r.approvals);
-          setError("");
-        }
-      },
-      (e: unknown) => {
-        if (open) setError(e instanceof Error ? e.message : String(e));
-      },
-    );
-    return () => {
-      open = false;
-    };
-  }, [round, tick]);
+  const load = useLoad(workflowsApi.approvals, [round, tick]);
+  const rows = load.data?.approvals ?? null;
   const revoke = () => {
     const a = revoking;
     setRevoking(null);
@@ -77,11 +62,7 @@ export function Approvals({ round, onChanged }: { round: number; onChanged: (mes
     <section className="wf-approvals" aria-label="Approved check commands">
       <h3>Approved check commands</h3>
       <p className="hint">You approved these exact commands for these projects: KAgent runs them after each round of a run there, as each line says. A changed command, or a change of the project's sandbox, asks again; a revoked one never runs.</p>
-      {error && (
-        <p className="sb-error" role="alert">
-          {error}
-        </p>
-      )}
+      <CardState load={load}>{null}</CardState>
       {rows && rows.length === 0 && <p className="hint">None yet: a run with checks asks you on its page.</p>}
       {rows && rows.length > 0 && (
         <ul className="wf-approval-list">

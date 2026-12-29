@@ -199,7 +199,7 @@ async def settings_checks(env, results, theme):
     await env.size(1200, 820)
     reset_state()
     lib.daemon("PUT", "/api/settings", {"workflows": {"backtest": {"minFreeGb": 60}}})
-    await env.open(theme, hash="&view=settings&section=workflows")
+    await env.open(theme, hash="&view=settings&section=workflow-scorecard")
     await page.until("!!document.querySelector('#backtest input') && !!document.querySelector('[aria-label=\"Include backtests\"]')", "the cards")
     results[f"{t}: the floor is 60 GB until changed"] = await page.js("document.querySelector('#backtest input').value") == "60"
     results[f"{t}: the scorecard leaves backtests out until ticked"] = await page.js("!document.querySelector('[aria-label=\"Include backtests\"]').checked") and not any("backtests=1" in c for c in calls())

@@ -42,6 +42,27 @@ def route(method, path, body):
 lib.ROUTES.insert(0, route)
 # The mock of `GET /api/coders` and its history is the coders suite's own (it adds its route on import).
 coders = importlib.import_module("test-coders-web")
+workflows = importlib.import_module("test-workflows-web")
+import workflows_checks_web as checks_mock
+
+CODE = {"qr": {"size": 21, "rows": ["1" * 21] * 21}}
+REMOTE = {"settings": {"mode": "lan", "address": "192.168.0.45", "port": 7443, "advertise": "", "pairingAddress": "", "pairingPort": 7444, "publicAcknowledgement": "", "certFile": "", "keyFile": ""},
+          "key": {"issued": True, "issuedAt": "2026-12-20T09:00:00Z"}, "gateway": {"state": "running", "status": None, "sentence": None, "address": "192.168.0.45", "port": 7443, "fingerprint": "ab" * 32},
+          "devices": [{"id": "d_1", "name": "Old tablet", "pairedAt": "2026-12-20T09:00:00Z", "lastSeen": None, "connected": False, "failures": 0}],
+          "pairing": None, "pairingStopped": False, "limits": {"devices": 10}, "candidates": []}
+
+
+def remote_route(method, path, body):
+    if path == "/api/remote" and method == "GET":
+        return 200, REMOTE
+    if path == "/api/remote/pairing-code":
+        lib.CALLS.append(f"{method} {path}")
+        REMOTE["pairing"] = {"expiresAt": "2099-01-01T00:00:00Z", "wrong": 0} if method == "POST" else None
+        return 200, dict(CODE, expiresAt="2099-01-01T00:00:00Z") if method == "POST" else {}
+    return None
+
+
+lib.ROUTES.insert(0, remote_route)
 
 
 def put_bodies():
@@ -191,11 +212,78 @@ async def coders_checks(env, results, theme):
         results[f"{t}: no control of {section} skips a tool's permission checks"] = not any(w in controls for w in ("dangerously", "skip permission", "bypass"))
 
 
-CHECKS = [tools_checks, coders_checks]
+PARENTS["workflows"] = {
+    "workflows": ["Schedule", "Triggers"],
+    "workflow-sandbox": ["Sandbox for checks and workers"],
+    "workflow-publish": ["Push", "Pull requests", "Approved check commands"],
+    "workflow-scorecard": ["Scorecard", "Backtest"],
+}
+PARENTS["remote-access"] = {
+    "remote-access": ["State", "How the phone reaches this machine", "Gateway key"],
+    "remote-devices": ["Pair a phone", "Paired devices"],
+}
+TEXTS.update({
+    "workflow-sandbox": ["Ways out of the box that remain", "Either way it can read your memory and your skills", "A background job can swap a check's file"],
+    "workflow-publish": ["only after you answer its card on the run's page. Never to a protected or the default branch", "It never merges, comments, approves or reruns a check.",
+                         "You approved these exact commands for these projects", "a revoked one never runs."],
+    "workflow-scorecard": ["use it to look, not to rank.", "No prices."],
+    "remote-access": ["Nothing listens while the mode is off.", "It stays in a file on this machine and is shown nowhere."],
+    "remote-devices": ["A code works once, for two minutes.", "It is shown as a QR code only."],
+})
+
+
+async def workflows_checks(env, results, theme):
+    page = env.page
+    t = f"1200x820 {theme}"
+    await env.size(1200, 820)
+    workflows.fresh()
+    checks_mock.reset_approvals()
+    off = {"workflows": {"push": {"enabled": False}, "prReadiness": {"enabled": False}}}
+    await open_page(env, theme, "workflows", "!!document.querySelector('.ui-link-row')", **off)
+    await page.until("document.querySelector('.settings-detail').textContent.includes('without a sandbox')", "the line about the sandbox")
+    text = await page.js(DETAIL)
+    results[f"{t}: Workflows says that checks run without a sandbox, and nothing about push while it is off"] = "Checks run without a sandbox, as you, in 1 project." in text and "may push" not in text
+    await open_page(env, theme, "workflows", "!!document.querySelector('.ui-link-row')", workflows={"push": {"enabled": True}, "prReadiness": {"enabled": True}})
+    text = await page.js(DETAIL)
+    results[f"{t}: Workflows says that push and the pull request watch are on"] = "Workflows may push a task's branch (each push asks you)." in text and "Pull requests of runs are watched" in text
+    await follow(page, "Publishing", "workflow-publish")
+    await page.until("!!document.querySelector('.wf-approval-list li')", "the approvals")
+    await press(page, "document.querySelector('.wf-approval-list button.danger')")
+    results[f"{t}: Revoke of an approval still asks"] = await page.js("!!document.querySelector('.ui-confirm')") and not any(c.startswith("DELETE /api/checks/approvals") for c in calls())
+    await open_page(env, theme, "workflow-sandbox", "!!document.querySelector('.wf-sandbox-project')", **off)
+    web = '.wf-sandbox-project[data-project="/home/me/code/web-ui"]'
+    await page.js(f"document.querySelector({json.dumps(web + ' input[id$=-unsandboxed]')}).click()")
+    await press(page, f"document.querySelector({json.dumps(web + ' > button')})")
+    results[f"{t}: leaving the sandbox still asks before anything is sent"] = await page.js("!!document.querySelector('.ui-confirm')") and not any(c.startswith("PUT /api/checks/sandbox") for c in calls())
+
+
+async def pairing_checks(env, results, theme):
+    page = env.page
+    t = f"1200x820 {theme}"
+    await env.size(1200, 820)
+    REMOTE["pairing"] = None
+    await open_page(env, theme, "remote-devices", f"!!{button('Pair a phone')}")
+    await press(page, button("Revoke", card("Paired devices")))
+    results[f"{t}: Revoke of a phone still asks"] = await page.js("!!document.querySelector('[role=alertdialog]')")
+    await press(page, button("Cancel"))
+    await press(page, button("Pair a phone"))
+    await page.until("!!document.querySelector('.remote-pairing svg')", "the QR code")
+    await follow(page, "Remote access", "remote-access")
+    ended = "DELETE /api/remote/pairing-code" in calls()
+    await follow(page, "Paired devices", "remote-devices")
+    results[f"{t}: leaving the page of the code ends it, and on return none is drawn"] = ended and await page.js("!document.querySelector('.remote-pairing')")
+    await follow(page, "Remote access", "remote-access")
+    await press(page, button("Revoke the Gateway key"))
+    results[f"{t}: Revoke of the Gateway key still asks"] = await page.js("!!document.querySelector('[role=alertdialog]')")
+
+
+CHECKS = [tools_checks, coders_checks, workflows_checks, pairing_checks]
 
 
 async def main():
     results = {}
+    workflows.fresh()
+    checks_mock.reset_approvals()
     async with Env("kagent-settings-agent", SHOTS) as env:
         for theme in ("dark", "light"):
             await placement(env, results, theme)

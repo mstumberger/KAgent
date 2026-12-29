@@ -20,6 +20,8 @@ from workflows_score_web import score_checks
 from workflows_triggers_web import fresh_triggers, trigger_checks, trigger_route
 
 HASH = "&view=settings&section=workflows"
+PUBLISH = "&view=settings&section=workflow-publish"
+SCORE = "&view=settings&section=workflow-scorecard"
 NOW = "2026-11-30T10:00:00Z"
 W = lambda profile, kind="subagent": {"kind": kind, "profile": profile}
 STEP = lambda id, role, **kw: {"id": id, "role": role, "worker": None, "model": None, "gate": None, "for_each": None, "parallel": None, "on_changes": None, "do": None, "output": None, "isolation": None, **kw}
@@ -373,10 +375,10 @@ async def main():
         await tasks_checks(env, results, "dark")
         await checks_checks(env, results, "dark", S, fresh, put, click, pick, HASH)
         await budget_checks(env, results, "dark", S, fresh, put, click, pick, HASH)
-        await score_checks(env, results, "dark", S, fresh, put, click, pick, HASH)
-        await push_card_checks(env, results, "dark", S, fresh, put, click, pick, HASH)
+        await score_checks(env, results, "dark", S, fresh, put, click, pick, SCORE)
+        await push_card_checks(env, results, "dark", S, fresh, put, click, pick, PUBLISH)
         await readiness_card_checks(env, results, "dark", S, fresh, put, click, pick, HASH)
-        await trigger_checks(env, results, "dark", S, fresh, put, click, pick, HASH)
+        await trigger_checks(env, results, "dark", S, fresh, put, click, pick, PUBLISH)
         # The checks of the triggers are new (2026-12-28): in the light theme too.
         await trigger_checks(env, results, "light", S, fresh, put, click, pick, HASH)
         # The browser logs the refusals of the daemon that the suite provokes on purpose (status 400 of a Save, and of a refused sandbox

@@ -3,6 +3,7 @@ row, a row under the floor greyed and marked "too few to compare", the filters (
 Reset behind a confirm, names shown as text, and the hard worker of a definition in the detail and the form. Dark, light, 700 px. The mock answers
 `/api/scorecard` from a fixed list of groups and applies the filters it is given the way the daemon does."""
 import asyncio, json
+from workflows_checks_web import goto
 from urllib.parse import parse_qs, urlparse
 
 import picker_web_lib as lib
@@ -105,6 +106,7 @@ async def score_checks(env, results, theme, WS, fresh, put, click, pick, HASH):
     await page.until("!!document.querySelector('[data-score-empty]')", "empty after reset")
     results[f"{t}: Reset posts the owner's confirm and the card is empty"] = 'POST /api/scorecard/reset {"confirm": true}' in calls()
     # The hard worker of a definition: in the detail and kept by the form.
+    await goto(page, "workflows", "document.querySelectorAll('.pv-nav-item').length >= 4")
     await pick(page, "nightly-check")
     notes = await page.js("[...document.querySelectorAll('table[aria-label=Steps] tbody tr')].map(r => r.lastElementChild.textContent)")
     results[f"{t}: the detail says which worker gets the hard tasks"] = any("hard tasks go to general, p::strong" in n for n in notes)
