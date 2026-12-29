@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The gate's own test (docs/specs/factory.md section 11.8): a temporary git repository with a copy of scripts/gate.sh and stand-in commands for
 # the steps that need cargo, node or a browser. The steps hygiene, silenced, links and sweep run for real. Plants, one at a time: a Rust allow
-# attribute, a failing test, an unused import, an em dash, a broken Markdown link, a leftover file under /tmp. No cargo, no browser, no network; seconds.
+# attribute, a failing test, an unused import, an em dash, a broken Markdown link, a leftover file under /tmp. No cargo, no browser, no network; about three minutes.
 set -u
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/kagent-gate-selftest.XXXXXX")"
@@ -347,6 +347,9 @@ check "with another build folder set the daemon is built" "$([ $rc = 0 ] && [ "$
 
 # 10. The Rust steps are left out only when no file they read changed (scripts/test-gate-rust.sh, sourced: the cases of factory.md 11.2.1).
 . "$repo/scripts/test-gate-rust.sh"
+
+# 11. Independent steps at the same time (scripts/test-gate-lanes.sh, sourced: the cases of factory.md 11.2.4).
+. "$repo/scripts/test-gate-lanes.sh"
 
 echo "GATE TEST $([ $fail = 0 ] && echo OK || echo FAILED): $pass/$((pass + fail)) checks"
 [ $fail = 0 ]

@@ -1458,7 +1458,7 @@ expression); the failure says so.
 
 ### 11.8 Tests
 
-`scripts/test-gate.sh` (seconds, no cargo, no browser): a temporary repository holding a copy of the gate and stand-in commands. Planted: a Rust
+`scripts/test-gate.sh` (about three minutes, no cargo, no browser): a temporary repository holding a copy of the gate and stand-in commands. Planted: a Rust
 `allow` attribute, a failing test, an unused import (a stand-in `clippy` that reports it), an em dash, a broken Markdown link, a leftover file under `/tmp` - each
 fails with its clear line and a non-zero exit; a clean tree passes; `--list`, `--only`, `--from`, `--without` and the last line; a step
 that cannot run fails; a suite out of time is ended with its children after its trap ran, and a suite's own limit holds; `KAGENT_GATE_SUITE_JOBS` (a bad value fails
