@@ -55,7 +55,7 @@ pub const PLAN_PROFILE: &str = "claude-plan";
 /// The coder profile of a `machine` ticket's research run (factory.md section 5.12, coders.md section 14).
 pub const RESEARCH_PROFILE: &str = crate::coders::research::PROFILE;
 
-pub const RESEARCH_OFF: &str = "Machine research by Claude Code is off (coders.research): switch it on in Settings -> Coding agents, then click Research.";
+pub const RESEARCH_OFF: &str = "Machine research by Claude Code is off (coders.research): switch it on in Settings -> Coding agents -> Review and research, then click Research.";
 pub const RESEARCH_STOPPED: &str = "The research run was stopped.";
 pub const AUTO_OFF: &str = "Planning waits for your click (desk.autoPlan is off).";
 pub const RESTARTED: &str = "KAgent was stopped while the plan was made: plan again.";

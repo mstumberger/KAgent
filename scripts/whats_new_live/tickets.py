@@ -72,7 +72,7 @@ async def self_queue(s):
     open(s.claude + ".gate", "w").close()
     t = s.api("POST", "/api/tickets", {"title": "Make the sweep quieter", "description": "quieter sweep", "project": kagent_project(s), "kind": "self", "doneWhen": ["cargo test sweep passes"]})
     key = (t.get("data") or t)["key"]
-    await s.settings("coders")
+    await s.settings("ticket-plans")
     await s.sees("self queue", "off until you turn it on")
     await s.page.js("[...document.querySelectorAll('h2,h3,h4')].find(h => h.textContent.trim() === 'Self queue').scrollIntoView()")
     box = "(() => { const h = [...document.querySelectorAll('h2,h3,h4')].find(h => h.textContent.trim() === 'Self queue'); let c = h.parentElement; while (!c.querySelector('input[type=checkbox]')) c = c.parentElement; return c; })()"
@@ -82,7 +82,7 @@ async def self_queue(s):
     await s.wait(lambda: s.api("GET", "/api/self-queue").get("enabled"), "the queue to be on")
     view = s.api("GET", "/api/self-queue")
     check(view.get("nextRun"), f"a next run is named: {view}")
-    await s.settings("coders")
+    await s.settings("ticket-plans")
     await s.sees("next run")
     s.api("POST", "/api/tasks/task_self_queue/run")
     await s.wait(lambda: s.api("GET", f"/api/tickets/{key}/desk")["phase"] == "planned", "the queue to plan the accepted self ticket", 60)

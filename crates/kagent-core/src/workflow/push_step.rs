@@ -191,7 +191,7 @@ pub fn answer(run: &Run, task_id: &str, approved: &str, approve: bool, policy: &
     }
     if !policy.enabled {
         e.reason = "pushing is off (workflows.push.enabled)".into();
-        return Ok((Answer::Again(e, "pushing is off: switch it on in Settings -> Workflows -> Push".into()), Vec::new()));
+        return Ok((Answer::Again(e, "pushing is off: switch it on in Settings -> Workflows -> Publishing".into()), Vec::new()));
     }
     let target = target_of(run, task, e.pushed.clone())?;
     let mut lines = vec![(AuditKind::Approval, audit(run, &e, "approved", Code::None))];

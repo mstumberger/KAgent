@@ -1,0 +1,6 @@
+/* The card Tools of Coding agents: Check and Test side by side, the state badge as wide as its text. */
+.cd-tools .cd-tool-head { align-items: flex-start; }
+.cd-tools .cd-test { flex-direction: row; align-items: center; justify-content: flex-end; }
+@media (max-width: 760px) {
+  .cd-tools .cd-test { justify-content: flex-start; }
+}

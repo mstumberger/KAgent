@@ -100,7 +100,7 @@ async def start_and_blocked(env, results, theme, w, h):
     results[f"{t}: the page asks again while it runs and shows the report when it ends"] = await page.js("document.body.innerText.includes('Clean, no run')")
     results[f"{t}: with no finding the page says so"] = await page.js("document.body.innerText.includes('No finding waits for you.')")
     await page_of(env, theme, w, h, enabled=False)
-    results[f"{t}: the review off: the button is off and says where to switch it on"] = await page.js("document.querySelector('.rv-head button.primary').disabled") and "Settings -> Coding agents" in await page.js("document.querySelector('.rv-why').textContent")
+    results[f"{t}: the review off: the button is off and says where to switch it on"] = await page.js("document.querySelector('.rv-head button.primary').disabled") and "Settings -> Coding agents -> Review and research" in await page.js("document.querySelector('.rv-why').textContent")
     await page.shot(f"review-off-{theme}-{w}")
     await page_of(env, theme, w, h, today=10)
     results[f"{t}: at the cap the button is off and says what still happens"] = await page.js("document.querySelector('.rv-head button.primary').disabled") and "cap is reached" in await page.js("document.querySelector('.rv-why').textContent")

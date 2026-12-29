@@ -57,6 +57,12 @@ lib.ROUTES.insert(0, route)
 CHECKS = [{"name": "unit tests", "argv": ["cargo", "test", "--workspace"], "timeout": 900}, {"name": "lint", "argv": ["sh", "-c", "npm run lint"], "cwd": "web", "timeout": 600, "required": False, "env": ["SSH_AUTH_SOCK"]}]
 
 
+async def goto(page, section, ready):
+    """Open another settings page inside the loaded window, as a click in the menu does: the mock keeps what was saved."""
+    await page.js(f"history.pushState(null, '', '/settings/{section}'); window.dispatchEvent(new PopStateEvent('popstate'))")
+    await page.until(f"document.querySelector('.settings')?.dataset.section === '{section}' && {ready}", f"the page {section}")
+
+
 async def checks_checks(env, results, theme, S, fresh, put, click, pick, HASH):
     page = env.page
     t = f"1200x820 {theme}"
@@ -71,18 +77,26 @@ async def checks_checks(env, results, theme, S, fresh, put, click, pick, HASH):
     rows = await page.js("[...document.querySelectorAll('table[aria-label=Checks] tbody tr')].map(r => [...r.children].map(c => c.textContent.trim()).join('|'))")
     results[f"{t}: the detail lists the checks with the command verbatim"] = rows == ["unit tests|cargo test --workspace|the task's|900 s|required", "lint|sh -c 'npm run lint'also gets SSH_AUTH_SOCK|web|600 s|informational"]
     # The approvals: every command verbatim, a name that is markup shown as text, Revoke asks first.
+    await goto(page, "workflow-publish", "!!document.querySelector('.wf-approvals')")
     await page.until("document.querySelectorAll('.wf-approval-list li').length === 2", "the approvals")
     ap = await page.js("[...document.querySelectorAll('.wf-approval-list li')].map(l => l.dataset.approval + '|' + l.querySelector('.wf-approval-argv').textContent)")
     results[f"{t}: the approvals list each command and project"] = ap == ["ca_111111111111|cargo test --workspace", "ca_222222222222|sh -c 'npm test '\\''a b'\\'''"] and "/home/me/code/web-ui" in await page.js("document.querySelector('.wf-approvals').textContent")
     results[f"{t}: a name from the file is text, never markup"] = await page.js("window.__pwned === undefined && document.querySelectorAll('.wf-approvals img').length === 0")
+    terms = await page.js("[...document.querySelectorAll('.wf-approval-terms')].map(d => d.textContent.trim())")
+    results[f"{t}: each approval says how it runs"] = terms == ["Approved before the sandbox existed: runs without a sandbox, as you", "Runs in a sandbox with network, reading /home/me/.nvm"]
     await page.shot(f"checks-detail-{theme}")
+    await goto(page, "workflow-sandbox", "!!document.querySelector('.wf-sandbox')")
     await sandbox_checks(env, results, t, theme)
+    await goto(page, "workflow-publish", "document.querySelectorAll('.wf-approval-list li').length === 2")
     await page.js("document.querySelector('button[aria-label=\"Revoke unit tests for /home/me/code/kagent\"]').click()")
     await page.until("!!document.querySelector('.ui-confirm')", "the confirm")
     results[f"{t}: Revoke asks first and nothing is sent yet"] = not any(c.startswith("DELETE /api/checks/approvals/") for c in calls()) and "until you approve it again" in await page.js("document.querySelector('.ui-confirm').textContent")
     await page.js("[...document.querySelectorAll('.ui-confirm button')].find(b => b.textContent.trim() === 'Revoke').click()")
     await page.until("document.querySelectorAll('.wf-approval-list li').length === 1", "the approval is gone")
     results[f"{t}: a confirmed Revoke deletes the approval"] = "DELETE /api/checks/approvals/ca_111111111111" in calls()
+    unnamed_approvals = await page.js("[...document.querySelectorAll('.wf-approvals button')].filter(b => !(b.textContent.trim() || b.getAttribute('aria-label'))).length")
+    await goto(page, "workflows", "document.querySelectorAll('.pv-nav-item').length >= 4")
+    await pick(page, "nightly-check")
     # The form: the Checks card, one argument per line.
     await click(page, "Edit")
     await page.until("document.querySelectorAll('.wf-check').length === 2", "the checks in the form")
@@ -108,11 +122,14 @@ async def checks_checks(env, results, theme, S, fresh, put, click, pick, HASH):
     sent = next((json.loads(c.split(" ", 2)[2]) for c in reversed(calls()) if c.startswith("PUT /api/workflows/nightly-check ")), {})
     results[f"{t}: a removed check is not sent"] = [c["name"] for c in sent["definition"]["checks"]] == ["unit tests", "lint"]
     unnamed = await page.js("[...document.querySelectorAll('.wf-approvals button, .wf-checks button')].filter(b => !(b.textContent.trim() || b.getAttribute('aria-label'))).length")
-    results[f"{t}: every button has a name"] = unnamed == 0
+    results[f"{t}: every button has a name"] = unnamed == 0 and unnamed_approvals == 0
     await env.size(700, 500)
     await page.js("window.dispatchEvent(new Event('resize'))")
     await asyncio.sleep(0.2)
-    await lib.in_themes(page, results, f"{t.replace('1200x820', '700x500')}: the checks and the approvals fit the narrow width", "document.documentElement.scrollWidth <= innerWidth")
+    name = f"{t.replace('1200x820', '700x500')}"
+    await lib.in_themes(page, results, f"{name}: the checks fit the narrow width", "document.documentElement.scrollWidth <= innerWidth")
+    await goto(page, "workflow-publish", "!!document.querySelector('.wf-approval-list li')")
+    await lib.in_themes(page, results, f"{name}: the approvals fit the narrow width", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"checks-narrow-{theme}")
 
 
@@ -129,8 +146,6 @@ async def sandbox_checks(env, results, t, theme):
     grants = await page.js(f"document.querySelector({json.dumps(web + ' textarea')}).value")
     ticked = await page.js(f"[...document.querySelectorAll({json.dumps(web + ' .wf-sandbox-network input[type=checkbox]')})].map(c => c.checked)")
     results[f"{t}: a sandboxed project shows its folders and network ticks"] = grants == "/home/me/.nvm" and ticked == [True]
-    terms = await page.js("[...document.querySelectorAll('.wf-approval-terms')].map(d => d.textContent.trim())")
-    results[f"{t}: each approval says how it runs"] = terms == ["Approved before the sandbox existed: runs without a sandbox, as you", "Runs in a sandbox with network, reading /home/me/.nvm"]
     results[f"{t}: a command name from the file is text in the ticks too"] = await page.js("window.__pwned === undefined && document.querySelectorAll('.wf-sandbox img').length === 0")
     # What the project's workers may do (workflows.md section 29.3): two ticks, off by default, saved without the confirm (no approval
     # becomes pending); the coders' box says it is not verified with the real programs.

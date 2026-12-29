@@ -96,7 +96,7 @@ async def chips(env, results):
     page = env.page
     for skin, theme in LOOKS:
         t = f"{skin} {theme}"
-        await settings_page(env, skin, theme, "tools", ".chip input")
+        await settings_page(env, skin, theme, "tool-groups", ".chip input")
         if (skin, theme) == LOOKS[0]:  # reaching it and toggling it do not depend on the look: once
             reached = await tab_to(page, "!!document.activeElement.closest('.chip') && document.activeElement.type === 'checkbox'")
             results[f"{t}: Tools: Tab reaches a chip's checkbox"] = reached

@@ -14,6 +14,8 @@ import coders_review_web as review
 from picker_web_lib import Env, calls, report
 
 HASH = "&view=settings&section=coders"
+LIMITS = "&view=settings&section=coder-limits"
+REVIEW = "&view=settings&section=coder-review"
 NOW = "2026-11-28T10:00:00Z"
 PROFILES = [{"name": f"{t}-{m}", "description": f"{label}: {what}.", "builtIn": True, "source": "builtin", "tool": t, "mode": m, "model": "", "flags": [], "env": [], "skipPermissions": False}
             for t, label in (("claude", "Claude Code"), ("agy", "Antigravity"), ("opencode", "OpenCode"), ("codex", "Codex"))
@@ -68,6 +70,12 @@ def route(method, path, body):
 lib.ROUTES.append(route)
 
 
+async def goto(page, section, ready):
+    """Open another settings page inside the loaded window, as a click in the menu does."""
+    await page.js(f"history.pushState(null, '', '/settings/{section}'); window.dispatchEvent(new PopStateEvent('popstate'))")
+    await page.until(f"document.querySelector('.settings')?.dataset.section === '{section}' && {ready}", f"the page {section}")
+
+
 async def settings_checks(env, results, theme):
     page = env.page
     t = f"1200x820 {theme}"
@@ -102,6 +110,7 @@ async def settings_checks(env, results, theme):
     await page.until("!!document.querySelector('.cd-result[data-ok=true]')", "the passing test")
     results[f"{t}: a passing Test shows the answer and its time"] = "It answered" in await page.js("document.querySelector('.cd-result').textContent") and "7 s" in await page.js("document.querySelector('.cd-result').textContent")
     # the limits
+    await goto(page, "coder-limits", "!!document.querySelector('input[aria-label=\"Time limit in minutes\"]')")
     save = "[...document.querySelectorAll('form.ui-form button')].find(b => b.textContent === 'Save')"
     results[f"{t}: Save is off until something changes"] = await page.js(f"{save}.disabled")
     await page.js("(() => { const i = document.querySelector('input[aria-label=\"Time limit in minutes\"]'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, '5000'); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
@@ -231,7 +240,7 @@ async def research_checks(env, results, theme):
         await env.size(w, h)
         lib.STUB["settings"].pop("coders", None)
         STATE["puts"].clear()
-        await env.open(theme, hash=HASH)
+        await env.open(theme, hash=REVIEW)
         await page.until("!!document.querySelector('.cd-research')", "the research card")
         card = "document.querySelector('.cd-research').closest('section, .ui-group, .group-card') || document.querySelector('.cd-research')"
         text = await page.js(f"({card}).textContent")
@@ -250,7 +259,7 @@ async def research_checks(env, results, theme):
         await page.click_when(".cd-research [role=switch], .cd-research input[type=checkbox], .cd-research button[aria-label=\"Machine research\"]", ".cd-research [role=switch], .cd-research input[type=checkbox], .cd-research button[aria-label=\"Machine research\"]")
         await asyncio.sleep(0.4)
         results[f"{t}: the switch puts research false"] = any(p.get("research") is False for p in STATE["puts"])
-        await page.until("!!document.querySelector('input[aria-label=\"Model for plans\"]')", "the desk card's models")
+        await goto(page, "ticket-plans", "!!document.querySelector('input[aria-label=\"Model for plans\"]')")
         # A name of this pass's own: the stand-in keeps what an earlier pass saved, and a name already saved leaves Save off.
         named = f"opus-{theme}-{w}"
         await page.js(f"({SET})('input[aria-label=\"Model for plans\"]', '{named}')")
@@ -369,10 +378,10 @@ async def main():
         await profile_checks(env, results, "dark")
         await narrow_checks(env, results, "dark")
         await research_checks(env, results, "dark")
-        await history.history_checks(env, results, "dark", HASH, STATE)
+        await history.history_checks(env, results, "dark", LIMITS, STATE)
         await history.header_checks(env, results, "dark", STATE, SESSIONS, MESSAGES, DETAIL)
         await review.header_checks(env, results, "dark", SESSIONS, MESSAGES, DETAIL)
-        await review.settings_checks(env, results, "dark", HASH, STATE)
+        await review.settings_checks(env, results, "dark", LIMITS, STATE)
         await card_checks(env, results, "dark")
         await pane_checks(env, results, "dark")
         await board_checks(env, results, "dark")

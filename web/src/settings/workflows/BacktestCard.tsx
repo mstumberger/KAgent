@@ -1,4 +1,4 @@
-// Settings -> Workflows -> Backtest (workflows.md section 32.5): the free space a replay needs before it starts.
+// Settings -> Workflows -> Scorecard, Backtest (workflows.md section 32.5): the free space a replay needs before it starts.
 import NumberField from "../form/NumberField";
 import FormBar from "../form/FormBar";
 import { useStore } from "../../store";

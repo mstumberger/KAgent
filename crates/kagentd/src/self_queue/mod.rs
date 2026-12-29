@@ -34,7 +34,7 @@ use crate::AppState;
 pub const OFF: &str = "the self queue is off (selfQueue.enabled)";
 pub const BUSY: &str = "the self queue is planning already";
 const TITLE: &str = "Self queue: the weekend plans";
-const WHAT: &str = "On the weekend KAgent reviews its week's sessions and plans the accepted self tickets through the desk (Claude Code in plan mode, on your subscription). Nothing is built before you say so. Set it up on Settings -> Coding agents -> Self queue.";
+const WHAT: &str = "On the weekend KAgent reviews its week's sessions and plans the accepted self tickets through the desk (Claude Code in plan mode, on your subscription). Nothing is built before you say so. Set it up on Settings -> Coding agents -> Ticket plans.";
 
 /// The clock of the queue (a test passes its own).
 pub type Clock = Arc<dyn Fn() -> DateTime<Local> + Send + Sync>;

@@ -27,7 +27,7 @@ allow/EntryForm.tsx tsx-input-type
 hooks/HookEditor.tsx tsx-input-type
 sections/Subagents.tsx tsx-input-type
 sections/Tasks.tsx tsx-input-type
-sections/Tools.tsx tsx-input-type
+sections/TurnLimits.tsx tsx-input-type
 subagents/ProfileEditor.tsx tsx-input-type
 subagents/WorkerCard.tsx tsx-input-type
 
@@ -37,7 +37,7 @@ coders/ResearchCard.tsx tsx-input-type
 coders/ReviewCard.tsx tsx-input-type
 coders/RunsCard.tsx tsx-input-type
 coders/SelfQueueCard.tsx tsx-input-type
-sections/Coders.tsx tsx-input-type
+sections/CoderLimits.tsx tsx-input-type
 workflows/ChecksEditor.tsx tsx-input-type
 workflows/PushCard.tsx tsx-blur-save
 workflows/ReadinessCard.tsx tsx-blur-save

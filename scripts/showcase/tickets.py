@@ -69,7 +69,7 @@ SCENES = [
     scene("ticket-plan-go-1", "Ask for changes", hash="&view=tickets", ready=".tickets", after=open_ticket, sidebar=False, **shots.TICKETS),
     scene("ticket-plan-go-2", "Fix the contact form", hash="&view=tickets", ready=".tickets", after=open_ticket, sidebar=False, **building()),
     scene("session-review-1", "Ask which disk before a cleanup", hash="&view=tickets", init=review.INIT, after=to_review, sidebar=False, **review_cfg()),
-    scene("self-queue-1", "Self queue", hash="&view=settings&section=coders", before=queue_on, after=to_queue, handlers=QUEUE_ROUTES + [coder_sessions],
+    scene("self-queue-1", "Self queue", hash="&view=settings&section=ticket-plans", before=queue_on, after=to_queue, handlers=QUEUE_ROUTES + [coder_sessions],
           settings={"selfQueue": {"enabled": True, "day": "saturday", "at": "08:00", "plansPerWeekend": 10, "buildsPerDay": 3}}),
     scene("worker-signals-1", "no activity for 12 minutes", hash="&view=tickets", ready=".tickets", after=to_went, sidebar=False,
           **dict(tk.CFG, ticket_signals={"signals": [], "proposals": [], "truncated": False, "workerSignals": WORKER_SIGNALS})),

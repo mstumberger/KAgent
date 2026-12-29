@@ -4,7 +4,7 @@ The owner's decisions of 2026-12-05 (`plans/root-updates-allow-list.md` sections
 ALLOW LIST of commands for the `shell` tool. An entry is one program plus fixed, anchored
 argument patterns, no shell operators. A shell call that matches an entry runs without a card,
 from the chat and from voice (every entry applies from voice: the owner decided this). Only the
-owner adds, edits and removes entries, in Settings -> Tools. The old "Always-allow rules" of the
+owner adds, edits and removes entries, in Settings -> Tools and permissions -> Permissions. The old "Always-allow rules" of the
 shell tool (`settings.rules`, tool + first two words) are carried over into the list once, or
 shown as not carried over with the reason.
 
@@ -61,7 +61,7 @@ list allowed it; the entry's `uses` and `lastUsed` are counted by the daemon.
 
 ## 2. An entry
 
-Stored in `<config>/allow-list.json` (section 6), shown and edited in Settings -> Tools:
+Stored in `<config>/allow-list.json` (section 6), shown and edited in Settings -> Tools and permissions -> Permissions:
 
 ```json
 {"id": "al_3f9a12c0", "program": "/usr/bin/git",
@@ -229,7 +229,7 @@ The engine ignores any rule of tool `shell` that is in `settings.rules` later (w
 through `PUT /api/settings`). "Allow for this session" of a shell card is unchanged (memory only,
 that conversation only).
 
-## 8. Settings -> Tools
+## 8. Settings -> Tools and permissions -> Permissions
 
 A card "Allowed commands" above the remaining Always-allow rules (now only other tools'):
 

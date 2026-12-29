@@ -35,9 +35,18 @@ import WebSection from "./sections/Web";
 import Skills from "./sections/Skills";
 import Memory from "./sections/Memory";
 import Tools from "./sections/Tools";
+import ToolGroups from "./sections/ToolGroups";
+import ToolList from "./sections/ToolList";
+import TurnLimits from "./sections/TurnLimits";
 import Subagents from "./sections/Subagents";
 import Coders from "./sections/Coders";
+import CoderLimits from "./sections/CoderLimits";
+import TicketPlans from "./sections/TicketPlans";
+import CoderReview from "./sections/CoderReview";
 import Workflows from "./sections/Workflows";
+import WorkflowSandbox from "./sections/WorkflowSandbox";
+import WorkflowPublish from "./sections/WorkflowPublish";
+import WorkflowScorecard from "./sections/WorkflowScorecard";
 import Hooks from "./sections/Hooks";
 import TasksSection from "./sections/Tasks";
 import Telegram from "./sections/Telegram";
@@ -58,6 +67,7 @@ import UsageSection from "./sections/Usage";
 import OutsideAgents from "./sections/OutsideAgents";
 import Training from "./sections/Training";
 import RemoteAccess from "./sections/RemoteAccess";
+import RemoteDevices from "./sections/RemoteDevices";
 import About from "./sections/About";
 import WhatsNew from "./sections/WhatsNew";
 
@@ -342,12 +352,43 @@ export const SECTIONS: Section[] = [
   },
   {
     id: "tools",
-    title: "Tools and permissions",
+    title: "Permissions",
     group: "Agent",
-    description: "What the agent may do without asking: the permission mode, rules, per-tool overrides and tool groups.",
-    keywords: ["permission", "approval", "always allow", "override", "groups", "MCP", "read-only", "full control"],
+    parent: "tools",
+    description: "What the agent may do without asking: the permission mode, allowed commands and always-allow rules.",
+    keywords: ["permission", "approval", "always allow", "allowed commands", "shell", "read-only", "full control"],
     icon: "shield",
     component: Tools,
+  },
+  {
+    id: "tool-groups",
+    title: "Tool groups",
+    group: "Agent",
+    parent: "tools",
+    description: "Which groups of tools a chat and the MCP server may call.",
+    keywords: ["tools", "groups", "MCP", "claude code"],
+    icon: "box",
+    component: ToolGroups,
+  },
+  {
+    id: "tool-list",
+    title: "All tools",
+    group: "Agent",
+    parent: "tools",
+    description: "Every tool with its contract, and what you override for it.",
+    keywords: ["tools", "override", "contract", "risk", "allow", "deny"],
+    icon: "list",
+    component: ToolList,
+  },
+  {
+    id: "turn-limits",
+    title: "Limits",
+    group: "Agent",
+    parent: "tools",
+    description: "How far one message may go.",
+    keywords: ["max iterations", "silent rounds", "approval timeout", "turn"],
+    icon: "sliders",
+    component: TurnLimits,
   },
   {
     id: "agents",
@@ -362,19 +403,81 @@ export const SECTIONS: Section[] = [
     id: "coders",
     title: "Coding agents",
     group: "Agent",
-    description: "Claude Code, Antigravity, OpenCode and Codex as workers for a programming job: which are installed, the profiles (yours too), what a run may do, and for how long.",
-    keywords: ["coding", "claude code", "antigravity", "agy", "opencode", "codex", "programming", "coder", "implement"],
+    parent: "coders",
+    description: "Claude Code, Antigravity, OpenCode and Codex as workers for a programming job: which are installed, and the profiles (yours too) that say what a run may do.",
+    keywords: ["coding", "claude code", "antigravity", "agy", "opencode", "codex", "programming", "coder", "implement", "profile"],
     icon: "terminal",
     component: Coders,
+  },
+  {
+    id: "coder-limits",
+    title: "Limits and worktrees",
+    group: "Agent",
+    parent: "coders",
+    description: "For how long a run may go, where it works, when it tells you, and the conversations the tools kept.",
+    keywords: ["time limit", "timeout", "binary", "login shell", "worktree", "notify", "history", "conversations"],
+    icon: "sliders",
+    component: CoderLimits,
+  },
+  {
+    id: "ticket-plans",
+    title: "Ticket plans",
+    group: "Agent",
+    parent: "coders",
+    description: "A ready ticket planned by Claude Code, and the weekend self queue.",
+    keywords: ["desk", "plan runs", "ticket", "self queue", "weekend", "model for builds"],
+    icon: "list",
+    component: TicketPlans,
+  },
+  {
+    id: "coder-review",
+    title: "Review and research",
+    group: "Agent",
+    parent: "coders",
+    description: "Machine research by Claude Code, and the review of finished sessions.",
+    keywords: ["research", "session review", "Anthropic", "machine"],
+    icon: "shield",
+    component: CoderReview,
   },
   {
     id: "workflows",
     title: "Workflows",
     group: "Agent",
+    parent: "workflows",
     description: "The recipes a run follows: who plans, who builds, who reviews. Duplicate a shipped one, edit your own, and start a run on a schedule.",
-    keywords: ["workflow", "run", "plan", "implement", "review", "schedule", "worker", "step", "loop", "rounds", "approval"],
+    keywords: ["workflow", "run", "plan", "implement", "review", "schedule", "trigger", "worker", "step", "loop", "rounds"],
     icon: "list",
     component: Workflows,
+  },
+  {
+    id: "workflow-sandbox",
+    title: "Sandbox",
+    group: "Agent",
+    parent: "workflows",
+    description: "What the checks and the workers of a project may read and reach.",
+    keywords: ["sandbox", "bubblewrap", "network", "checks", "workers", "folders"],
+    icon: "shield",
+    component: WorkflowSandbox,
+  },
+  {
+    id: "workflow-publish",
+    title: "Publishing",
+    group: "Agent",
+    parent: "workflows",
+    description: "What leaves this machine: pushed branches and watched pull requests, and the check commands you approved.",
+    keywords: ["push", "branch", "pull request", "gh", "approval", "approved commands", "revoke"],
+    icon: "globe",
+    component: WorkflowPublish,
+  },
+  {
+    id: "workflow-scorecard",
+    title: "Scorecard",
+    group: "Agent",
+    parent: "workflows",
+    description: "What your own runs recorded per role, worker and model, and what a backtest needs.",
+    keywords: ["scorecard", "backtest", "tokens", "retries", "disk"],
+    icon: "list",
+    component: WorkflowScorecard,
   },
   {
     id: "tasks",
@@ -612,10 +715,21 @@ export const SECTIONS: Section[] = [
     id: "remote-access",
     title: "Remote access",
     group: "Connections",
+    parent: "remote-access",
     description: "Reach KAgent from a Paired device through the Gateway. Off unless you turn it on.",
-    keywords: ["remote", "phone", "Android", "Gateway", "Gateway key", "pairing", "QR code", "paired device", "vpn", "lan", "public"],
+    keywords: ["remote", "Android", "Gateway", "Gateway key", "vpn", "lan", "public"],
     icon: "shield",
     component: RemoteAccess,
+  },
+  {
+    id: "remote-devices",
+    title: "Paired devices",
+    group: "Connections",
+    parent: "remote-access",
+    description: "The phones that may reach KAgent: pair one with a code, or revoke one.",
+    keywords: ["phone", "pairing", "QR code", "paired device", "revoke", "Android"],
+    icon: "shield",
+    component: RemoteDevices,
   },
   {
     id: "outside-agents",

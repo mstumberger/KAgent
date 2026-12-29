@@ -1,11 +1,13 @@
-// The sandbox of the engine's checks on Settings -> Workflows (workflows.md section 23.8): the state on this machine, and per project the
+// The sandbox of the engine's checks on Settings -> Workflows -> Sandbox (workflows.md section 23.8): the state on this machine, and per project the
 // mode, the read-only folders the owner types and a network tick per approved command. Saving asks first: the project's commands then ask
 // for approval again. Two ticks say what the project's workers may do (section 29.3): their commands' network, and the coders' files-only
 // sandbox; they make no approval pending. What the sandbox protects and what it does not is said in plain words. Texts from the daemon
 // are shown as text.
 import { useEffect, useState } from "react";
-import { Confirm } from "../ui";
-import { workflowsApi, type CheckApproval, type ProjectSandbox, type SandboxMode, type SandboxView } from "./api";
+import { Confirm, GroupCard } from "../ui";
+import CardState from "../form/CardState";
+import { useLoad } from "../useLoad";
+import { workflowsApi, type CheckApproval, type ProjectSandbox, type SandboxMode } from "./api";
 import { argvText } from "./Checks";
 
 interface Draft {
@@ -130,70 +132,49 @@ function ProjectCard({ p, commands, onSaved }: { p: ProjectSandbox; commands: Ch
 
 /** The Sandbox card. `round` reads it again. */
 export function SandboxCard({ round, onChanged }: { round: number; onChanged: (message: string, bad?: boolean) => void }) {
-  const [view, setView] = useState<SandboxView | null>(null);
-  const [approvals, setApprovals] = useState<CheckApproval[]>([]);
-  const [error, setError] = useState("");
   const [tick, setTick] = useState(0);
-  useEffect(() => {
-    let open = true;
-    Promise.all([workflowsApi.sandbox(), workflowsApi.approvals()]).then(
-      ([v, a]) => {
-        if (open) {
-          setView(v);
-          setApprovals(a.approvals ?? []);
-          setError("");
-        }
-      },
-      (e: unknown) => {
-        if (open) setError(e instanceof Error ? e.message : String(e));
-      },
-    );
-    return () => {
-      open = false;
-    };
-  }, [round, tick]);
+  const load = useLoad(() => Promise.all([workflowsApi.sandbox(), workflowsApi.approvals()]), [round, tick]);
+  const view = load.data?.[0] ?? null;
+  const approvals = load.data?.[1].approvals ?? [];
   const st = view?.state;
   const projects = view?.projects ?? [];
   return (
-    <section className="wf-sandbox" aria-label="Sandbox for checks and workers">
-      <h3>Sandbox for checks and workers</h3>
-      {error && (
-        <p className="sb-error" role="alert">
-          {error}
-        </p>
-      )}
-      {st && (
-        <p className="wf-sandbox-state" data-available={st.available ? "yes" : "no"}>
-          {st.available ? (
-            <>
-              Available: {st.tool} {st.version}
-              {st.scope ? "" : " (no memory limit: the systemd user manager is not reachable)"}
-            </>
-          ) : (
-            <>Not available: {st.reason}. A project set to Sandboxed does not run its checks, nor its workers' commands, until this is fixed.</>
-          )}
-        </p>
-      )}
-      {view && (
-        <>
-          {view.protects && <p className="hint wf-sandbox-protects">{view.protects}</p>}
-          {view.notProtected && <p className="hint wf-sandbox-not">{view.notProtected}</p>}
-          {projects.length === 0 && <p className="hint">No project has check commands yet: a new project's checks run sandboxed, without network and without your folders.</p>}
-          <ul className="wf-sandbox-list">
-            {projects.map((p) => (
-              <ProjectCard
-                key={p.project}
-                p={p}
-                commands={(approvals ?? []).filter((a) => a.project === p.project)}
-                onSaved={(m, bad) => {
-                  onChanged(m, bad);
-                  setTick((n) => n + 1);
-                }}
-              />
-            ))}
-          </ul>
-        </>
-      )}
-    </section>
+    <div className="wf-sandbox" role="region" aria-label="Sandbox for checks and workers">
+      <GroupCard title="Sandbox for checks and workers">
+        <CardState load={load}>{null}</CardState>
+        {st && (
+          <p className="wf-sandbox-state" data-available={st.available ? "yes" : "no"}>
+            {st.available ? (
+              <>
+                Available: {st.tool} {st.version}
+                {st.scope ? "" : " (no memory limit: the systemd user manager is not reachable)"}
+              </>
+            ) : (
+              <>Not available: {st.reason}. A project set to Sandboxed does not run its checks, nor its workers' commands, until this is fixed.</>
+            )}
+          </p>
+        )}
+        {view && (
+          <>
+            {view.protects && <p className="hint wf-sandbox-protects">{view.protects}</p>}
+            {view.notProtected && <p className="hint wf-sandbox-not">{view.notProtected}</p>}
+            {projects.length === 0 && <p className="hint">No project has check commands yet: a new project's checks run sandboxed, without network and without your folders.</p>}
+            <ul className="wf-sandbox-list">
+              {projects.map((p) => (
+                <ProjectCard
+                  key={p.project}
+                  p={p}
+                  commands={approvals.filter((a) => a.project === p.project)}
+                  onSaved={(m, bad) => {
+                    onChanged(m, bad);
+                    setTick((n) => n + 1);
+                  }}
+                />
+              ))}
+            </ul>
+          </>
+        )}
+      </GroupCard>
+    </div>
   );
 }

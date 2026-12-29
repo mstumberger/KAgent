@@ -98,7 +98,7 @@ pub const KIND_SELF: &str = "self";
 
 /// What a change of a built-in task other than its switch is refused with.
 fn builtin_fixed(name: &str) -> String {
-    let page = if name == SELF_QUEUE { "Settings -> Coding agents -> Self queue" } else { "System -> Health check" };
+    let page = if name == SELF_QUEUE { "Settings -> Coding agents -> Ticket plans" } else { "System -> Health check" };
     format!("a built-in task changes only its switch here: set its day and hour on {page}")
 }
 

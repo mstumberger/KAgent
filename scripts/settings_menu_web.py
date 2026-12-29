@@ -6,10 +6,10 @@ import asyncio
 MENU = [
     ("General", ["General>", "Appearance", "Desktop>", "About>"]),
     ("Models and voice", ["Models>", "Voice>", "Usage", "Training"]),
-    ("Agent", ["Skills", "Memory", "Tools and permissions", "Subagents", "Coding agents", "Workflows", "Automations", "Hooks", "MCP servers", "Import"]),
+    ("Agent", ["Skills", "Memory", "Tools and permissions>", "Subagents", "Coding agents>", "Workflows>", "Automations", "Hooks", "MCP servers", "Import"]),
     ("Work", ["Projects>", "Time tracker>", "Calendar>"]),
     ("Watching", ["Watchers", "Network", "Markets>"]),
-    ("Connections", ["Browser", "Web", "Telegram>", "Remote access", "Agents", "Home Assistant"]),
+    ("Connections", ["Browser", "Web", "Telegram>", "Remote access>", "Agents", "Home Assistant"]),
 ]
 SUB = {"models": ("Models", "Providers"), "model-settings": ("Models", "Model settings"), "model-routes": ("Models", "Routes"),
        "model-media": ("Models", "Media and recipes"), "local-models": ("Models", "Local models"), "llama-cpp": ("Models", "llama.cpp"),
@@ -23,7 +23,14 @@ SUB = {"models": ("Models", "Providers"), "model-settings": ("Models", "Model se
        "telegram-voice": ("Telegram", "Voice notes"), "time-tracker": ("Time tracker", "Time tracker"),
        "tracker-hours": ("Time tracker", "Work hours"), "tracker-breaks": ("Time tracker", "Tickets and breaks"),
        "tracker-evidence": ("Time tracker", "Evidence"), "tracker-jira": ("Time tracker", "Jira"), "markets": ("Markets", "Markets"),
-       "market-feeds": ("Markets", "News and prices"), "market-alerts": ("Markets", "Alerts")}
+       "market-feeds": ("Markets", "News and prices"), "market-alerts": ("Markets", "Alerts"), "remote-access": ("Remote access", "Remote access"),
+       "remote-devices": ("Remote access", "Paired devices"),
+       "tools": ("Tools and permissions", "Permissions"), "tool-groups": ("Tools and permissions", "Tool groups"),
+       "tool-list": ("Tools and permissions", "All tools"), "turn-limits": ("Tools and permissions", "Limits"),
+       "coders": ("Coding agents", "Coding agents"), "coder-limits": ("Coding agents", "Limits and worktrees"),
+       "ticket-plans": ("Coding agents", "Ticket plans"), "coder-review": ("Coding agents", "Review and research"),
+       "workflows": ("Workflows", "Workflows"), "workflow-sandbox": ("Workflows", "Sandbox"),
+       "workflow-publish": ("Workflows", "Publishing"), "workflow-scorecard": ("Workflows", "Scorecard")}
 
 SHAPE = """[...document.querySelectorAll('aside#sidebar .settings-nav-group')].map(g => [g.querySelector('.settings-nav-heading').textContent,
   [...g.children].slice(1).map(c => c.classList.contains('settings-nav-branch') ? c.querySelector('.settings-nav-parent').textContent.trim() + '>' : c.textContent.trim())])"""

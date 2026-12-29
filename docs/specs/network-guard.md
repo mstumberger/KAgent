@@ -470,7 +470,7 @@ naming), `kagentd/src/live/alert_voice.rs` (spoken alerts), `kagentd/src/net/gua
 The read-only tools of group `network` (`network_now`, `network_device`, `network_threats`, `network_blocks`, `dns_queries` from N9, and
 the router tools of group `router` when that group is chosen) are declared to the live model when the group is in `voice.toolGroups`; N5
 adds `network` to the default, which is now `desktop, tasks, system, network` (D7). As every voice group, it gives tools only while
-the group is on for chat too (`voice.md` section 3; the chat default is unchanged, the owner turns `network` on in Settings -> Tools,
+the group is on for chat too (`voice.md` section 3; the chat default is unchanged, the owner turns `network` on in Settings -> Tools and permissions -> Tool groups,
 and the Voice settings say when a group is off for chat). They run without a question and without a card in
 every permission mode, as every read-only tool. Their results start with the fence line (S-21). Examples: "what is on my network"
 (`network_now`), "who uses the most" (`network_now`: the devices sorted by connections, with bytes), "what happened tonight"

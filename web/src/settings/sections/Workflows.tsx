@@ -1,5 +1,6 @@
-// Workflows (workflows.md section 12): the definitions, shipped and the owner's, a form for his own, and the schedule that starts a
-// run. The daemon validates every write; what it refuses is shown under the step it names.
+// Workflows (workflows.md section 12): the definitions, shipped and the owner's, a form for his own, the schedule that starts a
+// run and the triggers. The daemon validates every write; what it refuses is shown under the step it names. The sandbox, publishing
+// and the scorecard are the other pages.
 import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { useStore } from "../../store";
@@ -12,13 +13,9 @@ import { workflowsApi, type Definition, type Invalid, type Listed, type Row } fr
 import DefinitionForm from "../workflows/DefinitionForm";
 import ScheduleCard from "../workflows/ScheduleCard";
 import StepsTable from "../workflows/StepsTable";
-import { Approvals, ChecksTable } from "../workflows/Checks";
-import { SandboxCard } from "../workflows/Sandbox";
+import { ChecksTable } from "../workflows/Checks";
 import { BudgetTable } from "../workflows/Budget";
-import Scorecard from "../workflows/Scorecard";
-import BacktestCard from "../workflows/BacktestCard";
-import PushCard from "../workflows/PushCard";
-import ReadinessCard from "../workflows/ReadinessCard";
+import Elsewhere from "../workflows/Elsewhere";
 import Triggers from "../workflows/Triggers";
 import "../workflows/workflows.css";
 
@@ -250,13 +247,8 @@ export default function Workflows({ title, description }: SectionProps) {
           {loadError}
         </p>
       )}
-      <SandboxCard round={round} onChanged={(m, bad) => report(m, bad)} />
-      <PushCard />
-      <ReadinessCard />
       <Triggers onChanged={(m) => report(m)} />
-      <BacktestCard />
-      <Approvals round={round} onChanged={(m, bad) => report(m, bad)} />
-      <Scorecard onChanged={(m, bad) => report(m, bad)} />
+      <Elsewhere />
       {confirmDelete && (
         <Confirm
           body={confirmDelete.workflow ? `The file ${confirmDelete.workflow.name}.yaml is deleted${confirmDelete.workflow.schedule ? ", and its schedule with it" : ""}. Runs that started from it go on.` : `The file ${confirmDelete.broken?.file} is deleted.`}

@@ -62,7 +62,7 @@ tokio::task_local! {
 
 /// The words of a refusal for a missing sandbox (section 29.5).
 pub fn no_sandbox(reason: &str) -> String {
-    format!("not executed: this project's workers run their commands in a sandbox and there is none on this machine: {reason}. The owner installs bubblewrap, or sets the project to Not sandboxed on Settings -> Workflows")
+    format!("not executed: this project's workers run their commands in a sandbox and there is none on this machine: {reason}. The owner installs bubblewrap, or sets the project to Not sandboxed on Settings -> Workflows -> Sandbox")
 }
 
 impl WorkerBox {

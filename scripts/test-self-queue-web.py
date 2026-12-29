@@ -10,7 +10,7 @@ import asyncio, json, os, sys, tempfile
 import picker_web_lib as lib
 from picker_web_lib import dd_set, dd_values, Env, report
 
-HASH = "&view=settings&section=coders"
+HASH = "&view=settings&section=ticket-plans"
 SHOTS = os.path.join(tempfile.gettempdir(), "kagent-v003-self-queue-shots")
 STATE = {"puts": [], "view": {}}
 CARD = "[...document.querySelectorAll('.ui-card')].find(s => s.querySelector('h3')?.textContent === 'Self queue')"

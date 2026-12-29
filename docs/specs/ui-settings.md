@@ -71,10 +71,19 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Models and voice | `training` | Training | `training.md` section 15: the runs, "New run" in five steps, a run's page, the sandbox and the environment, the night window, the default teacher | v0.0.3 |
 | Agent | `skills` | Skills | `skills.md` section 9 | S20 |
 | Agent | `memory` | Memory | `memory.md` section 7 | S25 |
-| Agent | `tools` | Tools and permissions | Permission mode, the allowed commands of the shell tool (`allow-list.md` section 8), always-allow rules of the other tools, per-tool overrides, tool groups for chat and for MCP, the contracts table (today's Tools view) | S19 |
+| Agent | `tools` | Tools and permissions / Permissions | Permission mode, the allowed commands of the shell tool (`allow-list.md` section 8), always-allow rules of the other tools (section 29) | S19 |
+| Agent | `tool-groups` | Tools and permissions / Tool groups | Tool groups for chat and for MCP | S19 |
+| Agent | `tool-list` | Tools and permissions / All tools | The contracts of every tool by group, with the per-tool override | S19 |
+| Agent | `turn-limits` | Tools and permissions / Limits | Limits of a turn: max iterations, silent rounds, approval timeout | S40 |
 | Agent | `agents` | Subagents | Profiles and concurrency (`agents.md`); the worker model with the model chooser and the line "Empty: a subagent runs on the model of its conversation.", and the minutes after which a silent subagent is reported (`agents.md` section 2a, T8) | S31 |
-| Agent | `coders` | Coding agents | Each tool with its state, the shipped profiles, the time limit (`coders.md` section 5); from S38 the card Worktrees and notices (with the cap `maxWorktrees`) | S35 |
-| Agent | `workflows` | Workflows | `workflows.md` section 12: the definitions (shipped and own) with a detail and the steps, Duplicate, the step form for own ones (worker, model, review rounds, approval), Delete, and the Schedule card with the last runs | W6 |
+| Agent | `coders` | Coding agents / Coding agents | Each tool with its state, the shipped profiles and the owner's own (`coders.md` section 5, section 29) | S35 |
+| Agent | `coder-limits` | Coding agents / Limits and worktrees | The time limit, start cap, binaries and login shell (`Limits`), worktrees and notices (with the cap `maxWorktrees`), History | S35, S38 |
+| Agent | `ticket-plans` | Coding agents / Ticket plans | The desk (`factory.md` section 5.2) and the self queue (section 10) | v0.0.3 |
+| Agent | `coder-review` | Coding agents / Review and research | Machine research (`coders.md` section 14) and the session review (`factory.md` section 9.6) | v0.0.3 |
+| Agent | `workflows` | Workflows / Workflows | `workflows.md` section 12: the definitions (shipped and own) with a detail and the steps, Duplicate, the step form for own ones, Delete, the Schedule card with the last runs, and Triggers (section 29) | W6 |
+| Agent | `workflow-sandbox` | Workflows / Sandbox | `workflows.md` section 23.8: the sandbox of checks and workers | v0.0.3 |
+| Agent | `workflow-publish` | Workflows / Publishing | Push (`workflows.md` section 30.3), Pull requests (`pr-readiness.md` section 3), the approved check commands | v0.0.3 |
+| Agent | `workflow-scorecard` | Workflows / Scorecard | The scorecard (`workflows.md` section 18) and the Backtest card (section 32.5) | v0.0.3 |
 | Agent | `tasks` | Automations | The defaults of `settings.tasks`: approval policy, delivery, time limit (`timeoutMin`), runs at once (`maxConcurrent`) | v0.0.2 |
 | Agent | `hooks` | Hooks | `hooks.md` section 7 | S32 |
 | Agent | `mcp` | MCP servers | section 17 | v0.0.3 |
@@ -99,7 +108,8 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Connections | `telegram` | Telegram / Telegram | `bots.md` section 7: the bot, the owner and the refused strangers, the pairing, the token | S29 |
 | Connections | `telegram-notices` | Telegram / What is sent | `bots.md` section 7: run progress, alerts, the morning report, approvals. Without a paired bot it says so with a link to Telegram; controls that are off stay off | v0.0.3 |
 | Connections | `telegram-voice` | Telegram / Voice notes | `bots.md` section 7: the Voice card. Without a paired bot it says so with a link to Telegram | v0.0.3 |
-| Connections | `remote-access` | Remote access | section 28: the state, the Gateway's settings, the Gateway key, pairing a phone, the Paired devices | v0.0.4 |
+| Connections | `remote-access` | Remote access / Remote access | section 28: the state, the Gateway's settings, the Gateway key | v0.0.4 |
+| Connections | `remote-devices` | Remote access / Paired devices | section 28: pairing a phone and the Paired devices | v0.0.4 |
 | Connections | `outside-agents` | Agents | section 21 | v0.0.3 |
 | Connections | `home-assistant` | Home Assistant | `home-assistant.md`: the address, the token and the switch | A-ha |
 
@@ -116,8 +126,10 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
   `project-rules`), **About** (`about`, `whats-new`), **General** (`general`, `root`), **Desktop** (`desktop`, `window`, `screen-watch`, `footprint`),
   **Voice** (`voice`, `voice-audio`, `speech`, `voice-thinking`), **Telegram** (`telegram`, `telegram-notices`, `telegram-voice`), **Calendar**
   (`calendar`, `calendar-places`, `morning-report`), **Time tracker** (`time-tracker`, `tracker-hours`, `tracker-breaks`, `tracker-evidence`,
-  `tracker-jira`) and **Markets** (`markets`, `market-feeds`, `market-alerts`). The first section of a parent is what a click on the parent opens. A
-  parent
+  `tracker-jira`), **Markets** (`markets`, `market-feeds`, `market-alerts`), **Tools and permissions** (`tools`, `tool-groups`, `tool-list`,
+  `turn-limits`), **Coding agents** (`coders`, `coder-limits`, `ticket-plans`, `coder-review`), **Workflows** (`workflows`, `workflow-sandbox`,
+  `workflow-publish`, `workflow-scorecard`) and **Remote access** (`remote-access`, `remote-devices`). The first section of a parent is what a click
+  on the parent opens. A parent
   is not a page: ids and addresses are those of the sections, flat.
 - The order of the menu is the order of `SECTIONS`; the sections of a parent stand together.
 - A section that a later stage completes shows a one-line "comes with stage SN" note
@@ -775,16 +787,19 @@ harness of every shared component (`web/form-harness/`, not part of the product 
 
 ## 28. Settings -> Remote access (v0.0.4, `remote.md` sections 3 to 7)
 
-A section in Connections, after Telegram: the other way to reach KAgent from a phone. `registry.ts` has the entry `remote-access` (component
-`sections/RemoteAccess.tsx`, parts in `web/src/settings/remote/`); `ui.rs` `SECTIONS` holds it. The page reads `GET /api/remote` when it opens and
-on every `remoteChanged`, and saves through its own routes, not `PUT /api/settings`. From the top:
+A parent in Connections, after Telegram: the other way to reach KAgent from a phone. `registry.ts` has the entries `remote-access` (component
+`sections/RemoteAccess.tsx`) and `remote-devices` (`sections/RemoteDevices.tsx`), parts in `web/src/settings/remote/`; `ui.rs` `SECTIONS` holds
+both. Each page reads `GET /api/remote` when it opens and on every `remoteChanged`, and saves through its own routes, not `PUT /api/settings`.
+The first page has the State, "How the phone reaches this machine" and the Gateway key, and one line with a link about the paired phones (and a
+code in force, and that pairing was stopped after 5 wrong codes). The second page, **Paired devices**, has a line with the state and a link back (in mode `public` also the warning of
+`remote.md` section 4.5), then Pair a phone and the list:
 
 | Card | What is there |
 |---|---|
 | State | one sentence: off; on in a mode at `address:port`; else that the Gateway is starting, not connected or did not start, with the daemon's sentence. "There is no Gateway key yet." While the saved mode is `public`, the warning of `remote.md` section 4.5 |
 | How the phone reaches this machine | mode, the acknowledgement (mode `public` only, with the warning, always empty at first), `address`, `port`, `advertise`, `pairingAddress`, `pairingPort`, `certFile`, `keyFile`, one Save button. A refusal stands, word for word, under the field it names, else above the button. `address` is filled in from the view's `candidates` (below). The `push` keys are not shown yet |
 | Gateway key | "Issue a Gateway key", or its issue time and "Revoke the Gateway key" behind a question. The key is never shown |
-| Pair a phone | "Pair a phone", the QR code (SVG, dark on white), the seconds left, the certificate fingerprint in groups of four, "Stop". A code that ends is gone at once and the card says how: used, expired, stopped, 5 wrong codes. The payload is nowhere as text. Leaving the section (another section or view, a close or a reload of the window) ends the code this page made; losing the focus ends nothing, and a code made in another window is left alone |
+| Pair a phone | "Pair a phone", the QR code (SVG, dark on white), the seconds left, the certificate fingerprint in groups of four, "Stop". A code that ends is gone at once and the card says how: used, expired, stopped, 5 wrong codes. The payload is nowhere as text. Leaving the page (another settings page or view, a close or a reload of the window) ends the code this page made; losing the focus ends nothing, and a code made in another window is left alone |
 | Paired devices | name, paired at, last seen, connected or not, failures; the cap. Each device has "Revoke" (below). "No phone is paired." when there is none |
 
 **Revoke a Paired device** (`remote.md` section 10.1). "Revoke" is a danger button on each device's row, named for a screen reader with the device (`Revoke Pixel`). It opens the dialog of section 4, "Revoke <name>?": the phone's sessions end at once, the work it started is stopped, and it has to be paired again. The dialog opens on Cancel; Cancel, Escape and a click outside send nothing. Confirm sends one `DELETE /api/remote/devices/:id`; that row's button is disabled until the answer is there, the other rows' are not. Then the view is read again, so the row goes without a reload, and the header says `Revoked <name>`, with the number of turns and runs that were stopped when there were any. A refusal stands in the card, word for word, until the next revoke; the row stays for as long as the daemon lists the device. A dialog whose device goes out meanwhile (revoked from a phone) closes. The focus goes to the next row's button (else the one before, else the sentence of the empty list); after a refusal back to the same button.
@@ -834,3 +849,34 @@ No route and no request body changes.
   "Too big" never offers a download. A model Ollama does not have says "Not from here" and the card says why
   (`models-folder.md` section 12).
 - **Text from images** (`ocr`): the card of `ocr.md` section 10.4.
+
+## 31. The sub-pages of the agent's settings (v0.0.3)
+
+Tools and permissions, Coding agents and Workflows are parents (section 3). A card moves whole: the same controls, texts, warnings, confirmations,
+defaults, ranges, routes and saved bodies; no settings key changes. The first page of each keeps the old id.
+
+| Parent | Page | Cards, from the top |
+|---|---|---|
+| Tools and permissions | Permissions (`tools`) | Permission mode, Allowed commands, Always-allow rules |
+| | Tool groups (`tool-groups`) | Tool groups for chat, Tool groups for MCP |
+| | All tools (`tool-list`) | one card per group: the contracts and overrides |
+| | Limits (`turn-limits`) | Limits of a turn |
+| Coding agents | Coding agents (`coders`) | Tools, Profiles |
+| | Limits and worktrees (`coder-limits`) | Limits, Worktrees and notices, History |
+| | Ticket plans (`ticket-plans`) | Ticket plans, Self queue |
+| | Review and research (`coder-review`) | Machine research, Session review |
+| Workflows | Workflows (`workflows`) | the definitions with their Schedule, Triggers |
+| | Sandbox (`workflow-sandbox`) | Sandbox for checks and workers |
+| | Publishing (`workflow-publish`) | Push, Pull requests, Approved check commands |
+| | Scorecard (`workflow-scorecard`) | Scorecard, Backtest |
+
+**What is loosened stays in sight.** The first page of each parent keeps one line with a `LinkRow` for what moved away from it and widens what
+runs: how many tools are set to `allow` (All tools), the tool groups (Tool groups); an edit run without its own worktree; Plan at once on or
+off and the self queue on or off; machine research on or off and the session review allowed or off; checks and workers' commands that run
+without a sandbox, workers with the network, sandboxed projects where a check may use the network or folders are granted, push on, pull
+requests watched. A line reads what it needs itself and no page waits for it; the sandbox line says that it is being read, or that it could
+not be read with the reason, and never shows its neutral text then. Tool groups says where its approvals are made (Permissions) and the
+permission mode in use. The "Default profile" list of Limits and worktrees marks a profile that skips the tool's checks.
+
+**Reads.** A page reads what it shows with `useLoad`: `GET /api/tools` (All tools, Tool groups), `GET /api/coders` (Coding agents, the profile
+list of the Limits card), the sandbox and the approvals (Sandbox, Publishing). A failure shows the daemon's words with "Try again".

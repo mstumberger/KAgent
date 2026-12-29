@@ -29,14 +29,13 @@ button.link { background: none; border: 0; padding: 0; color: var(--link); text-
 .wf-checks { display: flex; flex-direction: column; gap: 10px; }
 .wf-checks h4 { margin: 0; }
 .wf-check textarea { width: 100%; box-sizing: border-box; font-family: var(--font-mono); }
-.wf-approvals { margin-top: 18px; }
-.wf-approval-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.wf-approval-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .wf-approval-list li { border: 1px solid var(--rim); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; min-width: 0; }
 .wf-approval-list code { overflow-wrap: anywhere; max-width: 100%; }
 /* The sandbox of checks (workflows.md section 23.8). */
-.wf-sandbox { margin-top: 18px; }
 .wf-sandbox-state[data-available="no"] { color: var(--bad); }
-.wf-sandbox-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.wf-sandbox-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.wf-sandbox-project p { margin: 0; }
 .wf-sandbox-project { border: 1px solid var(--rim); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; min-width: 0; }
 .wf-sandbox-project code { overflow-wrap: anywhere; max-width: 100%; }
 .wf-sandbox-grants { display: flex; flex-direction: column; gap: 4px; width: 100%; }
@@ -49,7 +48,6 @@ button.link { background: none; border: 0; padding: 0; color: var(--link); text-
 .wf-approval-terms[data-terms="unsandboxed"] { color: var(--warn, var(--bad)); }
 
 /* The scorecard (workflows.md section 18). */
-.wf-scorecard { margin-top: 22px; }
 .wf-score-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 8px 0; }
 .wf-score td, .wf-score th { vertical-align: top; min-width: 90px; }
 .wf-score td:first-child { min-width: 150px; overflow-wrap: anywhere; }
@@ -58,7 +56,6 @@ button.link { background: none; border: 0; padding: 0; color: var(--link); text-
 .wf-score tr[data-too-few="true"] td:not(:first-child) { opacity: 0.55; }
 
 /* Event triggers (triggers.md section 8). */
-.wf-triggers { margin-top: 18px; }
 .wf-trigger-list, .wf-trigger-unstarted { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .wf-trigger { border: 1px solid var(--rim); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .wf-trigger p { margin: 0; overflow-wrap: anywhere; }

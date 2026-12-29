@@ -2,7 +2,7 @@
 // with the number of tasks it comes from; a group under the sample floor says "too few to compare". No score, no rank, no price. Reset is the
 // owner's, behind a confirm.
 import { useEffect, useState } from "react";
-import { Confirm } from "../ui";
+import { Confirm, GroupCard } from "../ui";
 import Select from "../Select";
 import { workflowsApi, type ScoreGroup, type Scorecard as Data } from "./api";
 import { modelWord, of, per, reported, since, tokens, unitOf, minutes } from "./scoreModel";
@@ -130,74 +130,74 @@ export default function Scorecard({ onChanged }: { onChanged: (message: string, 
   };
   const groups = data?.groups ?? [];
   return (
-    <section className="wf-scorecard" aria-label="Scorecard" data-scorecard="">
-      <h3>Scorecard</h3>
-      <p className="hint">
-        What your own runs recorded, counted per role, worker and model: tasks, rounds, retries, parks, checks, requests, tokens and time. These are counts, not verdicts. Tasks differ in
-        difficulty and nothing here corrects for it, so use it to look, not to rank. A row of fewer than {data?.minSamples ?? 5} tasks is too few to compare. No prices.
-      </p>
-      <div className="wf-score-filters row">
-        <label className="ui-field">
-          <span className="ui-field-label">Workflow</span>
-          <Select value={workflow} aria-label="Scorecard workflow" onChange={(e) => setWorkflow(e.target.value)}>
-            <option value="">all workflows</option>
-            {(data?.workflows ?? []).map((w) => (
-              <option key={w} value={w}>
-                {w}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label className="ui-field">
-          <span className="ui-field-label">Time window</span>
-          <Select value={String(days)} aria-label="Scorecard window" onChange={(e) => setDays(Number(e.target.value))}>
-            <option value="0">all time</option>
-            <option value="7">last 7 days</option>
-            <option value="30">last 30 days</option>
-            <option value="90">last 90 days</option>
-          </Select>
-        </label>
-        <label className="ui-toggle-line">
-          <input type="checkbox" checked={byClass} aria-label="Split by class" onChange={(e) => setByClass(e.target.checked)} />
-          <span>Split by class (routine, hard)</span>
-        </label>
-        <label className="ui-toggle-line">
-          <input type="checkbox" checked={backtests} aria-label="Include backtests" onChange={(e) => setBacktests(e.target.checked)} />
-          <span>Include backtests</span>
-        </label>
-      </div>
-      {error && (
-        <p className="sb-error" role="alert">
-          {error}
-        </p>
-      )}
-      {data && groups.length === 0 && (
-        <p className="hint" data-score-empty="">
-          Nothing counted yet{workflow || days ? " for this filter" : ""}: the scorecard counts the runs that end from now on.
-        </p>
-      )}
-      {ROLES.map((r) => (
-        <Table key={r.role} role={r.role} title={r.title} groups={groups.filter((g) => g.role === r.role)} byClass={byClass} />
-      ))}
-      {data && data.rows > 0 && (
-        <p className="hint" data-score-since="">
-          {data.rows} rows since {since(data.since)}
-          {data.dropped > 0 ? `; ${data.dropped} older rows were dropped at the cap` : ""}. Kept in KAgent's data folder; deleting a run leaves them; the agent can read the scorecard but never change or reset it.
-        </p>
-      )}
-      <button type="button" className="danger" disabled={!data || data.rows === 0} onClick={() => setConfirm(true)}>
-        Reset the scorecard
-      </button>
-      {confirm && (
-        <Confirm
-          title="Reset the scorecard?"
-          body={`All ${data?.rows ?? 0} rows are removed. Your runs are not touched; the counting starts again with the next run that ends.`}
-          confirmLabel="Reset"
-          danger
-          onCancel={() => setConfirm(false)}
-          onConfirm={reset}
-        />
-      )}
-    </section>
+    <div className="wf-scorecard" role="region" aria-label="Scorecard" data-scorecard="">
+      <GroupCard
+        title="Scorecard"
+        description={`What your own runs recorded, counted per role, worker and model: tasks, rounds, retries, parks, checks, requests, tokens and time. These are counts, not verdicts. Tasks differ in difficulty and nothing here corrects for it, so use it to look, not to rank. A row of fewer than ${data?.minSamples ?? 5} tasks is too few to compare. No prices.`}
+      >
+        <div className="wf-score-filters row">
+          <label className="ui-field">
+            <span className="ui-field-label">Workflow</span>
+            <Select value={workflow} aria-label="Scorecard workflow" onChange={(e) => setWorkflow(e.target.value)}>
+              <option value="">all workflows</option>
+              {(data?.workflows ?? []).map((w) => (
+                <option key={w} value={w}>
+                  {w}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="ui-field">
+            <span className="ui-field-label">Time window</span>
+            <Select value={String(days)} aria-label="Scorecard window" onChange={(e) => setDays(Number(e.target.value))}>
+              <option value="0">all time</option>
+              <option value="7">last 7 days</option>
+              <option value="30">last 30 days</option>
+              <option value="90">last 90 days</option>
+            </Select>
+          </label>
+          <label className="ui-toggle-line">
+            <input type="checkbox" checked={byClass} aria-label="Split by class" onChange={(e) => setByClass(e.target.checked)} />
+            <span>Split by class (routine, hard)</span>
+          </label>
+          <label className="ui-toggle-line">
+            <input type="checkbox" checked={backtests} aria-label="Include backtests" onChange={(e) => setBacktests(e.target.checked)} />
+            <span>Include backtests</span>
+          </label>
+        </div>
+        {error && (
+          <p className="sb-error" role="alert">
+            {error}
+          </p>
+        )}
+        {data && groups.length === 0 && (
+          <p className="hint" data-score-empty="">
+            Nothing counted yet{workflow || days ? " for this filter" : ""}: the scorecard counts the runs that end from now on.
+          </p>
+        )}
+        {ROLES.map((r) => (
+          <Table key={r.role} role={r.role} title={r.title} groups={groups.filter((g) => g.role === r.role)} byClass={byClass} />
+        ))}
+        {data && data.rows > 0 && (
+          <p className="hint" data-score-since="">
+            {data.rows} rows since {since(data.since)}
+            {data.dropped > 0 ? `; ${data.dropped} older rows were dropped at the cap` : ""}. Kept in KAgent's data folder; deleting a run leaves them; the agent can read the scorecard but never change or reset it.
+          </p>
+        )}
+        <button type="button" className="danger" disabled={!data || data.rows === 0} onClick={() => setConfirm(true)}>
+          Reset the scorecard
+        </button>
+        {confirm && (
+          <Confirm
+            title="Reset the scorecard?"
+            body={`All ${data?.rows ?? 0} rows are removed. Your runs are not touched; the counting starts again with the next run that ends.`}
+            confirmLabel="Reset"
+            danger
+            onCancel={() => setConfirm(false)}
+            onConfirm={reset}
+          />
+        )}
+      </GroupCard>
+    </div>
   );
 }

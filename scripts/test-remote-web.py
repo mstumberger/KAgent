@@ -219,6 +219,14 @@ async def load(page, token, theme, candidates=None):
     await page.send("Page.removeScriptToEvaluateOnNewDocument", identifier=added["identifier"])
 
 
+async def show(page, section):
+    """Open the other page of Remote access inside the loaded window, as a click in the menu does."""
+    ready = f"!!{BUTTON('Pair a phone')}" if section == "remote-devices" else "!!document.querySelector('.remote-state')"
+    await page.js(f"history.pushState(null, '', '/settings/{section}'); window.dispatchEvent(new PopStateEvent('popstate'))")
+    await page.until(f"document.querySelector('.settings')?.dataset.section === '{section}' && {ready}", f"the page {section}")
+    await asyncio.sleep(0.4)
+
+
 async def drawn(page):
     """The picture against the matrix of the answer: every dark module and no other, on white, with a quiet zone of four."""
     return await page.js(f"""(() => {{ const svg = {SVG}, qr = window.__made.qr; if (!svg) return false;
@@ -239,17 +247,23 @@ async def checks(page, home, token, results):
     await size(page, 1200, 820)
     await load(page, token, "dark")
     text = await page.js(PAGE_TEXT)
+    said = await page.js(TEXT(".remote-state")) == "Remote access is off." and "There is no Gateway key yet." in text and "Paired phones: 1." in text
+    menu = await page.js(
+        "[...document.querySelectorAll('.settings-nav-group')].find(g => g.textContent.startsWith('Connections')).querySelector('[aria-current=page]')?.textContent.trim()")
+    unnamed = "[...document.querySelectorAll('.ui-section button, .ui-section input')].filter(c => !(c.textContent.trim() || c.getAttribute('aria-label') || c.labels?.length)).length"
+    named = await page.js(unnamed)
+    await show(page, "remote-devices")
+    text = await page.js(PAGE_TEXT)
     results["off: the page says so, that there is no Gateway key, and lists the device of the device file with its times"] = (
-        await page.js(TEXT(".remote-state")) == "Remote access is off." and "There is no Gateway key yet." in text
+        said and "Remote access is off. There is no Gateway key yet." in text
         and await page.js("[...document.querySelectorAll('[data-device]')].map(l => l.dataset.device)") == ["d_1a2b3c4d"]
         and "Old tablet" in text and "not connected" in text and "Paired " in text and "Last seen " in text and "1 of at most 10." in text)
-    results["the menu has the page under Connections, marked as the open one"] = await page.js(
-        "[...document.querySelectorAll('.settings-nav-group')].find(g => g.textContent.startsWith('Connections')).querySelector('[aria-current=page]')?.textContent.trim()") == "Remote access"
-    results["every control of the page has a name"] = await page.js(
-        "[...document.querySelectorAll('.ui-section button, .ui-section input')].filter(c => !(c.textContent.trim() || c.getAttribute('aria-label') || c.labels?.length)).length") == 0
+    results["the menu has the page under Connections, marked as the open one"] = menu == "Remote access"
+    results["every control of both pages has a name"] = named == 0 and await page.js(unnamed) == 0
 
     await press(page, "Pair a phone")
     results["off: Pair a phone shows the daemon's sentence and draws nothing"] = await page.js(TEXT("[data-error=pairing]")) == "turn remote access on first" and await page.js(f"!{SVG}")
+    await show(page, "remote-access")
 
     await set_mode(page, "lan")
     await set_field(page, "address", "999.1.1.1")
@@ -279,7 +293,10 @@ async def checks(page, home, token, results):
     await set_field(page, "publicAcknowledgement", ACK)
     await enter(page, "publicAcknowledgement")
     await page.until("!!document.querySelector('.ui-card .remote-warning') && !document.querySelector('[data-error=publicAcknowledgement]')", "public saved")
-    results["a sentence about pairing goes away when the state it was said in does"] = await page.js("!document.querySelector('[data-error=pairing]')")
+    await show(page, "remote-devices")
+    warned = await page.js(TEXT(".remote-warning")) or ""
+    results["in mode public the warning stands on the page of the paired devices too, word for word"] = warned.startswith("WARNING: remote access is PUBLIC.") and warned.endswith("Use mode vpn unless you have no other way.")
+    await show(page, "remote-access")
     results["the exact sentence saves public, the same click issues the key, and the warning stays with the field empty again"] = (
         stored(home).get("mode") == "public" and stored(home).get("publicAcknowledgement") == ACK and os.path.exists(f"{home}/config/gateway/gateway-key.secret")
         and await page.js("document.querySelectorAll('.remote-warning').length") == 1 and await page.js("document.querySelector('input[name=publicAcknowledgement]').value") == "")
@@ -296,6 +313,15 @@ async def checks(page, home, token, results):
     results["leaving public clears the acknowledgement: going back needs it typed again"] = cleared and await page.js(TEXT("[data-error=publicAcknowledgement]")) == refused and stored(home).get("mode") == "lan"
     await set_mode(page, "lan")
 
+    await show(page, "remote-devices")
+    await press(page, "Pair a phone")
+    was = await page.js("!!document.querySelector('[data-error=pairing]')")
+    await call("PUT", "/api/remote/settings", token, {"mode": "off"})
+    await page.until("!document.querySelector('[data-error=pairing]')", "the sentence gone with the state")
+    results["a sentence about pairing goes away when the state it was said in does"] = was
+    await call("PUT", "/api/remote/settings", token, {"mode": "lan"})
+    await show(page, "remote-access")
+
     key = gateway_key(home)
     results["the key is nowhere on the page, and its issue time is"] = key not in await page.js("document.documentElement.outerHTML") and "Issued " in await page.js(PAGE_TEXT)
     await press(page, "Revoke the Gateway key")
@@ -311,13 +337,16 @@ async def checks(page, home, token, results):
     await page.until(f"!!{BUTTON('Revoke the Gateway key')}", "issued")
     results["Issue a Gateway key makes a new one"] = gateway_key(home) != key
 
+    await show(page, "remote-devices")
     await press(page, "Pair a phone")
     results["no Gateway: Pair a phone says it is not running"] = (await page.js(TEXT("[data-error=pairing]")) or "").startswith("the Gateway is not running: ")
 
+    await show(page, "remote-access")
     gateway = FakeGateway(home, "127.0.0.1")
     await gateway.connect()
     await page.until(f"{TEXT('.remote-state')} === 'Remote access is on in mode lan at 127.0.0.1:7443.'", "the Gateway connected")
     results["a connected Gateway: on in mode lan at address:port (read on remoteChanged)"] = True
+    await show(page, "remote-devices")
 
     payload = await new_code(page)
     code = json.loads(payload)["c"]
@@ -368,9 +397,8 @@ async def checks(page, home, token, results):
     section = lambda name: f"[...document.querySelectorAll('.settings-nav-item')].find(b => b.textContent.trim() === {q(name)}).click()"
 
     async def back():
-        await page.js(section("Remote access"))
         # The button is there once the view was read.
-        await page.until(f"!!{BUTTON('Pair a phone')}", "back")
+        await show(page, "remote-devices")
 
     ends = lambda: page.js("window.__ends || 0")
 
@@ -387,16 +415,26 @@ async def checks(page, home, token, results):
         gone and await page.js(f"!{SVG} && !{BUTTON('Stop')}") and "A pairing code is in force." not in await page.js(PAGE_TEXT))
 
     await new_code(page)
+    await page.js("[...document.querySelectorAll('.ui-link-row a')].find(a => a.textContent === 'Remote access').click()")
+    await page.until("!!document.querySelector('.remote-state')", "the first page")
+    gone = await ended()
+    told = "A pairing code is in force." in await page.js(PAGE_TEXT)
+    await back()
+    results["the first page of Remote access: the code is ended too, and on return nothing is drawn"] = gone and not told and await page.js(f"!{SVG} && !{BUTTON('Stop')}")
+
+    await new_code(page)
     await page.js("document.querySelector('.settings-back, .sb-back') ? document.querySelector('.settings-back, .sb-back').click() : [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Back').click()")
-    left = await page.until("!document.querySelector('.remote-state')", "another view") is None
+    left = await page.until("!document.querySelector('.settings')", "another view") is None
     results["another view: the code is ended on the daemon"] = left and await ended()
     await load(page, token, "dark")
+    await back()
 
     await new_code(page)
     before = await pairing()
     await page.send("Page.reload")
     results["a reload of the window ends the code (the request goes out as the page unloads)"] = before is not None and await ended()
     await load(page, token, "dark")
+    await back()
 
     sent = await ends()
     await page.js("window.__made = null")
@@ -410,7 +448,7 @@ async def checks(page, home, token, results):
     told = "A pairing code is in force." in await page.js(PAGE_TEXT) and await page.js(f"!{SVG}")
     sent = await ends()
     await page.js(section("Appearance"))
-    await page.until("!document.querySelector('.remote-state')", "the section left")
+    await page.until("document.querySelector('.settings').dataset.section === 'appearance'", "the section left")
     kept = await ends() == sent and await pairing() is not None
     await back()
     await press(page, "Stop")
@@ -421,6 +459,7 @@ async def checks(page, home, token, results):
     await page.until(f"!{SVG}", "the Gateway gone")
     results["the Gateway gone: the QR code goes with it and the page says why"] = await page.js(TEXT(".remote-over")) == "The code ended before it was used: the Gateway is not connected. Make a new one."
 
+    await show(page, "remote-access")
     await page.js("window.__down = true")
     await set_field(page, "advertise", "tower.local")
     await enter(page, "advertise")
@@ -442,6 +481,8 @@ async def checks(page, home, token, results):
     await gateway.close()
     await gateway.connect()
     await page.until(f"{TEXT('.remote-state')}.startsWith('Remote access is on')", "connected again")
+    await show(page, "remote-devices")
+    results["340x700 light: the page of the paired devices fits"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
     await new_code(page)
     await page.js(f"{SVG}.scrollIntoView({{block: 'center'}})")
     results["340x700 light: the QR code fits the width, square and dark on white"] = await drawn(page) and await page.js(
@@ -509,6 +550,7 @@ async def suggestions(page, home, token, results):
 async def revoke(page, token, results):
     """Revoke a Paired device from the window (ui-settings.md section 28): the two devices the checks above left."""
     await load(page, token, "dark")
+    await show(page, "remote-devices")
     devices = (await call("GET", "/api/remote", token))["devices"]
     ids = [d["id"] for d in devices]
     old, new = "d_1a2b3c4d", next(i for i in ids if i != "d_1a2b3c4d")

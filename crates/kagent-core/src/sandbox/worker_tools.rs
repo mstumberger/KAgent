@@ -46,7 +46,7 @@ pub fn refusal(tool: &str, network: bool) -> Option<String> {
         return None;
     }
     if LISTED.iter().any(|(name, _, _)| *name == tool) {
-        return Some(format!("not executed: {tool} sends a request out, and the owner did not give this project's workers the network (Settings -> Workflows)"));
+        return Some(format!("not executed: {tool} sends a request out, and the owner did not give this project's workers the network (Settings -> Workflows -> Sandbox)"));
     }
     Some(format!("not executed: {tool} is not on the list of a worker of a sandboxed project (workflows.md section 29.12): use the files, the shell, your notes and the run"))
 }

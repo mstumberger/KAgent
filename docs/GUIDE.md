@@ -106,7 +106,7 @@ What is needed and what is off:
 
   ![Settings, Coding agents](images/settings-coders.png)
 
-- Planning at once is on by default, up to 10 plans a day. The card "Ticket plans" on the same page turns it off (the ticket then waits
+- Planning at once is on by default, up to 10 plans a day. The card "Ticket plans" in Settings, Coding agents, Ticket plans turns it off (the ticket then waits
   for its Plan button) and sets the daily number.
 
   ![The card Ticket plans](images/settings-ticket-plans.png)
@@ -117,8 +117,8 @@ What is needed and what is off:
 
 Ask in the chat: "have Claude Code find out how the login works in the website project". KAgent starts a coding run in that project.
 Research and plans first: it tells you the plan, and on your go the second step makes the change. The first run in a conversation asks
-you; from voice it asks every time. The same Settings page, Coding agents, holds the profiles (what a run may do), the time limit and
-the starts per minute.
+you; from voice it asks every time. Settings, Coding agents holds the profiles (what a run may do); its page Limits and worktrees holds the
+time limit and the starts per minute.
 
 ## 7. See what runs
 
@@ -245,7 +245,7 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![Findings of the session review](../web/public/whats-new/session-review-1.png)
 
-- **Self queue** (off): Settings, Coding agents, Self queue. Switch it on, choose the day and the hour, and set the caps.
+- **Self queue** (off): Settings, Coding agents, Ticket plans, the card Self queue. Switch it on, choose the day and the hour, and set the caps.
 
   ![The Self queue card](../web/public/whats-new/self-queue-1.png)
 
@@ -253,7 +253,7 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![Two notices as toasts](../web/public/whats-new/window-widget-toasts-1.png)
 
-- **Allowed commands**: Settings, Tools and permissions, **Add a command**: one program with fixed arguments that then runs without a card.
+- **Allowed commands**: Settings, Tools and permissions, Permissions, **Add a command**: one program with fixed arguments that then runs without a card.
   Root, shells and interpreters are never allowed there.
 
   ![Allowed commands](../web/public/whats-new/allow-list-root-1.png)
@@ -318,7 +318,7 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![The ladder of a pushed task](../web/public/whats-new/pushed-rung-1.png)
 
-- **Is the pull request ready?**: switch on Pull requests in Settings, Workflows, then on a pushed task type the number and press **Watch**.
+- **Is the pull request ready?**: switch on Pull requests in Settings, Workflows, Publishing, then on a pushed task type the number and press **Watch**.
   The verdict and what is in the way show there. KAgent only reads the pull request and never merges.
 
   ![The watch of a pull request that is blocked](../web/public/whats-new/pr-readiness-1.png)

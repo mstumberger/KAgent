@@ -15,7 +15,7 @@ use super::{http, push};
 use crate::server::HttpError;
 
 const PUSHES: &str = "name: ship\ndescription: d\nsteps:\n  - id: build\n    role: implementer\n    for_each: task\n    isolation: worktree\n    worker: {kind: subagent, profile: implementer}\n  - id: review\n    role: reviewer\n    for_each: task\n    worker: {kind: subagent, profile: reviewer}\n    on_changes: {back_to: build, max_rounds: 3, then: owner}\n  - id: push\n    role: orchestrator\n    do: push\n  - id: wrap\n    role: orchestrator\n    do: summary\n";
-const OFF: &str = "steps[2].do: push needs Settings -> Workflows -> Push (workflows.push.enabled), which is off";
+const OFF: &str = "steps[2].do: push needs Settings -> Workflows -> Publishing (workflows.push.enabled), which is off";
 
 fn status<T: std::fmt::Debug>(r: Result<T, HttpError>) -> (StatusCode, String) {
     let HttpError(s, _, m) = r.unwrap_err();
@@ -73,7 +73,7 @@ async fn the_owners_route_answers_a_card_and_refuses_what_is_not_one() {
     assert_eq!(status(push::answer(e, "run_abcd1234", "T9", &json!({"fingerprint": "x", "approve": true})).await).0, StatusCode::CONFLICT);
     // Off by default: the card stays and says so.
     let (s, m) = status(push::answer(e, "run_abcd1234", "T1", &json!({"fingerprint": "f".repeat(64), "approve": true})).await);
-    assert_eq!((s, m.as_str()), (StatusCode::CONFLICT, "pushing is off: switch it on in Settings -> Workflows -> Push"));
+    assert_eq!((s, m.as_str()), (StatusCode::CONFLICT, "pushing is off: switch it on in Settings -> Workflows -> Publishing"));
     assert_eq!(e.get("run_abcd1234").unwrap().pushes[0].state, PushState::Asking);
     // On: the facts are read again first; a folder that is no repository refuses it, and nothing is pushed.
     runs.set_push(PushPolicy { enabled: true, ..Default::default() });

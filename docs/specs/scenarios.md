@@ -1515,7 +1515,7 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
    stack's engine line apart from the worker's words) and `scripts/test-workflows-web.py` (the checks table, the form's Checks card, the daemon's sentence under the check, the
    approvals with Revoke and its confirm), dark, light, 700 px.
 6. The owner (not verified by the agent: no real project's checks, no real toolchain): add `cargo test` as a check of an own workflow, start a run on a real repository, approve
-   the card once, see the results after each round; change the command by one byte and see the card again; revoke it on Settings -> Workflows.
+   the card once, see the results after each round; change the command by one byte and see the card again; revoke it on Settings -> Workflows -> Publishing.
 
 ## HH4 A budget and a stall limit per run and task (workflows.md section 17)
 
@@ -1631,7 +1631,7 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 10. The owner (not verified by the agent: no real model, no real coder): compare two real models on one small real task and judge the diffs blind first.
 ## HH9 The engine's checks run in a sandbox (workflows.md section 23)
 
-1. Settings -> Workflows, Sandbox card: "Available: bubblewrap <version>" on a machine where `bwrap` passes the probe, or "Not available: <reason>" (not
+1. Settings -> Workflows -> Sandbox, Sandbox card: "Available: bubblewrap <version>" on a machine where `bwrap` passes the probe, or "Not available: <reason>" (not
    installed, the probe's words); the plain sentences of what it protects and what it does not.
 2. A project without approvals is Sandboxed: its first run's card says "Runs in a sandbox without network, no folder of yours granted" per command.
    A project with approvals from before H9 says "approved before the sandbox existed" and runs its checks as before, unsandboxed.
@@ -1653,7 +1653,7 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 1. A Sandboxed project, a run with a subagent worker: the run page says "Workers' commands: in a sandbox without network"; the worker's `shell` sees its
    task's folder (writable), the system read-only, no file of the deny list, a private `/tmp`, no network and no process outside; `git status` and
    `git diff` work, `git add` and `git commit` fail, no hook or config can be planted; nothing it starts outlives the command or the run.
-2. Settings -> Workflows, Sandbox card: ticking "Workers may use the network" saves at once (no confirm) and the next worker's commands have the network.
+2. Settings -> Workflows -> Sandbox, Sandbox card: ticking "Workers may use the network" saves at once (no confirm) and the next worker's commands have the network.
 3. A project set to Not sandboxed: the run page says "Workers' commands: not sandboxed: the project is set to Not sandboxed"; the commands run as before.
 4. No sandbox on the machine and a Sandboxed project: the worker's `shell` is refused with what is missing; the run page says once "A worker's command
    did not run: no sandbox on this machine (<reason>)".
@@ -1790,7 +1790,7 @@ the rules), the voice gate in `tests/allow_list.rs`; `scripts/test-allowlist-web
 360x640).
 
 The owner's:
-1. After the first start with U3: Settings -> Tools -> Allowed commands lists the shell rules that were carried over, and "Not
+1. After the first start with U3: Settings -> Tools and permissions -> Permissions -> Allowed commands lists the shell rules that were carried over, and "Not
    carried over" the others with the reason; `~/.config/kagent/allow-list-rules-backup.json` holds the old rules.
 2. Add `hostname` with the argument exactly `-s`. In mode `ask`, ask the chat to run `hostname -s`: it runs without a card, and
    the entry says "Used once". Ask for `hostname -s; id`: a card.
@@ -1826,7 +1826,7 @@ Automated: `cargo test -p kagentd health_weekly` (a held notice and the report a
 `cargo test -p kagent-core scorecard` (an old-format run, the marker and Reset).
 The owner's:
 1. Switch the weekly check on, put it in quiet hours with a finding, restart the daemon: when the hours end the notice comes once. The Health tab shows the last weekly scan after the restart.
-2. Settings -> Workflows -> Scorecard after the update: rows of older runs are there, and the table says "n of m rows were made later" where parks and retries are not counted for them.
+2. Settings -> Workflows -> Scorecard -> Scorecard after the update: rows of older runs are there, and the table says "n of m rows were made later" where parks and retries are not counted for them.
 3. Press Reset, restart the daemon: the old rows do not come back.
 
 ## S-small3 The footprint form, the parked planner, a worker's own requests (2026-12-05)
@@ -2081,7 +2081,7 @@ Automatic (`cargo test -p kagentd live:: net::guard::readback`, `cargo test -p k
   click-only card.
 
 The owner's (nothing of it was run by the builder; a real voice session and, for the actions, the real router are needed):
-1. Turn `network` on in Settings -> Tools (chat) and open a live voice session. Ask "what is on my network", "who uses the most", "what
+1. Turn `network` on in Settings -> Tools and permissions -> Tool groups (chat) and open a live voice session. Ask "what is on my network", "who uses the most", "what
    happened tonight": the answers come with no question and no card.
 2. With blocking on, say "block 203.0.113.9 for an hour": the card appears and KAgent asks with its own sentence. Say "yes": nothing runs,
    it asks again. Say "confirm": the block runs once (the Blocks card shows it); undo it on the page.
@@ -2429,7 +2429,7 @@ owner's folders; `scripts/test-coders-web.py`, `scripts/test-tickets-web.py`, `s
 8. **[auto]** A restart removes leftover token files and run folders; every end (done, failed, limit, timeout, Stop) drops the token and the files.
 9. **[auto]** A ready `machine` ticket gets one research run (no plan run), its report on the ticket (`research-1.md`, a note, `in_review`),
    no Go, the outcome `research_ready`; the switch off and the cap leave it waiting with the reason.
-10. **[auto]** Web: Settings -> Coding agents -> Machine research (the switch, the cap, the sentence about Anthropic); the ticket's Research
+10. **[auto]** Web: Settings -> Coding agents -> Review and research -> Machine research (the switch, the cap, the sentence about Anthropic); the ticket's Research
     block (the report, Research again, Drop, no Go); dark and light, 1200 and 360 px.
 
 The owner's (part 5 of the plan, nothing of it was run by the builder): with Claude Code logged in, ask in chat "why is my computer slow

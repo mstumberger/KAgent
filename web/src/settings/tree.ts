@@ -16,11 +16,15 @@ export const PARENTS: Parent[] = [
   { id: "about", title: "About", group: "General", icon: "info" },
   { id: "models", title: "Models", group: "Models and voice", icon: "box" },
   { id: "voice", title: "Voice", group: "Models and voice", icon: "mic" },
+  { id: "tools", title: "Tools and permissions", group: "Agent", icon: "shield" },
+  { id: "coders", title: "Coding agents", group: "Agent", icon: "terminal" },
+  { id: "workflows", title: "Workflows", group: "Agent", icon: "list" },
   { id: "projects", title: "Projects", group: "Work", icon: "folder" },
   { id: "calendar", title: "Calendar", group: "Work", icon: "calendar" },
   { id: "telegram", title: "Telegram", group: "Connections", icon: "talk" },
   { id: "time-tracker", title: "Time tracker", group: "Work", icon: "calendar" },
   { id: "markets", title: "Markets", group: "Watching", icon: "bell" },
+  { id: "remote-access", title: "Remote access", group: "Connections", icon: "shield" },
 ];
 
 export type Entry = { parent: null; page: Section } | { parent: Parent; pages: Section[] };
