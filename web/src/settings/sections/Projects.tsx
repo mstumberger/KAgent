@@ -44,10 +44,14 @@ export default function Projects({ title, description }: SectionProps) {
     // The side menu lists the same registry: keep it in step.
     void refreshProjects();
   }, []);
+  // A changed switch changes what the daemon says of each project: the list is read again.
+  const switches = JSON.stringify((settings?.desk as { auto?: unknown } | undefined)?.auto ?? {});
   useEffect(() => {
     void load();
+  }, [load, switches]);
+  useEffect(() => {
     void codersApi.list().then((c) => setProfiles(c.profiles.map((p) => p.name)), () => setProfiles([]));
-  }, [load]);
+  }, []);
 
   const added: AddedProject[] = view?.added ?? [];
   const entry = added.find((p) => p.path === picked) ?? (picked === null ? added[0] : undefined);

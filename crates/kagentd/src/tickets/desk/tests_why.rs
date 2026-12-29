@@ -111,3 +111,28 @@ async fn the_list_carries_the_desk_of_each_ticket() {
     assert!(of(&t.key).get("desk").is_none(), "a ready ticket in the backlog says nothing");
     assert_eq!(of(&legacy.key)["desk"], json!({"phase": "held", "position": null, "reason": NO_KIND, "canStart": false}));
 }
+
+#[tokio::test]
+async fn a_held_record_offers_start_only_while_nothing_stands_against_it() {
+    let r = queue_rig().await;
+    let t = backlog(&r, "one", Priority::Medium);
+    drag(&r, &t.key, "todo");
+    http::change(&r.tickets, &t.key, &json!({"title": "another wish"})).unwrap();
+    r.desk.pass(chrono::Utc::now()).await;
+    let s = said(&r, &t.key).unwrap();
+    assert_eq!((s.reason.as_str(), s.can_start), (auto::CHANGED, true));
+    // Start would answer 409 now: the button goes.
+    switch(&r, false);
+    assert!(!said(&r, &t.key).unwrap().can_start);
+}
+
+#[tokio::test]
+async fn the_list_says_per_project_whether_it_is_on_however_the_folder_is_spelled() {
+    let r = super::tests::rig().await;
+    backlog(&r, "one", Priority::Medium);
+    r.settings.write().unwrap().patch(json!({"desk": {"auto": {format!("{}/./", r.project.display()): {"on": true}}}})).unwrap();
+    let mut listing = r.tickets.list(&Default::default());
+    http::mark_switches(&mut listing, &r.desk);
+    let said: Vec<_> = listing.projects.iter().map(|p| (p.path.is_some(), p.auto_start)).collect();
+    assert_eq!(said, [(false, None), (true, Some(true))]);
+}

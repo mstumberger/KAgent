@@ -42,6 +42,7 @@ async def quick_add(env, results, theme, w, h):
     form = await page.js("(() => { const f = document.querySelector('form.tk-new'); return {title: f.querySelector('#tk-new-title').value, kind: f.querySelector('input[name=tk-kind]:checked').value, project: f.querySelector('#tk-new-project').value, focus: document.activeElement.id}; })()")
     results[f"{t}: in a project it opens the panel with the title, work in a project, that project, and the done-when line focused"] = form == {"title": "Add a parser test", "kind": "project", "project": P1, "focus": "tk-new-done"}
     results[f"{t}: and sends no ticket yet; the one-line field is empty again"] = posts() == [] and await page.js(f"document.querySelector('{box}').value") == ""
+    results[f"{t}: for the backlog, where nothing is planned, the panel says nothing about planning"] = not await page.js("!!document.querySelector('[data-testid=tk-new-planned]')")
     await type_in(page, "#tk-new-done", "cargo test parser passes")
     await page.until("!document.querySelector('form.tk-new button.primary').disabled", "Create on")
     await page.js("document.querySelector('form.tk-new button.primary').click()")
@@ -166,9 +167,21 @@ async def todo_hint(env, results, theme, w, h):
     await dd_set(page, ".dd-trigger[aria-label=Project]", P1)
     text = "[...document.querySelectorAll('.tk-column[data-state=todo] .tk-hint [data-hint]')].map(p => p.dataset.hint)"
     results[f"{t}: with the switch off the To do column says a move starts nothing and links to the switch"] = await page.js(text) == ["off"] and "starts nothing" in await page.js("document.querySelector('.tk-hint').textContent")
+    switched = [dict(x, autoStart=x.get("path") == P1) for x in CFG["ticket_projects"]]
+    await open_board(env, theme, tickets=board_tickets(), ticket_projects=switched)
+    await dd_set(page, ".dd-trigger[aria-label=Project]", P1)
+    results[f"{t}: the daemon's word that it is on shows the other line, whatever the settings' keys spell"] = await page.js(text) == ["on"]
+    await open_board(env, theme, tickets=board_tickets())
+    await dd_set(page, ".dd-trigger[aria-label=Project]", P1)
     await page.js("document.querySelector('.tk-hint button').click()")
     await page.until("location.pathname.includes('projects') && !document.querySelector('.tk-column')", "settings, projects")
     results[f"{t}: the link opens Settings, Projects"] = "projects" in await page.js("location.pathname + location.hash")
+    await open_board(env, theme, tickets=board_tickets())
+    await dd_set(page, ".dd-trigger[aria-label=Project]", P1)
+    await type_in(page, ".tk-column[data-state=todo] .tk-quick input", "Add a parser test")
+    await enter(page)
+    await page.until("!!document.querySelector('[data-testid=tk-new-planned]')", "the note on the panel")
+    results[f"{t}: where the switch is off the panel says a new ready ticket is still planned at once"] = "still planned at once" in await page.js("document.querySelector('[data-testid=tk-new-planned]').textContent")
 
 
 async def move_out(env, results, theme, w, h):

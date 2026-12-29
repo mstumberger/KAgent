@@ -94,7 +94,7 @@ export default function Detail({ entry, profiles, rule, tickets, onChanged, onRe
         </div>
       </GroupCard>
 
-      <AutoStart path={entry.path} />
+      <AutoStart path={entry.path} on={!!entry.autoStart} />
 
       <GroupCard title="Tickets">
         <p data-testid="pj-tickets">{tickets === null ? "Tickets: not read." : `${tickets} ${tickets === 1 ? "ticket" : "tickets"}`}</p>

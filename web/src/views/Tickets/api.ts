@@ -125,6 +125,8 @@ export interface TProject {
   name: string;
   prefix: string;
   count: number;
+  /** A move to todo starts a plan here (factory.md section 12.11). */
+  autoStart?: boolean;
 }
 
 export interface RelatedItem {

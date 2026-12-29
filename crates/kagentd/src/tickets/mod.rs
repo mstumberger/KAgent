@@ -259,6 +259,9 @@ pub struct ProjectInfo {
     pub name: String,
     pub prefix: String,
     pub count: usize,
+    /// A move to todo starts a plan here (factory.md section 12.11): filled by the window's list only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_start: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

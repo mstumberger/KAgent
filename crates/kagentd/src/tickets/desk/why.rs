@@ -141,7 +141,7 @@ impl Desk {
         let item = look.queue.as_ref().and_then(|d| d.items.iter().find(|i| i.key == t.key));
         if let Some(item) = item.filter(|_| todo) {
             return Some(match item.state {
-                ItemState::Held => Summary { can_start: true, ..Summary::new(Shown::Held, auto::CHANGED) },
+                ItemState::Held => Summary { can_start: obstacles(t, on).is_empty(), ..Summary::new(Shown::Held, auto::CHANGED) },
                 ItemState::Started => Summary::new(Shown::Planning, ""),
                 ItemState::Queued => {
                     let why = if item.reason.is_empty() { look.hold.clone().unwrap_or_default() } else { item.reason.clone() };

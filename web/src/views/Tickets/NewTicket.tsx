@@ -20,6 +20,8 @@ interface Props {
   onCreate: (body: Body) => Promise<void>;
   onClose: () => void;
   preset?: Preset;
+  /** Starting work on a move is off in this folder while a new ready ticket is still planned at once. */
+  plansAtOnceWhereOff?: (folder: string) => boolean;
 }
 
 const REST_MS = 250;
@@ -27,7 +29,7 @@ const REST_MS = 250;
 const linesOf = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean);
 const draftOf = (kind: Kind | null, folder: string, done: string) => JSON.stringify({ kind, folder, lines: linesOf(done) });
 
-export default function NewTicket({ projects, project, onCreate, onClose, preset }: Props) {
+export default function NewTicket({ projects, project, onCreate, onClose, preset, plansAtOnceWhereOff }: Props) {
   const [kind, setKind] = useState<Kind | null>(preset?.kind ?? null);
   const [title, setTitle] = useState(preset?.title ?? "");
   const [folder, setFolder] = useState(project);
@@ -91,6 +93,8 @@ export default function NewTicket({ projects, project, onCreate, onClose, preset
     );
   };
   const reasonId = "tk-new-reason";
+  // What the switch does not cover is said where it applies (factory.md section 12.11): a ticket of work, made ready, outside the backlog.
+  const planned = !!kind && kind !== "note" && preset?.state !== "backlog" && !!folder && !!plansAtOnceWhereOff?.(folder);
   return (
     <form
       className="tk-new"
@@ -147,6 +151,7 @@ export default function NewTicket({ projects, project, onCreate, onClose, preset
           )}
         </div>
       )}
+      {planned && <p className="tk-desk-reason" data-testid="tk-new-planned">Starting work on a move is off for this project. A new ticket that is ready is still planned at once while Ticket plans -&gt; plan at once is on.</p>}
       <div className="tk-new-foot">
         <button type="submit" className="primary" disabled={!can} aria-describedby={reasonId}>Create</button>
         <button type="button" onClick={onClose}>Cancel</button>

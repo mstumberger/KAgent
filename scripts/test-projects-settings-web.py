@@ -29,6 +29,7 @@ MEMS = [
 
 
 def fresh():
+    STATE["auto"] = {}
     STATE["added"] = [ENTRY(KA, "KAgent"), ENTRY(OT, "other"), ENTRY(HID, "Secret", True)]
     STATE["available"] = [{"path": EX, "name": "extra", "agentsMd": False}]
 
@@ -36,7 +37,10 @@ def fresh():
 def projects_route(method, path, body):
     """The registry routes of the mock for this suite: the list, add, patch, delete; every change is in CALLS."""
     if path == "/api/projects" and method == "GET":
-        return 200, {"roots": ["/home/me/code"], "projects": STATE["available"], "added": STATE["added"], "available": STATE["available"]}
+        # The daemon's word per entry (factory.md section 12.11): a key of desk.auto may spell the folder another way.
+        on = {k.rstrip("/") for k, v in STATE.get("auto", {}).items() if v.get("on")}
+        added = [dict(e, autoStart=e["path"] in on) for e in STATE["added"]]
+        return 200, {"roots": ["/home/me/code"], "projects": STATE["available"], "added": added, "available": STATE["available"]}
     if path == "/api/projects" and method == "POST":
         lib.CALLS.append(f"POST {path} {json.dumps(body)}")
         p = body["path"]
@@ -77,6 +81,7 @@ def projects_route(method, path, body):
         return 200, {"tools": [], "profiles": [{"name": "claude-edit"}, {"name": "opencode-edit"}], "invalid": [], "tables": {}, "skipSentence": "", "running": [], "defaultProfile": "claude-edit", "timeoutMin": 60}
     if path == "/api/settings" and method == "PUT" and ("desktop" in (body or {}) or "desk" in (body or {})):
         lib.CALLS.append(f"PUT {path} {json.dumps(body)}")
+        STATE.setdefault("auto", {}).update(body.get("desk", {}).get("auto", {}))
     return None
 
 

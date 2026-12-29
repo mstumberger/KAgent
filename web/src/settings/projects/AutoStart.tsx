@@ -6,7 +6,6 @@ import { Confirm, GroupCard, Row, Toggle } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
 
 interface DeskSettings {
-  auto?: Record<string, { on?: boolean }>;
   planModel?: string;
   plansPerDay?: number;
 }
@@ -26,11 +25,11 @@ function meaning(desk: DeskSettings): string {
   );
 }
 
-export default function AutoStart({ path }: { path: string }) {
+/** `on` is the daemon's word for this folder, however a key of `desk.auto` spells it. */
+export default function AutoStart({ path, on }: { path: string; on: boolean }) {
   const { save, busy } = useSettingPatch();
   const settings = useStore().state?.settings;
   const desk = (settings?.desk ?? {}) as DeskSettings;
-  const on = !!desk.auto?.[path]?.on;
   const [asking, setAsking] = useState(false);
   const set = (value: boolean) => void save("desk", { auto: { [path]: { on: value } } });
   return (

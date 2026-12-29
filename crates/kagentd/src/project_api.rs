@@ -226,7 +226,19 @@ pub async fn put_images_notice(State(st): State<Arc<AppState>>, Path(id): Path<S
 
 pub async fn get_projects(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
     let settings = st.settings.read().unwrap().clone();
-    Ok(Json(with_registry(projects(&settings).await, &st.projects)).into_response())
+    let mut out = with_registry(projects(&settings).await, &st.projects);
+    with_switches(&mut out, |folder| st.desk.is_on_folder(folder));
+    Ok(Json(out).into_response())
+}
+
+/// `autoStart` on every project listed: a move to todo starts a plan there (factory.md section 12.11). The window compares no paths itself.
+pub fn with_switches(answer: &mut Value, on: impl Fn(&str) -> bool) {
+    for list in ["projects", "added", "available"] {
+        for p in answer[list].as_array_mut().into_iter().flatten() {
+            let is_on = p["path"].as_str().is_some_and(&on);
+            p["autoStart"] = json!(is_on);
+        }
+    }
 }
 
 /// `projects` plus the registry (config.md section 30): `added` in file order, and `available`, the found projects that are not added.

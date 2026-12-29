@@ -124,6 +124,8 @@ export interface ProjectView {
   path: string;
   name: string;
   agentsMd: boolean;
+  /** A move to todo starts a plan here (factory.md section 12.11): the daemon's answer. */
+  autoStart?: boolean;
 }
 
 /** A project the owner added: an entry of `projects.json` (sidebar.md section 12). */
@@ -134,6 +136,7 @@ export interface AddedProject {
   hidden: boolean;
   coderProfile: string;
   note: string;
+  autoStart?: boolean;
 }
 
 export function getProjects(): Promise<{ roots: string[]; projects: ProjectView[]; added?: AddedProject[]; available?: ProjectView[] }> {

@@ -18,6 +18,7 @@ import { countRender } from "../../perfCount";
 interface KnownProject {
   path: string;
   name: string;
+  autoStart?: boolean;
 }
 
 /** The key `c` makes a ticket from anywhere in the view, unless a text is being typed. */
@@ -51,8 +52,7 @@ export default function Tickets() {
   const [need, setNeed] = useState<{ key: string; state?: TState; kind?: Kind; missing?: Missing[] } | null>(null);
 
   // The switches of "start work on a move to todo" (factory.md section 12.2): a change of one changes what the list says.
-  const auto = (s.state?.settings?.desk as { auto?: Record<string, { on?: boolean }> } | undefined)?.auto;
-  const switches = JSON.stringify(auto ?? {});
+  const switches = JSON.stringify((s.state?.settings?.desk as { auto?: unknown } | undefined)?.auto ?? {});
   // Read again whenever a ticket changed; an answer that arrives after a newer one is dropped.
   useEffect(() => {
     let live = true;
@@ -72,9 +72,9 @@ export default function Tickets() {
   }, [s.ticketsTick, switches]);
   useEffect(() => {
     let live = true;
-    api.get<{ projects: KnownProject[] }>("/api/projects").then(
+    api.get<{ projects: KnownProject[]; added?: KnownProject[] }>("/api/projects").then(
       (r) => {
-        if (live) setKnown(r.projects ?? []);
+        if (live) setKnown([...(r.added ?? []), ...(r.projects ?? [])]);
       },
       () => {
         // a daemon without the route: only the projects that have tickets
@@ -83,7 +83,7 @@ export default function Tickets() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [switches]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -193,11 +193,14 @@ export default function Tickets() {
     return data.projects.find((p) => p.path === t.project)?.name ?? "Inbox";
   }
   // The projects the board shows: each says whether a move to To do starts a plan in it.
+  // The daemon's word on the switch: the listed project's, else (a project without tickets) the one of the projects' list.
+  const isOn = useCallback((path: string) => !!(data.projects.find((p) => p.path === path)?.autoStart ?? known.find((p) => p.path === path)?.autoStart), [data.projects, known]);
+  const autoPlan = (s.state?.settings?.desk as { autoPlan?: boolean } | undefined)?.autoPlan ?? true;
   const hint = useMemo(() => {
     const paths = new Set(shown.map((t) => t.project).filter((x): x is string => !!x));
     if (filters.project && filters.project !== "inbox") paths.add(filters.project);
-    return [...paths].map((path) => ({ path, name: projects.find((x) => x.value === path)?.label ?? path, on: !!auto?.[path]?.on }));
-  }, [shown, filters.project, projects, auto]);
+    return [...paths].map((path) => ({ path, name: projects.find((x) => x.value === path)?.label ?? path, on: isOn(path) }));
+  }, [shown, filters.project, projects, isOn]);
   const pick = { isSelf: (t: Ticket) => /^kagent$/i.test(projectNameOf(t)), choose: chooseKind };
   const choose = (m: Mode) => {
     setMode(m);
@@ -239,7 +242,7 @@ export default function Tickets() {
           </Select>
           <input type="search" placeholder="Filter tickets" aria-label="Filter tickets" value={filters.text} onChange={(e) => setFilters({ ...filters, text: e.target.value })} />
         </div>}
-        {adding && <NewTicket key={`${adding.state ?? ""}:${adding.title ?? ""}`} preset={adding} projects={projects.filter((p) => p.value !== "" && p.value !== "inbox")} project={addTarget(filters.project) ?? ""} onCreate={make} onClose={() => setAdding(null)} />}
+        {adding && <NewTicket key={`${adding.state ?? ""}:${adding.title ?? ""}`} preset={adding} projects={projects.filter((p) => p.value !== "" && p.value !== "inbox")} project={addTarget(filters.project) ?? ""} onCreate={make} onClose={() => setAdding(null)} plansAtOnceWhereOff={(folder) => autoPlan && !isOn(folder)} />}
         {error && <div className="tk-error" role="alert">{error}</div>}
         {mode !== "review" && <Signals tick={s.ticketsTick} onOpenTicket={setSelected} onChanged={() => patch({ ticketsTick: s.ticketsTick + 1 })} />}
         {mode !== "review" && loaded && data.tickets.filter((t) => inProject(t, filters.project)).length === 0 && <div className="tk-none">No tickets yet. Press c to add one.</div>}

@@ -363,10 +363,10 @@ impl Tickets {
         let (files, _) = self.load_all();
         let mut projects: Vec<ProjectInfo> = files
             .iter()
-            .map(|f| ProjectInfo { id: project_id(f.project.as_deref()), path: f.project.clone(), name: project_name(f.project.as_deref()), prefix: f.prefix.clone(), count: f.tickets.len() })
+            .map(|f| ProjectInfo { id: project_id(f.project.as_deref()), path: f.project.clone(), name: project_name(f.project.as_deref()), prefix: f.prefix.clone(), count: f.tickets.len(), auto_start: None })
             .collect();
         if !projects.iter().any(|p| p.path.is_none()) {
-            projects.insert(0, ProjectInfo { id: "inbox".into(), path: None, name: "Inbox".into(), prefix: store::INBOX_PREFIX.into(), count: 0 });
+            projects.insert(0, ProjectInfo { id: "inbox".into(), path: None, name: "Inbox".into(), prefix: store::INBOX_PREFIX.into(), count: 0, auto_start: None });
         }
         projects.sort_by_key(|a| (a.path.is_some(), a.name.to_lowercase()));
         let text = filter.text.as_deref().map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty());
