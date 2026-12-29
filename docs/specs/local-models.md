@@ -1400,6 +1400,7 @@ update, rollback and remove, the CUDA presets and the page (13F.9 to 13F.12).
   Driver Version: 580.196.07 CUDA Version: 13.0`). A version that is not digits and dots is no version.
 - The Vulkan loader: `libvulkan.so.1` in `ldconfig -p` (the system's `ldconfig` through `platform::trusted`, 5 s), else the file in one
   of the usual library folders (`/usr/lib/x86_64-linux-gnu`, `/usr/lib64`, `/usr/lib`, `/lib/x86_64-linux-gnu`, `/lib64`).
+- The system's glibc: `getconf GNU_LIBC_VERSION` (through `platform::trusted`, 5 s); no answer or another text is "not known".
 - CPU architecture (`x86_64` only in this item), `tar` (the system's, through `platform::trusted`), the free disk of `<data>`.
 - **Foreign llama-servers**: every `/proc/<pid>` whose argv[0]'s file name is `llama-server` and that is not KAgent's router (13.4's
   `is_our_router`) or a process below it. A foreign router's own model processes are folded into it (`children`). For each: the pid,
@@ -1420,6 +1421,7 @@ update, rollback and remove, the CUDA presets and the page (13F.9 to 13F.12).
 | Machine | Build | Why (shown) |
 |---|---|---|
 | not x86_64 | none, stop | "KAgent sets up llama.cpp on x86_64 only for now; this machine is <arch>" |
+| NVIDIA, CUDA >= 12.8, glibc known and older than 2.38, a Vulkan loader | `vulkan-x64` | the CUDA builds need glibc 2.38 and this system has <v> |
 | NVIDIA, the driver's CUDA >= 13.5 | `cuda-13.5-x64` and its cudart | the driver supports CUDA <v> |
 | NVIDIA, CUDA >= 12.8 (this PC: 13.0) | `cuda-12.8-x64` and its cudart | the driver supports CUDA <v>, older than 13.5 |
 | NVIDIA, CUDA older than 12.8, a Vulkan loader | `vulkan-x64` | the driver's CUDA <v> is older than 12.8 |
@@ -1427,6 +1429,10 @@ update, rollback and remove, the CUDA presets and the page (13F.9 to 13F.12).
 | AMD card (amdgpu sysfs), a Vulkan loader | `vulkan-x64` | ROCm is not offered (decision 8 of the plan) |
 | a Vulkan build wanted, no loader | none, stop | "install your distribution's Vulkan loader (libvulkan1 or vulkan-loader), then press Refresh" |
 | no card | `x64` (the CPU build) | no graphics card was found |
+
+The glibc row (2026-12-29): the release's CUDA builds are made on Ubuntu 24.04 and ask for GLIBC_2.38, the CPU and Vulkan builds on Ubuntu
+22.04 (the release workflow of b13435; the CUDA need read from its files). On Ubuntu 22.04 (2.35) the CUDA build was fetched, 799 MB, and then
+failed its proof.
 
 NVIDIA is decided first on a machine with both. KAgent installs nothing of the system: a missing driver or loader is said in words and
 the setup stops. NVIDIA's table (facts 5) gives a driver branch, not a Linux number, for 13.5; `nvidia-smi`'s "CUDA Version" is what
