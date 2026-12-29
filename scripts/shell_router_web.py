@@ -162,7 +162,7 @@ async def router(env, results, theme):
     real = await page.js("fetch('/api/state').then(r => r.json()).then(j => j.daemonPath)")
     results[f"{t}: the daemon says its own full path"] = isinstance(real, str) and real.startswith("/") and real.endswith("kagentd")
     lib.CFG["priv"], lib.CFG["daemon_path"] = "missing", "/opt/kagent bin/kagentd"
-    await go_to(page, "/settings/general")
+    await go_to(page, "/settings/root")
     await page.until("[...document.querySelectorAll('p.hint code')].some(c => c.textContent.endsWith('sudoers'))", "the root helper hint")
     results[f"{t}: the root helper hint names the daemon's full path, quoted"] = await page.js("[...document.querySelectorAll('p.hint code')].find(c => c.textContent.endsWith('sudoers')).textContent") == "'/opt/kagent bin/kagentd' sudoers"
     lib.CFG.pop("priv"), lib.CFG.pop("daemon_path")
