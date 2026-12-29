@@ -73,6 +73,12 @@ fn the_known_forms_of_a_secret_leave_a_text() {
         format!("K10{}::server:{s}", "0a1b2c3d".repeat(4)),
         format!("-----BEGIN PRIVATE KEY-----\\n{s}\\n-----END PRIVATE KEY----- done"),
         format!("pass\u{200b}word={s}"),
+        // M3 of the review: the name part `pass`, and a value with `,`, `;` or `&` in it.
+        format!("SMTP_PASS={s}"),
+        format!("{{\"pass\":\"{s}\"}}"),
+        format!("db.pass: {s}"),
+        format!("pass-db={s}"),
+        format!("password=a,b;c&{s} next"),
         format!("\u{1b}[1mpassword\u{1b}[0m={s}"),
     ] {
         let clean = lines(&line).join("\n");
@@ -86,9 +92,25 @@ fn the_known_forms_of_a_secret_leave_a_text() {
     assert!(lines(&open).last().unwrap() == "last");
 }
 
+/// A change cause is a command line of someone else's, its quotes lost: every value in it goes.
+#[test]
+fn a_change_cause_shows_names_and_no_value() {
+    let s = "rk_plain_words";
+    for (cause, want) in [
+        (format!("kubectl set env deployment/web STRIPE={s} MODE={s} --namespace=shop --record=true"), "kubectl set env deployment/web STRIPE=*** MODE=*** --namespace=*** --record=***"),
+        (format!("kubectl create secret generic x --from-literal=a={s} --from-literal b={s},{s}"), "kubectl create secret generic x --from-literal=*** --from-literal b=***"),
+        (format!("kubectl set env deployment/web NOTE=two {s} --record"), "kubectl set env deployment/web NOTE=*** --record"),
+        (format!("kubectl patch deployment web -p {{\"a\": \"{s}\"}}"), "kubectl patch deployment web -p ***"),
+        ("kubectl apply -f web.yaml".to_string(), "kubectl apply -f web.yaml"),
+    ] {
+        let d = object(json!({"kind": "Deployment", "metadata": {"name": "web", "annotations": {"kubernetes.io/change-cause": cause}}}), kind("deployment")).unwrap();
+        assert_eq!(d.value()["metadata"]["annotations"]["kubernetes.io/change-cause"], want);
+    }
+}
+
 #[test]
 fn an_ordinary_line_is_left_as_it_is() {
-    for line in ["2026-12-28T10:00:00Z GET /health 200 3ms", "Error: secret \"db-creds\" not found", "Back-off restarting failed container app in pod web-7d9c5b6f8-abcde", "listening on http://0.0.0.0:8080/", "basic configuration loaded"] {
+    for line in ["2026-12-28T10:00:00Z GET /health 200 3ms", "Error: secret \"db-creds\" not found", "Back-off restarting failed container app in pod web-7d9c5b6f8-abcde", "listening on http://0.0.0.0:8080/", "basic configuration loaded", "3 tests passed: ok", "bypass=on compass: north"] {
         assert_eq!(lines(line), [line]);
     }
 }

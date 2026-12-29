@@ -88,7 +88,7 @@ impl Reader<'_> {
                 rows if rows.is_empty() => vec!["no numbers yet".into()],
                 rows => std::iter::once("name | cpu | memory, as kubectl prints them:".to_string()).chain(rows).collect(),
             },
-            Plan::RolloutHistory { .. } => table(&self.output(plan).await?),
+            Plan::RolloutHistory { .. } => table(&self.output(plan).await?.lines().map(redact::cause).collect::<Vec<_>>().join("\n")),
             Plan::RolloutStatus { .. } => {
                 // A rollout that failed ends with an error code and still says what is wrong.
                 let out = self.run(plan).await?;

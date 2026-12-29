@@ -133,7 +133,10 @@ async fn tables_of_kubectl_are_cleaned() {
     let r = full();
     assert!(r.run(shop("top", json!({"kind": "pod"}))).await.0.contains("\nweb-7d9c-abcde 12m 60Mi\n"));
     let (text, bad) = r.run(shop("rollout_history", json!({"kind": "deployment", "name": "web"}))).await;
-    assert!(!bad && text.contains("2 kubectl set image deployment/web app=shop/web:1.2 --token=***"), "{text}");
+    assert!(!bad && text.contains("2 kubectl set image deployment/web app=*** --token=***"), "{text}");
+    r.answer("rollout_history", "deployment.apps/web\nREVISION  CHANGE-CAUSE\n1         kubectl set env deployment/web STRIPE=rk_plain_words --record=true\n");
+    let (text, _) = r.run(shop("rollout_history", json!({"kind": "deployment", "name": "web"}))).await;
+    assert!(text.contains("1 kubectl set env deployment/web STRIPE=***") && !text.contains("rk_plain_words"), "{text}");
     r.answer("rollout_status", "error: deployment \"web\" exceeded its progress deadline\n");
     r.answer("rollout_status.code", "1");
     let (text, bad) = r.run(shop("rollout_status", json!({"kind": "deployment", "name": "web"}))).await;

@@ -72,7 +72,7 @@ fn walk(v: Value) -> Value {
                 .filter(|(k, _)| !DROPPED.contains(&k.as_str()))
                 .map(|(k, v)| {
                     let v = match (k.as_str(), v) {
-                        ("annotations", Value::Object(a)) => Value::Object(a.into_iter().filter(|(k, _)| KEPT_ANNOTATIONS.contains(&k.as_str())).collect()),
+                        ("annotations", Value::Object(a)) => Value::Object(a.into_iter().filter(|(k, _)| KEPT_ANNOTATIONS.contains(&k.as_str())).map(|(k, v)| (k, json!(cause(v.as_str().unwrap_or(""))))).collect()),
                         ("annotations", _) => Value::Null,
                         ("env", v) => env(v),
                         (_, v) => walk(v),
@@ -83,6 +83,27 @@ fn walk(v: Value) -> Value {
         ),
         other => other,
     }
+}
+
+/// A change cause without its values: the command line somebody ran, its quotes lost. What follows a `=` goes, whatever the name before it,
+/// and so does the text after it up to the next option or `NAME=`: it may be the rest of a value with a space in it. A JSON text goes too.
+pub fn cause(line: &str) -> String {
+    let (mut out, mut hiding): (Vec<String>, bool) = (Vec::new(), false);
+    for word in line.split_whitespace() {
+        if let Some((name, _)) = word.split_once('=').filter(|(name, _)| !name.contains(['{', '[', '"'])) {
+            hiding = true;
+            out.push(format!("{name}={GONE}"));
+        } else if word.starts_with(['{', '[']) {
+            if !hiding {
+                out.push(GONE.into());
+            }
+            hiding = true;
+        } else if word.starts_with('-') || !hiding {
+            hiding = false;
+            out.push(word.to_string());
+        }
+    }
+    out.join(" ")
 }
 
 /// Environment variables: each name with where its value comes from, never the value.
@@ -118,8 +139,11 @@ static SECRETS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     vec![
         // Headers, to the end of the line.
         re(r#"(?i)(\b(?:proxy-authorization|authorization|set-cookie|cookie|x-api-key|x-auth-token|x-amz-security-token)\\?["']?\s*[:=]).*"#),
-        // `name=value` and `"name": "value"`, the name with any prefix or suffix, the value of any length and in any quotes.
-        re(r#"(?i)([\w.-]*(?:password|passwd|pwd|passphrase|token|secret|api[_-]?key|access[_-]?key|private[_-]?key|credential)[\w.-]*\\?["']?\s*[:=]\s*)(?:\\".*?(?:\\"|$)|"(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s,;&]+)"#),
+        // `name=value` and `"name": "value"`, the name with any prefix or suffix, the value of any length and in any quotes; without
+        // quotes up to the next space.
+        re(r#"(?i)([\w.-]*(?:password|passwd|pwd|passphrase|token|secret|api[_-]?key|access[_-]?key|private[_-]?key|credential)[\w.-]*\\?["']?\s*[:=]\s*)(?:\\".*?(?:\\"|$)|"(?:[^"\\]|\\.)*"?|'[^']*'?|\S+)"#),
+        // The same for `pass` as a whole part of a name (`SMTP_PASS`, `pass-db`), not in `bypass` or `compass`.
+        re(r#"(?i)((?:\b|[\w.-]*[_.-])pass(?:[_.-][\w.-]*)?\\?["']?\s*[:=]\s*)(?:\\".*?(?:\\"|$)|"(?:[^"\\]|\\.)*"?|'[^']*'?|\S+)"#),
         // `--password value`.
         re(r"(?i)(--?[\w-]*(?:password|passwd|passphrase|token|secret|api-?key|access-?key)[\w-]*\s+)[^\s-]\S*"),
         re(r"(?i)(\bbearer\s+)[\w.~+/=-]{6,}"),
