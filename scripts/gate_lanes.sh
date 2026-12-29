@@ -7,7 +7,7 @@ LANE_ONE="tests"
 LANE_TWO="web-types web-build clippy window release"
 LANE_LATE="daemon suites"
 MEMINFO=${KAGENT_GATE_MEMINFO:-/proc/meminfo} LOWEST_MB=""
-MIN_FREE_GB=24
+MIN_FREE_GB=24 STOP_SECONDS=${KAGENT_GATE_STOP_SECONDS:-10} STOPPED="" GUARD="" ENDED=""
 declare -A PLANNED=() QUEUE=() RUNNING=() PID_OF=() SETTLED=()
 
 available_mb() { local key n rest; while read -r key n rest; do [ "$key" = MemAvailable: ] && { echo $((n / 1024)); return; }; done 2>/dev/null <"$MEMINFO"; echo 0; }
@@ -67,6 +67,7 @@ start_step() { # start_step LANE STEP: in the background, in a process group of 
   ( exec {NAP_FD}>&-; export KAGENT_GATE_STEP=$2; run_step "$2" ) </dev/null >"$WORK/step-$2.shell" 2>&1 &
   set +m
   RUNNING[$1]=$2 PID_OF[$2]=$!
+  echo "$!" >"$WORK/pid.$2" # for the guard
 }
 collect() { # collect LANE: settle the lane's step when it has ended
   local step=${RUNNING[$1]} pid
@@ -80,6 +81,7 @@ collect() { # collect LANE: settle the lane's step when it has ended
     fi
   fi
   { wait "$pid"; } 2>/dev/null
+  rm -f "$WORK/pid.$step"
   SETTLED[$step]=1 RUNNING[$1]=""
 }
 first_failure() { # the first settled step that failed, in the order of STEPS
@@ -92,12 +94,78 @@ report_up_to_date() { # the lines whose turn has come: every step before them is
   while [ "$NEXT" -lt "${#ORDER[@]}" ] && [ -n "${SETTLED[${ORDER[$NEXT]}]:-}" ]; do report_step "${ORDER[$NEXT]}"; NEXT=$((NEXT + 1)); done
 }
 
+
+# ---- stopping
+marked() { # marked "STEP ...": the processes that these steps of this gate started, also those in a group or a session of their own
+  local p pid line mine step; local -a vars
+  for p in /proc/[0-9]*; do
+    pid=${p#/proc/}; [ "$pid" = "$BASHPID" ] && continue
+    vars=(); { mapfile -d '' -t vars <"$p/environ"; } 2>/dev/null || continue
+    mine="" step=""
+    for line in "${vars[@]}"; do case "$line" in "KAGENT_GATE_ID=$$") mine=1 ;; KAGENT_GATE_STEP=*) step=${line#*=} ;; esac; done
+    [ -n "$mine" ] && [ -n "$step" ] && in_list "$step" "$1" && echo "$pid"
+  done
+}
+stop_steps() { # stop_steps "STEP ...": SIGTERM to each step's process group, up to STOP_SECONDS, then SIGKILL; then the same for what is outside the groups
+  local end=$((SECONDS + STOP_SECONDS)) step g alive left told="" groups=() tries
+  for step in $1; do [ -n "${PID_OF[$step]:-}" ] && groups+=("${PID_OF[$step]}"); done
+  for g in "${groups[@]}"; do kill -TERM -- "-$g"; done 2>/dev/null
+  while [ "$SECONDS" -lt "$end" ]; do
+    alive=""
+    for g in "${groups[@]}"; do kill -0 -- "-$g" && alive=1; done 2>/dev/null
+    if [ -z "$alive" ]; then # each group had its time to end what it started; what is left did not hear of it
+      left=$(marked "$1")
+      [ -z "$left" ] && break
+      [ -z "$told" ] && { kill -TERM $left 2>/dev/null; told=1; }
+    fi
+    nap 0.2
+  done
+  for g in "${groups[@]}"; do kill -KILL -- "-$g"; done 2>/dev/null
+  for ((tries = 0; tries < 25; tries++)); do # a process can start another while it is looked for
+    left=$(marked "$1"); [ -z "$left" ] && break
+    kill -KILL $left 2>/dev/null; nap 0.2
+  done
+  for g in "${groups[@]}"; do wait "$g"; done 2>/dev/null
+}
+running_steps() { local lane; for lane in "${LANES[@]}"; do printf '%s ' ${RUNNING[$lane]:-}; done; }
+clear_clippy() { rm -rf "${CARGO_TARGET_DIR:-$ROOT/target}/gate-clippy"; } # what a clippy step that was stopped left
+stop_lanes() { # the first failure, or the end of the gate: stop what runs
+  STOPPED=$(running_steps); STOPPED=${STOPPED%% }
+  [ -n "${STOPPED// /}" ] && stop_steps "$STOPPED"
+  RUNNING=(); clear_clippy
+}
+# The steps are not in the gate's own process group, so a SIGKILL to that group (a caller's time limit) does not reach them. The guard, in a group of
+# its own too, sees that its parent is gone and stops them. It starts no program while it waits.
+guard() {
+  local parent f
+  while :; do
+    nap 1
+    read -r _ _ _ parent _ <"/proc/$BASHPID/stat"
+    [ "$parent" = "$$" ] || break
+  done
+  for f in "$WORK"/pid.*; do [ -f "$f" ] && PID_OF[${f##*/pid.}]=$(<"$f"); done
+  stop_steps "${STEPS[*]}"
+  clear_clippy; rm -rf "$WORK"
+}
+start_guard() { set -m; guard </dev/null >/dev/null 2>&1 & set +m; GUARD=$!; }
+end_guard() { [ -n "$GUARD" ] && { kill -KILL -- "-$GUARD"; wait "$GUARD"; } 2>/dev/null; GUARD=""; }
+end_lanes() { # from the gate's EXIT trap: a signal ended it in the middle, or it is done and nothing runs
+  [ "$PARALLEL" = 1 ] || return 0
+  [ -n "$(running_steps | tr -d ' ')" ] && stop_lanes
+  end_guard
+}
+
 lane_steps() { # every step of STEPS, in lanes, then the sweep alone
   local step lane list busy stopping=""
   ORDER=() NEXT=0
-  mkfifo "$WORK/nap" && exec {NAP_FD}<>"$WORK/nap" || return 1
+  mkfifo "$WORK/nap" && exec {NAP_FD}<>"$WORK/nap" || { echo "[gate] cannot make a pipe in $WORK: use --serial-steps" >&2; exit 2; }
   export KAGENT_GATE_LANES=1
+  # A signal only leaves a note, which the loop reads: an exit from inside a trap, in the middle of a nap, crashed bash (seen 2026-12-29).
+  trap 'ENDED=130' INT; trap 'ENDED=143' TERM HUP
+  start_guard
   for step in "${STEPS[@]}"; do
+    # A step without a lane would never run, and the gate would pass without it.
+    in_list "$step" "$LANE_QUICK $LANE_ONE $LANE_TWO $LANE_LATE sweep" || { echo "[gate] the step '$step' is in no lane of gate_lanes.sh" >&2; exit 2; }
     [ "$step" = "$FROM" ] && SEEN_FROM=1
     [ "$SEEN_FROM" = 0 ] && { NOTRUN+=("$step"); continue; }
     [ "$step" = sweep ] && continue
@@ -109,9 +177,10 @@ lane_steps() { # every step of STEPS, in lanes, then the sweep alone
     for step in ${!list}; do [ -n "${PLANNED[$step]:-}" ] && [ -z "${SETTLED[$step]:-}" ] && QUEUE[$lane]+="$step "; done
   done
   while :; do
+    [ -n "$ENDED" ] && exit "$ENDED" # the EXIT trap stops the lanes
     note_memory; busy=""
     for lane in "${LANES[@]}"; do [ -n "${RUNNING[$lane]:-}" ] && collect "$lane"; done
-    if [ "$KEEP" = 0 ] && [ -z "$stopping" ]; then stopping=$(first_failure); [ -n "$stopping" ] && FAILED=$stopping; fi
+    if [ "$KEEP" = 0 ] && [ -z "$stopping" ]; then stopping=$(first_failure); [ -n "$stopping" ] && { FAILED=$stopping; stop_lanes; }; fi
     for lane in "${LANES[@]}"; do
       if [ -z "${RUNNING[$lane]:-}" ] && [ -n "${QUEUE[$lane]:-}" ] && [ -z "$stopping" ]; then
         step=${QUEUE[$lane]%% *}
@@ -129,7 +198,9 @@ lane_steps() { # every step of STEPS, in lanes, then the sweep alone
     step=${ORDER[$NEXT]}; NEXT=$((NEXT + 1))
     if [ -n "${SETTLED[$step]:-}" ]; then report_step "$step"; else NOTRUN+=("$step"); fi
   done
-  exec {NAP_FD}>&-
+  trap - INT TERM HUP
+  [ -n "$ENDED" ] && exit "$ENDED"
+  end_guard; exec {NAP_FD}>&-
   left_by_option sweep || run_step sweep
   report_step sweep
 }

@@ -16,10 +16,12 @@ wait go to WORK/waited.
 Prints one summary line last (`SUITES ok 54 suites, 6841 checks` or `SUITES FAILED ...`) and, before it, the whole output of the FIRST suite
 that failed. Exit status 0 when every suite passed.
 A suite has `--timeout` seconds, or what a line `# gate-timeout: N` among its first ten says. A suite out of time is ended with its whole
-process group: SIGTERM, `--grace` seconds in which its traps run, then SIGKILL for what is left."""
+process group: SIGTERM, `--grace` seconds in which its traps run, then SIGKILL for what is left. SIGTERM to this script (the gate stops its lanes)
+does the same to every suite that runs, with STOP_GRACE seconds, and no other suite starts."""
 import argparse, concurrent.futures, glob, os, re, signal, socket, subprocess, sys, threading, time
 
 MAX_JOBS = 8
+STOP_GRACE = 6  # below the 10 s that the gate gives this script
 VOICE = ["test-live.py", "test-pipeline.py"]
 # Shell suites with no daemon and no browser (the install script against a temporary home).
 SHELL = ["test-install.sh", "test-plasmoid.sh"]
@@ -66,9 +68,38 @@ def signal_group(proc, sig):
         pass  # the last one ended meanwhile
 
 
+class Stopped(Exception):
+    """SIGTERM came."""
+
+
+running, starting, stopping = set(), threading.Lock(), threading.Event()
+
+
+def on_term(_sig, _frame):
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise Stopped()
+
+
+def end_all():
+    """End every suite that runs, and let no other start."""
+    with starting:
+        stopping.set()
+        procs = list(running)
+    for p in procs:
+        signal_group(p, signal.SIGTERM)
+    end = time.monotonic() + STOP_GRACE
+    for p in procs:
+        if not group_gone(p, max(0, end - time.monotonic())):
+            signal_group(p, signal.SIGKILL)
+
+
 def run_suite(cmd, limit, grace, **popen):
     """The exit status of the suite, or the words of its timeout. It has a session of its own, so its group is it and its children."""
-    proc = subprocess.Popen(cmd, start_new_session=True, **popen)
+    with starting:
+        if stopping.is_set():
+            return "not started"
+        proc = subprocess.Popen(cmd, start_new_session=True, **popen)
+        running.add(proc)
     try:
         return proc.wait(timeout=limit)
     except subprocess.TimeoutExpired:
@@ -77,6 +108,9 @@ def run_suite(cmd, limit, grace, **popen):
             signal_group(proc, signal.SIGKILL)
         proc.wait()
         return "timed out after %d s" % limit
+    finally:
+        with starting:
+            running.discard(proc)
 
 
 def imports_of(root, name):
@@ -147,6 +181,22 @@ def waited(path, note):
         f.write(str(int(time.monotonic() - t0)))
 
 
+def run_all(names, parallel, serial, one, a):
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs)
+    futures = {n: pool.submit(one, n) for n in parallel}
+    for n in parallel:
+        if n not in BESIDE_SERIAL:
+            futures[n].result()
+    if a.serial_after and any(n in serial for n in names):
+        waited(a.serial_after, os.path.join(a.work, "waited"))
+    for n in names:
+        if n in serial:
+            pool.submit(one, n).result()  # never in this thread: SIGTERM is taken here, and must not meet a half started suite
+    for n in parallel:
+        futures[n].result()
+    pool.shutdown()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", required=True)
@@ -202,18 +252,14 @@ def main():
         results[name] = (rc, passed, total, time.time() - t0, out)
 
     parallel = [n for n in LONG if n in names and n not in serial] + [n for n in names if n not in serial and n not in LONG]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=a.jobs) as pool:
-        running = {n: pool.submit(one, n) for n in parallel}
-        for n in parallel:
-            if n not in BESIDE_SERIAL:
-                running[n].result()
-        if a.serial_after and any(n in serial for n in names):
-            waited(a.serial_after, os.path.join(a.work, "waited"))
-        for n in names:
-            if n in serial:
-                one(n)
-        for n in parallel:
-            running[n].result()
+    signal.signal(signal.SIGTERM, on_term)
+    try:
+        run_all(names, parallel, serial, one, a)
+    except Stopped:
+        end_all()
+        sys.stdout.flush()
+        os._exit(143)  # the threads still wait for their suites
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
     bad = [n for n in names if results[n][0] != 0]
     for n in names:
         rc, p, t, secs, _ = results[n]

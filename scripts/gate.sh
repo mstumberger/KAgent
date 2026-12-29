@@ -7,7 +7,8 @@
 # line that says what was left out and the time of the whole run. It works on any clone and names no path of a machine. KAGENT_GATE_WRAP (optional) is a command that every
 # cargo and pnpm call runs through; its exit status 75 means "try again". KAGENT_GATE_CMD_<STEP> replaces a step's command with a stand-in
 # (scripts/test-gate.sh); KAGENT_GATE_SWEEP_IGNORE is a regular expression of names the leak sweep does not count; KAGENT_GATE_SUITE_JOBS (1 to 8)
-# is how many suites run at once; KAGENT_GATE_TIMES=FILE keeps each suite's time in FILE.
+# is how many suites run at once; KAGENT_GATE_TIMES=FILE keeps each suite's time in FILE. KAGENT_GATE_MEMINFO and KAGENT_GATE_STOP_SECONDS are for
+# the gate's own test: another /proc/meminfo, and the seconds a step that is stopped has.
 # The Rust steps (clippy, tests, window, release) are left out when no file that they read changed (scripts/gate_rust.py); --all, or
 # KAGENT_GATE_ALL=1, runs them whatever changed.
 # Independent steps run at the same time (scripts/gate_lanes.sh); --serial-steps, or too little free memory, runs one after another.
@@ -41,7 +42,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --fast) FAST=1 ;; --keep-going) KEEP=1 ;; --list) LIST=1 ;; --all) ALL=1 ;; --serial-steps) SERIAL=1 ;;
     --from) FROM=${2:-}; shift ;; --only) ONLY=${2:-}; shift ;; --base) BASE=${2:-}; shift ;; --without) WITHOUT=${2:-}; shift ;;
-    -h|--help) sed -n 2,13p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,14p "$0"; exit 0 ;;
     *) echo "[gate] unknown option '$1' (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -57,8 +58,8 @@ fi
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/gate-run.XXXXXX") || exit 2
 mkdir -p "$WORK/tmp"
-cleanup() { pkill -P $$ 2>/dev/null; rm -rf "$WORK"; }
-trap cleanup EXIT
+cleanup() { end_lanes; pkill -P $$ 2>/dev/null; rm -rf "$WORK"; }
+PARALLEL=0 LOW_MEMORY=0
 REAL_TMP=${TMPDIR:-/tmp}
 export KAGENT_GATE_ID=$$ NODE_DISABLE_COMPILE_CACHE=1 RUSTFLAGS="${RUSTFLAGS:--D warnings}" CARGO_INCREMENTAL=0 RUST_TEST_THREADS="${RUST_TEST_THREADS:-8}"
 
@@ -267,8 +268,10 @@ step_sweep() {
   new=$(descendants); new=$(grep -Ev ' (ps|awk|sort|comm|grep|sed|cut|cat|tee|wc|ls)$' <<<"$new"); [ -n "$new" ] && { echo "processes of the gate that are still running (pid name):"; echo "$new" | sed 's/^/  /'; bad=1; }
   new=$(snap_trees | fresh "$WORK/s.trees"); [ -n "$new" ] && { echo "worktrees that were not there at the start:"; echo "$new" | sed 's/^/  /'; bad=1; }
   new=$(snap_untracked | fresh "$WORK/s.untracked"); [ -n "$new" ] && { echo "untracked files that were not there at the start:"; echo "$new" | sed 's/^/  /'; bad=1; }
-  new=$(ls -A "$WORK/tmp" 2>/dev/null | grep -Ev "$SWEEP_NOISE|-shots$"); [ -n "$new" ] && { echo "left in the gate's own temporary folder (the TMPDIR of the suites):"; echo "$new" | sed 's/^/  /'; bad=1; }
+  # Suites that were stopped did not clean up after themselves; their folder goes with the gate's own.
+  new=""; in_list suites "$STOPPED" || new=$(ls -A "$WORK/tmp" 2>/dev/null | grep -Ev "$SWEEP_NOISE|-shots$"); [ -n "$new" ] && { echo "left in the gate's own temporary folder (the TMPDIR of the suites):"; echo "$new" | sed 's/^/  /'; bad=1; }
   [ $bad = 1 ] && echo "Remove what the check left behind (the gate never deletes it for you), then run the gate again. A name another program made meanwhile can be named in KAGENT_GATE_SWEEP_IGNORE."
+  [ $bad = 1 ] && [ -n "${STOPPED// /}" ] && echo "These steps were stopped by the first failure and may have left some of it: $STOPPED"
   if [ $bad = 0 ]; then COUNTS="nothing left"; else COUNTS="left behind: see above"; fi
   return $bad
 }
@@ -305,8 +308,8 @@ leave_out_rust() { # leave_out_rust STEP: its result, or the failure of the scan
 }
 
 # ---- running
-PARALLEL=0 LOW_MEMORY=0
 . "$HERE/gate_lanes.sh"
+trap cleanup EXIT
 in_list() { local x; for x in ${2//,/ }; do [ "$x" = "$1" ] && return 0; done; return 1; }
 missing_tool() { local t; for t in ${NEEDS[$1]:-}; do command -v "$t" >/dev/null 2>&1 || { echo "$t"; return 0; }; done; return 1; }
 fmt_line() { printf '[gate] %-10s %-8s %5ss  %s\n' "$1" "$2" "$3" "$4"; }
