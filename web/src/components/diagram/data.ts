@@ -26,7 +26,9 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 /** A text of 1 to `max` characters (counted as characters, not as UTF-16 units). */
 const text = (v: unknown, max: number): v is string => typeof v === "string" && v.length > 0 && [...v].length <= max;
 const list = (v: unknown, min: number, max: number): v is unknown[] => Array.isArray(v) && v.length >= min && v.length <= max;
-const time = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+/** The daemon's limit too (`MAX_TIME`): an axis over a number without a limit has no end. */
+const MAX_TIME = 1e12;
+const time = (v: unknown): v is number => typeof v === "number" && v >= 0 && v <= MAX_TIME;
 
 function actors(v: unknown): Actor[] | null {
   if (!list(v, 2, 12)) return null;

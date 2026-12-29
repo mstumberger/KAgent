@@ -28,6 +28,9 @@ pub const MIN_ACTORS: usize = 2;
 pub const MAX_ACTORS: usize = 12;
 pub const MAX_MESSAGES: usize = 40;
 pub const MAX_SPANS: usize = 200;
+/// The largest `start` or `end`, in the diagram's unit. The page draws an axis over these: a time without a limit made it build ticks
+/// without end. It also refuses a clock time in ms or smaller, which is not counted from a common zero.
+pub const MAX_TIME: f64 = 1e12;
 /// The types that exist. A type that is not built is not here and a call that names it is refused with these.
 pub const TYPES: [&str; 2] = ["sequence", "waterfall"];
 pub const EVIDENCE: [&str; 3] = ["measured", "from_source", "illustrative"];

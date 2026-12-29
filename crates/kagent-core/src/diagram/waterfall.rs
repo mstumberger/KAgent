@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::fields::{get, quoted, Checker};
-use super::{Body, MAX_ID_CHARS, MAX_LABEL_CHARS, MAX_SPANS};
+use super::{Body, MAX_ID_CHARS, MAX_LABEL_CHARS, MAX_SPANS, MAX_TIME};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -99,7 +99,7 @@ pub(super) fn check(c: &mut Checker, obj: &Map<String, Value>) -> Option<Body> {
     }
 }
 
-/// A finite number that is not negative, in the diagram's unit.
+/// A number from 0 to [`MAX_TIME`], in the diagram's unit.
 fn time(c: &mut Checker, o: &Map<String, Value>, key: &str, path: &str, required: bool) -> Option<f64> {
     let Some(v) = get(o, key) else {
         if required {
@@ -108,9 +108,9 @@ fn time(c: &mut Checker, o: &Map<String, Value>, key: &str, path: &str, required
         return None;
     };
     match v.as_f64() {
-        Some(n) if n.is_finite() && n >= 0.0 => Some(n),
+        Some(n) if (0.0..=MAX_TIME).contains(&n) => Some(n),
         _ => {
-            c.problem(format!("{path}.{key}: must be a finite number from 0 up"));
+            c.problem(format!("{path}.{key}: must be a number from 0 to {MAX_TIME}, counted from the common zero of the spans, not a clock time"));
             None
         }
     }

@@ -193,6 +193,13 @@ fn spans_and_their_times() {
     assert!(refused(&many(0)).contains("spans: 0 items"));
     assert_eq!(lines(&one(json!({"id": "a", "name": "n", "start": 5, "end": 4}))), ["spans[0].end: 4 is before start 5"]);
     ok(&one(json!({"id": "a", "name": "n", "start": 5, "end": 5})));
+    ok(&one(json!({"id": "a", "name": "n", "start": 0, "end": 1e12})));
+    for huge in [json!(1.0e12 + 1.0), json!(1.7e308), json!(1_735_460_000_000_u64)] {
+        assert_eq!(
+            lines(&one(json!({"id": "a", "name": "n", "start": 0, "end": huge}))),
+            ["spans[0].end: must be a number from 0 to 1000000000000, counted from the common zero of the spans, not a clock time"]
+        );
+    }
     for bad in [json!(-1), json!("3"), json!([1])] {
         assert_eq!(lines(&one(json!({"id": "a", "name": "n", "start": bad, "end": 4}))).len(), 1, "{bad}");
     }

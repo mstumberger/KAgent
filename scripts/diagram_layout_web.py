@@ -57,6 +57,15 @@ for (const width of [700, 1280]) {
 }
 check("one span of no length still has an axis", layoutWaterfall({ ...many, spans: [{ id: "a", name: "a", start: 5, end: 5, status: "ok" }] }, 700).ticks.length >= 2);
 
+// Times far from zero, very close together or at the limit: the axis ends, every number is finite, no two ticks read the same.
+const times: [string, [number, number][]][] = [["offset", [[1000, 1003], [1001, 1002.5]]], ["tight", [[120, 121.5]]], ["tighter", [[250000, 250000.4]]], ["no length", [[1e12, 1e12]]],
+  ["the limit", [[0, 1e12]]], ["the end of the limit", [[1e12 - 1, 1e12]]], ["the smallest", [[0, 5e-324]]], ["small", [[0, 0.004]]], ["zero", [[0, 0]]], ["an hour", [[0, 3600000]]]];
+for (const [name, list] of times) for (const width of [320, 700, 1280]) {
+  const l = layoutWaterfall({ ...many, spans: list.map(([start, end], i) => ({ id: "s" + i, name: "n", start, end, status: "ok" as const })) }, width);
+  check(`${width}: times (${name}): every position is a number inside the canvas`, [...l.ticks.map((t) => t.x), ...l.rows.flatMap((r) => [r.barX, r.barX + r.barW])].every((x) => Number.isFinite(x) && x >= 0 && x <= l.width));
+  check(`${width}: times (${name}): the ticks read differently and do not touch`, l.ticks.length >= 2 && l.ticks.length < 40 && l.ticks.every((t, i) => i === 0 || (t.label !== l.ticks[i - 1].label && t.x - l.ticks[i - 1].x >= (widthOf(t.label) + widthOf(l.ticks[i - 1].label)) / 2 + 4)));
+}
+
 check("a long word is broken, never cut", wrap("x".repeat(60), 25).join("") === "x".repeat(60) && wrap("x".repeat(60), fit("x".repeat(60), 8, 3)).length <= 3);
 check("a wide character takes two cells", cells("漢字ab") === 6);
 
@@ -65,7 +74,7 @@ const rawFalls = { version: 1, title: "t", type: "waterfall", evidence: "measure
 check("the stored form is read", parseDiagram(raw) !== null && parseDiagram(rawFalls) !== null);
 const bad: unknown[] = [null, "x", [], {}, { ...raw, version: 2 }, { ...raw, type: "flow" }, { ...raw, evidence: "constructor" }, { ...raw, actors: [raw.actors[0]] },
   { ...raw, messages: [{ ...raw.messages[0], to: "zz" }] }, { ...raw, messages: [{ ...raw.messages[0], kind: "x\" onload=\"y" }] }, { ...raw, messages: [] },
-  { ...rawFalls, unit: "h" }, { ...rawFalls, spans: [{ ...rawFalls.spans[0], parent: "a" }] }, { ...rawFalls, spans: [{ ...rawFalls.spans[0], end: -1 }] },
+  { ...rawFalls, unit: "h" }, { ...rawFalls, spans: [{ ...rawFalls.spans[0], parent: "a" }] }, { ...rawFalls, spans: [{ ...rawFalls.spans[0], end: -1 }] }, { ...rawFalls, spans: [{ ...rawFalls.spans[0], end: 1.7e308 }] },
   { ...rawFalls, spans: [{ ...rawFalls.spans[0], end: undefined }] }, { ...rawFalls, spans: [{ ...rawFalls.spans[0], status: "evil" }] }];
 check("anything else is refused", bad.every((b) => parseDiagram(b) === null));
 """

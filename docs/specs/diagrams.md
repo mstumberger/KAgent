@@ -33,8 +33,8 @@ Every type: `{title, type, evidence, ...}`.
 
 `waterfall`:
 - `unit`: `us`, `ms` or `s`.
-- `spans`: 1 to 200 of `{id, name, start, end, parent?, status?}`. `start` and `end` are finite numbers in `unit`, not negative, from one
-  common zero. `status`: `ok` (default), `error`, `cancelled`, `running`; only a `running` span may leave out `end`.
+- `spans`: 1 to 200 of `{id, name, start, end, parent?, status?}`. `start` and `end` are numbers in `unit` from 0 to 10^12,
+  counted from one common zero (a clock time in ms or smaller is refused). `status`: `ok` (default), `error`, `cancelled`, `running`; only a `running` span may leave out `end`.
 
 Text limits, counted in characters: `id` 1 to 40 of `A-Za-z0-9._-`; `label` and `name` 1 to 60; `sub` 1 to 40. Control characters and
 bidirectional overrides are refused. The whole input is at most 64 KB. `deny_unknown_fields` everywhere.
@@ -86,7 +86,7 @@ The route has the remote class of the widget route.
   600 px tall in the answer, then it scrolls; "Full size" opens it over the page (Escape closes, focus returns).
 - `sequence`: actors across the top (they stay visible while it scrolls), lifelines, messages from top to bottom, a self message as a loop.
   A long label wraps to at most three lines and never covers another label.
-- `waterfall`: a row per span, children under their parent by start, indented; the name left, the bar on one linear axis with 1/2/5 ticks, the
+- `waterfall`: a row per span, children under their parent by start, indented; the name left, the bar on one linear axis with 1/2/5 ticks (no two read the same), the
   duration beside the bar. A bar is at least 2 px wide. `running` has an open end and "at least". A span with children is outlined, not
   filled. The total is the wall clock from the first start to the last end, never a sum.
 - Colour never stands alone: a return is dashed, a failure has a mark, a status is in words in the row's name for a screen reader.

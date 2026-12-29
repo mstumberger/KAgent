@@ -41,6 +41,12 @@ export function formatTime(value: number, unit: Unit): string {
   return `${Number(value.toFixed(digits))} ${UNIT_LABEL[unit]}`;
 }
 
+/** A point on the axis, with as many decimals as `step` needs: neighbours never read the same. */
+export function formatPoint(value: number, step: number, unit: Unit): string {
+  const digits = Math.min(12, Math.max(0, -Math.floor(Math.log10(step) + 1e-9)));
+  return `${Number(value.toFixed(digits))} ${UNIT_LABEL[unit]}`;
+}
+
 /** The next 1, 2 or 5 times a power of ten, at or above `raw`. */
 export function niceStep(raw: number): number {
   const power = 10 ** Math.floor(Math.log10(raw));
@@ -83,18 +89,28 @@ export function layoutWaterfall(d: Waterfall, width: number): WaterfallLayout {
   });
   const nameW = Math.ceil(Math.max(90, ...ordered.map((o) => o.indent + Math.max(...o.name.map(widthOf)))) + 2 * CELL);
   const durationW = Math.ceil(Math.max(...ordered.map((o) => widthOf(o.duration))) + 2 * CELL);
-  const plotW = Math.max(MIN_PLOT, width - 2 * PAD - nameW - durationW);
-  const range = last - first || 1;
-  const labelW = widthOf(formatTime(last, d.unit)) + 2 * CELL;
-  const step = niceStep(range / Math.max(2, Math.floor(plotW / Math.max(TICK_MIN_GAP, labelW))));
-  const lo = Math.floor(first / step) * step;
-  let hi = Math.ceil((first + range) / step) * step;
-  if (hi <= lo) hi = lo + step;
+  let plotW = Math.max(MIN_PLOT, width - 2 * PAD - nameW - durationW);
+  // Never narrower than the numbers can tell apart, so the step is never lost in them.
+  const range = last === first ? Math.max(1, last * 1e-9) : Math.max(last - first, 1e-9, last * 1e-9);
+  // As many ticks as fit with their labels; how long a label is depends on the step.
+  let parts = Math.max(2, Math.floor(plotW / TICK_MIN_GAP));
+  let step: number, lo: number, hi: number;
+  for (; ; parts--) {
+    step = niceStep(range / parts);
+    lo = Math.floor(first / step) * step;
+    hi = Math.ceil((first + range) / step) * step;
+    if (hi <= lo) hi = lo + step;
+    const labelW = Math.max(widthOf(formatPoint(lo, step, d.unit)), widthOf(formatPoint(hi, step, d.unit)), widthOf(formatPoint(lo + step, step, d.unit)));
+    const needed = ((labelW + 2 * CELL) * (hi - lo)) / step;
+    if (parts > 1 && needed > plotW) continue;
+    plotW = Math.max(plotW, needed);
+    break;
+  }
   const plotX = PAD + nameW;
   const x = (v: number) => plotX + ((v - lo) / (hi - lo)) * plotW;
   const ticks: Tick[] = [];
   const count = Math.round((hi - lo) / step);
-  for (let k = 0; k <= count; k++) ticks.push({ x: x(lo + k * step), label: formatTime(lo + k * step, d.unit) });
+  for (let k = 0; k <= count; k++) ticks.push({ x: x(lo + k * step), label: formatPoint(lo + k * step, step, d.unit) });
 
   let y = 4;
   const rows: SpanRow[] = ordered.map((o) => {
@@ -104,11 +120,11 @@ export function layoutWaterfall(d: Waterfall, width: number): WaterfallLayout {
     const barX = x(o.span.start);
     // A running span with nothing after it still shows a bar.
     const barW = Math.max(o.span.end === undefined ? 12 : BAR_MIN, x(o.end) - barX);
-    const ends = o.span.end === undefined ? "no end yet" : `end ${formatTime(o.span.end, d.unit)}`;
+    const ends = o.span.end === undefined ? "no end yet" : `end ${formatPoint(o.span.end, step / 100, d.unit)}`;
     return {
       name: o.name, nameX: PAD + o.indent, top, height, barX, barW, parent: o.parent, status: o.span.status,
       open: o.span.status === "running", duration: o.duration, durationX: barX + barW + 6,
-      words: `${o.span.name}: ${WORDS[o.span.status]}, start ${formatTime(o.span.start, d.unit)}, ${ends}, took ${o.span.status === "running" ? "at least " : ""}${o.took}`,
+      words: `${o.span.name}: ${WORDS[o.span.status]}, start ${formatPoint(o.span.start, step / 100, d.unit)}, ${ends}, took ${o.span.status === "running" ? "at least " : ""}${o.took}`,
     };
   });
   const running = d.spans.some((s) => s.status === "running");
