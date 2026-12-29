@@ -161,6 +161,7 @@ plain | create_video | {"prompt": "p"} | a model's work within the media budgets
 plain | transcribe | {"audio": "a.wav"} | a model's work within the media budgets, which are protected settings
 plain | recipe_run | {"name": "x"} | a model's work within the media budgets, which are protected settings
 plain | widget_show | {"title": "t", "html": "<p>x</p>"} | a picture in the conversation, in a sandbox
+plain | diagram_show | {"title": "t", "type": "sequence", "evidence": "illustrative", "actors": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}], "messages": [{"from": "a", "to": "b", "label": "x"}]} | a drawing in the conversation, of checked text
 plain | calendar_change | {"action": "add", "title": "t", "start": "2026-03-05T10:00", "id": "x"} | as the calendar routes; delete is destructive
 plain | calendar_change | {"action": "update", "title": "t", "start": "2026-03-05T10:00", "id": "x"} | as the calendar routes; delete is destructive
 plain | home | {"action": "act", "entity_ids": ["light.kitchen"], "command": "turn_on"} | a lamp; what is sensitive is signed

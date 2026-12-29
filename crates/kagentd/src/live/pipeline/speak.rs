@@ -189,5 +189,6 @@ mod tests {
     fn nothing_to_say_is_no_piece() {
         assert!(all(&["", "  \n"]).is_empty());
         assert!(all(&["::widget{title=\"x\"}\n"]).is_empty(), "a directive line is not spoken");
+        assert!(all(&["::diagram{id=\"s/1\"}\n"]).is_empty(), "nor a diagram line");
     }
 }

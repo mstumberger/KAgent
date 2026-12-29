@@ -173,8 +173,9 @@ pub async fn delete_session(State(st): State<Arc<AppState>>, Path(id): Path<Stri
         st.media.forget_session_jobs(one).await;
     }
     st.agent.delete_session(&id).await.map_err(internal)?;
-    // Their inline widgets go with them (widgets.md section 5).
+    // Their inline widgets and diagrams go with them (widgets.md section 5, diagrams.md section 4).
     st.widgets.remove_all(&gone).await;
+    st.diagrams.remove_all(&gone).await;
     // The other windows read their list again: one that had this conversation open leaves it.
     let _ = st.events.send(kagent_core::protocol::AgentEvent::SessionUpdated { session_id: id, title: String::new() });
     Ok(StatusCode::NO_CONTENT.into_response())

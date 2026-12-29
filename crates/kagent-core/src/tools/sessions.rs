@@ -127,23 +127,26 @@ pub fn transcript(title: &str, msgs: &[Message]) -> String {
     out
 }
 
-/// The transcript without the panels: a line that is only a widget marker
-/// (`::widget{id="<session>/<n>"}`, widgets.md section 2) becomes `[widget <n>]`. Any
-/// other line stays as it is.
+/// The transcript without the panels: a line that is only a widget or diagram marker
+/// (`::widget{id="<session>/<n>"}`, widgets.md section 2, diagrams.md section 3) becomes
+/// `[widget <n>]` or `[diagram <n>]`. Any other line stays as it is.
 pub fn plain_widgets(text: &str) -> String {
     text.split('\n')
-        .map(|line| match widget_number(line.trim()) {
-            Some(n) => format!("[widget {n}]"),
-            None => line.to_string(),
+        .map(|line| {
+            let line_trimmed = line.trim();
+            ["widget", "diagram"]
+                .iter()
+                .find_map(|kind| panel_number(line_trimmed, kind).map(|n| format!("[{kind} {n}]")))
+                .unwrap_or_else(|| line.to_string())
         })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-/// The number in the marker line `line`, when the line is one: the marker as the tool
-/// answers it (`::widget{id="<session>/<n>"}`), or the same braces as a JSON object.
-fn widget_number(line: &str) -> Option<String> {
-    let inner = line.strip_prefix("::widget{")?.strip_suffix('}')?.trim();
+/// The number in the marker line `line`, when it is a `kind` marker: as the tool answers
+/// it (`::<kind>{id="<session>/<n>"}`), or the same braces as a JSON object.
+fn panel_number(line: &str, kind: &str) -> Option<String> {
+    let inner = line.strip_prefix("::")?.strip_prefix(kind)?.strip_prefix('{')?.strip_suffix('}')?.trim();
     let id = match serde_json::from_str::<Value>(&format!("{{{inner}}}")) {
         Ok(object) => object.get("id")?.as_str()?.to_string(),
         Err(_) => {
@@ -304,6 +307,10 @@ mod tests {
         let t = transcript("gauge", &msgs);
         assert!(t.contains("[widget 7]\n\n"), "{t}");
         assert_eq!(t.matches("[widget ").count(), 3, "the three lines that are the marker: {t}");
+
+        // A diagram's marker the same way (diagrams.md section 3).
+        let diagram = format!("Who calls whom:\n::diagram{{id=\"{}/2\"}}\n::diagram{{id=\"no-number\"}}\n::diagramx{{id=\"s/1\"}}", "0f1e");
+        assert_eq!(plain_widgets(&diagram), "Who calls whom:\n[diagram 2]\n::diagram{id=\"no-number\"}\n::diagramx{id=\"s/1\"}");
         assert!(t.contains(&format!("still text: {marker}")), "a marker inside a line of text is text: {t}");
     }
 

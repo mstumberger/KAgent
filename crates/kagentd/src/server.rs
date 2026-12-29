@@ -431,6 +431,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/hooks/{id}", put(crate::hooks::http::update).delete(crate::hooks::http::delete))
         .route("/hooks/{id}/test", post(crate::hooks::http::test))
         .route("/widgets/{session}/{id}", get(crate::widgets::get_widget))
+        .route("/diagrams/{session}/{id}", get(crate::diagrams::get_diagram))
         .route("/extension", get(crate::capture::http::get))
         .route("/extension/pairing-code", post(crate::capture::http::pairing_code))
         .route("/extension/keys/{id}", delete(crate::capture::http::delete_key))

@@ -11,7 +11,7 @@ use kagent_core::tools::builtin_registry;
 use super::stores::Stores;
 use crate::{allow_list, api, appwin, browser, calendar, code_graph, home, hooks, kube, local_models, markets, mcp_client, media, memory, net};
 use crate::{ocr, paths, project_rules, routes, screen, screen_watch, seams, secrets, settings, settings_tool, speech, tasks, tickets};
-use crate::{tracker, ui, usage, watch, web, widgets};
+use crate::{diagrams, tracker, ui, usage, watch, web, widgets};
 
 /// What the tools phase made; it is held by `run()` to its end, as the locals of `run()` were.
 pub(super) struct Tools {
@@ -40,6 +40,7 @@ pub(super) struct Tools {
     pub(super) tickets_cell: tickets::tool::TicketsCell,
     pub(super) screen_watch_cell: screen_watch::tool::WatchCell,
     pub(super) widgets: Arc<widgets::Widgets>,
+    pub(super) diagrams: Arc<diagrams::Diagrams>,
     pub(super) media_cell: media::MediaCell,
     pub(super) memory: Arc<memory::MemoryHub>,
     pub(super) journal: Arc<kagent_core::journal::ChangeJournal>,
@@ -174,6 +175,9 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
     // Inline widgets (widgets.md): the fragments live under <data>/widgets.
     let widgets = Arc::new(widgets::Widgets::new(paths.data.clone()));
     registry.register(Arc::new(widgets::WidgetShow::new(widgets.clone())));
+    // Diagrams (diagrams.md): the checked data lives under <data>/diagrams.
+    let diagrams = Arc::new(diagrams::Diagrams::new(paths.data.clone()));
+    registry.register(Arc::new(diagrams::DiagramShow::new(diagrams.clone())));
     // Models that make pictures and speech (media.md): the tools find the services once they exist.
     let media_cell: media::MediaCell = Default::default();
     registry.register(Arc::new(media::image::CreateImage::new(media_cell.clone())));
@@ -380,6 +384,7 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
         tickets_cell,
         screen_watch_cell,
         widgets,
+        diagrams,
         media_cell,
         memory,
         journal,
