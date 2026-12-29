@@ -2,6 +2,9 @@
 //! address with `#token=`, and the Plasma widget's Open asks the daemon to show its window. Tests, specs and docs may quote the old
 //! address (to refuse it); a comment may name it; code may not make one. The same for the sockets (token-guard.md section 4.2): no
 //! code opens `/ws` or `/live` with `token=` in the address; they open with a one-time ticket.
+//!
+//! This file uses the standard library only: `scripts/gate.sh` compiles it alone with `rustc` when a change touches `web/src` and no other
+//! file that Rust reads (docs/specs/factory.md section 11.2.1).
 
 use std::path::{Path, PathBuf};
 
@@ -102,6 +105,27 @@ fn socket_offenders(root: &Path) -> Vec<String> {
     bad
 }
 
+/// A folder of one test under the temporary folder, removed with it.
+struct Temp(PathBuf);
+
+impl Temp {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("kagent-token-scan-{}-{name}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn no_socket_is_opened_with_the_token_in_its_address() {
     let bad = socket_offenders(&root());
@@ -110,7 +134,7 @@ fn no_socket_is_opened_with_the_token_in_its_address() {
 
 #[test]
 fn the_socket_scan_finds_the_old_openings() {
-    let d = tempfile::tempdir().unwrap();
+    let d = Temp::new("sockets");
     std::fs::create_dir_all(d.path().join("web/src")).unwrap();
     std::fs::write(
         d.path().join("web/src/old.ts"),
@@ -130,7 +154,7 @@ fn nothing_outside_tests_and_specs_opens_an_address_with_the_token() {
 
 #[test]
 fn the_scan_finds_a_use_it_is_meant_to_find() {
-    let d = tempfile::tempdir().unwrap();
+    let d = Temp::new("addresses");
     std::fs::create_dir_all(d.path().join("scripts")).unwrap();
     std::fs::write(d.path().join("scripts/open.sh"), "# the old line had #token=x\nxdg-open \"http://127.0.0.1:1/#token=$T\"\n").unwrap();
     std::fs::write(d.path().join("scripts/test-open.sh"), "xdg-open \"http://127.0.0.1:1/#token=$T\"\n").unwrap();

@@ -20,12 +20,12 @@ prefix="kagent-gate-selftest"
 ignore="^("
 for ((i = 0; i < ${#prefix}; i++)); do ignore+="${prefix:0:i}[^${prefix:i:1}]|"; done
 ignore="${ignore%|})"
-unset TMPDIR KAGENT_GATE_SUITE_JOBS
+unset TMPDIR KAGENT_GATE_SUITE_JOBS KAGENT_GATE_ALL
 
 mk() { # a fresh repository with the gate copied in and one commit on master
   local d="$work/$1"
   mkdir -p "$d/scripts" "$d/src"
-  cp "$repo/scripts/gate.sh" "$repo/scripts/gate_clippy.py" "$repo/scripts/gate_suites.py" "$repo/scripts/gate_links.py" "$d/scripts/"
+  cp "$repo/scripts/gate.sh" "$repo/scripts/gate_clippy.py" "$repo/scripts/gate_suites.py" "$repo/scripts/gate_links.py" "$repo/scripts/gate_rust.py" "$d/scripts/"
   : >"$d/scripts/gate-known.txt"
   echo 'fn main() {}' >"$d/src/lib.rs"
   git -C "$d" init -q -b master && git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -qm base
@@ -243,6 +243,19 @@ PY
 mkdir -p "$work/sw3"; out=$(cd "$d" && python3 scripts/gate_suites.py --root "$d" --work "$work/sw3" --jobs 8 2>&1); rc=$?
 rule=$(python3 "$work/port-rule.py" "$work/portsgot" 2>&1); rrc=$?
 check "eight slots get ports of their own inside the gate's block, and DevTools ports of their own" "$([ $rc = 0 ] && [ $rrc = 0 ] && echo 0 || echo 1)" "$out $rule"
+# a port of the block that another program listens on: the next block is taken, and the first one again once the port is free
+cat >"$work/port-free.py" <<'PY'
+import importlib.util, socket, sys
+spec = importlib.util.spec_from_file_location("gs", sys.argv[1]); gs = importlib.util.module_from_spec(spec); spec.loader.exec_module(gs)
+n = gs.free_block(7, 6)
+held = socket.socket(); held.bind(("127.0.0.1", 20000 + n * 200 + 10)); held.listen()
+other = gs.free_block(n, 6)
+held.close()
+assert other is not None and other != n, "the block with a taken port was chosen: %s" % other
+assert gs.free_block(n, 6) == n, "the block is not chosen again once its port is free"
+PY
+out=$(python3 "$work/port-free.py" "$repo/scripts/gate_suites.py" 2>&1); rc=$?
+check "a block with a port another program listens on is passed over" "$rc" "$out"
 out=$(cd "$d" && python3 scripts/gate_suites.py --root "$d" --work "$work/sw3" --jobs 9 2>&1); rc=$?
 check "the suites script itself refuses more than 8" "$([ $rc = 2 ] && has "$out" '--jobs takes a number from 1 to 8' && echo 0 || echo 1)" "$out"
 check "the perf suite runs alone" "$(grep -q 'serial="test-live.py,test-pipeline.py,test-perf-web.py"' "$repo/scripts/gate.sh" && echo 0 || echo 1)" ""
@@ -285,6 +298,9 @@ check "a child that ignores SIGTERM is gone too" "$([ -s "$work/slow/deaf" ] && 
 check "a suite with a longer limit of its own outlives the default" "$(has "$out" 'suite test-install.sh: ok 1/1 checks' && echo 0 || echo 1)" "$out"
 limit() { python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1] + "/scripts"); import gate_suites as g; print(g.limit_of(sys.argv[1], sys.argv[2], 900))' "$repo" "$1"; }
 check "the install suite of this repository has 2400 s, another suite the default" "$([ "$(limit test-install.sh)" = 2400 ] && [ "$(limit test-plasmoid.sh)" = 900 ] && echo 0 || echo 1)" "$(limit test-install.sh) $(limit test-plasmoid.sh)"
+
+# 10. The Rust steps are left out only when no file they read changed (scripts/test-gate-rust.sh, sourced: the cases of factory.md 11.2.1).
+. "$repo/scripts/test-gate-rust.sh"
 
 echo "GATE TEST $([ $fail = 0 ] && echo OK || echo FAILED): $pass/$((pass + fail)) checks"
 [ $fail = 0 ]
