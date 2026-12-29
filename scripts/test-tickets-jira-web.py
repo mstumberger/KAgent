@@ -105,7 +105,7 @@ async def checks(env, results, theme, w, h):
     page, t = env.page, f"{theme} {w}px"
     await open_ticket(env, theme, w, h, enabled=False)
     results[f"{t}: off: a line says where to switch it on, and no button writes"] = await page.js(
-        f"{q('jira-off')}.innerText.includes('Settings -> Time tracker -> Mirror tickets to Jira') && !{q('jira-mirror')} && !{q('jira-update')}")
+        f"{q('jira-off')}.innerText.includes('Settings -> Time tracker -> Jira -> Mirror tickets to Jira') && !{q('jira-mirror')} && !{q('jira-update')}")
 
     await open_ticket(env, theme, w, h, canWrite=False, backend="mcp")
     results[f"{t}: a backend that cannot write says so and offers no Mirror"] = await page.js(f"{q('jira-why')}.innerText.includes('use REST') && !{q('jira-mirror')}")

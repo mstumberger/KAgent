@@ -36,7 +36,7 @@ export default function Month({ month, onOpen }: { month: string; onOpen: (date:
       <p className="hint" data-testid="month-jira-state">
         {jira === "loading" ? "Asking Jira..." : jira.ok ? `Jira hours from ${jira.backend}.` : (STATE_WORDS[jira.code] ?? jira.message)}
       </p>
-      {!data.folder.set && <p className="hint" data-testid="time-no-folder">No work log folder is set: planned rows are empty. Choose one in Settings, Time tracker.</p>}
+      {!data.folder.set && <p className="hint" data-testid="time-no-folder">No work log folder is set: planned rows are empty. Choose one in Settings, Time tracker, Jira.</p>}
       <table className="time-rows time-month" data-testid="month-table">
         <thead>
           <tr>

@@ -19,7 +19,7 @@ use crate::AppState;
 pub(super) fn status_of(e: MirrorError) -> HttpError {
     let conflict = |code: &'static str, m: String| HttpError(StatusCode::CONFLICT, code, m);
     match e {
-        MirrorError::Off => HttpError(StatusCode::FORBIDDEN, "mirror_off", "mirroring to Jira is off: Settings -> Time tracker -> Mirror tickets to Jira".into()),
+        MirrorError::Off => HttpError(StatusCode::FORBIDDEN, "mirror_off", "mirroring to Jira is off: Settings -> Time tracker -> Jira -> Mirror tickets to Jira".into()),
         MirrorError::Busy => conflict("busy", "a mirror of this ticket is already running".into()),
         MirrorError::Already(k) => conflict("already_mirrored", format!("this ticket is already mirrored as {k}: one issue per ticket")),
         MirrorError::NotMirrored => conflict("not_mirrored", "this ticket is not mirrored to Jira".into()),

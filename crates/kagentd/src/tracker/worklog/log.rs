@@ -139,7 +139,7 @@ impl Tracker {
             _ => return Err(LogError::Bad("action: log, update or delete".into())),
         };
         let day = NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|_| LogError::Bad(format!("date: YYYY-MM-DD, not '{date}'")))?;
-        let folder = cfg.worklog.path().ok_or_else(|| LogError::Bad("set the work log folder in Settings -> Time tracker first".into()))?;
+        let folder = cfg.worklog.path().ok_or_else(|| LogError::Bad("set the work log folder in Settings -> Time tracker -> Jira first".into()))?;
         if req.rows.is_empty() || req.rows.len() > MAX_ROWS {
             return Err(LogError::Bad(format!("1 to {MAX_ROWS} rows")));
         }

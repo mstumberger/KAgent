@@ -164,7 +164,7 @@ pub fn events(list: &[Event]) -> String {
         return seal("No market events yet.", "the feeds KAgent reads");
     }
     let lines: Vec<String> = list.iter().map(|e| format!("{} {} ({})", e.id, line(e), clock(e.last_ts))).collect();
-    seal(&format!("Market events, newest first:\n{}", lines.join("\n")), "the feeds and prices read by KAgent and the rules in Settings -> Markets")
+    seal(&format!("Market events, newest first:\n{}", lines.join("\n")), "the feeds and prices read by KAgent and the rules in Settings -> Markets -> Alerts")
 }
 
 pub fn off() -> String {

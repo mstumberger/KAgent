@@ -103,7 +103,7 @@ export default function JiraMirror({ ticket: t }: { ticket: Ticket }) {
         ) : (
           <code data-testid="jira-key">{key}</code>
         ))}
-        {!view.enabled && <span className="hint" data-testid="jira-off">Mirroring to Jira is off: Settings -&gt; Time tracker -&gt; Mirror tickets to Jira.</span>}
+        {!view.enabled && <span className="hint" data-testid="jira-off">Mirroring to Jira is off: Settings -&gt; Time tracker -&gt; Jira -&gt; Mirror tickets to Jira.</span>}
         {view.enabled && view.why && <span className="hint" data-testid="jira-why">{view.why}</span>}
         {view.enabled && view.canWrite && !key && (
           <button type="button" data-testid="jira-mirror" disabled={busy || open !== null} onClick={() => { start("create"); }}>Mirror to Jira</button>
