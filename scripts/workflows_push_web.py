@@ -39,5 +39,5 @@ async def push_card_checks(env, results, theme, S, fresh, put, click, pick, HASH
     await env.size(360, 720)
     await page.js("window.dispatchEvent(new Event('resize'))")
     await asyncio.sleep(0.2)
-    results[f"{t.replace('1200x820', '360x720')}: the Push card fits a phone's width"] = await page.js("(() => { const r = document.querySelector('.wf-push').getBoundingClientRect(); return r.right <= innerWidth + 1 && r.width > 0; })()")
+    await lib.in_themes(page, results, f"{t.replace('1200x820', '360x720')}: the Push card fits a phone's width", "(() => { const r = document.querySelector('.wf-push').getBoundingClientRect(); return r.right <= innerWidth + 1 && r.width > 0; })()")
     lib.daemon("PUT", "/api/settings", {"workflows": {"push": {"enabled": False, "protected": []}}})

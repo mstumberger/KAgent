@@ -74,7 +74,7 @@ async def score_checks(env, results, theme, WS, fresh, put, click, pick, HASH):
     imp = await page.js("document.querySelector('[data-score-row][data-worker=\"subagent:implementer\"]').textContent")
     results[f"{t}: the numbers are counts with their rows, never a score"] = all(x in imp for x in ["7 of 12 passed at round 1", "2.4 per task rounds", "3 of 24 required checks failed", "2 retries (1 by itself)", "parks 1 limit, 2 budget, 1 stalled", "24 per task, over 10 of 12 reported"])
     results[f"{t}: a row that did not report requests says so, not zero"] = "not reported" in await page.js("document.querySelector('[data-score-row][data-too-few=true]').textContent")
-    results[f"{t}: a small row is greyed"] = await page.js("getComputedStyle(document.querySelector('[data-score-row][data-too-few=true] td:nth-child(2)')).opacity") == "0.55"
+    await lib.in_themes(page, results, f"{t}: a small row is greyed", "getComputedStyle(document.querySelector('[data-score-row][data-too-few=true] td:nth-child(2)')).opacity === '0.55'")
     results[f"{t}: a worker name with markup is text"] = await page.js("window.__pwned === undefined && document.querySelectorAll('[data-scorecard] img').length === 0")
     hint = await page.js(TXT_HINT)
     results[f"{t}: it says it counts and does not rank, and has no price"] = all(x in hint for x in ["counts, not verdicts", "too few to compare", "No prices"])
@@ -117,7 +117,7 @@ async def score_checks(env, results, theme, WS, fresh, put, click, pick, HASH):
     await env.size(700, 500)
     await page.js("window.dispatchEvent(new Event('resize'))")
     await asyncio.sleep(0.2)
-    results[f"{t.replace('1200x820', '700x500')}: the scorecard fits the narrow width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t.replace('1200x820', '700x500')}: the scorecard fits the narrow width", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"score-narrow-{theme}")
 
 

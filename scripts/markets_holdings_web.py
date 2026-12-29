@@ -126,6 +126,7 @@ async def check(env, results, theme, go, setv, pick, calls, forbidden, hash_aler
         await go(env, theme, w, h, hash_alerts)
         await page.click_when(".mk-tabs [data-tab=markets]", "the Markets tab")
         await page.until("!!document.querySelector('[data-testid=holdings-card]') && !document.querySelector('[data-testid=holdings-card]').innerText.includes('loading')", "the holdings card")
+        await page.settle(1.0)  # its first answer is drawn
 
     async def click(label, scope="[data-testid=holdings-card]"):
         await page.click_text_when(scope, "button", label, f"the {label} button")
@@ -215,7 +216,7 @@ async def check(env, results, theme, go, setv, pick, calls, forbidden, hash_aler
     for w, h in ((700, 500), (340, 460)):
         await env.size(w, h)
         await asyncio.sleep(0.3)
-        results[f"{t} {w}x{h}: the card does not scroll sideways"] = await js("document.documentElement.scrollWidth <= innerWidth + 1")
+        await lib.in_themes(page, results, f"{t} {w}x{h}: the card does not scroll sideways", "document.documentElement.scrollWidth <= innerWidth + 1")
     await page.shot(f"holdings-narrow-{theme}")
     await env.size(1200, 820)
     results[f"{t}: no forbidden word and no advice to buy or sell is in the card's own words"] = not forbidden.search(await js("document.querySelector('[data-testid=holdings-card]').innerText.replace(/Not advice[^\\n]*/g, '')")) and not re.search(r"\b(buy|sell|take profit)\b", await js("document.querySelector('[data-testid=holdings-card]').innerText.replace(/\\u201c[^\\u201d]*\\u201d/g, '')"), re.I)
@@ -258,7 +259,7 @@ async def check(env, results, theme, go, setv, pick, calls, forbidden, hash_aler
     for w, h in ((700, 500), (360, 460)):
         await env.size(w, h)
         await asyncio.sleep(0.3)
-        results[f"{t} {w}x{h}: the converted line does not scroll sideways"] = await js("document.documentElement.scrollWidth <= innerWidth + 1")
+        await lib.in_themes(page, results, f"{t} {w}x{h}: the converted line does not scroll sideways", "document.documentElement.scrollWidth <= innerWidth + 1")
     await js("document.querySelector('[data-testid=total-converted]').scrollIntoView({block: 'center'})")
     await page.shot(f"holdings-converted-narrow-{theme}")
     await env.size(1200, 820)

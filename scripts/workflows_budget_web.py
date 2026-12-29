@@ -2,6 +2,7 @@
 stall limit, a step's own limit), a definition without a budget shows none, and the form keeps the budget when it saves (it is set in the file);
 dark, light, 700 px."""
 import asyncio, json
+import picker_web_lib as lib
 
 from picker_web_lib import calls
 
@@ -41,5 +42,5 @@ async def budget_checks(env, results, theme, S, fresh, put, click, pick, HASH):
     await asyncio.sleep(0.2)
     await pick(page, "nightly-check")
     await asyncio.sleep(0.2)
-    results[f"{t.replace('1200x820', '700x500')}: the budget table fits the narrow width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t.replace('1200x820', '700x500')}: the budget table fits the narrow width", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"budget-narrow-{theme}")

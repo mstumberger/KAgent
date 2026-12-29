@@ -4,7 +4,7 @@ The mock of `/api/netguard/capture` and the checks in headless Chrome: the defau
 helper, root dropped, nothing of the content, nothing saved) before anything is sent, the one confirm sends one request, the answer's names
 and addresses are plain text, an old or missing helper shows the reinstall lines and no button, and a refusal is shown. No daemon, helper,
 socket or network is touched; the answers are written in the daemon's format, not recorded."""
-import asyncio, json
+import json
 
 import picker_web_lib as lib
 
@@ -55,7 +55,7 @@ async def click(page, sel):
 
 
 async def show(page):
-    await asyncio.sleep(0.4)
+    await page.settle(0.4)
     await page.js("document.querySelector('[data-card=capture]').scrollIntoView()")
 
 
@@ -75,7 +75,7 @@ async def cards(env, results, theme, w, h, open_net, no_overflow):
     results[f"{t} capture: the sheet says what, how long, that the root helper drops root, nothing of the content, nothing saved, what is not seen"] = all(x in sheet for x in (
         "DNS names this PC asks for", "this PC's own traffic and what it forwards", "wlp3s0", "10 seconds, then it ends by itself", "root helper", "drops root", "KAgent itself never captures", "Never an answer", "Nothing.", "DNS over HTTPS", "Other devices"))
     results[f"{t} capture: nothing is sent before the confirm"] = C["posts"] == []
-    results[f"{t} capture: the sheet has no horizontal overflow"] = await page.js("(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
+    await lib.in_themes(page, results, f"{t} capture: the sheet has no horizontal overflow", "(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
     await page.shot(f"capture-sheet-{theme}-{w}")
     await click(page, "[data-act=confirm]")
     await page.until("!!document.querySelector('[data-card=capture] [data-state=capture-result]')", "the capture's answer")
@@ -83,7 +83,7 @@ async def cards(env, results, theme, w, h, open_net, no_overflow):
     results[f"{t} capture: the names are plain text (no markup, no link, no script)"] = await page.js("""(() => { const c = document.querySelector('[data-card=capture]'); return c.innerText.includes('**bold** <b>x</b> [click](http://evil.example/x)') && !c.querySelector('a, b, strong, img') && !window.__xss && c.innerText.includes('www.example.com'); })()""")
     results[f"{t} capture: the head line counts names, frames and frames of other hosts"] = await page.js("document.querySelector('[data-state=capture-result]').innerText.includes('3 names from 812 frames on wlp3s0 in 10 s') && document.querySelector('[data-state=capture-result]').innerText.includes('5 frames of other hosts')")
     results[f"{t} capture: a PC that forwards nothing says so"] = await page.js("(() => { const f = document.querySelector('[data-state=forwards]'); return !!f && f.dataset.forwards === 'false' && f.innerText.includes('forwards nothing'); })()")
-    results[f"{t} capture: no horizontal overflow with a DNS answer"] = await no_overflow(page)
+    await no_overflow(page, results, f"{t} capture: no horizontal overflow with a DNS answer")
     await show(page)
     await page.shot(f"capture-dns-{theme}-{w}")
     # --- connections on another interface for 30 s
@@ -102,7 +102,7 @@ async def cards(env, results, theme, w, h, open_net, no_overflow):
     results[f"{t} capture: connections were asked for on eth0 for 30 s"] = C["posts"] == [{"iface": "eth0", "seconds": 30, "kind": "conns"}]
     results[f"{t} capture: the connections table shows remote ends and bytes (IPv6 in brackets)"] = await page.js("(() => { const c = document.querySelector('.capture-conns'); return !!c && c.innerText.includes('203.0.113.0:443') && c.innerText.includes('[2001:db8:ffff:ffff:ffff:ffff:ffff:53]:53') && c.innerText.includes('KiB'); })()")
     results[f"{t} capture: a PC that forwards says what it forwards is in the list too"] = await page.js("(() => { const f = document.querySelector('[data-state=forwards]'); return !!f && f.dataset.forwards === 'true' && f.innerText.includes('what it forwards is in the list too') && f.classList.contains('warn'); })()")
-    results[f"{t} capture: no horizontal overflow with connections"] = await no_overflow(page)
+    await no_overflow(page, results, f"{t} capture: no horizontal overflow with connections")
     await show(page)
     await page.shot(f"capture-conns-{theme}-{w}")
     # --- an old helper: the reinstall lines, no button
@@ -110,7 +110,7 @@ async def cards(env, results, theme, w, h, open_net, no_overflow):
     await open_net(env, theme, w, h)
     await page.until("!!document.querySelector('[data-card=capture] [data-state=helper-old]')", "the old helper")
     results[f"{t} capture: an old helper says so, shows the reinstall lines for the owner's terminal, and the button is off"] = await page.js("""(() => { const s = document.querySelector('[data-state=helper-old]'); return s.innerText.includes('older than this KAgent') && s.innerText.includes('KAgent never runs these') && s.querySelector('pre').innerText.includes('sudo install -o root -g root -m 0755 target/release/kagent-priv /usr/local/libexec/kagent-priv') && document.querySelector('[data-card=capture] [data-act=capture]').disabled; })()""")
-    results[f"{t} capture: no horizontal overflow with the reinstall lines"] = await no_overflow(page)
+    await no_overflow(page, results, f"{t} capture: no horizontal overflow with the reinstall lines")
     await show(page)
     await page.shot(f"capture-old-{theme}-{w}")
     # --- no helper at all
@@ -127,7 +127,42 @@ async def cards(env, results, theme, w, h, open_net, no_overflow):
     await click(page, "[data-act=confirm]")
     await page.until("!!document.querySelector('[data-card=capture] [data-state=capture-failed]')", "the refusal")
     results[f"{t} capture: a refusal is shown in words and the sheet closes"] = await page.js("document.querySelector('[data-state=capture-failed]').innerText.includes('no interface named eth9') && !document.querySelector('[data-sheet=capture]')")
-    return None
+
+
+async def capture(page):
+    await page.until("!!document.querySelector('[data-card=capture] [data-act=capture]')", "the capture button")
+    await click(page, "[data-card=capture] [data-act=capture]")
+    await page.until("!!document.querySelector('[data-sheet=capture]')", "the capture sheet")
+
+
+async def layout(env, results, theme, w, h, open_net, no_overflow):
+    """The layout of `cards` in another theme or size: the sheet, both answers and the reinstall lines have no horizontal overflow."""
+    page = env.page
+    t = f"{theme} {w}x{h}"
+    reset()
+    await open_net(env, theme, w, h)
+    await capture(page)
+    await page.settle(0.3)
+    await lib.in_themes(page, results, f"{t} capture: the sheet has no horizontal overflow", "(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
+    await page.shot(f"capture-sheet-{theme}-{w}")
+    await click(page, "[data-act=confirm]")
+    await page.until("!!document.querySelector('[data-card=capture] [data-state=capture-result]')", "the capture's answer")
+    await no_overflow(page, results, f"{t} capture: no horizontal overflow with a DNS answer")
+    await show(page)
+    await page.shot(f"capture-dns-{theme}-{w}")
+    await lib.dd_set(page, ".dd-trigger[aria-label='Capture kind']", "conns")
+    await capture(page)
+    await click(page, "[data-act=confirm]")
+    await page.until("!!document.querySelector('.capture-conns')", "the connections")
+    await no_overflow(page, results, f"{t} capture: no horizontal overflow with connections")
+    await show(page)
+    await page.shot(f"capture-conns-{theme}-{w}")
+    reset(supports=False, note="the installed root helper is older than this KAgent and cannot capture: the owner reinstalls it")
+    await open_net(env, theme, w, h)
+    await page.until("!!document.querySelector('[data-card=capture] [data-state=helper-old]')", "the old helper")
+    await no_overflow(page, results, f"{t} capture: no horizontal overflow with the reinstall lines")
+    await show(page)
+    await page.shot(f"capture-old-{theme}-{w}")
 
 
 reset()

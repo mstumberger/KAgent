@@ -165,47 +165,52 @@ async def settle(page):
         last = now
         if same >= 2:
             return
-        await asyncio.sleep(0.08)
+        await asyncio.sleep(0.04)
 
 
 async def measure(page):
+    """The findings of the page in each theme (lib.by_theme): the page is opened once and measured in both."""
     await settle(page)
-    return await page.js(MEASURE)
+    return await lib.by_theme(page, MEASURE)
 
 
 async def open_page(env, theme, hash, query="", extra_init="", **cfg):
     await env.open(theme, query=query, hash=hash, init=NET_INIT + extra_init, **{**data(), **cfg})
-    await asyncio.sleep(0.3)
 
 
-async def run_matrix(env, out_dir, themes=("dark", "light"), pages=None, sizes=SIZES, shots=True):
-    """Every page at every size in each theme: {(theme, page, "WxH"): [findings]}. The widget is measured once per theme at 340x460, with its sessions sheet."""
+async def run_matrix(env, out_dir, themes=lib.THEMES, pages=None, sizes=SIZES, shots=True):
+    """Every page at every size in each theme: {(theme, page, "WxH"): [findings]}. A page is opened once, in the dark theme, and measured in both.
+    The widget is measured at 340x460, with its sessions sheet. `shots`: a picture of each cell with a finding; "all": of every cell."""
     result = {}
     if shots:
         os.makedirs(out_dir, exist_ok=True)
-    for theme in themes:
-        for pid, hash in (pages or PAGES):
-            await open_page(env, theme, hash, extra_init=MODE_PAGES.get(pid, ""))
-            for w, h in sizes:
-                await env.size(w, h)
-                result[(theme, pid, f"{w}x{h}")] = await measure(env.page)
-                if shots:
-                    lib.SHOTS = out_dir
-                    await env.page.shot(f"{theme}-{pid}-{w}x{h}")
-            await env.size(1200, 820)
-        # The widget: its own layout (Overlay.tsx), so one cell, and the sheet of its sessions.
-        await open_page(env, theme, "", query="?compact")
-        await env.size(*WIDGET)
-        await env.page.until("!!document.querySelector('.widget-status')", "the widget")
-        result[(theme, "widget", "340x460")] = await measure(env.page)
-        if shots:
-            await env.page.shot(f"{theme}-widget-340x460")
-        await env.page.js("document.querySelector('.widget-top [aria-label=Sessions]').click()")
-        await env.page.until("!!document.querySelector('.sheet')", "the widget's sheet")
-        result[(theme, "widget-sheet", "340x460")] = await measure(env.page)
-        if shots:
-            await env.page.shot(f"{theme}-widget-sheet-340x460")
+
+    async def cell(pid, size):
+        for theme, found in (await measure(env.page)).items():
+            if theme not in themes:
+                continue
+            result[(theme, pid, size)] = found
+            if shots == "all" or (shots and found):
+                lib.SHOTS = out_dir
+                await env.page.js(f"document.documentElement.dataset.theme = '{theme}'")
+                await env.page.shot(f"{theme}-{pid}-{size}")
+                await env.page.js("document.documentElement.dataset.theme = 'dark'")
+
+    for pid, hash in (pages or PAGES):
+        await open_page(env, "dark", hash, extra_init=MODE_PAGES.get(pid, ""))
+        for w, h in sizes:
+            await env.size(w, h)
+            await cell(pid, f"{w}x{h}")
         await env.size(1200, 820)
+    # The widget: its own layout (Overlay.tsx), so one cell, and the sheet of its sessions.
+    await open_page(env, "dark", "", query="?compact")
+    await env.size(*WIDGET)
+    await env.page.until("!!document.querySelector('.widget-status')", "the widget")
+    await cell("widget", "340x460")
+    await env.page.js("document.querySelector('.widget-top [aria-label=Sessions]').click()")
+    await env.page.until("!!document.querySelector('.sheet')", "the widget's sheet")
+    await cell("widget-sheet", "340x460")
+    await env.size(1200, 820)
     return result
 
 

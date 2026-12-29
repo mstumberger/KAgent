@@ -7,7 +7,7 @@ cannot write says so; Mirror to Jira opens a confirmation that shows exactly wha
 description) and the request carries only the digest and the target; Confirm waits for the daemon to take the open confirmation and a click
 on it then sends nothing; Cancel sends nothing and takes the word back; a change of the ticket while a confirmation is open closes it and sends nothing; the key becomes a link only for an http(s) address; Update shows
 the difference and sends what the owner saw; Refresh only shows and writes nothing; hostile text from Jira stays text (no element, no
-script, no link); the settings card writes only `tickets.jiraMirror`; dark and light, 1200 and 360 px. Run from the repo root with
+script, no link); the settings card writes only `tickets.jiraMirror`; dark at 1200 px, the width in both themes and at 360 px. Run from the repo root with
 KAGENT_DIST set to a build of web/ and KAGENT_TEST_PORT / KAGENT_TEST_CDP. Every answer of the mock is "from documentation, not recorded"."""
 import asyncio, json, sys, tempfile
 import picker_web_lib as lib
@@ -167,7 +167,7 @@ async def checks(env, results, theme, w, h):
     await page.js(f"{q('jira-confirm-go')}.click()")
     await asyncio.sleep(0.4)
     results[f"{t}: Confirm sends the update with the digest of both sides"] = [c for c in writes() if c.startswith("UPDATE")] == ['UPDATE {"digest": "d1", "remoteDigest": "r1", "site": "' + SITE + '"}']
-    results[f"{t}: no page scrolls sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+    await lib.in_themes(page, results, f"{t}: no page scrolls sideways", "document.documentElement.scrollWidth <= innerWidth + 1")
 
     # The ticket changes while a confirmation is open: it closes, its Confirm is gone, nothing is sent, the word is taken back.
     await open_ticket(env, theme, w, h)
@@ -221,6 +221,29 @@ async def checks(env, results, theme, w, h):
     results[f"{t}: an unfinished mirror says Confirm looks for its issue first, and offers Mirror again"] = await page.js(f"!!{q('jira-unfinished')} && !!{q('jira-mirror')}")
 
 
+async def width(env, results, theme, w, h):
+    """The Jira block at another width: the confirmation, the refreshed issue and the difference do not scroll the page sideways."""
+    page, t = env.page, f"{theme} {w}px"
+    narrow = "document.documentElement.scrollWidth <= innerWidth + 1"
+    await open_ticket(env, theme, w, h)
+    await page.js(f"{q('jira-mirror')}.click()")
+    await page.until(f"!{q('jira-confirm-go')}.disabled", "Confirm armed")
+    await page.shot(f"confirm-{theme}-{w}")
+    await lib.in_themes(page, results, f"{t}: the confirmation does not scroll the page sideways", narrow)
+    await page.js(f"{q('jira-confirm-go')}.click()")
+    await page.until(f"!!{q('jira-key')}", "the key")
+    STATE["remote"] = {"key": "KA-301", "summary": "Fix the overlay focus, old words", "status": "In Progress", "description": "It loses focus.\nan old line", "digest": "r1"}
+    await page.js(f"{q('jira-refresh')}.click()")
+    await page.until(f"!!{q('jira-remote')}", "the refreshed issue")
+    await page.js(f"{q('jira-update')}.click()")
+    await page.until(f"!!{q('jira-diff-new')} && !{q('jira-confirm-go')}.disabled", "the difference")
+    await page.shot(f"update-{theme}-{w}")
+    await lib.in_themes(page, results, f"{t}: the difference does not scroll the page sideways", narrow)
+    await page.js(f"{q('jira-confirm-go')}.click()")
+    await page.until(f"!{q('jira-confirm')} && !{q('jira-diff-new')}", "the update sent")
+    await lib.in_themes(page, results, f"{t}: no page scrolls sideways", narrow)
+
+
 async def card(env, results, theme):
     page, t = env.page, theme
     reset_state()
@@ -237,11 +260,11 @@ async def card(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-tickets-jira", tempfile.gettempdir() + "/kagent-v003-tickets-jira-shots") as env:
-        for theme in ("dark", "light"):
-            for w, h in ((1200, 820), (360, 740)):
-                await checks(env, results, theme, w, h)
-            await card(env, results, theme)
+    async with Env("kagent-tickets-jira", tempfile.gettempdir() + "/kagent-v003-tickets-jira-shots", settle=True) as env:
+        # Once, in the dark theme at 1200x820; the width is measured in both themes and at 360 px (factory.md section 11.6).
+        await checks(env, results, "dark", 1200, 820)
+        await width(env, results, "dark", 360, 740)
+        await card(env, results, "dark")
         errors = [e for e in env.page.errors if "/api/" not in str(e)]
         results["no console errors"] = not errors
         if errors:

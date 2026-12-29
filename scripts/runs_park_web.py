@@ -1,5 +1,6 @@
 """A parked run and a run that ended with a stack of branches (workflows.md section 13), moved from test-runs-web.py."""
 import asyncio, datetime
+import picker_web_lib as lib
 
 from picker_web_lib import calls
 from runs_web_lib import ALL, CFG, HASH, P1, TXT, run, task
@@ -105,5 +106,5 @@ async def stack_checks(env, results, theme):
     await env.size(700, 500)
     await page.js("window.dispatchEvent(new Event('resize'))")
     await asyncio.sleep(0.2)
-    results[f"{t.replace('1200x820', '700x500')}: the stack fits the narrow width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t.replace('1200x820', '700x500')}: the stack fits the narrow width", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"stack-narrow-{theme}")

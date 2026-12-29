@@ -64,7 +64,7 @@ async def protect_checks(env, results, theme, cfg):
     results[f"{t}: the card says what it does not protect"] = "protect files, not build folders" in await page.js(TXT(f"{CARD} details"))
     await env.size(360, 600)
     await asyncio.sleep(0.2)
-    results[f"{theme} 360x600: the card does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+    await lib.in_themes(page, results, f"{theme} 360x600: the card does not scroll sideways", "document.documentElement.scrollWidth <= innerWidth + 1")
     await env.size(1200, 820)
     await page.js("document.querySelector('.rn-run[data-run=run_pppp5]').click()")
     await page.until(f"!!document.querySelector('{CARD} li[data-protected=\"tests/**\"]') && document.querySelectorAll('{CARD} li[data-protected]').length === 1", "the ended run")

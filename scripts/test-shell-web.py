@@ -141,25 +141,31 @@ async def window_ready(env, results, theme):
     results[f"{t}: a page in a browser tab posts no ready"] = READY not in calls()
 
 
-async def main_bar(env, results, theme):
-    """W3 (shell.md section 10.9): the main window has no system frame; the page's bar moves it, a double click and its Maximize button maximize
-    and restore it, Close hides it, and the resize edges resize it (not while maximized). A browser tab and the widget have none of it."""
+async def main_bar_layout(env, results, theme):
+    """The place of the main window's bar and of its buttons (in both themes)."""
     t, page = theme, env.page
     MAXIMIZED["on"] = False
     await env.size(1200, 820)
     await env.open(theme, query="?app", **DATA)
     await page.until("!!document.querySelector('.winbar')", "the main window's bar")
     results[f"{t}: the bar runs across the top of the view"] = await page.js("(() => { const b = document.querySelector('.winbar').getBoundingClientRect(), v = document.querySelector('.view').getBoundingClientRect(); return b.top < 8 && b.width >= v.width - 2 && b.height >= 24; })()")
+    results[f"{t}: the buttons are reachable (no edge covers them)"] = all([await page.js(f"(() => {{ const b = document.querySelector('{sel}'), r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === b; }})()") for sel in (".winbar-max", ".winbar-close")])
+
+
+async def main_bar(env, results, theme):
+    """W3 (shell.md section 10.9): the main window has no system frame; the page's bar moves it, a double click and its Maximize button maximize
+    and restore it, Close hides it, and the resize edges resize it (not while maximized). A browser tab and the widget have none of it."""
+    t, page = theme, env.page
+    await main_bar_layout(env, results, theme)
     results[f"{t}: the bar holds Shrink to widget, Maximize, then Close window"] = await page.js("[...document.querySelectorAll('.winbar button')].map(b => b.getAttribute('aria-label')).join()") == "Shrink to widget,Maximize,Close window"
     results[f"{t}: Maximize says what it does"] = await page.js("document.querySelector('.winbar-max').title === 'Maximize the window'")
     results[f"{t}: the eight resize edges are there (the window has no frame)"] = await page.js("document.querySelectorAll('.rz').length") == 8
-    results[f"{t}: the buttons are reachable (no edge covers them)"] = all([await page.js(f"(() => {{ const b = document.querySelector('{sel}'), r = b.getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === b; }})()") for sel in (".winbar-max", ".winbar-close")])
     # The empty part of the bar: left of the buttons.
     x, y = await page.js("(() => { const b = document.querySelector('.winbar').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()")
     lib.CALLS.clear()
     await press(page, x, y)
     await asyncio.sleep(0.3)
-    results[f"{t}: pointer down on the bar starts the daemon's move and the release stops it"] = calls()[:2] == ['POST /api/ui/frame {"drag": "move"}', 'POST /api/ui/frame {"drag": "stop"}']
+    results[f"{t}: pointer down on the bar starts the daemon's move and the release stops it"] = [c for c in calls() if "/api/ui/frame" in c][:2] == ['POST /api/ui/frame {"drag": "move"}', 'POST /api/ui/frame {"drag": "stop"}']
     # Two presses within 400 ms are a double click: wait longer than that after the drag above.
     await asyncio.sleep(0.5)
     lib.CALLS.clear()
@@ -184,14 +190,15 @@ async def main_bar(env, results, theme):
 async def main():
     results = {}
     source_has_no_native_select(results)
-    async with Env("kagent-shell-test", SHOTS) as env:
-        for theme in ("dark", "light"):
-            await router(env, results, theme)
-            await tickets(env, results, theme)
-            await socket_tickets(env, results, theme)
-            await window_ready(env, results, theme)
-            await main_bar(env, results, theme)
-            await conversations(env, results, theme)
+    async with Env("kagent-shell-test", SHOTS, settle=True) as env:
+        # What does not depend on the theme or the size runs once (factory.md section 11.6); the light theme keeps the bar's place and the matrix.
+        await router(env, results, "dark")
+        await tickets(env, results, "dark")
+        await socket_tickets(env, results, "dark")
+        await window_ready(env, results, "dark")
+        await main_bar(env, results, "dark")
+        await main_bar_layout(env, results, "light")
+        await conversations(env, results, "dark")
         await matrix(env, results)
         # The 404s are routes of the stand-in; the 409 is the refusal of a delete the suite asked for; the 401 the used ticket; the 503
         # the socket ticket refused on purpose during the network break.

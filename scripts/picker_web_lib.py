@@ -6,7 +6,7 @@ import websockets
 from picker_fixtures_web_lib import PORT, CDP, model, MODELS, CFG, CALLS, DIRS, PROJECTS, TICKETS, LOCAL, QUERY, meta, LOADED_AT, local_models, local_settings, ticket, mock_missing, ticket_out, review_finding, set_run, set_detail, folder_refusal, STUB, STUB_BASE, suite_settings, merge, PATHQ
 from picker_ticket_routes_web_lib import review_route, tickets_route
 from picker_routes_web_lib import health_route, WEEKLY_RANGES, weekly_route, disk_route, cleanup_route, diff_route, routes_route, routes_listed, routing_put
-from picker_page_web_lib import png_size, uploads, dd_open, dd_set, dd_values, set_task, reads, local, hold, held, release, watch, usage_set, setting_puts, calls, opened, configure
+from picker_page_web_lib import png_size, uploads, THEMES, by_theme, in_themes, measured, dd_open, dd_set, dd_values, set_task, reads, local, hold, held, release, watch, usage_set, setting_puts, calls, opened, configure
 
 ROOT = os.getcwd()
 # KAGENT_DIST: a build of the window somewhere else (the owner's daemon serves web/dist, which a test must not replace).
@@ -790,15 +790,30 @@ class Mock(BaseHTTPRequestHandler):
     do_PATCH = lambda self: self.handle_any("PATCH")
 
 
+# Resolves when nothing in the document changed for 100 ms and no animation with an end is running, or after the given milliseconds (Page.settle).
+AT_REST = """new Promise((done) => { const t0 = performance.now(); let last = t0; const seen = new MutationObserver(() => { last = performance.now(); });
+  seen.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  const moving = () => document.getAnimations().some((a) => a.playState === 'running' && a.effect && a.effect.getComputedTiming().endTime !== Infinity);
+  const look = () => { const now = performance.now(); if (now - t0 >= %d || (now - last >= 100 && !moving())) { seen.disconnect(); done(true); } else setTimeout(look, 15); }; look(); })"""
+
+
 class Page:
     def __init__(self, ws):
         self.ws, self.n, self.waiting, self.errors = ws, 0, {}, []
+        self.step = 0.1  # the pause between two looks of `until`
+        self.inflight = None  # the ids of the requests on their way, once `settle` switched the network events on
 
     async def reader(self):
         async for raw in self.ws:
             m = json.loads(raw)
             if "id" in m and m["id"] in self.waiting:
                 self.waiting.pop(m["id"]).set_result(m)
+            elif m.get("method") == "Network.requestWillBeSent":
+                if m["params"].get("type") == "Document":
+                    self.inflight.clear()  # a new document: what the old one asked for no longer counts
+                self.inflight.add(m["params"]["requestId"])
+            elif m.get("method") in ("Network.loadingFinished", "Network.loadingFailed"):
+                self.inflight.discard(m["params"]["requestId"])
             elif m.get("method") == "Runtime.exceptionThrown":
                 self.errors.append(m["params"]["exceptionDetails"].get("text", "") + str(m["params"]["exceptionDetails"].get("exception", {}).get("description", "")))
             elif m.get("method") == "Log.entryAdded" and m["params"]["entry"]["level"] == "error":
@@ -827,10 +842,28 @@ class Page:
         while time.time() < end:
             if await self.js(expr):
                 return
-            await asyncio.sleep(0.1)
+            await asyncio.sleep(self.step)
         body = await self.js("document.body.innerText.slice(0, 500) + ' | ' + location.href")
         await self.shot("timeout")
         raise RuntimeError(f"timeout: {what}: {body!r}; errors: {self.errors[:4]}")
+
+    async def settle(self, most=0.5):
+        """Wait until the page is at rest: no request on its way, no animation running that ends, and no change of the document for 100 ms; at most
+        `most` seconds (then it goes on, as the fixed pause it replaces did). Not for a check that something does NOT happen later: that one
+        needs its fixed time."""
+        end = time.monotonic() + most
+        if self.inflight is None:
+            self.inflight = set()
+            await self.send("Network.enable")
+        while (left := end - time.monotonic()) > 0:
+            try:
+                await self.js(AT_REST % (left * 1000))
+            except RuntimeError:  # the document was replaced meanwhile: look at the new one
+                await asyncio.sleep(0.05)
+                continue
+            if not self.inflight:
+                return
+            await asyncio.sleep(0.02)
 
     async def shot(self, name):
         r = await self.send("Page.captureScreenshot", format="png")
@@ -905,8 +938,10 @@ async def open_page(cdp):
 class Env:
     """A real kagentd on a temporary KAGENT_HOME behind the mock, and a headless Chrome page (S42: the start of test-picker-web.py as one helper)."""
 
-    def __init__(self, prefix, shots):
+    def __init__(self, prefix, shots, settle=False):
+        """`settle`: `open` ends when the page is at rest (Page.settle) and not after a fixed half second, and `until` looks more often."""
         global SHOTS
+        self.settle = settle
         SHOTS = shots
         os.makedirs(SHOTS, exist_ok=True)
         for f in os.listdir(SHOTS):
@@ -931,6 +966,8 @@ class Env:
         profile = self.profile = tempfile.mkdtemp(prefix=f"{self.prefix}-chrome-")
         self.chrome = launch_chrome(CDP, profile)
         self.ws, self.page, self.reader = await open_page(CDP)
+        if self.settle:
+            self.page.step = 0.03
         return self
 
     async def open(self, theme, query="", ready=None, init="", hash="", path="", **cfg):
@@ -948,7 +985,7 @@ class Env:
         await page.send("Page.navigate", url=f"http://127.0.0.1:{PORT}/{path}{query}#ticket=abc123{hash}")
         ready = ready or (".widget-status" if "overlay" in query or "compact" in query else "#sidebar-toggle")
         await page.until(f"!!document.querySelector('{ready}') && !document.body.innerText.includes('No token')", f"the page ({theme}, {query})")
-        await asyncio.sleep(0.5)
+        await (page.settle(0.5) if self.settle else asyncio.sleep(0.5))
 
     async def size(self, w, h):
         await self.page.send("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)

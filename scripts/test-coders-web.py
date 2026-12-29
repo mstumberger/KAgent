@@ -215,11 +215,11 @@ async def narrow_checks(env, results, theme):
     await env.size(700, 500)
     await env.open(theme, hash=HASH)
     await page.until("!!document.querySelector('.cd-tool[data-tool=codex]')", "the tools at 700x500")
-    results[f"{t}: the page does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t}: the page does not scroll sideways", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"settings-narrow-{theme}")
     await page.click_text_when("", "button", "New profile", "the New profile button")
     await page.until("!!document.querySelector('form.cd-editor')", "the editor at 700x500")
-    results[f"{t}: the editor does not scroll sideways either"] = await page.js("document.documentElement.scrollWidth <= innerWidth && document.querySelector('form.cd-editor').scrollWidth <= document.querySelector('form.cd-editor').clientWidth + 1")
+    await lib.in_themes(page, results, f"{t}: the editor does not scroll sideways either", "document.documentElement.scrollWidth <= innerWidth && document.querySelector('form.cd-editor').scrollWidth <= document.querySelector('form.cd-editor').clientWidth + 1")
     await page.shot(f"editor-narrow-{theme}")
 
 
@@ -237,7 +237,7 @@ async def research_checks(env, results, theme):
         text = await page.js(f"({card}).textContent")
         results[f"{t}: the card says it reads through KAgent's read-only tools, changes nothing, and that its reads go to Anthropic"] = all(s in text for s in ("read-only tools", "changes nothing", "goes to Anthropic", "each with your card"))
         results[f"{t}: research is on and 10 a day by default"] = await page.js("document.querySelector('.cd-research').dataset.on === 'true' && document.querySelector('input[aria-label=\"Research runs a day\"]').value === '10'")
-        results[f"{t}: the page does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+        await lib.in_themes(page, results, f"{t}: the page does not scroll sideways", "document.documentElement.scrollWidth <= innerWidth")
         await page.js("document.querySelector('.cd-research').scrollIntoView({block: 'center'})")
         await page.shot(f"research-{theme}-{w}")
         await page.js(f"({SET})('input[aria-label=\"Research runs a day\"]', '0')")
@@ -363,19 +363,19 @@ async def board_checks(env, results, theme):
 
 async def main():
     results = {}
-    async with Env("kagent-coders", tempfile.gettempdir() + "/kagent-v003-coders-shots") as env:
-        for theme in ("dark", "light"):
-            await settings_checks(env, results, theme)
-            await profile_checks(env, results, theme)
-            await narrow_checks(env, results, theme)
-            await research_checks(env, results, theme)
-            await history.history_checks(env, results, theme, HASH, STATE)
-            await history.header_checks(env, results, theme, STATE, SESSIONS, MESSAGES, DETAIL)
-            await review.header_checks(env, results, theme, SESSIONS, MESSAGES, DETAIL)
-            await review.settings_checks(env, results, theme, HASH, STATE)
-            await card_checks(env, results, theme)
-            await pane_checks(env, results, theme)
-            await board_checks(env, results, theme)
+    async with Env("kagent-coders", tempfile.gettempdir() + "/kagent-v003-coders-shots", settle=True) as env:
+        # Once, in the dark theme: what depends on the theme is measured in both by lib.in_themes (factory.md section 11.6).
+        await settings_checks(env, results, "dark")
+        await profile_checks(env, results, "dark")
+        await narrow_checks(env, results, "dark")
+        await research_checks(env, results, "dark")
+        await history.history_checks(env, results, "dark", HASH, STATE)
+        await history.header_checks(env, results, "dark", STATE, SESSIONS, MESSAGES, DETAIL)
+        await review.header_checks(env, results, "dark", SESSIONS, MESSAGES, DETAIL)
+        await review.settings_checks(env, results, "dark", HASH, STATE)
+        await card_checks(env, results, "dark")
+        await pane_checks(env, results, "dark")
+        await board_checks(env, results, "dark")
         # The refusals the suite asks for on purpose (a profile that is used: 409) are logged by the browser as failed loads.
         errors = [e for e in env.page.errors if not ('status of 409' in e and ('/api/coders/codex-used' in e or '/api/coders/terminal' in e))]
         results["no console errors"] = not errors

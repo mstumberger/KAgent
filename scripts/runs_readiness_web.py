@@ -66,7 +66,7 @@ async def readiness_checks(env, results, theme, cfg):
     results[f"{t}: with watching off the pushed task says so and has no field"] = await page.js("document.querySelectorAll('[data-readiness]').length === 0 && document.querySelector('.rn-push[data-push=T2] .rn-watch-off').textContent.includes('off')")
     lib.READINESS = overview()
     await open_run(env, theme, cfg)
-    await page.until("!!document.querySelector('[data-readiness=T2] input')", "the field")
+    await page.until("!!document.querySelector('[data-readiness=T2] input') && !!document.querySelector('[data-readiness=T3]')", "the field of both pushed tasks")
     results[f"{t}: the field and Watch show only on a pushed task"] = await page.js("document.querySelectorAll('[data-readiness]').length === 2 && !document.querySelector('.rn-push[data-push=T1] [data-readiness]') && !document.querySelector('.rn-push[data-push=T4] [data-readiness]')")
     results[f"{t}: Watch waits for a number and the line says KAgent never merges"] = await page.js("(() => { const b = document.querySelector('[data-readiness=T2] button.primary'); return b.disabled && document.querySelector('[data-readiness=T2]').textContent.includes('never merges'); })()")
     await page.js("""(() => { const i = document.querySelector('[data-readiness=T2] input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;

@@ -31,7 +31,7 @@ async def notice_checks(env, results, theme, label, compact, first):
     results[f"{t}: two errors of one key are one toast with the count x2 and the latest text"] = await page.js(TEXTS) == ["gemini::a is out of quota - answering with gemini::c"] and await page.js("document.querySelector('.toast .toast-count').textContent") == "x2"
     results[f"{t}: an error toast is role=alert with an icon, a time and a Dismiss button"] = await page.js("(() => { const x = document.querySelector('.toast'); return x.getAttribute('role') === 'alert' && !!x.querySelector('.toast-icon svg') && /\\d/.test(x.querySelector('time').textContent) && x.querySelector('.toast-close').getAttribute('aria-label') === 'Dismiss'; })()")
     results[f"{t}: the stack is a region named Notifications"] = await page.js("(() => { const s = document.querySelector('.toasts'); return s.getAttribute('role') === 'region' && s.getAttribute('aria-label') === 'Notifications'; })()")
-    place = await page.js("(() => { const r = document.querySelector('.toasts').getBoundingClientRect(), h = document.querySelector('header'); return {l: Math.round(r.left), r: Math.round(innerWidth - r.right), t: Math.round(r.top), hb: h ? Math.round(h.getBoundingClientRect().bottom) : 0, z: getComputedStyle(document.querySelector('.toasts')).zIndex}; })()")
+    place = await lib.measured(page, results, f"{t}: the place of the stack", "(() => { const r = document.querySelector('.toasts').getBoundingClientRect(), h = document.querySelector('header'); return {l: Math.round(r.left), r: Math.round(innerWidth - r.right), t: Math.round(r.top), hb: h ? Math.round(h.getBoundingClientRect().bottom) : 0, z: getComputedStyle(document.querySelector('.toasts')).zIndex}; })()")
     if compact:
         results[f"{t}: in the widget the stack is the whole width less 8 px a side, at the top"] = (place["l"], place["r"], place["t"]) == (8, 8, 8)
     else:
@@ -67,11 +67,11 @@ async def notice_checks(env, results, theme, label, compact, first):
     long = "The provider answered with an error that is long enough to need several lines of the toast, " * 4
     await emit(page, notice(long.strip(), "provider:x:other"))
     await emit(page, notice("short", "k:short"))
-    info = await page.js("(() => { const [short, longer] = [...document.querySelectorAll('.toast')]; const lines = el => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)); return {short: !!short.querySelector('.toast-meta button'), more: !!longer.querySelector('.toast-meta button'), lines: lines(longer.querySelector('.toast-text')), h: longer.getBoundingClientRect().height}; })()")
+    info = await lib.measured(page, results, f"{t}: the lines of a toast", "(() => { const [short, longer] = [...document.querySelectorAll('.toast')]; const lines = el => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)); return {short: !!short.querySelector('.toast-meta button'), more: !!longer.querySelector('.toast-meta button'), lines: lines(longer.querySelector('.toast-text')), h: longer.getBoundingClientRect().height}; })()")
     results[f"{t}: a long text is clipped to 3 lines with 'more'; a short one has no 'more'"] = info["lines"] == 3 and info["more"] and not info["short"]
     await page.js("[...document.querySelectorAll('.toast')][1].querySelector('.toast-meta button').click()")
     await asyncio.sleep(0.15)
-    results[f"{t}: 'more' shows the whole text"] = await page.js("[...document.querySelectorAll('.toast')][1].getBoundingClientRect().height") > info["h"]
+    results[f"{t}: 'more' shows the whole text"] = await lib.measured(page, results, f"{t}: a toast with its whole text", "[...document.querySelectorAll('.toast')][1].getBoundingClientRect().height") > info["h"]
     await clear(page)
     # --- Escape and the tab order
     await emit(page, notice("one", "k:1"))

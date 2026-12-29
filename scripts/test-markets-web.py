@@ -4,7 +4,7 @@
 The mock and the page driver are picker_web_lib.py; this suite adds the `/api/markets` routes to it (its `ROUTES` hook), so no daemon is asked and nothing is
 fetched. Checks: the Markets tab of Alerts (off message, the watchlist with price, change, delayed and stale marks and a sparkline, the events with
 their urgency, the filters, the evidence of an event with its sources as links) and Settings -> Markets (the switch, the boundary, the watchlist, the
-feeds with their terms and Test, the stock key, thresholds, the urgency table, delivery, the model switches). Dark and light at 1200x820, and 700x500; screenshots go to
+feeds with their terms and Test, the stock key, thresholds, the urgency table, delivery, the model switches). Dark at 1200x820 (layout and colour in both themes), and 700x500; screenshots go to
 /tmp/kagent-v003-markets-web-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`) and the two port variables."""
 import tempfile
 import asyncio, json, re, sys, time, urllib.parse
@@ -250,7 +250,7 @@ async def rules_checks(env, results, theme):
     RULES["bt_error"] = ""
     await page.click_text_when("[data-rule=r1]", "button", "Backtest", "the Backtest button")
     await page.until("!!document.querySelector('[data-rule=r1] [data-testid=backtest] table')", "the result at 700")
-    results[f"{t} 700x500: the card and the result do not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+    await lib.in_themes(page, results, f"{t} 700x500: the card and the result do not scroll sideways", "document.documentElement.scrollWidth <= innerWidth + 1")
     await page.shot(f"rules-narrow-{theme}")
     await env.size(1200, 820)
     results[f"{t}: no forbidden word is in the card's own words"] = not FORBIDDEN.search(await page.js("document.querySelector('[data-testid=rules-card]').innerText.replace(/Not advice[^\\n]*/g, '')"))
@@ -362,23 +362,23 @@ async def narrow(env, results, theme):
     await go(env, theme, 700, 500, HASH_ALERTS)
     await page.click_when(".mk-tabs [data-tab=markets]", ".mk-tabs [data-tab=markets]")
     await page.until("document.querySelectorAll('.mk-event').length === 4", "events")
-    results[f"700x500 {theme}: the Markets tab does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+    await lib.in_themes(page, results, f"700x500 {theme}: the Markets tab does not scroll sideways", "document.documentElement.scrollWidth <= innerWidth + 1")
     await page.shot(f"narrow-{theme}")
     await go(env, theme, 700, 500, HASH_SET)
     await page.until("!!document.querySelector('[data-testid=rules]')", "settings at 700")
-    results[f"700x500 {theme}: Settings -> Markets does not scroll sideways (the table scrolls inside its card)"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+    await lib.in_themes(page, results, f"700x500 {theme}: Settings -> Markets does not scroll sideways (the table scrolls inside its card)", "document.documentElement.scrollWidth <= innerWidth + 1")
 
 
 async def main():
     results = {}
-    async with Env("kagent-markets", tempfile.gettempdir() + "/kagent-v003-markets-web-shots") as env:
-        for theme in ("dark", "light"):
-            await tab_checks(env, results, theme)
-            await rules_checks(env, results, theme)
-            await hold.check(env, results, theme, go, setv, pick, calls, FORBIDDEN, HASH_ALERTS)
-            await settings_checks(env, results, theme)
-            await settings_more(env, results, theme)
-            await narrow(env, results, theme)
+    async with Env("kagent-markets", tempfile.gettempdir() + "/kagent-v003-markets-web-shots", settle=True) as env:
+        # Once, in the dark theme: what depends on the theme is measured in both by lib.in_themes (factory.md section 11.6).
+        await tab_checks(env, results, "dark")
+        await rules_checks(env, results, "dark")
+        await hold.check(env, results, "dark", go, setv, pick, calls, FORBIDDEN, HASH_ALERTS)
+        await settings_checks(env, results, "dark")
+        await settings_more(env, results, "dark")
+        await narrow(env, results, "dark")
         errors = [e for e in env.page.errors if "/api/markets" not in str(e) and "/api/settings" not in str(e)]
         results["no console errors"] = not errors
         if errors:

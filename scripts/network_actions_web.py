@@ -1,5 +1,5 @@
 """The owner actions checks of the Network suite (moved from test-network-web.py)."""
-import asyncio, json
+import json
 import picker_web_lib as lib
 from network_web_lib import ALERTS, BLOCKS, DEVICES, EVIL, LISTS, NOW, RATES, S, alert, conns, no_overflow, open_net
 
@@ -9,16 +9,25 @@ SETV = """(sel, v) => { const set = Object.getOwnPropertyDescriptor(HTMLInputEle
 
 async def click(page, sel):
     await page.js(f"document.querySelector({json.dumps(sel)}).click()")
-    await asyncio.sleep(0.35)
+    await page.settle(0.35)
 
 
 async def sheet(page, kind):
     await page.until(f"!!document.querySelector('[data-sheet={kind}]')", f"the {kind} sheet")
-    await asyncio.sleep(0.3)
+    await page.settle(0.3)
 
 
 def writes():
     return [w for w in S["writes"] if not w.startswith("dry ")]
+
+
+async def open_actions(env, theme, w, h):
+    """The view with threats of each kind, an ended block and one made by hand."""
+    targets = {"a1": {"device": "192.168.88.5", "remote": "203.0.113.9", "deviceName": EVIL, "rule": "guard-mining-port"}, "a2": {"device": None, "remote": None, "deviceName": None, "rule": "flow-upload"},
+               "a4": {"device": "192.168.88.6", "remote": "203.0.113.12", "deviceName": "laptop", "rule": "guard-pool-dns"}, "a5": {"device": "192.168.88.6", "remote": "203.0.113.9", "deviceName": "laptop", "rule": "guard-mining-port"}}
+    await open_net(env, theme, w, h, devices=DEVICES, alerts=[dict(a) for a in ALERTS] + [alert(4, "guard-pool-dns", "Pool traffic"), alert(5, "guard-mining-port", "Second miner")], rates=RATES, blocks=[dict(b, state="active", kind="block") for b in BLOCKS] + [
+        {"id": "e1", "state": "ended", "kind": "block", "list": "kagent-block", "target": "203.0.113.20", "reason": "kagent: old", "by": "click", "created": NOW - 7200, "expires": NOW - 10, "secondsLeft": 0, "ended": NOW - 60, "endReason": "gone"},
+        {"id": "*7", "state": "unknown", "kind": "block", "list": "kagent-block", "target": "203.0.113.77", "reason": "<b>by hand</b>", "by": "not made by KAgent", "created": 0, "expires": 0, "secondsLeft": 0}], lists=LISTS, targets=targets)
 
 
 async def actions(env, results, theme, w, h):
@@ -26,11 +35,7 @@ async def actions(env, results, theme, w, h):
     written before the one confirm button; undo removes that entry; the switch asks; a refusal and an unreachable router are said."""
     page = env.page
     t = f"{theme} {w}x{h} actions"
-    targets = {"a1": {"device": "192.168.88.5", "remote": "203.0.113.9", "deviceName": EVIL, "rule": "guard-mining-port"}, "a2": {"device": None, "remote": None, "deviceName": None, "rule": "flow-upload"},
-               "a4": {"device": "192.168.88.6", "remote": "203.0.113.12", "deviceName": "laptop", "rule": "guard-pool-dns"}, "a5": {"device": "192.168.88.6", "remote": "203.0.113.9", "deviceName": "laptop", "rule": "guard-mining-port"}}
-    await open_net(env, theme, w, h, devices=DEVICES, alerts=[dict(a) for a in ALERTS] + [alert(4, "guard-pool-dns", "Pool traffic"), alert(5, "guard-mining-port", "Second miner")], rates=RATES, blocks=[dict(b, state="active", kind="block") for b in BLOCKS] + [
-        {"id": "e1", "state": "ended", "kind": "block", "list": "kagent-block", "target": "203.0.113.20", "reason": "kagent: old", "by": "click", "created": NOW - 7200, "expires": NOW - 10, "secondsLeft": 0, "ended": NOW - 60, "endReason": "gone"},
-        {"id": "*7", "state": "unknown", "kind": "block", "list": "kagent-block", "target": "203.0.113.77", "reason": "<b>by hand</b>", "by": "not made by KAgent", "created": 0, "expires": 0, "secondsLeft": 0}], lists=LISTS, targets=targets)
+    await open_actions(env, theme, w, h)
     results[f"{t}: a threat has Block 1 hour, Block 1 day, Quarantine 1 hour, Trust and Ignore"] = await page.js("""(() => { const a = document.querySelector('[data-actions=a1]'); return [...a.querySelectorAll('button')].map(b => b.textContent).join('|') === 'Block 1 hour|Block 1 day|Quarantine 1 hour|Trust|Ignore'; })()""")
     results[f"{t}: Blocks shows an ended row as 'ended: gone' and a hand-made entry as 'not made by KAgent', each with no Undo"] = await page.js("""(() => { const b = document.querySelector('[data-card=blocks]'); const e = b.querySelector('[data-state=ended]'); const u = b.querySelector('[data-state=unknown]'); return !!e && e.innerText.includes('ended: gone') && !e.querySelector('button') && !!u && u.innerText.includes('not made by KAgent') && u.innerText.includes('<b>by hand</b>') && !u.querySelector('button, b') && b.querySelectorAll('[data-act=undo]').length === 1; })()""")
     results[f"{t}: opening the page wrote nothing"] = not S["writes"]
@@ -49,9 +54,9 @@ async def actions(env, results, theme, w, h):
     results[f"{t}: the hostile host name is text in the sheet"] = await page.js("""(() => { const s = document.querySelector('[data-sheet=block]'); return s.innerText.includes('**bold** <b>x</b> [click](http://evil.example/x)') && !s.querySelector('a, b, strong, em, img, code') && !window.__xss; })()""")
     results[f"{t}: the daemon's checks ran first (a dry run) and nothing was written"] = "dry block 203.0.113.9" in S["writes"] and not writes()
     await page.shot(f"sheet-block-{theme}-{w}")
-    results[f"{t}: the sheet has no horizontal overflow"] = await page.js("(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
+    await lib.in_themes(page, results, f"{t}: the sheet has no horizontal overflow", "(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
     await page.click_text_when(".ui-dialog", "button", "Cancel", "the Cancel button")
-    await asyncio.sleep(0.3)
+    await page.settle(0.3)
     results[f"{t}: Cancel writes nothing and closes the sheet"] = not writes() and await page.js("!document.querySelector('.ui-dialog')")
     await click(page, "[data-actions=a1] [data-act=block-1h]")
     await sheet(page, "block")
@@ -64,7 +69,7 @@ async def actions(env, results, theme, w, h):
     await page.shot(f"blocks-{theme}-{w}")
     # --- undo removes exactly that entry
     await page.js("[...document.querySelectorAll('[data-card=blocks] [data-block=\"203.0.113.9\"]')].find(r => r.innerText.includes('from the Network view')).querySelector('[data-act=undo]').click()")
-    await asyncio.sleep(0.35)
+    await page.settle(0.35)
     await page.until("document.querySelectorAll('[data-card=blocks] [data-act=undo]').length === 1", "the undo")
     results[f"{t}: Undo sends one delete for that block and the other block stays"] = len([x for x in writes() if x.startswith("undo n")]) == 1 and await page.js("document.querySelector('[data-card=blocks]').innerText.includes('203.0.113.9')")
     # --- a refusal is shown before the confirm and the confirm is disabled
@@ -110,7 +115,7 @@ async def actions(env, results, theme, w, h):
     # --- ignore is one click and changes nothing on the router
     before = len(writes())
     await click(page, "[data-actions=a2] [data-act=ignore]")
-    await asyncio.sleep(0.5)
+    await page.settle(0.5)
     results[f"{t}: Ignore acknowledges the alert and writes nothing to the router"] = writes()[before:] == ["ack a2"]
     # --- the lists
     await page.js(f"({SETV})('[data-list=Trusted] input', '203.0.113.50')")
@@ -148,7 +153,7 @@ async def actions(env, results, theme, w, h):
     results[f"{t}: Pause detection sends the pause and offers Resume"] = "pause 60" in S["writes"]
     await page.js("document.querySelector('[data-card=blocking]').scrollIntoView()")
     await page.shot(f"blocking-{theme}-{w}")
-    results[f"{t}: no horizontal overflow after the actions"] = await no_overflow(page)
+    await no_overflow(page, results, f"{t}: no horizontal overflow after the actions")
     # --- a live connection has Block 1 h for a public far end
     await open_net(env, theme, w, h, devices=DEVICES, alerts=[], conns=conns(5))
     await page.click_when("[data-card=connections] .primary", "[data-card=connections] .primary")
@@ -156,3 +161,32 @@ async def actions(env, results, theme, w, h):
     await click(page, ".cn-scroll .cn-row [data-act=block-1h]")
     await sheet(page, "block")
     results[f"{t}: a live connection to a public address has Block 1 h and opens the same sheet"] = await page.js("document.querySelector('[data-sheet=block]').innerText.includes('203.0.113.0')")
+
+
+async def actions_layout(env, results, theme, w, h):
+    """The layout of `actions` in another theme or size: the block sheet, and the view after a block, a quarantine, the setup lines and a pause."""
+    page = env.page
+    t = f"{theme} {w}x{h} actions"
+    await open_actions(env, theme, w, h)
+    for card in ("threats", "devices", "blocks"):
+        await page.js(f"document.querySelector('[data-card={card}]').scrollIntoView()")
+        await page.shot(f"{card}-{theme}-{w}")
+    await page.js("window.scrollTo(0, 0); document.querySelector('.network').parentElement.scrollTop = 0")
+    await click(page, "[data-actions=a1] [data-act=block-1h]")
+    await sheet(page, "block")
+    await page.shot(f"sheet-block-{theme}-{w}")
+    await lib.in_themes(page, results, f"{t}: the sheet has no horizontal overflow", "(() => { const d = document.querySelector('.ui-dialog'); return d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth; })()")
+    await click(page, "[data-act=confirm]")
+    await page.until("!!document.querySelector('[data-state=done]')", "the done line")
+    await click(page, "[data-device='192.168.88.6'] [data-act=quarantine-1h]")
+    await sheet(page, "quarantine")
+    await page.shot(f"sheet-quarantine-{theme}-{w}")
+    await click(page, "[data-act=confirm]")
+    await page.until("document.querySelector('[data-state=done]')?.innerText.includes('Quarantined')", "the quarantine")
+    await click(page, "[data-card=blocking] [data-act=show-setup]")
+    await page.until("!!document.querySelector('[data-state=setup]')", "the setup lines")
+    await click(page, "[data-card=blocking] [data-act=pause]")
+    await page.until("!!document.querySelector('[data-card=blocking] [data-act=resume]')", "the pause")
+    await page.js("document.querySelector('[data-card=blocking]').scrollIntoView()")
+    await page.shot(f"blocking-{theme}-{w}")
+    await no_overflow(page, results, f"{t}: no horizontal overflow after the actions")

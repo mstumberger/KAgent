@@ -5,7 +5,7 @@ The mock and the page driver are picker_web_lib.py; this suite adds the `/api/tr
 trained, fetched or executed. Checks: the machine card (the sandbox, the toolchain, the environment and its one click, the night window), the list of runs, the
 steps of a new run (the teacher with the terms line for a hosted one only, the budget, the students filtered by the card, the name, when, the summary with its
 estimate and its refusals), Start, a run's page (live counts and reasons, the loss curve, Pause, Resume, Cancel, the before and after table, the offer, "Use this model
-for..."), and the first-use path "Try the pipeline"; the sources of a run (training_sources_web.py). Dark and light at 1200x820, and 700x500; screenshots go to /tmp/kagent-v003-training-web-shots/. Run from the repo
+for..."), and the first-use path "Try the pipeline"; the sources of a run (training_sources_web.py). Dark at 1200x820 (layout and colour in both themes), and 700x500; screenshots go to /tmp/kagent-v003-training-web-shots/. Run from the repo
 root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`) and the two port variables."""
 import tempfile
 import asyncio, copy, json, re, sys, urllib.parse
@@ -364,31 +364,31 @@ async def narrow(env, results, theme):
     t = f"{theme} 700x500"
     await open_page(env, theme, 700, 500, runs=[TRAINING, DONE])
     await page.until("document.querySelectorAll('.tr-runs li').length === 2", "the runs")
-    results[f"{t}: no horizontal scroll on the list"] = await page.js("document.documentElement.scrollWidth <= window.innerWidth + 1 && document.querySelector('.ui-section-scroll').scrollWidth <= document.querySelector('.ui-section-scroll').clientWidth + 1")
+    await lib.in_themes(page, results, f"{t}: no horizontal scroll on the list", "document.documentElement.scrollWidth <= window.innerWidth + 1 && document.querySelector('.ui-section-scroll').scrollWidth <= document.querySelector('.ui-section-scroll').clientWidth + 1")
     await page.click_when("[data-id$=ffff] button", "[data-id$=ffff] button")
     await page.until("!!document.querySelector('[data-testid=run-page]')", "the run")
     S["extra"] = {DONE["id"]: {"eval": EVAL, "loss": LOSS, "train": {"step": 40, "total": 120, "loss": 0.5, "checkpoint": None}}}
     await asyncio.sleep(2.5)
-    results[f"{t}: no horizontal scroll on a run's page with the table and the curve"] = await page.js("document.querySelector('.ui-section-scroll').scrollWidth <= document.querySelector('.ui-section-scroll').clientWidth + 1")
+    await lib.in_themes(page, results, f"{t}: no horizontal scroll on a run's page with the table and the curve", "document.querySelector('.ui-section-scroll').scrollWidth <= document.querySelector('.ui-section-scroll').clientWidth + 1")
     await page.shot(f"run-narrow-{theme}")
     await env.size(1200, 820)
 
 
 async def main():
     results = {}
-    async with Env("kagent-training", tempfile.gettempdir() + "/kagent-v003-training-web-shots") as env:
-        for theme in ("dark", "light"):
-            await machine(env, results, theme)
-            await runs_list(env, results, theme)
-            await new_run(env, results, theme)
-            await try_pipeline(env, results, theme)
-            await run_pages(env, results, theme)
-            await sources_pages(env, results, theme)
-            await narrow(env, results, theme)
+    async with Env("kagent-training", tempfile.gettempdir() + "/kagent-v003-training-web-shots", settle=True) as env:
+        # Once, in the dark theme: what depends on the theme is measured in both by lib.in_themes (factory.md section 11.6).
+        await machine(env, results, "dark")
+        await runs_list(env, results, "dark")
+        await new_run(env, results, "dark")
+        await try_pipeline(env, results, "dark")
+        await run_pages(env, results, "dark")
+        await sources_pages(env, results, "dark")
+        await narrow(env, results, "dark")
         errors = [str(e) for e in env.page.errors if "favicon" not in str(e)]
         asked = [e for e in errors if tsw.refused_on_purpose(e)]
-        # Exactly the two refusals the sources checks ask for in each theme (a protected folder, a .csv dataset), and nothing else.
-        results["no page errors"] = len(errors) == len(asked) == 2 * 2
+        # Exactly the two refusals the sources checks ask for (a protected folder, a .csv dataset), and nothing else.
+        results["no page errors"] = len(errors) == len(asked) == 2
     return report(results)
 
 

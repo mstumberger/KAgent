@@ -86,6 +86,6 @@ async def pins_checks(env, results, theme, cfg):
     for w, h in ((700, 500), (360, 600)):
         await env.size(w, h)
         await asyncio.sleep(0.2)
-        results[f"{t.replace('1200x820', f'{w}x{h}')}: the pins card does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+        await lib.in_themes(page, results, f"{t.replace('1200x820', f'{w}x{h}')}: the pins card does not scroll sideways", "document.documentElement.scrollWidth <= innerWidth + 1")
     await page.shot(f"pins-narrow-{theme}")
     await env.size(1200, 820)

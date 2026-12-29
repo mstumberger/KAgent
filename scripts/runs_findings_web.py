@@ -111,7 +111,7 @@ async def findings_checks(env, results, theme, cfg):
         results[f"{t}: a worker that ended without its return is waiting, not finished"] = await page.js("!!document.querySelector('[data-waiting=T2]') && !document.querySelector('[data-waiting=T1]')")
         failed = await page.js("document.querySelector('[data-ladder=T2] [data-rung-item=checked]').textContent")
         results[f"{t}: a failed test command of the worker is shown as failed, its words as text"] = "failed (3 passed, 1 failed), the worker's" in failed and HOSTILE in failed and await page.js("document.querySelector('[data-ladder=T2] [data-rung-item=checked]').dataset.failed === 'yes' && !document.querySelector('.rn-ladder img')")
-        results[f"{t}: the findings fit the width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+        await lib.in_themes(page, results, f"{t}: the findings fit the width", "document.documentElement.scrollWidth <= innerWidth")
         await page.js("document.querySelector('[data-task-more=T1]').scrollIntoView()")
         await page.shot(f"findings-{w}-{theme}")
         if w == 1200:

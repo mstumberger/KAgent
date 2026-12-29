@@ -2,6 +2,7 @@
 check commands (every command verbatim, Approve and start posts exactly the shown set, Stop), the results of a task's last round with checks
 (outcome, exit, the changed script, the output as text), the stack's line of engine-run checks apart from the worker's words; dark, light, 700 px."""
 import asyncio, json
+import picker_web_lib as lib
 
 from picker_web_lib import calls
 
@@ -94,7 +95,7 @@ async def engine_checks(env, results, theme, cfg):
     await env.size(360, 720)
     await page.js("window.dispatchEvent(new Event('resize'))")
     await asyncio.sleep(0.2)
-    results[f"{t.replace('1200x820', '360x720')}: the workers' line fits a phone's width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t.replace('1200x820', '360x720')}: the workers' line fits a phone's width", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"checks-workers-360-{theme}")
     await env.size(1200, 820)
     await page.js("window.dispatchEvent(new Event('resize'))")
@@ -132,5 +133,5 @@ async def engine_checks(env, results, theme, cfg):
     await env.size(700, 500)
     await page.js("window.dispatchEvent(new Event('resize'))")
     await asyncio.sleep(0.2)
-    results[f"{t.replace('1200x820', '700x500')}: the results fit the narrow width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t.replace('1200x820', '700x500')}: the results fit the narrow width", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"checks-narrow-{theme}")

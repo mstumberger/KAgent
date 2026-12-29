@@ -182,12 +182,10 @@ async def lib_values(page, scope_expr, aria):
 
 async def main():
     results = {}
-    async with Env("kagent-speech", SHOTS) as env:
-        for theme in ("dark", "light"):
-            await card(env, results, theme, 1200, 820)
-        await card(env, results, "dark", 700, 500)
-        for theme in ("dark", "light"):
-            await voice_view(env, results, theme)
+    async with Env("kagent-speech", SHOTS, settle=True) as env:
+        # Once: no check of this suite depends on the theme or the size (factory.md section 11.6); the matrix of test-shell-web.py measures the page.
+        await card(env, results, "dark", 1200, 820)
+        await voice_view(env, results, "dark")
         # The one failing Test of the suite is a deliberate 502, which the browser logs.
         errors = [e for e in env.page.errors if not ("502" in e and "/api/voice/test/stt" in e)]
         results["no console errors"] = not errors

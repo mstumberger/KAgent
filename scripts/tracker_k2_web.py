@@ -1,5 +1,6 @@
 """The questions, breaks and evidence checks of the time tracker suite (K2, K3; moved from test-tracker-web.py)."""
 import asyncio, json
+import picker_web_lib as lib
 from picker_web_lib import calls, ticket
 from tracker_web_lib import CHIP, HASH, NOW, button, emit, open_page
 
@@ -125,6 +126,6 @@ async def evidence_checks(env, results, theme):
     await page.js(f"{button('Collect today')}.click()")
     await asyncio.sleep(0.4)
     results[f"{t}: Collect today posts a run and shows what was kept"] = "POST /api/time/evidence/collect" in calls() and "1 item(s) kept for 2026-11-30" in await page.js("document.querySelector('[data-testid=evidence-total]').textContent")
-    results[f"{t}: the card does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+    await lib.in_themes(page, results, f"{t}: the card does not scroll sideways", "document.documentElement.scrollWidth <= innerWidth + 1")
     await page.js("document.querySelector('[data-testid=evidence-git]').scrollIntoView({block: 'center'})")
     await page.shot(f"evidence-{theme}")

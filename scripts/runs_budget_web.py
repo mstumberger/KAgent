@@ -178,5 +178,5 @@ async def budget_checks(env, results, theme, cfg):
     await asyncio.sleep(0.2)
     await page.js("[...document.querySelectorAll('[role=tab]')].find(b => b.textContent === 'Plan') && [...document.querySelectorAll('[role=tab]')].find(b => b.textContent === 'Plan').click()")
     await asyncio.sleep(0.2)
-    results[f"{t.replace('1200x820', '700x500')}: the bars and the card fit the narrow width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+    await lib.in_themes(page, results, f"{t.replace('1200x820', '700x500')}: the bars and the card fit the narrow width", "document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"budget-narrow-{theme}")

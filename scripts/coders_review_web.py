@@ -37,7 +37,7 @@ async def header_checks(env, results, theme, SESSIONS, MESSAGES, DETAIL):
         await page.js("[...document.querySelectorAll('.cd-review button')].find(b => b.textContent === 'Show the diff').click()")
         await page.until("!!document.querySelector('.cd-review-diff')", "the diff")
         results[f"{t}: Show the diff posts the run's range and opens the diff view"] = f"POST /api/diff {json.dumps(REVIEW['diff'])}" in lib.CALLS and "parses" in await page.js("document.querySelector('.cd-review-diff').textContent")
-        results[f"{t}: the page does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+        await lib.in_themes(page, results, f"{t}: the page does not scroll sideways", "document.documentElement.scrollWidth <= innerWidth")
         await page.shot(f"review-{theme}-{w}")
 
 
@@ -76,6 +76,6 @@ async def settings_checks(env, results, theme, HASH, STATE):
             await page.js(f"[...document.querySelectorAll('.cd-runs label.ui-toggle')].find(x => x.textContent === {json.dumps(label)}).querySelector('input').click()")
             await asyncio.sleep(0.4)
             results[f"{t}: the switch {label} puts {key}"] = {key: value} in STATE["puts"]
-        results[f"{t}: the page does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
+        await lib.in_themes(page, results, f"{t}: the page does not scroll sideways", "document.documentElement.scrollWidth <= innerWidth")
         await page.js("document.querySelector('input[aria-label=\"Notify after minutes\"]').scrollIntoView({block: 'center'})")
         await page.shot(f"runs-card-{theme}-{w}")

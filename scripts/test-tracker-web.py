@@ -5,7 +5,7 @@ The mock and the page driver are picker_web_lib.py; this suite adds the `/api/tr
 nothing is recorded. The window's event stream is its FAKE_WS: a check feeds the page a `trackerChanged` event (`window.__emit`), as the daemon does.
 Checks: the chip in the sidebar's status row (the title bar until 2026-11-30) (tracking, paused, hidden when off or outside the hours, in every view, no way to close it), its popover (Pause,
 Resume, Forget), the page Settings -> Time tracker (the switch, the state and the session line, the hours, the lists, retention, Delete everything
-after a confirmation) and Today (blocks, their activities, deleting one). Dark and light at 1200x820, the widget at 340x460, the page at 700x500;
+after a confirmation) and Today (blocks, their activities, deleting one). Dark at 1200x820 (layout and colour in both themes), the widget at 340x460, the page at 700x500;
 screenshots go to /tmp/kagent-v003-tracker-web-shots/. Run from the repo root with KAGENT_DIST set to a build of web/ (`npx vite build --outDir <dir>`) and
 the two port variables."""
 import tempfile
@@ -30,7 +30,7 @@ async def chip_checks(env, results, theme):
     await page.click(f"{CHIP} button")
     pop = await page.js(f"document.querySelector('{POP}').innerText")
     results[f"{t}: a click opens Pause 15, 30, 60, until resumed, and Forget the last 15 minutes"] = all(x in pop for x in ("Pause 15 min", "Pause 30 min", "Pause 60 min", "Pause until resumed", "Forget the last 15 minutes"))
-    results[f"{t}: the popover says nothing about titles and stays inside the window"] = await page.js(f"(() => {{ const r = document.querySelector('{POP}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && !document.querySelector('{POP}').innerText.includes('main.rs'); }})()")
+    await lib.in_themes(page, results, f"{t}: the popover says nothing about titles and stays inside the window", f"(() => {{ const r = document.querySelector('{POP}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && !document.querySelector('{POP}').innerText.includes('main.rs'); }})()")
     await page.shot(f"chip-{theme}")
     await page.js(f"{button('Pause 15 min')}.click()")
     await page.until(f"{LABEL} === 'paused'", "paused")
@@ -82,7 +82,7 @@ async def chip_checks(env, results, theme):
     await open_page(env, theme, 340, 460, query="?compact", settings={"enabled": True})
     await page.until(f"!!document.querySelector('{CHIP}')", "the chip in the widget")
     await page.click(f"{CHIP} button")
-    results[f"{t}: the widget shows the chip and its popover fits"] = await page.js(f"(() => {{ const r = document.querySelector('{POP}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && r.width > 200 && document.documentElement.scrollWidth <= innerWidth + 1; }})()")
+    await lib.in_themes(page, results, f"{t}: the widget shows the chip and its popover fits", f"(() => {{ const r = document.querySelector('{POP}').getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && r.width > 200 && document.documentElement.scrollWidth <= innerWidth + 1; }})()")
     await page.shot(f"widget-{theme}")
 
 
@@ -170,20 +170,20 @@ async def narrow(env, results, theme):
     await open_page(env, theme, 700, 500, hash=HASH, settings={"enabled": True})
     await page.until("!!document.querySelector('.trk-block')", "the page at 700x500")
     await page.js("document.querySelector('.trk-head').click()")
-    results[f"700x500 {theme}: the page does not scroll sideways"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+    await lib.in_themes(page, results, f"700x500 {theme}: the page does not scroll sideways", "document.documentElement.scrollWidth <= innerWidth + 1")
     await page.shot(f"narrow-{theme}")
 
 
 async def main():
     results = {}
-    async with Env("kagent-tracker", tempfile.gettempdir() + "/kagent-v003-tracker-web-shots") as env:
-        for theme in ("dark", "light"):
-            await chip_checks(env, results, theme)
-            await page_checks(env, results, theme)
-            await k2_checks(env, results, theme)
-            await breaks_checks(env, results, theme)
-            await evidence_checks(env, results, theme)
-            await narrow(env, results, theme)
+    async with Env("kagent-tracker", tempfile.gettempdir() + "/kagent-v003-tracker-web-shots", settle=True) as env:
+        # Once, in the dark theme: what depends on the theme is measured in both by lib.in_themes (factory.md section 11.6).
+        await chip_checks(env, results, "dark")
+        await page_checks(env, results, "dark")
+        await k2_checks(env, results, "dark")
+        await breaks_checks(env, results, "dark")
+        await evidence_checks(env, results, "dark")
+        await narrow(env, results, "dark")
         # The refusal of a bad ticket key (a 400 the check asks for) is logged by the browser.
         errors = [e for e in env.page.errors if "/api/tracker/current" not in str(e)]
         results["no console errors"] = not errors
