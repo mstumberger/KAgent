@@ -1,0 +1,181 @@
+/* A diagram in an answer (diagrams.md section 5): a titled frame like the widget's, the drawing in a box of its own that
+   scrolls, so the page never does. Colours are the theme's tokens; nothing moves. */
+.dg {
+  margin: 10px 0;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--rim);
+  border-radius: var(--radius-m);
+  background: var(--glass);
+  overflow: hidden;
+}
+.dg-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 12px;
+  border-bottom: 1px solid var(--rim);
+  font-size: 12px;
+}
+.dg-title {
+  color: var(--ink);
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dg-badge {
+  flex: none;
+  padding: 1px 7px;
+  border: 1px solid var(--rim);
+  border-radius: 999px;
+  color: var(--dim);
+  font-size: 11px;
+}
+.dg-head .dg-button {
+  margin-left: auto;
+  flex: none;
+  padding: 2px 9px;
+  font-size: 12px;
+}
+.dg-scroll {
+  overflow: auto;
+  max-width: 100%;
+}
+.dg-scroll-inline {
+  max-height: 600px;
+}
+.dg-note,
+.md-diagram-failed {
+  margin: 10px 0;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--dim);
+  border: 1px dashed var(--rim);
+  border-radius: var(--radius-m);
+}
+.dg-full {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--night);
+}
+.dg-full .dg-head {
+  flex: none;
+  padding: 8px 12px;
+}
+.dg-scroll-full {
+  flex: 1;
+  min-height: 0;
+  background: var(--glass);
+}
+
+/* The drawing: natural size, 12 px text in a monospace font (the layout counts its cells). */
+.dg-svg {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.dg-svg text {
+  fill: var(--ink);
+}
+.dg-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--glass);
+}
+.dg-svg .dg-dim {
+  fill: var(--dim);
+}
+.dg-actor {
+  fill: none;
+  stroke: var(--rim-strong);
+}
+.dg-svg .dg-actor-name,
+.dg-svg .dg-total {
+  font-weight: 600;
+}
+.dg-life,
+.dg-grid {
+  stroke: var(--rim-strong);
+  stroke-width: 1;
+}
+.dg-life {
+  stroke-dasharray: 2 4;
+}
+/* A halo in the panel's colour: a lifeline or a grid line does not strike through a text. */
+.dg-svg .dg-label,
+.dg-svg .dg-duration {
+  paint-order: stroke;
+  stroke: var(--glass);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+.dg-line,
+.dg-head-open,
+.dg-mark {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.4;
+}
+.dg-head-full {
+  fill: var(--ink);
+  stroke: none;
+}
+.dg-return .dg-line {
+  stroke-dasharray: 6 4;
+}
+.dg-return .dg-line,
+.dg-return .dg-head-open {
+  stroke: var(--dim);
+}
+.dg-fail .dg-line {
+  stroke: var(--bad);
+}
+.dg-fail .dg-head-full {
+  fill: var(--bad);
+}
+.dg-fail .dg-mark {
+  stroke: var(--bad);
+  stroke-width: 2;
+}
+
+/* Bars: a leaf is filled, a span with children is an outline; the status is also a mark or words beside it. */
+.dg-ok {
+  --dg-status: var(--ice);
+}
+.dg-error {
+  --dg-status: var(--bad);
+}
+.dg-cancelled {
+  --dg-status: var(--dim);
+}
+.dg-running {
+  --dg-status: var(--signal);
+}
+.dg-bar {
+  fill: var(--dg-status);
+}
+.dg-bar-outline {
+  fill: none;
+  stroke: var(--dg-status);
+  stroke-width: 1.5;
+}
+.dg-open-fill {
+  fill: var(--dg-status);
+  opacity: 0.35;
+  stroke: none;
+}
+.dg-bar-outline .dg-open-fill {
+  fill: none;
+}
+.dg-open-edge {
+  fill: none;
+  stroke: var(--dg-status);
+  stroke-width: 1.5;
+}
+.dg-svg .dg-duration.dg-error {
+  fill: var(--bad);
+}
