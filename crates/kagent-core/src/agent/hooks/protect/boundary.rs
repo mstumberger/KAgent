@@ -9,7 +9,8 @@ use crate::safety::shape::{line, variants, Cmd, Line, Role, Word};
 mod pattern;
 mod whole;
 
-pub(super) use pattern::{braces, covers, patterns};
+pub(crate) use pattern::{braces, glob};
+pub(super) use pattern::{covers, patterns};
 use pattern::{covers_credential, ends_as, tail, unresolved, ANY, GLOB};
 
 /// Programs that show names, sizes or their own words, never what is in a file.
@@ -166,7 +167,7 @@ fn shown(w: &Word) -> String {
 }
 
 /// The escapes of `$'...'`: `\xHH`, `\NNN`, `\uHHHH`.
-fn decode(t: &str) -> String {
+pub(crate) fn decode(t: &str) -> String {
     static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"\\(?:x([0-9A-Fa-f]{1,2})|[uU]([0-9A-Fa-f]{1,8})|([0-7]{1,3}))").expect("static"));
     RE.replace_all(t, |c: &regex::Captures| {
         let n = c.get(1).or(c.get(2)).map(|m| u32::from_str_radix(m.as_str(), 16)).or_else(|| c.get(3).map(|m| u32::from_str_radix(m.as_str(), 8)));

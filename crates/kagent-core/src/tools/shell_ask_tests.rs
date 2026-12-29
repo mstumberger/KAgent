@@ -295,6 +295,13 @@ fn a_cluster_command_asks_in_every_mode_and_never_runs_unattended() {
         assert!(t.full_asks && t.attended_only, "typed: {cmd}: {t:?}");
         assert!(super::shell_ask::card_asks_every_time("shell", &json!({"command": cmd})), "not answered from Telegram: {cmd}");
     }
+    // `k` is the owner's alias in their terminal; the shell tool has no aliases.
+    let mut t = crate::tool::CallAssessment::from_contract(Shell::new().contract(), String::new(), String::new());
+    super::typed::check(&mut t, "?terminal:kube-alias", "k delete ns shop", true);
+    assert!(t.full_asks && t.attended_only, "{t:?}");
+    let mut t = crate::tool::CallAssessment::from_contract(Shell::new().contract(), String::new(), String::new());
+    super::typed::check(&mut t, "?input:a chat window", "k see you then", false);
+    assert!(!t.attended_only, "text typed into another window: {t:?}");
     // As root it keeps the root reason, and is held to the owner's presence all the same.
     for input in [json!({"command": "sudo kubectl get pods"}), json!({"command": "kubectl get pods", "sudo": true})] {
         let a = Shell::new().assess(&input);

@@ -15,7 +15,7 @@ fn innermost(t: &str) -> Option<(usize, usize)> {
 }
 
 /// `a{b,c}d` as `abd` and `acd`; a sequence (`{a..z}`), or a list too long to write out, as a wildcard.
-pub(in crate::agent::hooks::protect) fn braces(text: &str) -> Vec<String> {
+pub(crate) fn braces(text: &str) -> Vec<String> {
     let mut out = vec![text.to_string()];
     while out.iter().any(|t| innermost(t).is_some()) {
         let mut next = Vec::new();
@@ -73,7 +73,7 @@ fn part(pattern: &Component, name: &Component) -> bool {
 }
 
 /// One name against one pattern; a `[...]` counts as any character (more is covered, never less).
-pub(super) fn glob(p: &[char], n: &[char]) -> bool {
+pub(crate) fn glob(p: &[char], n: &[char]) -> bool {
     match p.first() {
         None => n.is_empty(),
         Some('*' | '\u{1}') => (0..=n.len()).any(|i| glob(&p[1..], &n[i..])),

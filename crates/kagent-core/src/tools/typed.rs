@@ -119,9 +119,14 @@ pub fn check(a: &mut crate::tool::CallAssessment, key: &str, text: &str, enter: 
         if readings.iter().any(|line| crate::safety::talk::mic_reason(line).is_some()) {
             a.owner_only = true;
         }
-        if readings.iter().any(|line| crate::safety::cluster::reason(line, None).is_some()) {
-            super::shell_ask::only_attended(a);
+    }
+    // A cluster command, in a terminal by the alias `k` too (kubernetes.md section 8).
+    let cluster = if key.starts_with("?input:") { |line: &str| crate::safety::cluster::reason(line, None) } else { crate::safety::cluster::typed_reason };
+    if let Some(why) = readings.iter().find_map(|line| cluster(line)) {
+        if !a.full_asks {
+            super::shell_ask::ask_every_time(a, why);
         }
+        super::shell_ask::only_attended(a);
     }
     // Refused in every mode, as from the shell (token-guard.md section 2).
     a.refuse = refusal(key, text, enter);
