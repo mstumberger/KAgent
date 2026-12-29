@@ -1,4 +1,4 @@
-// The sandbox of the engine's checks on Settings -> Workflows (workflows.md section 23.8): the state on this machine, and per project the
+// The sandbox of the engine's checks on Settings -> Workflows -> Sandbox (workflows.md section 23.8): the state on this machine, and per project the
 // mode, the read-only folders the owner types and a network tick per approved command. Saving asks first: the project's commands then ask
 // for approval again. Two ticks say what the project's workers may do (section 29.3): their commands' network, and the coders' files-only
 // sandbox; they make no approval pending. What the sandbox protects and what it does not is said in plain words. Texts from the daemon

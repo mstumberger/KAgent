@@ -31,7 +31,7 @@ pub(super) fn answer(access: &WorkflowAccess, run: Option<&str>, visible: impl F
         return ToolOutput::not_done("watching pull requests is not available", "it is not attached in this program");
     };
     match read(&run) {
-        Err(why) => ToolOutput::not_done(&why, "the owner turns it on in Settings -> Workflows"),
+        Err(why) => ToolOutput::not_done(&why, "the owner turns it on in Settings -> Workflows -> Publishing"),
         Ok(lines) if lines.is_empty() => ToolOutput::ok(format!("No pull request of run {run} is watched.")),
         Ok(lines) => ToolOutput::ok(lines.join("\n")),
     }

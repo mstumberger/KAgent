@@ -63,7 +63,7 @@ pub fn new_watch(run: &Run, task: &str, body: &Value) -> Result<NewWatch, HttpEr
 }
 
 fn off() -> HttpError {
-    conflict("watching pull requests is off: the owner turns it on in Settings -> Workflows")
+    conflict("watching pull requests is off: the owner turns it on in Settings -> Workflows -> Publishing")
 }
 
 /// `POST /api/runs/{id}/pulls/{task}/watch {pr}`.

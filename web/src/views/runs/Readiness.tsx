@@ -50,7 +50,7 @@ export default function Readiness({ run, task, onError }: { run: string; task: s
     ).finally(() => setBusy(false));
   };
   if (!ov) return null;
-  if (!ov.enabled && !mine) return <div className="rn-none rn-watch-off">Watching pull requests is off (Settings -&gt; Workflows).</div>;
+  if (!ov.enabled && !mine) return <div className="rn-none rn-watch-off">Watching pull requests is off (Settings -&gt; Workflows -&gt; Publishing).</div>;
   const active = mine && mine.state.kind !== "ended";
   return (
     <div className="rn-watch-box" data-readiness={task}>

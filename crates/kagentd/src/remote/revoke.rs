@@ -160,7 +160,7 @@ impl Remote {
         let _ = self.events.send(AgentEvent::RemoteChanged);
         let text = match by {
             None => return stopped,
-            Some(_) if cause == "failures" => format!("The phone {name} was unpaired after {MOST_FAILURES} refused requests in a row. If it is yours, pair it again in Settings -> Remote access."),
+            Some(_) if cause == "failures" => format!("The phone {name} was unpaired after {MOST_FAILURES} refused requests in a row. If it is yours, pair it again in Settings -> Remote access -> Paired devices."),
             Some(_) if itself => format!("The phone {name} ended its own remote access."),
             Some(by) => format!("The phone {name} was revoked from the phone {}.", by.name),
         };

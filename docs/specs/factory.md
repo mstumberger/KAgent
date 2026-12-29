@@ -518,7 +518,7 @@ place of the plan run, through the same `start` and `finish` (the lock, the phas
 `Desk: KA-14 research 1`, the round, the restart rule of 5.5):
 
 - **Checks**, in order: the ticket is ready; `desk.autoPlan` for a ticket made ready (the seam) as for a plan; `coders.research` on (else
-  waiting: "Machine research by Claude Code is off (coders.research): switch it on in Settings -> Coding agents, then click Research.");
+  waiting: "Machine research by Claude Code is off (coders.research): switch it on in Settings -> Coding agents -> Review and research, then click Research.");
   the cap `coders.researchPerDay` (else waiting: "N research runs today, the most coders.researchPerDay allows: research it tomorrow, or
   raise the cap."). The desk's own `plansPerDay` does not count research runs.
 - **The brief**: "Find out, on this computer, what the owner asks. You research only: you read the machine through KAgent's read-only
@@ -1033,7 +1033,7 @@ The Tickets view gets a fourth mode, **Review** (List, Board, Mine now, Review),
   **Accept**, **Drop** and **Same as** with the themed dropdown of the KAgent tickets that are not done or dropped, and **Join**;
 - "Decided" folded below: accepted (with its ticket's key, a link), joined, dropped.
 
-Settings -> Coding agents gets the card "Session review" beside the desk's: the switch and the sessions a day.
+Settings -> Coding agents -> Review and research gets the card "Session review" beside the desk's: the switch and the sessions a day.
 
 ### 9.9 Decisions
 
@@ -1205,7 +1205,7 @@ buildsToday, building, held, running}`.
 
 ### 10.10 The page
 
-- Settings -> Coding agents gets the card **Self queue** after the session review's: the switch with the sentence "Off until you turn it
+- Settings -> Coding agents -> Ticket plans gets the card **Self queue** after the session review's: the switch with the sentence "Off until you turn it
   on: on the weekend it spends your Claude Code subscription while you are away (the session review and one plan run per ticket). Nothing
   is built before you say so.", the day (the themed dropdown), the hour, the plans per weekend, the builds a day, the next run and the last
   result.

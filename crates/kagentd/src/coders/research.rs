@@ -170,7 +170,7 @@ pub fn add_count(data: &Path, day: NaiveDate) -> Result<(), String> {
 pub fn refusal(coders: &Coders) -> Option<String> {
     let cfg = coders.settings();
     if !cfg.research {
-        return Some("machine research by Claude Code is off (coders.research): the owner switches it on in Settings -> Coding agents".into());
+        return Some("machine research by Claude Code is off (coders.research): the owner switches it on in Settings -> Coding agents -> Review and research".into());
     }
     let used = count(&coders.data, coders.today());
     (used >= cfg.research_per_day).then(|| format!("{used} research runs today, the most coders.researchPerDay allows: research it tomorrow, or raise the cap"))

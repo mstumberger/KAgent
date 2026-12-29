@@ -573,9 +573,9 @@
      "id": "self-queue",
      "area": "Tickets and the desk",
      "title": "The self queue",
-     "text": "Switched on in Settings -> Coding agents, the self queue plans KAgent's own accepted tickets on the day and hour you choose, within the caps you set, and builds one only on your word, in a separate copy of the project.",
+     "text": "Switched on in Settings -> Coding agents -> Ticket plans, the self queue plans KAgent's own accepted tickets on the day and hour you choose, within the caps you set, and builds one only on your word, in a separate copy of the project.",
      "steps": [
-      "Open Settings, then Coding agents, and find Self queue.",
+      "Open Settings, then Coding agents, Ticket plans, and find Self queue.",
       "Switch it on and choose the day and the hour.",
       "Set how many plans and builds it may make.",
       "Read the next run, the last result and what holds it on the card."
@@ -697,7 +697,7 @@
      "title": "Is the pull request ready?",
      "text": "KAgent can watch a pull request a run pushed, with your own GitHub login, read only. It tells you once when it is ready to merge or blocked by failing checks, a conflict or open review threads. A draft or checks still running show on the run's page, without a notice. It never merges.",
      "steps": [
-      "Open Settings, then Workflows, and switch on Pull requests.",
+      "Open Settings, then Workflows, Publishing, and switch on Pull requests.",
       "Open the run and find the pushed task.",
       "Type the pull request's number and press Watch.",
       "Read its state there, or wait for the notice."
@@ -941,10 +941,10 @@
      "id": "revoke-paired-device",
      "area": "Settings and safety",
      "title": "Revoke a paired phone from this machine",
-     "text": "Settings -> Remote access now has a Revoke button on every paired phone. After you confirm, its sessions end at once, the work it started is stopped, and it has to be paired again.",
+     "text": "Settings -> Remote access -> Paired devices now has a Revoke button on every paired phone. After you confirm, its sessions end at once, the work it started is stopped, and it has to be paired again.",
      "steps": [
-      "Open Settings and choose Remote access.",
-      "Under Paired devices, press Revoke on the phone.",
+      "Open Settings, Remote access, then Paired devices.",
+      "Press Revoke on the phone.",
       "Read the question and press Revoke again."
      ],
      "pictures": [],

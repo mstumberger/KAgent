@@ -15,7 +15,7 @@ interface Props {
 }
 
 function why(v: ReviewView): string {
-  if (!v.enabled) return "The session review is off: switch it on in Settings -> Coding agents.";
+  if (!v.enabled) return "The session review is off: switch it on in Settings -> Coding agents -> Review and research.";
   if (v.running) return "A review is going on.";
   if (v.today >= v.sessionsPerDay) return "The day's cap is reached: sessions found by code still become findings, Claude Code reads them tomorrow.";
   return "";

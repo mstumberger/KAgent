@@ -41,7 +41,7 @@ pub(super) fn after_checks(t: &mut Task, mut round: Round, limit: u32) {
     super::findings::assign_ids(t, &mut blocking);
     if let Some(first) = unsandboxed.first() {
         let names: Vec<String> = unsandboxed.iter().map(|c| c.name.clone()).collect();
-        t.error = format!("check {} did not run: {}; fix it, or set the project to not sandboxed on Settings -> Workflows and approve again, then Retry", names.join(", "), first.reason);
+        t.error = format!("check {} did not run: {}; fix it, or set the project to not sandboxed on Settings -> Workflows -> Sandbox and approve again, then Retry", names.join(", "), first.reason);
         t.rounds.push(round);
         t.state = TaskState::Failed;
         t.ended_at = Some(Utc::now());

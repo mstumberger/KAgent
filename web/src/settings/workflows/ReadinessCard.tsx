@@ -1,4 +1,4 @@
-// Settings -> Workflows -> Pull requests (pr-readiness.md section 3): the switch for watching a pushed run's pull request with the
+// Settings -> Workflows -> Publishing, Pull requests (pr-readiness.md section 3): the switch for watching a pushed run's pull request with the
 // owner's own gh login, read only, off by default; how long a watch lasts; whether gh is usable; the calls used this hour.
 import { useEffect, useState } from "react";
 import { useStore } from "../../store";

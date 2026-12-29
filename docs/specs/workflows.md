@@ -876,7 +876,7 @@ checks:
   the owner saw), else 409 "the commands changed: read the card again". The records are written, the run leaves `awaiting_checks` for the
   state it would have started in (`planning` or `working`) and its driver starts. Voice, Telegram, a task, a workflow and the agent have no way
   to call it: no tool, no `/api/agent/*` route, nothing in MCP, no setting.
-- **The owner lists and revokes** on Settings -> Workflows (16.7): `GET /api/checks/approvals`, `DELETE /api/checks/approvals/:id`.
+- **The owner lists and revokes** on Settings -> Workflows -> Publishing (16.7): `GET /api/checks/approvals`, `DELETE /api/checks/approvals/:id`.
 - **At run time** the approval is looked up again before each check: a revoked (or changed) one is not run; the result is `not_approved`, and
   a required one **fails the task** ("check C is no longer approved for this project: approve it again and Retry", 15.3). Fail closed.
 
@@ -1282,7 +1282,7 @@ the page says so once, plainly.
 | POST `/api/scorecard/reset` | `{confirm: true}`; 400 without it; `{ok: true, removed: n}` |
 
 `workflow_status {scorecard: true, workflow?, days?}` prints the same groups as a short text table (role, worker, model, class, n, a few of the numbers, and
-"too few to compare"); read only. The page: **Settings -> Workflows**, a **Scorecard** card under the approved check commands (and the same card from the
+"too few to compare"); read only. The page: **Settings -> Workflows -> Scorecard**, the **Scorecard** card (and the same card from the
 Runs view's header link), with the filters (workflow, window: all, 7, 30, 90 days; "split by class"), a table per role, the sample size in every row,
 the greyed "too few to compare" rows, the one-line caveat, the date of the first row, a Reset button with a confirm. Dark, light, 700 px (a
 horizontally scrolling table). Names are shown as text, never HTML.
@@ -1802,7 +1802,7 @@ recomputed ("read the card again"). `PendingCheck` carries `terms` for the card.
 
 **Approvals from before H9** have no terms. Decision: they **stay valid as "not sandboxed"**, because that is what the owner approved; they are
 not silently upgraded (a check that worked could then fail without its network or toolchain, and a scheduled run would stop) and not silently
-invalidated (every schedule would stop). Their project is `unsandboxed` until he switches it (23.4), Settings -> Workflows says "approved
+invalidated (every schedule would stop). Their project is `unsandboxed` until he switches it (23.4), Settings -> Workflows -> Sandbox says "approved
 before the sandbox existed: runs without a sandbox; switch to Sandboxed (recommended) and approve again", and switching asks again (23.5).
 
 ### 23.6 When there is no sandbox: fail closed
@@ -1813,7 +1813,7 @@ uid map: Permission denied`; the network not cut; the home folder visible).
 
 - A check of a `sandboxed` project with no sandbox **does not run**: outcome `no_sandbox`, reason "the project's checks run in a sandbox and
   there is none on this machine: <reason>". A required one **fails the task** ("check C did not run: no sandbox on this machine (<reason>):
-  fix it, or set the project to not sandboxed on Settings -> Workflows and approve again, then Retry"). It is never run unsandboxed.
+  fix it, or set the project to not sandboxed on Settings -> Workflows -> Sandbox and approve again, then Retry"). It is never run unsandboxed.
 - `DirectRunner` given a sandboxed check answers `no_sandbox` as well; a runner that is not the sandbox runner cannot run one.
 - Unsandboxed runs are what H3 is, by the owner's explicit choice per project.
 
@@ -1831,7 +1831,7 @@ mounted. The words, everywhere the same (`facts::ran_words`): "ran in a sandbox 
 | GET `/api/checks/sandbox` | `{state: {available, tool, version, scope, reason}, projects: [{project, mode, grants, network, legacy, set}], deny: [paths], limits: {memoryMb, tasksMax, tmpMb}, protects, notProtected}` |
 | PUT `/api/checks/sandbox` | `{project, mode, grants, network}`: the owner sets a project's policy; 400 naming the grant and the rule; answers the project's row |
 
-Owner routes only (16.7). Settings -> Workflows, above **Approved check commands**: a **Sandbox** card with the state on this machine; per
+Owner routes only (16.7). Settings -> Workflows -> Sandbox: a **Sandbox** card with the state on this machine; per
 project (every project with approvals or a policy) the mode (**Sandboxed (recommended)** / **Not sandboxed**), the read-only folders (one per
 line, typed; the daemon's refusal under the field), and per approved command of the project a **Network** tick; **Save** asks first when it
 will make approvals pending ("the project's commands will ask for approval again"). The card says what the sandbox protects and what it does not
@@ -2684,7 +2684,7 @@ In an `unsandboxed` project the shell runs exactly as before.
 When the sandbox is not available (no `bwrap`, or a `bwrap` that fails the probe of 23.6, e.g. user namespaces refused), a worker of a
 `sandboxed` project **does not run its command unsandboxed**. The call is refused before a card: "not executed: this project's workers run
 their commands in a sandbox and there is none on this machine: <the probe's reason>. The owner installs bubblewrap, or sets the project to
-Not sandboxed on Settings -> Workflows". The worker reads it like any refusal. The engine records the reason **once** on the run
+Not sandboxed on Settings -> Workflows -> Sandbox". The worker reads it like any refusal. The engine records the reason **once** on the run
 (`workerSandbox.missing`, the first time; later refusals add nothing) and the run's page shows it in one line (29.8). Its file tools still
 work (29.6); a coder of a project with `coderSandbox` does not start (29.7).
 
@@ -2747,7 +2747,7 @@ everything it starts) runs in a **files-only** box (`sandbox::coder::files_line`
   are hidden (the empty `/run`), so a tool that keeps its login in the keyring cannot log in (not verified); writes to the tool's own
   folders (its settings could be changed by the model it runs).
 - **Off by default**, because none of this can be checked here against the real programs (they are not run by tests, and the owner's logins
-  are never touched). Settings -> Workflows says so next to the switch: "not verified with the real coding agents: if one fails to start or
+  are never touched). Settings -> Workflows -> Sandbox says so next to the switch: "not verified with the real coding agents: if one fails to start or
   to log in, switch this off".
 
 ### 29.8 The pages
@@ -2758,7 +2758,7 @@ everything it starts) runs in a **files-only** box (`sandbox::coder::files_line`
   not sandboxed". When a command was refused for a missing sandbox, one line in the
   colour of a warning: "A worker's command did not run: no sandbox on this machine (<reason>)". From `Run.workerSandbox {mode, network,
   coders, legacy, missing}`, written when the first worker starts (refreshed when a later worker starts; `missing` is kept once set).
-- **Settings -> Workflows, the Sandbox card**: per project, under the read-only folders, two ticks: **Workers may use the network** and
+- **Settings -> Workflows -> Sandbox, the card**: per project, under the read-only folders, two ticks: **Workers may use the network** and
   **Coding agents in a files-only sandbox (not verified with the real programs)**, saved with the project's row. Under the network tick:
   "With it a worker reaches every service on this PC, a browser with an open DevTools port included, and gets web_fetch and web_search."
   Under the coders' tick, the ways out of 29.7. A project with approvals from before H9: "Its workers run unsandboxed until you set this
@@ -3119,7 +3119,7 @@ Never the URL's user part, never a credential, never the remote's words: they st
 
 ### 30.11 The pages
 
-Settings -> Workflows has a **Push** card: the switch "Workflows may push a task's branch (each push asks you)", the prefix, the protected
+Settings -> Workflows -> Publishing has a **Push** card: the switch "Workflows may push a task's branch (each push asks you)", the prefix, the protected
 list (the built-in ones shown fixed, the owner's added ones editable). The run page shows, under the stack, the pushes: each entry's
 state, branch, `host/path` (cut at 120 characters on the card, the whole value in its title; the fingerprint covers the full URL's hash),
 the commits and the card's buttons **Push** and **Don't push** (and **Open pull request** after it is pushed),

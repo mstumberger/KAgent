@@ -1,4 +1,4 @@
-// Settings -> Tools -> Allowed commands (allow-list.md section 8): the owner's list of shell commands that run without a
+// Settings -> Tools and permissions -> Permissions, Allowed commands (allow-list.md section 8): the owner's list of shell commands that run without a
 // card, from the chat and by voice. Each entry in words, when and how it was added, how often it ran; add, edit, remove;
 // try a command; the old Always rules that were not carried over, with the reason.
 import { useCallback, useEffect, useState } from "react";

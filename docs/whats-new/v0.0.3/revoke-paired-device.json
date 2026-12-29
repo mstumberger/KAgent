@@ -1,10 +1,10 @@
 {
  "area": "Settings and safety",
  "title": "Revoke a paired phone from this machine",
- "text": "Settings -> Remote access now has a Revoke button on every paired phone. After you confirm, its sessions end at once, the work it started is stopped, and it has to be paired again.",
+ "text": "Settings -> Remote access -> Paired devices now has a Revoke button on every paired phone. After you confirm, its sessions end at once, the work it started is stopped, and it has to be paired again.",
  "steps": [
-  "Open Settings and choose Remote access.",
-  "Under Paired devices, press Revoke on the phone.",
+  "Open Settings, Remote access, then Paired devices.",
+  "Press Revoke on the phone.",
   "Read the question and press Revoke again."
  ],
  "pictures": [],

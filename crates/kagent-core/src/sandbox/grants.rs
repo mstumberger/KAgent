@@ -141,7 +141,7 @@ pub fn recheck(stored: &Path, project: Option<&Path>, f: &Forbidden) -> Result<P
     let text = stored.to_string_lossy();
     let real = check_grant(&text, project, f)?;
     if real != stored {
-        return Err(format!("the grant {} moved (it now leads to {}): it is not mounted; set it again on Settings -> Workflows", stored.display(), real.display()));
+        return Err(format!("the grant {} moved (it now leads to {}): it is not mounted; set it again on Settings -> Workflows -> Sandbox", stored.display(), real.display()));
     }
     Ok(real)
 }

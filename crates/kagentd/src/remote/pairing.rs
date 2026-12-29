@@ -345,7 +345,7 @@ impl Remote {
 
     /// The owner hears of every pairing, in the window and on the desktop.
     fn announce(&self, device: &Device) {
-        let text = |name: &str| format!("A phone was paired: {name}. Not you? Revoke it in Settings -> Remote access.");
+        let text = |name: &str| format!("A phone was paired: {name}. Not you? Revoke it in Settings -> Remote access -> Paired devices.");
         let _ = self.events.send(AgentEvent::keyed_notice("warn", text(&device.name), format!("remote:paired:{}", device.id)));
         let Some(notifier) = self.notifier.clone() else { return };
         // The body of a desktop notification is markup.

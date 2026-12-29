@@ -38,7 +38,7 @@ pub fn setting_problem(def: &Definition, policy: &PushPolicy) -> Option<String> 
         return None;
     }
     def.steps.iter().enumerate().find(|(_, s)| matches!(s.r#do, Some(Do::Push | Do::PullRequest))).map(|(i, s)| {
-        format!("steps[{i}].do: {} needs Settings -> Workflows -> Push (workflows.push.enabled), which is off", s.r#do.map(Do::word).unwrap_or_default())
+        format!("steps[{i}].do: {} needs Settings -> Workflows -> Publishing (workflows.push.enabled), which is off", s.r#do.map(Do::word).unwrap_or_default())
     })
 }
 
@@ -91,7 +91,7 @@ mod tests {
     fn with_pushing_off_a_push_or_pull_request_step_is_not_valid() {
         let d = parse(&format!("{BASE}{PUSH}{PR}{WRAP}")).unwrap();
         let off = PushPolicy::default();
-        assert_eq!(setting_problem(&d, &off).unwrap(), "steps[2].do: push needs Settings -> Workflows -> Push (workflows.push.enabled), which is off");
+        assert_eq!(setting_problem(&d, &off).unwrap(), "steps[2].do: push needs Settings -> Workflows -> Publishing (workflows.push.enabled), which is off");
         assert!(setting_problem(&d, &PushPolicy { enabled: true, ..off.clone() }).is_none());
         assert!(setting_problem(&parse(&format!("{BASE}{WRAP}")).unwrap(), &off).is_none(), "a definition without one is not touched");
     }

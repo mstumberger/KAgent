@@ -238,8 +238,8 @@ still read at most once per interval.
   with the line "KAgent reads it with your gh login and never merges". Watched: the verdict word (Ready, Waiting, Blocked, Paused,
   Ended), the reasons as fixed sentences, the failing check names as text, the notes, "checked N min ago", the short head sha, the link
   `https://github.com/<owner>/<name>/pull/<n>` built by KAgent, **Check now**, **Stop watching**, and `lastError` in a small block when
-  there is one. Ended: the reason and **Watch again**. Setting off: "Watching pull requests is off (Settings -> Workflows)".
-- **Settings -> Workflows**, card "Pull requests": the switch "Watch a run's pull request with your gh login, read only (KAgent never
+  there is one. Ended: the reason and **Watch again**. Setting off: "Watching pull requests is off (Settings -> Workflows -> Publishing)".
+- **Settings -> Workflows -> Publishing**, card "Pull requests": the switch "Watch a run's pull request with your gh login, read only (KAgent never
   merges)", days 1 to 30, the state of `gh` (found at a path, not installed, not used and why), the calls used of 120 this hour.
 - **Notices**, key `readiness:<run>/<task>` (the watch's id), button "Open run". Sent only when the status key changes to a `ready` or `blocked` verdict,
   when a watch ends (not on the owner's own Stop), and once per pause cause (key `readiness:gh`, with a recovery notice). Never per poll,

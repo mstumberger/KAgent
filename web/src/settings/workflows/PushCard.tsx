@@ -1,4 +1,4 @@
-// Settings -> Workflows -> Push (workflows.md section 30.3): the owner's switch for the push step, off by default, the prefix of the
+// Settings -> Workflows -> Publishing, Push (workflows.md section 30.3): the owner's switch for the push step, off by default, the prefix of the
 // branches KAgent pushes and the protected branches. The built-in ones always apply; the owner's list adds to them. Each push still
 // asks him on the run's page.
 import { useEffect, useState } from "react";

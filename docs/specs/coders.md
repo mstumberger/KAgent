@@ -639,14 +639,14 @@ written as `U+XXXX`, on the card, for a model and on the page; only the read tex
   (GNOME), else the first of `konsole`, `gnome-terminal`, `xterm` (`xterm -e <binary> ...`, the folder as its working folder) on
   `PATH` (`kagent_core::platform::terminal`). None found: 400 "no terminal found (konsole, gnome-terminal, xterm)". The terminal
   is started detached and not waited for; `{ok: true, terminal}`.
-- The page: "Open in a terminal" in the History card of Settings -> Coding agents (7.5), and in the header of an ended coder run's
+- The page: "Open in a terminal" in the History card of Settings -> Coding agents -> Limits and worktrees (7.5), and in the header of an ended coder run's
   session when its tool id is known.
 
 ### 7.5 The page, the redactors and the route of the list
 
 - `GET /api/coders/sessions?project=&tool=&limit=` (the owner's route): `{sessions: [record], cut: bool, skipped: [{file, reason}]}`,
   at most 200 records. The owner's page shows every project; no project rule filters the owner's own page.
-- Settings -> Coding agents, card **History**: one row per conversation: the title, the tool, the folder, the time, the state, `by
+- Settings -> Coding agents -> Limits and worktrees, card **History**: one row per conversation: the title, the tool, the folder, the time, the state, `by
   KAgent`, and "Open in a terminal" (disabled while `running`, `in use` or `folder gone`, with the reason as its title).
 - Every title and every text the index gives (the tool, the route, the page) goes through `import::redact::secrets` and the
   daemon's redactor (token-guard.md section 3).

@@ -39,7 +39,7 @@ fn pull_requests_off_is_refused_at_execution() {
     assert!(text(&answer(&access, Some("run_1"), seen)).contains("not available"), "not attached");
     access.set_readiness(Arc::new(|_| Err("watching pull requests is off".into())));
     let off = text(&answer(&access, Some("run_1"), seen));
-    assert!(off.contains("watching pull requests is off") && off.contains("Settings -> Workflows"), "{off}");
+    assert!(off.contains("watching pull requests is off") && off.contains("Settings -> Workflows -> Publishing"), "{off}");
 }
 
 #[test]
