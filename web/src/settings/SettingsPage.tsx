@@ -4,6 +4,8 @@ import { useEffect } from "react";
 import Dropdown from "./Dropdown";
 import { setSection, useStore } from "../store";
 import { REMEMBERED, SECTIONS, currentSection } from "./registry";
+import { fullName, parentOf } from "./tree";
+import { ParentTitle } from "./parts/parentTitle";
 import "./controls.css";
 import "./settings.css";
 
@@ -27,11 +29,13 @@ export default function SettingsPage() {
         className="settings-jump"
         ariaLabel="Settings section"
         value={section.id}
-        options={SECTIONS.map((x) => ({ value: x.id, label: x.title }))}
+        options={SECTIONS.map((x) => ({ value: x.id, label: fullName(x) }))}
         onChange={setSection}
       />
       <section className="settings-detail">
-        {s.state ? <Page key={section.id} title={section.title} description={section.description} /> : <div className="page">loading...</div>}
+        <ParentTitle value={parentOf(section)?.title ?? null}>
+          {s.state ? <Page key={section.id} title={section.title} description={section.description} /> : <div className="page">loading...</div>}
+        </ParentTitle>
       </section>
     </div>
   );

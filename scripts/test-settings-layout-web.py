@@ -116,9 +116,9 @@ async def swap(env, results, theme):
     results[f"{theme}: Settings put Back and the menu in the sidebar"] = await page.js("!!document.querySelector('aside#sidebar .sb-back') && !!document.querySelector('aside#sidebar nav.settings-nav .settings-nav-item')")
     results[f"{theme}: the list of sessions and the views are gone while Settings are open"] = await page.js("!document.querySelector('aside#sidebar .sb-list') && !document.querySelector('aside#sidebar .sb-nav')")
     results[f"{theme}: there is one sidebar, the page has no menu column of its own"] = await page.js("document.querySelectorAll('aside.sidebar').length === 1 && document.querySelectorAll('nav.settings-nav').length === 1 && !document.querySelector('.settings > nav, .settings-detail ~ nav')")
-    await page.js("[...document.querySelectorAll('.settings-nav-item')].find(b => b.textContent.trim() === 'Models').click()")
-    await page.until("document.querySelector('.settings')?.dataset.section === 'models'", "the page of the menu item")
-    results[f"{theme}: a menu item opens its page and is the current one"] = await page.js("document.querySelector('.settings-nav-item.active').textContent.trim() === 'Models'")
+    await page.js("[...document.querySelectorAll('.settings-nav-item')].find(b => b.textContent.trim() === 'Voice').click()")
+    await page.until("document.querySelector('.settings')?.dataset.section === 'voice'", "the page of the menu item")
+    results[f"{theme}: a menu item opens its page and is the current one"] = await page.js("document.querySelector('.settings-nav-item.active').textContent.trim() === 'Voice'")
     await page.js("document.querySelector('.sb-back').click()")
     await page.until("!document.querySelector('.sb-back')", "Back")
     view = await page.js("location.hash + ' ' + location.pathname")
@@ -152,6 +152,9 @@ async def swap(env, results, theme):
     await page.js("document.querySelector('#sidebar-drawer .sb-back').click()")
     await page.until("!document.querySelector('.settings')", "Back from the drawer")
     results[f"{theme}: 360 px: Back in the drawer leaves Settings"] = await page.js("!!document.querySelector('.sb-list, aside#sidebar.rail') && !document.querySelector('.settings')")
+    from settings_menu_web import search_menu, tree_menu
+    await tree_menu(env, results, theme, open_, SECTIONS)
+    await search_menu(env, results, theme, open_)
 
 
 async def swap_layout(env, results, theme):

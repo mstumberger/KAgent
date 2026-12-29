@@ -202,7 +202,7 @@ was deleted. Voice providers (`voice:<id>`) are not in it. No key, no prompt tex
 
 ### 13.2 The page
 
-A settings section `usage` ("Usage", group Basics, after Local models; the address `/settings/usage`). Top to bottom:
+A settings section `usage` ("Usage", group Models and voice, after Voice; the address `/settings/usage`). Top to bottom:
 
 1. **Range**: Today, 7 days, 30 days (the days up to and including today) and a month picker (the last 13 months, the current one first).
    A change reads the report again. A line says the range in words ("Nov 23 to Nov 29") and the machine's local time zone.

@@ -19,6 +19,7 @@ UNREAD = ("web/", "docs/", "README.md", "GLOSSARY.md", "CONTRIBUTING.md", "SECUR
 # (path, or a folder with its slash; the Rust file that reads it; how)
 READ = [
     ("web/src/settings/coders/models.json", "crates/kagentd/src/tickets/desk/recommend.rs", "compiled into the daemon (include_str!)"),
+    ("web/src/settings/registry.ts", "crates/kagentd/src/ui/tests.rs", "a test compares the daemon's list of settings pages with it"),
     ("web/public/whats-new/", "crates/kagentd/src/whats_new/tests.rs", "a test looks for every picture of the list"),
     ("docs/whats-new/list.json", "crates/kagentd/src/whats_new/mod.rs", "compiled into the daemon (include_str!)"),
     ("docs/WHATS-NEW.md", "crates/kagent-core/tests/whats_new.rs", "a test reads it"),

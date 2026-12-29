@@ -243,8 +243,8 @@ async def checks(page, home, token, results):
         await page.js(TEXT(".remote-state")) == "Remote access is off." and "There is no Gateway key yet." in text
         and await page.js("[...document.querySelectorAll('[data-device]')].map(l => l.dataset.device)") == ["d_1a2b3c4d"]
         and "Old tablet" in text and "not connected" in text and "Paired " in text and "Last seen " in text and "1 of at most 10." in text)
-    results["the menu has the page under Channels, marked as the open one"] = await page.js(
-        "[...document.querySelectorAll('.settings-nav-group')].find(g => g.textContent.startsWith('Channels')).querySelector('[aria-current=page]')?.textContent.trim()") == "Remote access"
+    results["the menu has the page under Connections, marked as the open one"] = await page.js(
+        "[...document.querySelectorAll('.settings-nav-group')].find(g => g.textContent.startsWith('Connections')).querySelector('[aria-current=page]')?.textContent.trim()") == "Remote access"
     results["every control of the page has a name"] = await page.js(
         "[...document.querySelectorAll('.ui-section button, .ui-section input')].filter(c => !(c.textContent.trim() || c.getAttribute('aria-label') || c.labels?.length)).length") == 0
 

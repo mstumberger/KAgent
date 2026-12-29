@@ -88,7 +88,7 @@ the page shows that sentence instead of Download. A model Ollama ALREADY has kee
   /api/delete`), refused with 409 while a setting names it.
 - No Ollama provider yet: the first pull adds it from its template (`models.md`).
 
-## 4. The page (Settings -> Local models; `ui-settings.md`: under Basics, after Models)
+## 4. The page (Settings -> Local models; `ui-settings.md`: under Models, after Providers)
 
 1. Machine card: the GPU and a VRAM bar (used by others, free), RAM, Ollama's state and
    version. No GPU: "No graphics card found: models run on the processor and are slow."

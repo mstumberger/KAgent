@@ -140,7 +140,7 @@ untrusted (tools.md section 20). The chat prompt adds, when `web_search` is ther
 sentence: never send several web searches at once, they are not faster (the burst refusal
 of 3.1 stands behind it; the rules table row).
 
-## 5. UI: Settings -> Web (Basics)
+## 5. UI: Settings -> Web (Connections)
 
 - Search engines: the chain of 3.1, in order, each with a switch and move up and down;
   the engines that are off are listed under it. All off is "Off".

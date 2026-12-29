@@ -3093,7 +3093,7 @@ Decisions the spec did not settle:
   (Google keeps the id of a deleted one), without the Meet link, mailing nobody. A whole series
   is a master with `recurrence`: refused with "change the series in Google Calendar"; the
   instances that `singleEvents` lists are changed one at a time.
-- The Calendar page is in "Agent capabilities" after Automations; icon `calendar`; the
+- The Calendar page is in "Agent capabilities" (the group `Work` since the menu tree) after Automations; icon `calendar`; the
   read-only default is refused when an event is added, not when saved. The check script is
   `scripts/test-calendar-web.py` (kept in the repo; screenshots go to `/tmp/kagent-s45-shots/`).
 - Seen and fixed on the way: the view read the state before its own Google call (a revoked
@@ -4670,6 +4670,13 @@ Spec: `specs/voice-audio.md`. Security and privacy work: the daemon opens the ow
   the hotkey typed as separate `input` calls; a hostile program in a root-owned folder.
 - **Not verified after the review**: `scripts/window_switch_lib.py` (a real desktop, syntax only); `notify-send -A` and the notification following
   the window on a real desktop; `loginctl` on a real session (the under-systemd case); `platform::trusted` on a NixOS-like layout (refused plainly)
+
+### 2026-12-28 - Settings with sub-pages (`specs/ui-settings.md` sections 3, 4 and 22)
+
+- **Six groups** replace the three: General, Models and voice, Agent, Work, Watching, Connections. A page with sub-pages is a parent that is not a page: ids and addresses stay flat,
+  so no link, suite or `ui show` changes.
+- **Parents** are Models, Projects and About. The page `models` is now titled "Providers"; "Settings -> Models" in older texts still leads there.
+- **The menu has a search** (it had none since 2026-12-05): over titles, descriptions and keywords.
 
 ## F. Progress
 

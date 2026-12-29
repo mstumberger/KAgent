@@ -78,7 +78,7 @@ from `README.md` and from Settings -> About.
 
 ### 7.1 Where and how it opens
 
-A Settings section `whats-new` ("What's new"), group Basics, right after About (`ui-settings.md` section 26). Not a main tab (`ui-settings.md`
+A Settings section `whats-new` ("What's new"), group General, under the parent About, right after About (`ui-settings.md` section 26). Not a main tab (`ui-settings.md`
 section 8). It opens at `/settings/whats-new`, from a link in About ("What's new in v0.0.3"), from the toast of 7.4 and by `ui show
 settings/whats-new` (so by voice too). `about` and `whats-new` are both in the `ui` tool's list of sections (30 ids become 32; `about` was
 missing, so `ui show settings/about` was dropped).
