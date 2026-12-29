@@ -3,7 +3,7 @@
 // Projects and Recent, the list, and the views at the bottom. Expanded (240 px) or a rail (48 px) from 900 px
 // of width; below it the rail, with the drawer over the content beside it.
 import PaneHandle from "./panes/PaneHandle";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { setSidebarView as setView, closeDrawer, createSession, showFromSidebar } from "./sidebar/store";
 import { useNarrow } from "./sidebar/useNarrow";
 import { VIEWS, type View } from "../nav";
@@ -14,6 +14,7 @@ import Icon from "./Icon";
 import { PermissionRow } from "./PermissionPicker";
 import ThemeSwitch from "./ThemeSwitch";
 import SidebarBar from "./sidebar/SidebarBar";
+import StopAll from "./sidebar/StopAll";
 import SettingsMenu from "../settings/SettingsMenu";
 import SiMark from "../brand/SiMark";
 import { readAppliedSkin, subscribeAppliedSkin } from "../skin";
@@ -40,16 +41,18 @@ interface BodyProps {
   brand?: boolean;
 }
 
-/** The head of the side menu in the si skin: the mark and the wordmark, the mark alone in the rail. */
-function SidebarBrand({ rail }: { rail: boolean }) {
+/** The head of the side menu in the si skin: the mark and the wordmark, the mark alone in the rail. `stop` stands at the end
+ *  of the line; in the rail it takes the mark's place. */
+function SidebarBrand({ rail, stop }: { rail: boolean; stop: ReactNode }) {
   return (
-    <div className="sb-brand" {...(rail ? { role: "img", "aria-label": "System Interface" } : {})}>
+    <div className={`sb-brand${stop ? " running" : ""}`} {...(rail && !stop ? { role: "img", "aria-label": "System Interface" } : {})}>
       <SiMark size={rail ? 16 : 22} className="sb-mark" />
       {!rail && (
         <span className="sb-wordmark">
           <b>SYSTEM</b> <span>INTERFACE</span>
         </span>
       )}
+      {stop}
     </div>
   );
 }
@@ -71,10 +74,15 @@ export function SidebarBody({ rail = false, onView = showFromSidebar, foot = fal
     </button>
   );
 
-  if (takeOver && !rail && s.view === "settings") {
+  const settingsMenu = takeOver && !rail && s.view === "settings";
+  const logo = brand && skin === "si" && !settingsMenu;
+  // Stop all, while something runs: only in the sidebar that has the bar (the drawer leaves it to the rail beside it).
+  const stop = bar && (s.state?.running?.length ?? 0) > 0 ? <StopAll rail={rail} /> : null;
+
+  if (settingsMenu) {
     return (
       <>
-        {bar && <SidebarBar rail={rail} />}
+        {bar && <SidebarBar rail={rail} stop={stop} />}
         <div className="sb-top">
           <button type="button" className="sb-back" aria-label="Back from settings" title="Back (Escape)" onClick={leaveSettings}>
             <Icon name="back" size={14} />
@@ -88,8 +96,8 @@ export function SidebarBody({ rail = false, onView = showFromSidebar, foot = fal
 
   return (
     <>
-      {bar && <SidebarBar rail={rail} />}
-      {brand && skin === "si" && <SidebarBrand rail={rail} />}
+      {bar && <SidebarBar rail={rail} stop={logo || rail ? null : stop} />}
+      {logo && <SidebarBrand rail={rail} stop={stop} />}
       <div className="sb-top">
         {rail ? (
           <button type="button" className="sb-icon-btn" aria-label="New session" title="New session" onClick={() => void createSession()}>
@@ -135,7 +143,7 @@ export function SidebarBody({ rail = false, onView = showFromSidebar, foot = fal
           <SessionList query={query} archived={archived} />
         </>
       )}
-      {rail && <div className="sb-fill" />}
+      {rail && <div className="sb-fill">{logo ? null : stop}</div>}
       <nav className="sb-nav" aria-label="Views">
         {views.filter((v) => v !== "settings").map(item)}
         {foot && (

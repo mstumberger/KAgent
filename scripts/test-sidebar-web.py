@@ -11,6 +11,7 @@ from picker_web_lib import Env, report
 import sidebar_web_lib  # registers the window routes of the daemon in the mock
 from sidebar_menu_web import attach_checks, full_checks
 from sidebar_prefs_web import drawer_checks, titlebar_checks, widget_checks
+from sidebar_stop_web import stop_checks
 
 
 async def main():
@@ -24,6 +25,7 @@ async def main():
         await drawer_checks(env, results, init)
         await titlebar_checks(env, results, init)
         await widget_checks(env, results, init)
+        await stop_checks(env, results, init)
         # The 400s of the folder routes are the refusals the checks above asked for.
         errors = [e for e in page.errors if not ("400 (Bad Request)" in e and "/project" in e)]
         results["no console errors"] = not errors
