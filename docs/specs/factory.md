@@ -1276,7 +1276,7 @@ last, and its own report is printed when it fails even after another failure (it
 | `window` | the `window/` host crate (a workspace of its own: Tauri needs the GTK and WebKit development headers, which the daemon's workspace must not): `cargo test` and `cargo clippy --all-targets -- -D warnings` in `window/`. **Left out** with the reason when `pkg-config` or the headers of `gtk+-3.0`, `webkit2gtk-4.1`, `javascriptcoregtk-4.1` or `libsoup-3.0` are missing (exit 3 of the step; the last line says `left out: window (<reason>)`) | tests passed, clippy |
 | `web-types` | `tsc -b` in `web/` | |
 | `web-build` | `vite build` (a fresh `web/dist`) | |
-| `daemon` | `cargo build -p kagentd`, the debug daemon the suites start | |
+| `daemon` | `cargo build -p kagentd`, the debug daemon the suites start; not run again when the `tests` step of the same run left it (11.2.2) | where the program came from |
 | `suites` | every `scripts/test-*-web.py` and the voice suites `test-live.py` and `test-pipeline.py`, against that build and that daemon (11.6) | suites, checks |
 | `release` | `cargo build --release --workspace` (test builds hide release-only errors) | |
 | `sweep` | the leak sweep (11.7) | |
@@ -1313,6 +1313,32 @@ The `daemon` step still runs: the suites need its program.
 **The reverse (a Rust-only change leaves browser suites out) is not built, because it saves nothing**: 75 of the 76 Python suites start the real
 daemon behind their mock (`Env` of `picker_web_lib.py`), so they run Rust code and need the page; the one that does not reads files and takes
 less than a second. `scripts/gate_suite_kinds.py` prints the kind of each suite (`real`, `none`, or `unknown`, which counts as real).
+
+### 11.2.2 The `daemon` step takes the program the `tests` step built
+
+`cargo test` builds `kagentd` as a program too: its integration tests start it (`CARGO_BIN_EXE_kagentd`). `cargo build -p kagentd` compiles it
+once more, with another set of features (no `testkit`, no `test-util`), which cost 155 to 233 s of a whole gate. So the `daemon` step builds
+nothing and says `the program the tests step built` when all of these hold:
+
+- the `tests` step of this very run ran its real command and it passed (not a stand-in, not left out, not before `--only` or `--from`),
+- no other build folder is set (`CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR`), so the program is the one under `target/debug`,
+- `target/debug/kagentd` is there and executable (a build wrapper may have cleared the folder since),
+- its `--version` names the first 12 characters of `HEAD`.
+
+In every other case the step runs `cargo build -p kagentd`. The suites test the same sources: `testkit` only adds helpers for tests. That
+the code also builds without them is proven by `release` in the same gate. The one gap is `--fast`, which has no release build: code outside
+the tests that uses a `testkit` helper is found by the whole gate only.
+
+The suite times are kept: with `KAGENT_GATE_TIMES=FILE` the `suites` step writes one line per suite (`suite NAME: ok P/T checks, N s`) to
+that file. A relative path is read from the repository's root. Name a place the leak sweep does not count, for example under `target/`.
+
+### 11.2.3 Debug builds carry less debug information
+
+`Cargo.toml` and `window/Cargo.toml` set `debug = "line-tables-only"` for our own crates and `debug = false` for third-party packages in the
+`dev` profile (the test profile inherits it). A failing test still names file and line of our code. A debugger no longer shows variable
+values; for that build with `CARGO_PROFILE_DEV_DEBUG=2`. No check changes. Measured on the owner's machine 2026-12-29: a cold
+`cargo test --workspace --no-run` took 226 s instead of 292 s, and `target/debug` after it was 5.5 GB instead of 17 GB.
+`codegen-units = 256` was measured too and left out: 248 s.
 
 ### 11.3 Silenced checks
 
@@ -1354,8 +1380,8 @@ before a merge.
 
 ### 11.6 The suites
 
-`KAGENT_GATE_SUITE_JOBS` of them run at once: a number from 1 to 8 (the default is 6, `SUITE_JOBS_DEFAULT` in
-`gate.sh`, measured on the owner's machine 2026-12-29); any other value fails the step with one sentence. The step's line ends with that number. Each suite has its own
+`KAGENT_GATE_SUITE_JOBS` of them run at once: a number from 1 to 8 (the default is 8, `SUITE_JOBS_DEFAULT` in
+`gate.sh`, as many as the ports of the slots allow); any other value fails the step with one sentence. The step's line ends with that number. Each suite has its own
 ports, derived from the gate's pid and the slot: `KAGENT_TEST_PORT` = 20000 + (pid % 60) * 200 + 10 * slot (the suite may also use +1, +100
 and +101, so 8 slots stay inside the gate's block of 200) and `KAGENT_TEST_CDP` = 9400 + (pid % 60) * 8 + slot (the same stride for every
 number of jobs); `KAGENT_TEST_DAEMON_PORT` is unset, so a suite picks a free one. Each suite also has its own temporary folder (the gate sets `TMPDIR` for the suites only, and they write screenshots and profiles there, not to a fixed
@@ -1396,7 +1422,8 @@ expression); the failure says so.
 `allow` attribute, a failing test, an unused import (a stand-in `clippy` that reports it), an em dash, a broken Markdown link, a leftover file under `/tmp` - each
 fails with its clear line and a non-zero exit; a clean tree passes; `--list`, `--only`, `--from`, `--without` and the last line; a step
 that cannot run fails; a suite out of time is ended with its children after its trap ran, and a suite's own limit holds; `KAGENT_GATE_SUITE_JOBS` (a bad value fails
-the step, a good one and the default are used) and the port rule with 8 slots; the `window` step is left out, with the reason, when the headers are missing (a stand-in `pkg-config` that finds none); the known-findings file (a stale entry fails, a known finding passes). `kagent-core` tests: a gate check's result is
+the step, a good one and the default are used) and the port rule with 8 slots; the `daemon` step takes the program of a passed `tests` step
+and builds in every other case; the suite times are written to the named file; the `window` step is left out, with the reason, when the headers are missing (a stand-in `pkg-config` that finds none); the known-findings file (a stale entry fails, a known finding passes). `kagent-core` tests: a gate check's result is
 `no_gate` for a project without the script, its lines are facts, the verdict of a run, the pending set leaves the absent gate out; `kagentd`:
 the ticket of a desk build with a failed gate is not `in_review`, with a passed one it is, without one it says "no gate".
 
