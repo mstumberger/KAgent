@@ -7,7 +7,7 @@
 # line that says what was left out. It works on any clone and names no path of a machine. KAGENT_GATE_WRAP (optional) is a command that every
 # cargo and pnpm call runs through; its exit status 75 means "try again". KAGENT_GATE_CMD_<STEP> replaces a step's command with a stand-in
 # (scripts/test-gate.sh); KAGENT_GATE_SWEEP_IGNORE is a regular expression of names the leak sweep does not count; KAGENT_GATE_SUITE_JOBS (1 to 8)
-# is how many suites run at once.
+# is how many suites run at once; KAGENT_GATE_TIMES=FILE keeps each suite's time in FILE.
 # The Rust steps (clippy, tests, window, release) are left out when no file that they read changed (scripts/gate_rust.py); --all, or
 # KAGENT_GATE_ALL=1, runs them whatever changed.
 set -u -o pipefail
@@ -15,7 +15,7 @@ HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null) || { echo "[gate] not inside a git repository" >&2; exit 2; }
 cd "$ROOT" || exit 2
 
-SUITE_JOBS_DEFAULT=6
+SUITE_JOBS_DEFAULT=8
 STEPS=(hygiene silenced whats-new links format clippy tests window web-types web-build daemon suites release sweep)
 declare -A WHAT=(
   [hygiene]="git diff --check, and no em dash in an added line"
@@ -217,6 +217,7 @@ step_suites() {
   cat "$WORK/suites.out" | grep -v '^suite .*: ok '
   COUNTS=$(grep '^SUITES ' "$WORK/suites.out" | sed 's/^SUITES //' | cut -c1-60)
   COUNTS="$COUNTS, $jobs at once"
+  if [ -n "${KAGENT_GATE_TIMES:-}" ] && ! sed -n '/^suite /p' "$WORK/suites.out" >"$KAGENT_GATE_TIMES"; then COUNTS="$COUNTS, the suite times were not written"; fi
   return $rc
 }
 

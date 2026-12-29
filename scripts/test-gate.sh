@@ -20,7 +20,7 @@ prefix="kagent-gate-selftest"
 ignore="^("
 for ((i = 0; i < ${#prefix}; i++)); do ignore+="${prefix:0:i}[^${prefix:i:1}]|"; done
 ignore="${ignore%|})"
-unset TMPDIR KAGENT_GATE_SUITE_JOBS KAGENT_GATE_ALL CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR
+unset TMPDIR KAGENT_GATE_SUITE_JOBS KAGENT_GATE_ALL CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR KAGENT_GATE_TIMES
 
 mk() { # a fresh repository with the gate copied in and one commit on master
   local d="$work/$1"
@@ -227,6 +227,13 @@ done
 default=$(sed -n 's/^SUITE_JOBS_DEFAULT=//p' "$repo/scripts/gate.sh")
 out=$(jobsgate ""); rc=$?
 check "without the variable the script's default is used" "$([ $rc = 0 ] && has "$out" ", $default at once" && echo 0 || echo 1)" "$out"
+check "the default is eight suites at once" "$([ "$default" = 8 ] && echo 0 || echo 1)" "$default"
+# the suite times are written to the file KAGENT_GATE_TIMES names, one line per suite, passed or failed
+d=$(mk times); printf 'print("2/2 checks")\n' >"$d/scripts/test-a-web.py"; printf 'print("1/2 checks"); raise SystemExit(1)\n' >"$d/scripts/test-b-web.py"
+out=$(cd "$d" && env -u KAGENT_GATE_CMD_SUITES PATH="$work/chrome:$PATH" KAGENT_GATE_TIMES="$work/times.txt" bash scripts/gate.sh --only suites --keep-going 2>&1)
+check "KAGENT_GATE_TIMES gets one line per suite with its seconds" "$([ "$(grep -c . "$work/times.txt")" = 2 ] && grep -qE '^suite test-a-web.py: ok 2/2 checks, [0-9]+ s$' "$work/times.txt" && grep -qE '^suite test-b-web.py: FAILED \(1\) 1/2 checks, [0-9]+ s$' "$work/times.txt" && echo 0 || echo 1)" "$out $(cat "$work/times.txt" 2>&1)"
+out=$(cd "$d" && env -u KAGENT_GATE_CMD_SUITES PATH="$work/chrome:$PATH" KAGENT_GATE_TIMES="$work/no-such-folder/t" bash scripts/gate.sh --only suites 2>&1)
+check "a times file that cannot be written is said on the step's line" "$(has "$out" 'the suite times were not written' && echo 0 || echo 1)" "$out"
 # eight suites at once, each writes down the ports of its slot
 d=$(mk ports); mkdir -p "$work/portsgot"
 for n in a b c d e f g h; do printf 'import os, time\nopen("%s/portsgot/%s", "w").write(os.environ["KAGENT_TEST_PORT"] + " " + os.environ["KAGENT_TEST_CDP"])\ntime.sleep(2)\n' "$work" "$n" >"$d/scripts/test-$n-web.py"; done
