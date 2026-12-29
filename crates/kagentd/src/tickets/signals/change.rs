@@ -26,6 +26,10 @@ pub(crate) fn changed(hub: &Tickets, old: &Ticket, new: &Ticket, by: By) {
     if by != By::Owner || (old.description == new.description && old.done_when == new.done_when) {
         return;
     }
+    // A text from outside never plans by an edit: a kind and a line given to a captured page stay a wait for Plan (factory.md 12.3).
+    if new.outside_text {
+        return;
+    }
     if !matches!(new.kind, Some(Kind::Project | Kind::SelfWork)) || !new.ready || !matches!(new.state, State::Todo | State::InProgress | State::InReview) {
         return;
     }

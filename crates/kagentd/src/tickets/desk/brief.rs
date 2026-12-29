@@ -15,8 +15,8 @@ pub const GOAL_CHARS: usize = kagent_core::workflow::engine::MAX_GOAL_CHARS;
 /// Paths that hold these are the safety of the system (the plan's D.3, factory.md section 10.8): a plan that names one, or a self build
 /// whose diff holds one, marks its ticket `security`. Added by part 8, each for its reason: the go itself (who may start a build), the
 /// self queue's bar, the settings the agent may not change, the git calls KAgent allows, and
-/// (section 12) who moved a ticket and what a move to todo may start.
-pub const SAFETY: [&str; 17] = ["permission", "agent_api/", "priv-ops", "priv_ops", "protect.rs", "token-guard", "token_guard", "coders/env.rs", "tickets/desk/go.rs", "tickets/mover.rs", "tickets/desk/auto.rs", "tickets/desk/queue.rs", "tickets/desk/pump.rs", "tickets/desk/doors.rs", "self_queue/", "settings_tool/keys.rs", "workflow/gitrun.rs"];
+/// (section 12) who moved a ticket, what a move to todo may start, and whose text a ticket is.
+pub const SAFETY: [&str; 19] = ["permission", "agent_api/", "priv-ops", "priv_ops", "protect.rs", "token-guard", "token_guard", "coders/env.rs", "tickets/desk/go.rs", "tickets/mover.rs", "tickets/desk/auto.rs", "tickets/desk/queue.rs", "tickets/desk/pump.rs", "tickets/desk/doors.rs", "tickets/desk/why.rs", "tickets/out_of_inbox.rs", "self_queue/", "settings_tool/keys.rs", "workflow/gitrun.rs"];
 
 pub const SECURITY_LABEL: &str = "security";
 
@@ -179,6 +179,7 @@ mod tests {
         assert!(safety_paths("Add a test to web/src/views/Tickets/Detail.tsx; no permission change.").is_empty());
         let added = "crates/kagentd/src/tickets/desk/go.rs\ncrates/kagentd/src/self_queue/bar.rs\ncrates/kagentd/src/settings_tool/keys.rs\ncrates/kagent-core/src/workflow/gitrun.rs\ncrates/kagentd/src/tickets/desk/plan.rs";
         assert_eq!(safety_paths(added).len(), 4, "the paths part 8 added, and not the desk's plan.rs");
+        assert_eq!(safety_paths("src/tickets/desk/why.rs src/tickets/out_of_inbox.rs").len(), 2, "the start rules and whose text a ticket is");
         assert_eq!(safety_paths("src/tickets/mover.rs src/tickets/desk/auto.rs src/tickets/desk/queue.rs src/tickets/desk/pump.rs src/tickets/desk/doors.rs").len(), 5, "what may start a plan by itself");
     }
 
