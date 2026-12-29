@@ -1,4 +1,4 @@
-# The rig of scripts/test-install.sh, sourced by it: a temporary HOME, a fake git checkout with fake programs, a fake daemon (a small
+# The rig of scripts/test-install.sh and test-install-stops-*.sh, sourced by them: a temporary HOME, a fake git checkout with fake programs, a fake daemon (a small
 # python server on a test port that answers like /api/state, /api/runs, /api/self-queue, /api/tickets and a desk view), and stand-ins
 # for systemctl, journalctl and id first on a PATH that holds NO real systemctl (docs/specs/install.md section 7). The real home, the
 # real systemd and the real service are never touched. No network beyond 127.0.0.1, no root.
@@ -89,7 +89,7 @@ start_daemon() {
   if [ -f "\$w/down" ] && grep -q "releases/\$(cat "\$w/down")/" "$home/.config/systemd/user/kagentd.service"; then return 0; fi
   python3 "\$w/fakedaemon.py" "\$KAGENT_PORT" "$home/.config/systemd/user/kagentd.service" "$home/.config/kagent/token" "\$w" >/dev/null 2>&1 9>&- &
   echo \$! > "\$w/daemon.pid"
-  for _ in \$(seq 1 50); do (exec 3<>/dev/tcp/127.0.0.1/\$KAGENT_PORT) 2>/dev/null && return 0; sleep 0.1; done
+  for _ in \$(seq 1 250); do (exec 3<>/dev/tcp/127.0.0.1/\$KAGENT_PORT) 2>/dev/null && return 0; sleep 0.02; done
 }
 case " \$* " in *" kagent-gateway.service "*) # the Gateway's unit: only whether it runs and is enabled
   case " \$* " in
@@ -155,3 +155,11 @@ run() { "$install" --repo "$fake" "$@" 2>&1; }
 # attempt ARGS: run the install and keep its output and its exit status, whatever it is
 attempt() { if out="$(run "$@")"; then rc=0; else rc=$?; fi; }
 state_of() { echo "unit=$(cat "$unit" 2>/dev/null | sha256sum) links=$(readlink "$home/.local/bin/kagentd" 2>/dev/null) $(readlink "$home/.local/bin/kagent" 2>/dev/null) state=$(cat "$root/state" 2>/dev/null) active=$([ -f "$work/active" ] && echo y || echo n)"; }
+# finish: the last checks of every install suite (nothing outside the temporary folder), the count and the exit status.
+finish() {
+  after="$(watch)"
+  check "nothing of the real home was touched (every entry named after kagent in systemd user, autostart, ~/.local bin lib state icons applications krunner; the kagent config and data folders there)" '[ "$before" = "$after" ]'
+  check "the real systemctl was never reachable (PATH holds only stand-ins and plain tools) and every call went to the stand-in" '[ -z "$(PATH="$stubs:$tools" command -v loginctl)" ] && [ "$(command -v systemctl)" = "$stubs/systemctl" ] && [ -s "$log/systemctl" ] && ! grep -q "/usr/bin/systemctl\|/bin/systemctl" "$install" "$(dirname "$install")/install-lib.sh" "$(dirname "$install")/install-units.sh"'
+  echo "$((total - fail))/$total checks"
+  [ "$fail" = 0 ]
+}

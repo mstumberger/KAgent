@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # The gate: ONE command that runs every check of the repository in a fixed order (docs/specs/factory.md section 11).
 #
-#   scripts/gate.sh [--fast] [--from STEP] [--only STEP] [--base REF] [--without STEP,...] [--keep-going] [--list]
+#   scripts/gate.sh [--fast] [--from STEP] [--only STEP] [--base REF] [--without STEP,...] [--keep-going] [--list] [--all]
 #
 # One line per step (name, result, time, counts), the whole output of the FIRST failure only, a non-zero exit on any failure, and a last
 # line that says what was left out. It works on any clone and names no path of a machine. KAGENT_GATE_WRAP (optional) is a command that every
 # cargo and pnpm call runs through; its exit status 75 means "try again". KAGENT_GATE_CMD_<STEP> replaces a step's command with a stand-in
 # (scripts/test-gate.sh); KAGENT_GATE_SWEEP_IGNORE is a regular expression of names the leak sweep does not count; KAGENT_GATE_SUITE_JOBS (1 to 8)
 # is how many suites run at once.
+# The Rust steps (clippy, tests, window, release) are left out when no file that they read changed (scripts/gate_rust.py); --all, or
+# KAGENT_GATE_ALL=1, runs them whatever changed.
 set -u -o pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null) || { echo "[gate] not inside a git repository" >&2; exit 2; }
@@ -33,11 +35,12 @@ declare -A WHAT=(
 declare -A NEEDS=([whats-new]="python3" [links]="python3" [clippy]="cargo python3" [tests]="cargo" [window]="cargo" [daemon]="cargo" [release]="cargo" [web-types]="node pnpm" [web-build]="node pnpm" [suites]="python3 google-chrome ss" [sweep]="ss ps")
 
 FAST=0 FROM="" ONLY="" BASE="${KAGENT_GATE_BASE:-}" WITHOUT="" KEEP=0 LIST=0
+ALL=${KAGENT_GATE_ALL:-0}
 while [ $# -gt 0 ]; do
   case "$1" in
-    --fast) FAST=1 ;; --keep-going) KEEP=1 ;; --list) LIST=1 ;;
+    --fast) FAST=1 ;; --keep-going) KEEP=1 ;; --list) LIST=1 ;; --all) ALL=1 ;;
     --from) FROM=${2:-}; shift ;; --only) ONLY=${2:-}; shift ;; --base) BASE=${2:-}; shift ;; --without) WITHOUT=${2:-}; shift ;;
-    -h|--help) sed -n 2,10p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,12p "$0"; exit 0 ;;
     *) echo "[gate] unknown option '$1' (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -139,6 +142,7 @@ step_links() {
   local rc=0
   python3 "$HERE/gate_links.py" --base "$BASE" >"$WORK/links.out" 2>&1 || rc=1
   cat "$WORK/links.out"
+  python3 "$HERE/gate_rust.py" --root "$ROOT" --check >"$WORK/rust-reads.out" 2>&1 || { cat "$WORK/rust-reads.out"; rc=1; }
   [ $rc = 0 ] && COUNTS=$(tail -n 1 "$WORK/links.out")
   return $rc
 }
@@ -245,13 +249,46 @@ step_sweep() {
   return $bad
 }
 
+# ---- the Rust steps are left out when the change holds no file they read (docs/specs/factory.md section 11.2.1). RUST_LEFT is the reason, and
+# stays empty, so that every step runs, unless gate_rust.py says in its own words that it is sure. A step named in --only always runs.
+RUST_STEPS="clippy,tests,window,release" RUST_LEFT="" RUST_SCAN=0
+rust_unread() {
+  local out rc first='^UNREAD ([0-9a-f]{12}) [1-9][0-9]*$'
+  [ "$ALL" = 0 ] && [ -z "$ONLY" ] && [ -n "$BASE" ] || return 0
+  out=$(python3 "$HERE/gate_rust.py" --root "$ROOT" --base "$BASE" 2>/dev/null); rc=$?
+  [ $rc = 0 ] && [[ "${out%%$'\n'*}" =~ $first ]] || return 0
+  RUST_LEFT="no file a Rust step reads changed against ${BASH_REMATCH[1]}"
+  [[ "$out" == *$'\nSCAN' ]] && RUST_SCAN=1
+  return 0
+}
+# One test reads web/src (no address with the token in it): it runs alone when the rest of the tests step is left out.
+token_scan() {
+  if [ -n "${KAGENT_GATE_CMD_TOKEN_SCAN:-}" ]; then bash -c "$KAGENT_GATE_CMD_TOKEN_SCAN"; return; fi
+  # Its file uses the standard library only, so rustc alone builds it in a second; through cargo the whole daemon is compiled again (217 s).
+  wrapped env CARGO_MANIFEST_DIR="$ROOT/crates/kagentd" rustc --test --edition 2021 -D warnings -o "$WORK/token-scan" "$ROOT/crates/kagentd/tests/no_token_address.rs" || return 1
+  "$WORK/token-scan" || return 1
+}
+leave_out_rust() { # leave_out_rust STEP: its line, or the failure of the scan
+  local t0=$SECONDS why=$RUST_LEFT log="$WORK/step-$1.log"
+  if [ "$1" = tests ] && [ "$RUST_SCAN" = 1 ]; then
+    if ! token_scan >"$log" 2>&1; then
+      fmt_line "$1" FAIL $((SECONDS - t0)) "the scan of web/src for an address with the token (no_token_address)"
+      [ -z "$FAILED" ] && { FAILED=$1; cat "$log"; }
+      return 0
+    fi
+    why+="; the token scan of web/src ran"
+  fi
+  fmt_line "$1" "left out" $((SECONDS - t0)) "$why"; RUST_OUT+=("$1")
+}
+
 # ---- running
 in_list() { local x; for x in ${2//,/ }; do [ "$x" = "$1" ] && return 0; done; return 1; }
 missing_tool() { local t; for t in ${NEEDS[$1]:-}; do command -v "$t" >/dev/null 2>&1 || { echo "$t"; return 0; }; done; return 1; }
 fmt_line() { printf '[gate] %-10s %-8s %5ss  %s\n' "$1" "$2" "$3" "$4"; }
 
 snapshot
-LEFT=() NOTRUN=() FAILED="" SEEN_FROM=0
+rust_unread
+LEFT=() RUST_OUT=() NOTRUN=() FAILED="" SEEN_FROM=0
 [ -z "$FROM" ] && SEEN_FROM=1
 for step in "${STEPS[@]}"; do
   [ "$step" = "$FROM" ] && SEEN_FROM=1
@@ -260,6 +297,7 @@ for step in "${STEPS[@]}"; do
   if in_list "$step" "$WITHOUT"; then fmt_line "$step" "left out" 0 "named in --without"; LEFT+=("$step (--without)"); continue; fi
   if [ "$FAST" = 1 ] && [ "$step" = release ]; then fmt_line "$step" "left out" 0 "--fast"; LEFT+=("release (--fast)"); continue; fi
   if [ -n "$FAILED" ] && [ "$KEEP" = 0 ] && [ "$step" != sweep ]; then NOTRUN+=("$step"); continue; fi
+  if [ -n "$RUST_LEFT" ] && in_list "$step" "$RUST_STEPS"; then leave_out_rust "$step"; continue; fi
   var="KAGENT_GATE_CMD_$(echo "${step//-/_}" | tr a-z A-Z)"
   t0=$SECONDS; COUNTS=""; log="$WORK/step-$step.log"; rm -f "$WORK/left.reason"
   SBX=""
@@ -292,6 +330,7 @@ else
   line="[gate] PASSED"
 fi
 [ ${#NOTRUN[@]} -gt 0 ] && line+="; not run: ${NOTRUN[*]}"
+[ ${#RUST_OUT[@]} -gt 0 ] && LEFT+=("${RUST_OUT[*]} ($RUST_LEFT; --all runs them)")
 [ ${#LEFT[@]} -gt 0 ] && line+="; left out: $(IFS=,; echo "${LEFT[*]}" | sed 's/,/, /g')"
 echo "$line"
 [ -z "$FAILED" ]

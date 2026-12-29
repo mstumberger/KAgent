@@ -1245,7 +1245,7 @@ section 3, items 1 to 3.
 
 ### 11.1 The command
 
-`scripts/gate.sh [--fast] [--from STEP] [--only STEP] [--base REF] [--without STEP,...] [--keep-going] [--list]`. It works on any clone: it
+`scripts/gate.sh [--fast] [--from STEP] [--only STEP] [--base REF] [--without STEP,...] [--keep-going] [--list] [--all]`. It works on any clone: it
 finds the repository from its own path, names no folder of a machine and no owner. The caller may set `KAGENT_GATE_WRAP`, a command that every
 `cargo` and `pnpm` call is run through (on the owner's machine: the build lock script, whose exit status 75 means "another build runs, try
 again": the gate tries again up to 20 times). Output, in this form and no other:
@@ -1284,6 +1284,34 @@ The commands are fixed in the script. For the script's own test (11.8) `KAGENT_G
 stand-in; it is read from the gate's own environment, which a check's scrubbed environment never carries (`workflows.md` section 16.4).
 A step that cannot run here (no `cargo`, no `node` or `pnpm`, no `google-chrome`, no `python3`, no `ss`) **fails** with the reason and what to
 pass to leave it out; only `--without suites,release,...` (or a step's name) leaves it out, and the last line then says so.
+
+### 11.2.1 The Rust steps are left out when nothing they read changed
+
+`clippy`, `tests`, `window` and `release` are left out when no changed file can be read by one of them; each has its `left out` line, and the
+last line names them with the reason (`clippy tests window release (no file a Rust step reads changed against <base>; --all runs them)`).
+The `daemon` step still runs: the suites need its program.
+
+- **The set is turned round** (`scripts/gate_rust.py`, the one place): a path is Rust-relevant UNLESS it is under `web/`, `docs/` or one of
+  five Markdown files at the root (`UNREAD`), and even there when Rust reads it (`READ`, each entry with its reader: the coders' `models.json` and `docs/whats-new/list.json`
+  are compiled into the daemon; tests read the pictures of What's new, `docs/WHATS-NEW.md` and four files of `docs/specs/`) or when its name is one that a
+  test looks for in the whole repository (`*.sh`, `*.py`, `*.yml`, `*.jks` and the like). A new folder, a script, a skill, a setting runs every
+  step without being named. The page itself (`web/dist`) is not in the release program: the daemon serves it from the disk.
+- **`web/src` is read by one test**, `no_token_address.rs` (no address with the API token in it). When a file there changed, that test
+  runs alone in the place of the `tests` step, and its failure is that step's failure. Its file uses the standard library only, so `rustc`
+  builds it alone in about a second (through cargo the daemon is compiled again: 217 s).
+- **Every feature branch runs everything**: its entry changes `docs/whats-new/list.json`, which the daemon holds. What gets shorter is a web or docs
+  change with a no-entry file.
+- **Any doubt runs every step**: no base, a base that does not exist or is not an ancestor of `HEAD`, `HEAD` is the base (so master itself), git
+  fails, git was told not to look at a file, no changed file found, the script missing or failing. Changed means committed since the base,
+  staged, edited, deleted, renamed (both names) and untracked (a private exclude list hides nothing).
+- `--all`, or `KAGENT_GATE_ALL=1`, runs every step whatever changed: use it before a release. A step named in `--only` always runs.
+- **The guard**: the `links` step fails, and nothing is left out, when a Rust file reads a path under `UNREAD` that `READ` does not name, or
+  makes the path of the repository's root without being listed in `ROOT_READERS`. It reads the texts of the sources (a path in one string);
+  a path put together from pieces, in a file that is listed already, is not seen: who adds one to such a file adds it to `READ`.
+
+**The reverse (a Rust-only change leaves browser suites out) is not built, because it saves nothing**: 75 of the 76 Python suites start the real
+daemon behind their mock (`Env` of `picker_web_lib.py`), so they run Rust code and need the page; the one that does not reads files and takes
+less than a second. `scripts/gate_suite_kinds.py` prints the kind of each suite (`real`, `none`, or `unknown`, which counts as real).
 
 ### 11.3 Silenced checks
 
@@ -1349,6 +1377,9 @@ needs 1300 to 1450 s on a loaded machine). A suite that runs out of time fails, 
 2400 s`), and its whole process group is ended (each suite is started in a session of its own): SIGTERM first, up to 10 s in which its traps
 run, then SIGKILL for what is left. A program a suite starts in a session of its own is outside that group; the leak sweep names it.
 
+The install suite is four suites (`install.md` section 7): `test-install.sh`, and `test-install-stops-kill.sh`, `-int.sh` and `-fail.sh`, which the
+runner finds by that name and runs beside it. No check was dropped.
+
 ### 11.7 The leak sweep
 
 At its start the gate records: the entries of `/tmp`, the listening ports, the worktrees and the untracked files of the repository. The last
@@ -1377,7 +1408,10 @@ file is written and made executable by a short-lived `sh` child, so the test pro
 exec fails with "Text file busy" (os error 26) at times (a rename does not help: the busy state belongs to the inode).
 `crates/kagent-core/tests/testprog_guard.rs` scans every test source and fails on a line that sets an exec mode or runs `chmod` itself.
 
-Files: `scripts/gate.sh`, `scripts/gate_links.py`, `scripts/gate-known.txt`, `scripts/test-gate.sh`, `scripts/test-gate-links.py`, `crates/kagent-core/src/workflow/checks/gate.rs`,
+`scripts/test-gate-rust.sh` (sourced by `scripts/test-gate.sh`) tests 11.2.1: which changes leave the four steps out, each doubt, `--all`, the
+guard with planted reads, the set against this repository, and the kinds of suites.
+
+Files: `scripts/gate.sh`, `scripts/gate_rust.py`, `scripts/gate_suite_kinds.py`, `scripts/gate_links.py`, `scripts/gate-known.txt`, `scripts/test-gate.sh`, `scripts/test-gate-links.py`, `crates/kagent-core/src/workflow/checks/gate.rs`,
 `crates/kagentd/src/runs/tickets.rs`, `workflows/implement-review-ticket.yaml`, `workflows/team-ticket.yaml`.
 
 ## 12. A move to todo starts the plan (security work)

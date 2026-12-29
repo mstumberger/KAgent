@@ -2,8 +2,8 @@
 """The suites step of scripts/gate.sh (docs/specs/factory.md section 11.6): every UI and voice suite, `--jobs` (1 to 8) at once, each with ports of
 its own, against the fresh web/dist and the debug daemon the gate built.
 
-Ports: a gate run has the block of 200 from 20000 + (pid % 60) * 200; slot k has KAGENT_TEST_PORT = block + 10 * k and may use that port, +1, +100
-and +101 (so 8 slots end at block + 171 and never meet). KAGENT_TEST_CDP = 9400 + (pid % 60) * 8 + k: 9400 to 9879, the same stride for every
+Ports: a gate run has the block of 200 from 20000 + n * 200, n being pid % 60 or the next one whose ports nothing listens on; slot k has KAGENT_TEST_PORT = block + 10 * k and may use that port, +1, +100
+and +101 (so 8 slots end at block + 171 and never meet). KAGENT_TEST_CDP = 9400 + n * 8 + k: 9400 to 9879, the same stride for every
 `--jobs`, so two runs with different numbers never meet either. The `--serial` suites run after the others, one at a time;
 only a suite of BESIDE_SERIAL may still be running then. The LONG suites start first.
 
@@ -15,20 +15,21 @@ Prints one summary line last (`SUITES ok 54 suites, 6841 checks` or `SUITES FAIL
 that failed. Exit status 0 when every suite passed.
 A suite has `--timeout` seconds, or what a line `# gate-timeout: N` among its first ten says. A suite out of time is ended with its whole
 process group: SIGTERM, `--grace` seconds in which its traps run, then SIGKILL for what is left."""
-import argparse, concurrent.futures, glob, os, re, signal, subprocess, sys, threading, time
+import argparse, concurrent.futures, glob, os, re, signal, socket, subprocess, sys, threading, time
 
 MAX_JOBS = 8
 VOICE = ["test-live.py", "test-pipeline.py"]
 # Shell suites with no daemon and no browser (the install script against a temporary home).
 SHELL = ["test-install.sh", "test-plasmoid.sh"]
 # Longest first, so that no long suite starts when the others are done. test-install.sh (about 10 minutes) is as long as all the others together.
-LONG = ["test-install.sh", "test-shell-web.py", "test-work-web.py", "test-network-web.py", "test-settings-layout-web.py", "test-model-usage-web.py", "test-runs-web.py"]
+LONG = ["test-install.sh", "test-install-stops-kill.sh", "test-install-stops-int.sh", "test-install-stops-fail.sh", "test-shell-web.py", "test-work-web.py", "test-network-web.py", "test-settings-layout-web.py", "test-model-usage-web.py", "test-runs-web.py"]
 # May still be running while the serial suites run: a shell script that mostly waits, with no browser and no daemon.
 BESIDE_SERIAL = ["test-install.sh"]
 
 
 def suites(root):
     names = sorted(os.path.basename(p) for p in glob.glob(os.path.join(root, "scripts", "test-*-web.py")))
+    names += sorted(os.path.basename(p) for p in glob.glob(os.path.join(root, "scripts", "test-install-stops-*.sh")))  # the parts of test-install.sh that run beside it
     return names + [v for v in VOICE + SHELL if os.path.exists(os.path.join(root, "scripts", v))]
 
 
@@ -111,6 +112,28 @@ def bounded(text):
     return "\n".join(head + ([f"... ({omitted} other lines left out)"] if omitted > 0 else []) + tail)
 
 
+def ports_of(n, jobs):
+    """Every port the slots of block n may use (the module docstring)."""
+    block = 20000 + n * 200
+    return [block + 10 * k + d for k in range(jobs) for d in (0, 1, 100, 101)] + [9400 + n * MAX_JOBS + k for k in range(jobs)]
+
+
+def free_block(start, jobs):
+    """The first block from `start` on whose ports nothing listens: another program's port inside a block (an IDE's helper on 30000, seen
+    2026-12-29) made every suite of that slot fail at its start. None when all 60 are taken."""
+    for i in range(60):
+        n = (start + i) % 60
+        try:
+            for port in ports_of(n, jobs):
+                with socket.socket() as s:
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    s.bind(("127.0.0.1", port))
+        except OSError:
+            continue
+        return n
+    return None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", required=True)
@@ -133,8 +156,12 @@ def main():
         return 0
     serial = [n for n in a.serial.split(",") if n]
     # Ports of this gate and of each slot: see the module docstring.
-    block = 20000 + (os.getpid() % 60) * 200
-    slots = [{"KAGENT_TEST_PORT": str(block + 10 * k), "KAGENT_TEST_CDP": str(9400 + (os.getpid() % 60) * MAX_JOBS + k)} for k in range(a.jobs)]
+    n = free_block(os.getpid() % 60, a.jobs)
+    if n is None:
+        print("SUITES failed: no block of test ports is free (each of the 60 blocks from 20000 has a port another program listens on)")
+        return 1
+    block = 20000 + n * 200
+    slots = [{"KAGENT_TEST_PORT": str(block + 10 * k), "KAGENT_TEST_CDP": str(9400 + n * MAX_JOBS + k)} for k in range(a.jobs)]
     free, lock = list(range(len(slots))), threading.Lock()
     outdir = os.path.join(a.work, "suites")
     os.makedirs(outdir, exist_ok=True)

@@ -225,6 +225,11 @@ free ports of the system, so two checkouts can run it at once.
 `scripts/test-install-apk.sh` (sourced after it) adds **the APK**: in the release and on its list; another commit, another hash, another size, a missing, incomplete or longer description, a link: refused with nothing changed;
 the same build again with and without it; and `scripts/describe-apk.py` against stand-ins for the build tools.
 
+**Four suites, side by side.** `scripts/test-install.sh` holds everything above and the putting back that is itself killed.
+`scripts/test-install-stops-kill.sh`, `test-install-stops-int.sh` and `test-install-stops-fail.sh` hold the stop loops, one way to stop each. All four source the rig
+(`test-install-lib.sh`) and the loops (`test-install-stop-loops.sh`), have a temporary home of their own, and end with the two checks that
+nothing outside it was touched.
+
 **The stop loops.** The script has a test hook (`KAGENT_INSTALL_TEST_STOP=N`, `KAGENT_INSTALL_TEST_HOW=kill|int|fail`) that stops it at
 its N-th changing step by `kill -9`, by SIGINT, or by making that step fail. It counts **only when the `systemctl` on PATH is the test's
 stand-in** (a marker line in it); with any other it does nothing (a case checks that). For each way, the loops stop at step 1, 2, ...
