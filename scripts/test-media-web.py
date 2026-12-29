@@ -10,7 +10,7 @@ after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
 import tempfile
 import asyncio, json, os, sys
 import picker_web_lib as lib
-from picker_web_lib import Env, report, setting_puts
+from picker_web_lib import Env, model_menu, report, setting_puts
 from media_web_lib import APPROVAL, CFG, CHIP, HASH, ROW, SHOTS, STATE, button, fresh, route, type_in
 from media_price_web import composer_checks, price_checks
 from media_recipes_web import recipes_checks, save_as_recipe_checks
@@ -26,8 +26,7 @@ async def dialog_checks(env, results, theme):
     t = f"{theme} dialog"
     fresh()
     await env.open(theme, hash=HASH, ready=".pv-search", **CFG)
-    await page.until("!![...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit flux')", "the row of flux")
-    await page.js("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit flux').click()")
+    await model_menu(page, "flux")
     await page.until("!!document.querySelector('.md-form')", "the dialog")
     group = lambda name: f"document.querySelector('.md-caps [role=group][aria-label={json.dumps(name)}]')"
     names = lambda name: f"[...{group(name)}.querySelectorAll('[role=switch], input[type=checkbox]')].map(i => i.closest('label, .md-toggle').textContent.trim())"
@@ -44,7 +43,7 @@ async def dialog_checks(env, results, theme):
     results[f"{t}: Save sends the changed outputs as the owner's capabilities"] = m.get("capabilities") == {"output": ["image", "audio"]}
     results[f"{t}: and no roles, which would pin the model's jobs"] = "roles" not in m
     # A chat model made to make images.
-    await page.js("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit sd-local').click()")
+    await model_menu(page, "sd-local")
     await page.until("!!document.querySelector('.md-form')", "the dialog of sd-local")
     results[f"{t}: a model that says nothing is text to text, and no tag says it comes from a list"] = await page.js(state("Makes")) == [True, False, False, False] and await page.js("document.querySelectorAll('.md-caps .md-tag').length") == 0
     await page.js(f"{group('Makes')}.querySelectorAll('input[type=checkbox], [role=switch]')[1].click()")
@@ -52,7 +51,7 @@ async def dialog_checks(env, results, theme):
     await page.until("document.querySelector('.md-form') === null", "the dialog of sd-local closed")
     results[f"{t}: images switched on is saved against what the id says (text and image out)"] = STATE["puts"][-1]["models"][0].get("capabilities") == {"output": ["text", "image"]}
     # Nothing changed: nothing about capabilities or roles is sent.
-    await page.js("[...document.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === 'Edit llama').click()")
+    await model_menu(page, "llama")
     await page.until("!!document.querySelector('.md-form')", "the dialog of llama")
     await page.click_when("button.primary[type=submit]", "button.primary[type=submit]")
     await page.until("document.querySelector('.md-form') === null", "the dialog of llama closed")

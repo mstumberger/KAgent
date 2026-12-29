@@ -984,6 +984,12 @@ def remove_profile(path):
             return
 
 
+async def model_menu(page, model, item="Edit"):
+    """A model row of Settings -> Models: open its "..." menu and pick `item` (Edit, Usage or Delete)."""
+    await page.click_when(f"button[aria-label='More for {model}']", f"the menu button of {model}")
+    await page.click_text_when(".menu", "[role=menuitem]", item, f"{item} in the menu of {model}")
+
+
 def report(results):
     """Print every check and the summary line; the exit code of the script."""
     bad = [k for k, v in results.items() if not v]

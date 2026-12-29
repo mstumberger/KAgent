@@ -208,8 +208,12 @@ A settings section `usage` ("Usage", group Basics, after Local models; the addre
    A change reads the report again. A line says the range in words ("Nov 23 to Nov 29") and the machine's local time zone.
 2. **Totals**: requests, input and output tokens, and the cost when any answer reported one ("as the providers report it"; nothing when none did).
 3. **Chart**: one bar per day of the range, stacked by who used it (chat, voice, subagent, task, other), drawn with plain SVG (no
-   chart library), a switch for Requests or Tokens, a title and a text alternative (`role="img"` with a summary), a legend, the day and the number in a
+   chart library), a switch for Requests, Tokens or Cost, a title and a text alternative (`role="img"` with a summary), a legend, the day and the number in a
    tooltip, colours from the theme's tokens (dark and light).
+   **Cost** is a row's `cost` in its `currency` (`costUsd` from a daemon of before), drawn only when the range has one currency; with two or
+   more the chart is replaced by "Costs in more than one currency are not drawn" and the sum of each. A day with an estimate is marked "≈" in
+   its title; a day with requests of unknown cost says so in its title and is never titled as $0.00; a range where no cost is known says
+   "No cost is known in this range." and draws nothing.
 4. **Table**: one row per provider and model of the range: provider, model, requests, input tokens, output tokens, cost, and the requests of
    each source. Sorted by requests, busiest first; a total row. A row of a named credential is the provider's name with "(name)".
 5. **Limits now**: each provider that has a limit (`GET /api/usage`): its bars as the Usage card shows them (`UsageCard`), "counted by KAgent" where it is.
@@ -393,4 +397,24 @@ The live socket (`kagentd/src/live/`) does not go through the providers client, 
    and a reconnect; per-update counters; a priced and an unpriced model; live usage in the day's spend; a session without usage listed
    with its duration; a resumed session's seconds. Not tested: a fake live server over the socket (the Python fake `scripts/test-live.py`
    sends no usage message and the repository has no Rust fake).
+
+## 18. Usage of one model
+
+Opened by **Usage** in the menu of a model row (`models.md` section 7.4). A dialog "Usage of <model id>" with the provider's name under it.
+No new route: it reads `GET /api/usage/report` (13.1) and keeps the rows of this provider (`<id>` or `<id>#<credential>`) and this model
+(the report's `model` is the row's id; `models/x` and `x` are one model). Top to bottom:
+
+1. **Range**: Today, 7 days, 30 days (the default) and the month picker, the same ranges as 13.2.
+2. **Totals** of the range: requests, input and output tokens, and **Spent**: one sum per currency with two decimals (below a cent `<$0.01`),
+   "≈" and "estimated from the price" when any of it is an estimate, else "reported by the provider"; "<n> requests have no price" ("1 request has no price") with
+   **Set a price** (closes this dialog, opens Edit) when `unpriced > 0`; no sum at all when none is known (never "$0.00" for an unknown cost).
+   A model of a local provider with no price of the owner's says "A local model costs nothing." instead.
+3. **Chart**: the chart of 13.2 with this model's rows, its switch Requests, Tokens, Cost.
+4. **By source**: a row for each source that had a request (Chat, Voice, Subagents, Tasks, Other): requests, tokens, cost.
+5. **Price now**: from the row (`tokenPrice`, `spend.md` section 1): "Price: $in / $out per million tokens (yours, the provider's list or the
+   template)", "Price: free, it runs on this machine or network", or "No price set" with **Set a price**.
+6. A link "Open the Usage page" (`/settings/usage`).
+
+States as 13.2: "Reading the usage...", an error with Retry, "Nothing used in this range yet." (the price and the link stay). The report is
+read on open, on a change of the range, and again when the counters move (`usageChanged`). Everything from the report is shown as text.
 

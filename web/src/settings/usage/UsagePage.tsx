@@ -6,7 +6,7 @@ import { LimitBar } from "../../components/UsageCard";
 import { count, dollars, refreshUsage, useUsage } from "../../usage";
 import Select from "../Select";
 import { EmptyState, GroupCard } from "../ui";
-import Chart from "./Chart";
+import Chart, { MetricSwitch } from "./Chart";
 import Spend from "./Spend";
 import LiveNotReportedCard from "./LiveNotReported";
 import Table from "./Table";
@@ -120,13 +120,7 @@ export default function UsagePage() {
             </div>
           </GroupCard>
           <GroupCard title="By day" description="Who used it: chat, voice, subagents, tasks and the rest.">
-            <div className="up-range" role="group" aria-label="Chart shows">
-              {(["requests", "tokens"] as Metric[]).map((m) => (
-                <button key={m} type="button" className={metric === m ? "primary" : ""} aria-pressed={metric === m} data-metric={m} onClick={() => setMetric(m)}>
-                  {m === "requests" ? "Requests" : "Tokens"}
-                </button>
-              ))}
-            </div>
+            <MetricSwitch metric={metric} onChange={setMetric} />
             <Chart rows={rows} days={range.days} metric={metric} />
           </GroupCard>
           <GroupCard title="By provider and model">

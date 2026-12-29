@@ -103,6 +103,9 @@ async def page_checks(env, results, theme, w, h):
     await page.js("document.querySelector('[data-metric=tokens]').click()")
     await asyncio.sleep(0.2)
     results[f"{t}: Tokens redraws the bars with input and output tokens"] = await page.js("document.querySelector('.up-chart svg').dataset.metric") == "tokens" and await page.js(f"Number(document.querySelector('.up-bar[data-day=\"{ago(0)}\"]').dataset.total)") == 1200 + 480 + 5300
+    await page.js("document.querySelector('[data-metric=cost]').click()")
+    await asyncio.sleep(0.2)
+    results[f"{t}: Cost draws the dollars of the range: today's bar is $0.50, a day with no cost has no height"] = await page.js("document.querySelector('.up-chart svg').dataset.metric") == "cost" and await page.js(f"[Number(document.querySelector('.up-bar[data-day=\"{ago(0)}\"]').dataset.total), Number(document.querySelector('.up-bar[data-day=\"{ago(3)}\"]').dataset.total)]") == [0.5, 0] and "$0.50 in all" in await page.js("document.querySelector('.up-chart svg').getAttribute('aria-label')")
     await page.js("document.querySelector('[data-metric=requests]').click()")
     # Today, 30 days, a month.
     await click_range(page, "today")

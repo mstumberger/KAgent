@@ -8,7 +8,7 @@ The mock and the page driver are picker_web_lib.py (its `ROUTES` hook). Every wa
 screenshots go to /tmp/kagent-decision-shots/. Run from the repo root after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere)."""
 import asyncio, json, sys, tempfile
 import picker_web_lib as lib
-from picker_web_lib import Env, report, setting_puts
+from picker_web_lib import Env, model_menu, report, setting_puts
 
 SHOTS = tempfile.gettempdir() + "/kagent-decision-shots"
 HASH = "&view=settings&section=models"
@@ -114,7 +114,7 @@ async def card_checks(env, results, t):
     results[f"{t}: a chat model has no such badge"] = await page.js(f"!({CARD_ROW % 'qwen'}).textContent.includes('Decision')")
     results[f"{t}: a decision model with an API of its own stays unused"] = await page.js("[...document.querySelectorAll('.pv-notused .pv-model-id')].map(e => e.textContent).join()") == "jev-1.13"
     await page.shot(f"card-{t.replace(' ', '-')}")
-    await page.click_when("button[aria-label='Edit nemotron-decision-8b']", "Edit")
+    await model_menu(page, "nemotron-decision-8b")
     await page.until("!!document.querySelector('.md-form')", "the dialog")
     await page.js("document.querySelector('.md-advanced-toggle').click()")
     await page.until("document.querySelector('.md-form').textContent.includes('never chats')", "the sentence of the dialog")
