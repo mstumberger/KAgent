@@ -181,8 +181,4 @@ check "the real skill names the daemon's apiVersion ($api) and tells an agent wh
 . "$(dirname "$0")/test-install-apk.sh"
 
 # 14. nothing outside the temporary folder
-after="$(watch)"
-check "nothing of the real home was touched (every entry named after kagent in systemd user, autostart, ~/.local bin lib state icons applications krunner; the kagent config and data folders there)" '[ "$before" = "$after" ]'
-check "the real systemctl was never reachable (PATH holds only stand-ins and plain tools) and every call went to the stand-in" '[ -z "$(PATH="$stubs:$tools" command -v loginctl)" ] && [ "$(command -v systemctl)" = "$stubs/systemctl" ] && [ -s "$log/systemctl" ] && ! grep -q "/usr/bin/systemctl\|/bin/systemctl" "$install" "$(dirname "$install")/install-lib.sh" "$(dirname "$install")/install-units.sh"'
-echo "$((total - fail))/$total checks"
-[ "$fail" = 0 ]
+finish

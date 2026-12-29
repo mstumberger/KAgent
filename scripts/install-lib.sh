@@ -33,17 +33,18 @@ rel_ok() { [[ "$1" =~ ^[0-9a-f]{12}$ ]]; }
 # ------------------------------------------------------------------------------------------------------ guarded remove, move, write
 # Every rm, mv and write of this script goes through these. A path is accepted only inside one of the places of this install, and only
 # when the REAL path of its folder is where the text says (a link on the way, inside a release or anywhere below a place, is refused).
-places() { printf '%s\n' "$root" "${unitdir%/}" "${bindir%/}" "$(dirname "$lockfile")" "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/512x512/apps" "$HOME/.local/share/krunner/dbusplugins"; }
+# This runs for every one of them, so it starts one program: `realpath` for the folder and the place together. Two lines or nothing: a
+# folder or a place that is not there, or a real path with a line break in it, is refused.
 allowed() {
-  local p="$1" dir rd b rb
+  local p="$1" dir b out real
   case "$p" in ""|*"/../"*|*/..|*"/./"*|*/.|*//*|*$'\n'*) return 1 ;; esac
   dir="${p%/*}"
-  rd="$(realpath -e -- "$dir" 2>/dev/null)" || return 1
-  while IFS= read -r b; do
+  for b in "$root" "${unitdir%/}" "${bindir%/}" "${lockfile%/*}" "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/512x512/apps" "$HOME/.local/share/krunner/dbusplugins"; do
     case "$p" in "$b"/?*) ;; *) continue ;; esac
-    rb="$(realpath -e -- "$b" 2>/dev/null)" || continue
-    if [ "$rd" = "$rb${dir#"$b"}" ]; then return 0; fi
-  done < <(places)
+    out="$(realpath -e -- "$dir" "$b" 2>/dev/null)" || continue
+    mapfile -t real <<< "$out"
+    if [ "${#real[@]}" = 2 ] && [ "${real[0]}" = "${real[1]}${dir#"$b"}" ]; then return 0; fi
+  done
   return 1
 }
 rmf() {
