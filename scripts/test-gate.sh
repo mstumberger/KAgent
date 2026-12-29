@@ -25,7 +25,7 @@ unset TMPDIR KAGENT_GATE_SUITE_JOBS KAGENT_GATE_ALL CARGO_TARGET_DIR CARGO_BUILD
 mk() { # a fresh repository with the gate copied in and one commit on master
   local d="$work/$1"
   mkdir -p "$d/scripts" "$d/src"
-  cp "$repo/scripts/gate.sh" "$repo/scripts/gate_clippy.py" "$repo/scripts/gate_suites.py" "$repo/scripts/gate_links.py" "$repo/scripts/gate_rust.py" "$d/scripts/"
+  cp "$repo/scripts/gate.sh" "$repo/scripts/gate_clippy.py" "$repo/scripts/gate_suites.py" "$repo/scripts/gate_links.py" "$repo/scripts/gate_rust.py" "$repo/scripts/gate_lanes.sh" "$d/scripts/"
   : >"$d/scripts/gate-known.txt"
   echo 'fn main() {}' >"$d/src/lib.rs"
   git -C "$d" init -q -b master && git -C "$d" add -A && git -C "$d" -c user.name=t -c user.email=t@t commit -qm base
@@ -37,7 +37,8 @@ export KAGENT_GATE_SWEEP_IGNORE="$ignore"
 # A bubblewrap stand-in that works: the sandbox tests "run" (section 9b changes it).
 mkdir -p "$work/sbx"; printf '#!/bin/sh\nexit 0\n' >"$work/sbx/bwrap-ok"; printf '#!/bin/sh\necho "setting up uid map: Permission denied" >&2; exit 1\n' >"$work/sbx/bwrap-broken"; chmod +x "$work/sbx/bwrap-ok" "$work/sbx/bwrap-broken"
 export KAGENT_GATE_BWRAP="$work/sbx/bwrap-ok"
-gate() { (cd "$1" && shift && bash scripts/gate.sh "$@" 2>&1); }
+# One step after another: these sections are about each step's own meaning and the lines in their order. The lanes have test-gate-lanes.sh.
+gate() { (cd "$1" && shift && bash scripts/gate.sh --serial-steps "$@" 2>&1); }
 
 # 1. A clean tree passes; one line per step; the last line says what was left out.
 d=$(mk clean); out=$(gate "$d"); rc=$?
@@ -322,7 +323,7 @@ EOF
 chmod +x "$work/cg/cargo"
 daemon_repo() { local d; d=$(mk "$1"); echo /target >"$d/.gitignore"; git -C "$d" add .gitignore; git -C "$d" -c user.name=t -c user.email=t@t commit -qm "ignore target"; echo "$d"; }
 prebuilt() { mkdir -p "$d/target/debug"; printf '#!/bin/sh\necho "kagentd 0.1.0 commit %s clean"\n' "$(git -C "$d" rev-parse --short=12 HEAD)" >"$d/target/debug/kagentd"; chmod +x "$d/target/debug/kagentd"; }
-dg() { : >"$work/cargo.log"; (cd "$d" && env -u KAGENT_GATE_CMD_TESTS -u KAGENT_GATE_CMD_DAEMON FAKE_CARGO_LOG="$work/cargo.log" PATH="$work/cg:$PATH" bash scripts/gate.sh "$@" 2>&1); }
+dg() { : >"$work/cargo.log"; (cd "$d" && env -u KAGENT_GATE_CMD_TESTS -u KAGENT_GATE_CMD_DAEMON FAKE_CARGO_LOG="$work/cargo.log" PATH="$work/cg:$PATH" bash scripts/gate.sh --serial-steps "$@" 2>&1); }
 asked() { tr '\n' ' ' <"$work/cargo.log"; }
 upto=(--from tests --without "window,web-types,web-build,suites,release,sweep")
 reused='the program the tests step built'
@@ -335,7 +336,7 @@ check "with the tests left out the daemon is built, whatever program is there" "
 d=$(daemon_repo dg-only); prebuilt; out=$(dg --only daemon); rc=$?
 check "--only daemon builds" "$([ $rc = 0 ] && [ "$(asked)" = "build " ] && echo 0 || echo 1)" "$(asked) $out"
 d=$(daemon_repo dg-standin); prebuilt; : >"$work/cargo.log"
-out=$(cd "$d" && env -u KAGENT_GATE_CMD_DAEMON KAGENT_GATE_CMD_TESTS=true FAKE_CARGO_LOG="$work/cargo.log" PATH="$work/cg:$PATH" bash scripts/gate.sh "${upto[@]}" 2>&1); rc=$?
+out=$(cd "$d" && env -u KAGENT_GATE_CMD_DAEMON KAGENT_GATE_CMD_TESTS=true FAKE_CARGO_LOG="$work/cargo.log" PATH="$work/cg:$PATH" bash scripts/gate.sh --serial-steps "${upto[@]}" 2>&1); rc=$?
 check "after a stand-in for the tests the daemon is built" "$([ $rc = 0 ] && [ "$(asked)" = "build " ] && echo 0 || echo 1)" "$(asked) $out"
 d=$(daemon_repo dg-commit); out=$(FAKE_COMMIT=000000000000 dg "${upto[@]}"); rc=$?
 check "a program of another commit is built again" "$([ $rc = 0 ] && ! has "$out" "$reused" && [ "$(asked)" = "test build " ] && echo 0 || echo 1)" "$(asked) $out"

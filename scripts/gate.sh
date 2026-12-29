@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The gate: ONE command that runs every check of the repository in a fixed order (docs/specs/factory.md section 11).
 #
-#   scripts/gate.sh [--fast] [--from STEP] [--only STEP] [--base REF] [--without STEP,...] [--keep-going] [--list] [--all]
+#   scripts/gate.sh [--fast] [--from STEP] [--only STEP] [--base REF] [--without STEP,...] [--keep-going] [--list] [--all] [--serial-steps]
 #
 # One line per step (name, result, time, counts), the whole output of the FIRST failure only, a non-zero exit on any failure, and a last
 # line that says what was left out and the time of the whole run. It works on any clone and names no path of a machine. KAGENT_GATE_WRAP (optional) is a command that every
@@ -10,6 +10,7 @@
 # is how many suites run at once; KAGENT_GATE_TIMES=FILE keeps each suite's time in FILE.
 # The Rust steps (clippy, tests, window, release) are left out when no file that they read changed (scripts/gate_rust.py); --all, or
 # KAGENT_GATE_ALL=1, runs them whatever changed.
+# Independent steps run at the same time (scripts/gate_lanes.sh); --serial-steps, or too little free memory, runs one after another.
 set -u -o pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null) || { echo "[gate] not inside a git repository" >&2; exit 2; }
@@ -34,13 +35,13 @@ declare -A WHAT=(
   [sweep]="the leak sweep: files under /tmp, ports, child processes, worktrees, untracked files that were not there at the start")
 declare -A NEEDS=([whats-new]="python3" [links]="python3" [clippy]="cargo python3" [tests]="cargo" [window]="cargo" [daemon]="cargo" [release]="cargo" [web-types]="node pnpm" [web-build]="node pnpm" [suites]="python3 google-chrome ss" [sweep]="ss ps")
 
-FAST=0 FROM="" ONLY="" BASE="${KAGENT_GATE_BASE:-}" WITHOUT="" KEEP=0 LIST=0
+FAST=0 FROM="" ONLY="" BASE="${KAGENT_GATE_BASE:-}" WITHOUT="" KEEP=0 LIST=0 SERIAL=0
 ALL=${KAGENT_GATE_ALL:-0}
 while [ $# -gt 0 ]; do
   case "$1" in
-    --fast) FAST=1 ;; --keep-going) KEEP=1 ;; --list) LIST=1 ;; --all) ALL=1 ;;
+    --fast) FAST=1 ;; --keep-going) KEEP=1 ;; --list) LIST=1 ;; --all) ALL=1 ;; --serial-steps) SERIAL=1 ;;
     --from) FROM=${2:-}; shift ;; --only) ONLY=${2:-}; shift ;; --base) BASE=${2:-}; shift ;; --without) WITHOUT=${2:-}; shift ;;
-    -h|--help) sed -n 2,12p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,13p "$0"; exit 0 ;;
     *) echo "[gate] unknown option '$1' (see --help)" >&2; exit 2 ;;
   esac
   shift
@@ -148,9 +149,11 @@ step_links() {
 }
 step_format() { echo "left out: ${WHAT[format]}"; return 3; }
 step_clippy() {
-  local var=KAGENT_GATE_CMD_CLIPPY rc
+  local var=KAGENT_GATE_CMD_CLIPPY rc own=() dir="${CARGO_TARGET_DIR:-$ROOT/target}/gate-clippy"
+  [ "$PARALLEL" = 1 ] && own=(env CARGO_TARGET_DIR="$dir") # cargo locks a build folder, and the tests step holds the usual one
   if [ -n "${!var:-}" ]; then bash -c "${!var}" >"$WORK/clippy.json" 2>"$WORK/clippy.err"; rc=$?
-  else wrapped cargo clippy --workspace --all-targets --message-format=json -- --cap-lints warn >"$WORK/clippy.json" 2>"$WORK/clippy.err"; rc=$?; fi
+  else wrapped "${own[@]}" cargo clippy --workspace --all-targets --message-format=json -- --cap-lints warn >"$WORK/clippy.json" 2>"$WORK/clippy.err"; rc=$?; fi
+  [ "$PARALLEL" = 1 ] && rm -rf "$dir"
   python3 "$HERE/gate_clippy.py" "$WORK/clippy.json" "$HERE/gate-known.txt" $rc >"$WORK/clippy.out" 2>&1; local py=$?
   grep -q 'no finding' "$WORK/clippy.out" && grep -Ev '^ *(Compiling|Checking|Finished)' "$WORK/clippy.err" | tail -n 40
   if [ $py = 0 ]; then COUNTS=$(tail -n 1 "$WORK/clippy.out"); else cat "$WORK/clippy.out"; COUNTS="findings that are not allowed"; fi
@@ -164,12 +167,14 @@ sandbox_probe() {
   command -v "$b" >/dev/null 2>&1 || { echo "bubblewrap (bwrap) is not installed"; return 1; }
   "$b" --ro-bind / / --unshare-pid --unshare-net true >/dev/null 2>"$WORK/bwrap.err" || { echo "bwrap does not run here: $(head -c 200 "$WORK/bwrap.err" | tr '\n' ' ')"; return 1; }
 }
-TESTS_BUILT=0 # 1 once the tests step ran its real command and passed: the daemon step may take its program (factory.md 11.2.2)
+# $WORK/program.built: the real command of the tests step compiled the program in this run, so the daemon step may take it (factory.md 11.2.2). One
+# step after another it is there when the tests passed; in lanes as soon as the compiler has written the program.
 step_tests() {
-  wrapped cargo test --workspace --no-fail-fast --quiet >"$WORK/tests.out" 2>&1; local rc=$?
+  local rc
+  if [ "$PARALLEL" = 1 ]; then lanes_tests; else wrapped cargo test --workspace --no-fail-fast --quiet >"$WORK/tests.out" 2>&1; fi; rc=$?
   cat "$WORK/tests.out"
   COUNTS="$(grep -Eo '[0-9]+ passed' "$WORK/tests.out" | awk '{s+=$1} END{print s+0}') tests passed"
-  [ $rc = 0 ] && TESTS_BUILT=1
+  [ $rc = 0 ] && : >"$WORK/program.built"
   return $rc
 }
 # The window crate is a workspace of its own (Tauri needs the GTK and WebKit development headers, which the daemon's workspace must not). Without
@@ -192,31 +197,39 @@ step_window() {
 }
 step_web_types() { ( cd web && wrapped pnpm exec tsc -b ); }
 step_web_build() { ( cd web && wrapped pnpm exec vite build ) 2>&1 | tail -n 40; return "${PIPESTATUS[0]}"; }
-step_daemon() {
+daemon_fits() { # the program under target/debug is this commit's, as far as it can say
   # Another build folder: cargo's program is not the one under target/debug. -x: a build wrapper may have cleared the folder since the tests.
   local bin=target/debug/kagentd head version
-  if [ "$TESTS_BUILT" = 1 ] && [ -z "${CARGO_TARGET_DIR:-}${CARGO_BUILD_TARGET_DIR:-}" ] && [ -x "$bin" ]; then
-    head=$(git rev-parse HEAD 2>/dev/null) && version=$("$bin" --version 2>/dev/null) && echo "$version"
-    if [ -n "$head" ] && [[ "${version:-}" == *" commit ${head:0:12} "* ]]; then COUNTS="the program the tests step built"; return 0; fi
-  fi
-  wrapped cargo build -p kagentd
+  [ -z "${CARGO_TARGET_DIR:-}${CARGO_BUILD_TARGET_DIR:-}" ] && [ -x "$bin" ] || return 1
+  head=$(git rev-parse HEAD 2>/dev/null) && version=$("$bin" --version 2>/dev/null) && echo "$version"
+  [ -n "$head" ] && [[ "${version:-}" == *" commit ${head:0:12} "* ]]
+}
+step_daemon() {
+  if [ -f "$WORK/program.built" ] && daemon_fits; then COUNTS="the program the tests step built"; return 0; fi
+  # Nothing uses target/debug now: the wrapper may clear it when it grew too large (factory.md 11.2.4).
+  ( unset KAGENT_GATE_LANES; wrapped cargo build -p kagentd )
 }
 step_release() { wrapped cargo build --release --workspace; }
 step_suites() {
   # The voice suites wait on the clock (a pause of 1.5 s, an open call): beside another suite their `return` scenario failed 3 runs of 3, alone 3 of 3 passed.
   # test-perf-web.py measures frames: they drop when the machine is busy (seen 2026-12-28), so it runs alone too.
   # "Alone" is beside test-install.sh only, which mostly waits and is as long as all the others together (gate_suites.py, BESIDE_SERIAL).
-  local changed=() all=() serial="test-live.py,test-pipeline.py,test-perf-web.py" jobs="${KAGENT_GATE_SUITE_JOBS:-$SUITE_JOBS_DEFAULT}"
+  local changed=() all=() after=() program="" serial="test-live.py,test-pipeline.py,test-perf-web.py" jobs="${KAGENT_GATE_SUITE_JOBS:-$SUITE_JOBS_DEFAULT}"
   if ! [[ $jobs =~ ^[1-8]$ ]]; then echo "KAGENT_GATE_SUITE_JOBS must be a number from 1 to 8, not '$jobs'."; COUNTS="bad KAGENT_GATE_SUITE_JOBS"; return 1; fi
   [ "$KEEP" = 1 ] && all=(--all-failed)
+  [ "$PARALLEL" = 1 ] && { after=(--serial-after "$WORK/serial.go"); program=$(program_id); }
   if [ "$FAST" = 1 ]; then
     { git diff --name-only "${BASE:-HEAD}" --; git ls-files -o --exclude-standard; } >"$WORK/changed.txt"
     changed=(--changed "$WORK/changed.txt")
   fi
-  TMPDIR="$WORK/tmp" python3 "$HERE/gate_suites.py" --root "$ROOT" --work "$WORK" --jobs "$jobs" --serial "$serial" "${all[@]}" "${changed[@]}" >"$WORK/suites.out" 2>&1; local rc=$?
+  TMPDIR="$WORK/tmp" python3 "$HERE/gate_suites.py" --root "$ROOT" --work "$WORK" --jobs "$jobs" --serial "$serial" "${all[@]}" "${changed[@]}" "${after[@]}" >"$WORK/suites.out" 2>&1; local rc=$?
   cat "$WORK/suites.out" | grep -v '^suite .*: ok '
   COUNTS=$(grep '^SUITES ' "$WORK/suites.out" | sed 's/^SUITES //' | cut -c1-60)
   COUNTS="$COUNTS, $jobs at once"
+  if [ "$PARALLEL" = 1 ] && [ "$(program_id)" != "$program" ]; then
+    echo "target/debug/kagentd was replaced while the suites ran: they did not all test the same program. Run the gate again, and change nothing under crates/ meanwhile."
+    COUNTS="$COUNTS, the daemon was replaced meanwhile"; rc=1
+  fi
   if [ -n "${KAGENT_GATE_TIMES:-}" ] && ! sed -n '/^suite /p' "$WORK/suites.out" >"$KAGENT_GATE_TIMES"; then COUNTS="$COUNTS, the suite times were not written"; fi
   return $rc
 }
@@ -292,6 +305,8 @@ leave_out_rust() { # leave_out_rust STEP: its result, or the failure of the scan
 }
 
 # ---- running
+PARALLEL=0 LOW_MEMORY=0
+. "$HERE/gate_lanes.sh"
 in_list() { local x; for x in ${2//,/ }; do [ "$x" = "$1" ] && return 0; done; return 1; }
 missing_tool() { local t; for t in ${NEEDS[$1]:-}; do command -v "$t" >/dev/null 2>&1 || { echo "$t"; return 0; }; done; return 1; }
 fmt_line() { printf '[gate] %-10s %-8s %5ss  %s\n' "$1" "$2" "$3" "$4"; }
@@ -312,7 +327,7 @@ run_step() { # run_step STEP: its output goes to $WORK/step-STEP.log, its result
   local step=$1 var log="$WORK/step-$1.log" t0=$SECONDS rc sbx="" tool secs reason
   if [ -n "$RUST_LEFT" ] && in_list "$step" "$RUST_STEPS"; then leave_out_rust "$step"; return; fi
   var="KAGENT_GATE_CMD_$(echo "${step//-/_}" | tr a-z A-Z)"
-  COUNTS=""; rm -f "$WORK/left.reason"
+  COUNTS=""; [ "$step" = window ] && rm -f "$WORK/left.reason"
   if [ "$step" = tests ]; then
     if sbx=$(sandbox_probe); then export KAGENT_IT_SANDBOX=1; sbx=""; else unset KAGENT_IT_SANDBOX; fi
   fi
@@ -325,6 +340,7 @@ run_step() { # run_step STEP: its output goes to $WORK/step-STEP.log, its result
     "step_${step//-/_}" >"$log" 2>&1; rc=$?
   fi
   secs=$((SECONDS - t0))
+  [ "$step" = suites ] && [ -f "$WORK/waited" ] && secs=$((secs - $(cat "$WORK/waited"))) # what the serial suites waited for the other steps
   # "Left out" needs the reason of this very run of the step: another command that happens to exit 3 (a stand-in, a failing tool) is a failure.
   reason=""; [ "$step" = window ] && reason=$(cat "$WORK/left.reason" 2>/dev/null)
   if [ "$step" = format ] && [ $rc = 3 ]; then result "$step" "left out" "$secs" "no rustfmt configuration keeps the style" "format (no rustfmt configuration keeps this repository's style)"
@@ -339,7 +355,7 @@ report_step() { # report_step STEP: its line; the whole output of the first fail
   fmt_line "$1" "$word" "$secs" "$counts"
   if [ "$left" = "$RUST_MARK" ]; then RUST_OUT+=("$1"); elif [ -n "$left" ]; then LEFT+=("$left"); fi
   [ "$word" = FAIL ] || return 0
-  if [ -z "$FAILED" ]; then FAILED=$1; cat "$WORK/step-$1.log"; elif [ "$1" = sweep ]; then cat "$WORK/step-$1.log"; fi
+  if [ -z "$FAILED" ] || [ "$FAILED" = "$1" ]; then FAILED=$1; cat "$WORK/step-$1.log"; elif [ "$1" = sweep ]; then cat "$WORK/step-$1.log"; fi
 }
 
 serial_steps() { # one step after another, in the order of STEPS
@@ -360,7 +376,8 @@ snapshot
 rust_unread
 LEFT=() RUST_OUT=() NOTRUN=() FAILED="" SEEN_FROM=0
 [ -z "$FROM" ] && SEEN_FROM=1
-serial_steps
+if [ "$SERIAL" = 0 ] && [ -z "$ONLY" ]; then if enough_memory; then PARALLEL=1; else LOW_MEMORY=1; fi; fi
+if [ "$PARALLEL" = 1 ]; then lane_steps; else serial_steps; fi
 
 if [ -n "$FAILED" ]; then
   line="[gate] FAILED at $FAILED"
@@ -370,5 +387,8 @@ fi
 [ ${#NOTRUN[@]} -gt 0 ] && line+="; not run: ${NOTRUN[*]}"
 [ ${#RUST_OUT[@]} -gt 0 ] && LEFT+=("${RUST_OUT[*]} ($RUST_LEFT; --all runs them)")
 [ ${#LEFT[@]} -gt 0 ] && line+="; left out: $(IFS=,; echo "${LEFT[*]}" | sed 's/,/, /g')"
-echo "$line; $SECONDS s in all"
+[ "$LOW_MEMORY" = 1 ] && line+="; one step after another: less than $MIN_FREE_GB GB of memory was available"
+line+="; $SECONDS s in all"
+[ "$PARALLEL" = 1 ] && line+=", never less than $((LOWEST_MB / 1024)) GB of memory available"
+echo "$line"
 [ -z "$FAILED" ]
