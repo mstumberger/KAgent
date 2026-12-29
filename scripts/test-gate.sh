@@ -20,7 +20,7 @@ prefix="kagent-gate-selftest"
 ignore="^("
 for ((i = 0; i < ${#prefix}; i++)); do ignore+="${prefix:0:i}[^${prefix:i:1}]|"; done
 ignore="${ignore%|})"
-unset TMPDIR KAGENT_GATE_SUITE_JOBS KAGENT_GATE_ALL
+unset TMPDIR KAGENT_GATE_SUITE_JOBS KAGENT_GATE_ALL CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR
 
 mk() { # a fresh repository with the gate copied in and one commit on master
   local d="$work/$1"
@@ -298,6 +298,44 @@ check "a child that ignores SIGTERM is gone too" "$([ -s "$work/slow/deaf" ] && 
 check "a suite with a longer limit of its own outlives the default" "$(has "$out" 'suite test-install.sh: ok 1/1 checks' && echo 0 || echo 1)" "$out"
 limit() { python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1] + "/scripts"); import gate_suites as g; print(g.limit_of(sys.argv[1], sys.argv[2], 900))' "$repo" "$1"; }
 check "the install suite of this repository has 2400 s, another suite the default" "$([ "$(limit test-install.sh)" = 2400 ] && [ "$(limit test-plasmoid.sh)" = 900 ] && echo 0 || echo 1)" "$(limit test-install.sh) $(limit test-plasmoid.sh)"
+
+# 9g. The daemon step takes the program the tests step built (factory.md 11.2.2), and builds in every other case. A stand-in cargo writes down
+# what it was asked; on "test" it makes a target/debug/kagentd that names a commit.
+mkdir -p "$work/cg"
+cat >"$work/cg/cargo" <<'EOF'
+#!/bin/sh
+echo "$1" >>"$FAKE_CARGO_LOG"
+[ "$1" = test ] || exit 0
+mkdir -p target/debug
+printf '#!/bin/sh\necho "kagentd 0.1.0 commit %s clean"\n' "${FAKE_COMMIT:-$(git rev-parse --short=12 HEAD)}" >target/debug/kagentd
+chmod +x target/debug/kagentd
+echo "test result: ok. 1 passed"
+exit "${FAKE_TEST_RC:-0}"
+EOF
+chmod +x "$work/cg/cargo"
+daemon_repo() { local d; d=$(mk "$1"); echo /target >"$d/.gitignore"; git -C "$d" add .gitignore; git -C "$d" -c user.name=t -c user.email=t@t commit -qm "ignore target"; echo "$d"; }
+prebuilt() { mkdir -p "$d/target/debug"; printf '#!/bin/sh\necho "kagentd 0.1.0 commit %s clean"\n' "$(git -C "$d" rev-parse --short=12 HEAD)" >"$d/target/debug/kagentd"; chmod +x "$d/target/debug/kagentd"; }
+dg() { : >"$work/cargo.log"; (cd "$d" && env -u KAGENT_GATE_CMD_TESTS -u KAGENT_GATE_CMD_DAEMON FAKE_CARGO_LOG="$work/cargo.log" PATH="$work/cg:$PATH" bash scripts/gate.sh "$@" 2>&1); }
+asked() { tr '\n' ' ' <"$work/cargo.log"; }
+upto=(--from tests --without "window,web-types,web-build,suites,release,sweep")
+reused='the program the tests step built'
+d=$(daemon_repo dg-ok); out=$(dg "${upto[@]}"); rc=$?
+check "after good tests the daemon step builds nothing" "$([ $rc = 0 ] && has "$out" "$reused" && [ "$(asked)" = "test " ] && echo 0 || echo 1)" "$(asked) $out"
+d=$(daemon_repo dg-fail); out=$(FAKE_TEST_RC=1 dg "${upto[@]}" --keep-going); rc=$?
+check "after failed tests the daemon is built" "$([ $rc = 1 ] && ! has "$out" "$reused" && [ "$(asked)" = "test build " ] && echo 0 || echo 1)" "$(asked) $out"
+d=$(daemon_repo dg-left); prebuilt; out=$(dg --from tests --without "tests,window,web-types,web-build,suites,release,sweep"); rc=$?
+check "with the tests left out the daemon is built, whatever program is there" "$([ $rc = 0 ] && ! has "$out" "$reused" && [ "$(asked)" = "build " ] && echo 0 || echo 1)" "$(asked) $out"
+d=$(daemon_repo dg-only); prebuilt; out=$(dg --only daemon); rc=$?
+check "--only daemon builds" "$([ $rc = 0 ] && [ "$(asked)" = "build " ] && echo 0 || echo 1)" "$(asked) $out"
+d=$(daemon_repo dg-standin); prebuilt; : >"$work/cargo.log"
+out=$(cd "$d" && env -u KAGENT_GATE_CMD_DAEMON KAGENT_GATE_CMD_TESTS=true FAKE_CARGO_LOG="$work/cargo.log" PATH="$work/cg:$PATH" bash scripts/gate.sh "${upto[@]}" 2>&1); rc=$?
+check "after a stand-in for the tests the daemon is built" "$([ $rc = 0 ] && [ "$(asked)" = "build " ] && echo 0 || echo 1)" "$(asked) $out"
+d=$(daemon_repo dg-commit); out=$(FAKE_COMMIT=000000000000 dg "${upto[@]}"); rc=$?
+check "a program of another commit is built again" "$([ $rc = 0 ] && ! has "$out" "$reused" && [ "$(asked)" = "test build " ] && echo 0 || echo 1)" "$(asked) $out"
+d=$(daemon_repo dg-gone); out=$(KAGENT_GATE_CMD_WINDOW='rm target/debug/kagentd' dg --from tests --without "web-types,web-build,suites,release,sweep"); rc=$?
+check "a program that was cleared after the tests is built again" "$([ $rc = 0 ] && [ "$(asked)" = "test build " ] && echo 0 || echo 1)" "$(asked) $out"
+d=$(daemon_repo dg-dir); out=$(CARGO_TARGET_DIR="$work/elsewhere" dg "${upto[@]}"); rc=$?
+check "with another build folder set the daemon is built" "$([ $rc = 0 ] && [ "$(asked)" = "test build " ] && echo 0 || echo 1)" "$(asked) $out"
 
 # 10. The Rust steps are left out only when no file they read changed (scripts/test-gate-rust.sh, sourced: the cases of factory.md 11.2.1).
 . "$repo/scripts/test-gate-rust.sh"

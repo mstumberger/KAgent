@@ -28,7 +28,7 @@ declare -A WHAT=(
   [window]="the window/ host crate (its own workspace): cargo test and cargo clippy there; left out when the GTK/WebKit headers are missing"
   [web-types]="tsc -b in web/"
   [web-build]="vite build in web/ (a fresh web/dist)"
-  [daemon]="cargo build -p kagentd (the debug daemon the suites start)"
+  [daemon]="cargo build -p kagentd (the debug daemon the suites start), unless the tests step of this run left it"
   [suites]="every scripts/test-*-web.py and the voice suites, several at once (KAGENT_GATE_SUITE_JOBS), on that build and daemon"
   [release]="cargo build --release --workspace"
   [sweep]="the leak sweep: files under /tmp, ports, child processes, worktrees, untracked files that were not there at the start")
@@ -164,10 +164,12 @@ sandbox_probe() {
   command -v "$b" >/dev/null 2>&1 || { echo "bubblewrap (bwrap) is not installed"; return 1; }
   "$b" --ro-bind / / --unshare-pid --unshare-net true >/dev/null 2>"$WORK/bwrap.err" || { echo "bwrap does not run here: $(head -c 200 "$WORK/bwrap.err" | tr '\n' ' ')"; return 1; }
 }
+TESTS_BUILT=0 # 1 once the tests step ran its real command and passed: the daemon step may take its program (factory.md 11.2.2)
 step_tests() {
   wrapped cargo test --workspace --no-fail-fast --quiet >"$WORK/tests.out" 2>&1; local rc=$?
   cat "$WORK/tests.out"
   COUNTS="$(grep -Eo '[0-9]+ passed' "$WORK/tests.out" | awk '{s+=$1} END{print s+0}') tests passed"
+  [ $rc = 0 ] && TESTS_BUILT=1
   return $rc
 }
 # The window crate is a workspace of its own (Tauri needs the GTK and WebKit development headers, which the daemon's workspace must not). Without
@@ -190,7 +192,15 @@ step_window() {
 }
 step_web_types() { ( cd web && wrapped pnpm exec tsc -b ); }
 step_web_build() { ( cd web && wrapped pnpm exec vite build ) 2>&1 | tail -n 40; return "${PIPESTATUS[0]}"; }
-step_daemon() { wrapped cargo build -p kagentd; }
+step_daemon() {
+  # Another build folder: cargo's program is not the one under target/debug. -x: a build wrapper may have cleared the folder since the tests.
+  local bin=target/debug/kagentd head version
+  if [ "$TESTS_BUILT" = 1 ] && [ -z "${CARGO_TARGET_DIR:-}${CARGO_BUILD_TARGET_DIR:-}" ] && [ -x "$bin" ]; then
+    head=$(git rev-parse HEAD 2>/dev/null) && version=$("$bin" --version 2>/dev/null) && echo "$version"
+    if [ -n "$head" ] && [[ "${version:-}" == *" commit ${head:0:12} "* ]]; then COUNTS="the program the tests step built"; return 0; fi
+  fi
+  wrapped cargo build -p kagentd
+}
 step_release() { wrapped cargo build --release --workspace; }
 step_suites() {
   # The voice suites wait on the clock (a pause of 1.5 s, an open call): beside another suite their `return` scenario failed 3 runs of 3, alone 3 of 3 passed.
