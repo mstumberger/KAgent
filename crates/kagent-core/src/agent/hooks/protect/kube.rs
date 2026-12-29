@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
-use super::Credential;
+use super::{forms, home, Credential};
 
 /// What each of these files is; the redactor knows a kubeconfig by it.
 pub(crate) const WHAT: &str = "the sign-in to a Kubernetes cluster";
@@ -17,6 +17,14 @@ static LISTED: RwLock<Vec<PathBuf>> = RwLock::new(Vec::new());
 /// The daemon says which files the settings list, at its start and after a change; also while Kubernetes is switched off.
 pub fn follow(files: Vec<PathBuf>) {
     *LISTED.write().unwrap_or_else(|e| e.into_inner()) = files;
+}
+
+/// Why a file tool does not write `path` (relative to `base`): it is a kubeconfig, or would be one. A changed one points a listed
+/// cluster at another server or starts a program; only the owner changes it.
+pub fn write_refusal(path: &str, base: &Path) -> Option<String> {
+    let at = forms(path, base);
+    let hit = at.iter().any(|p| p == Path::new(K3S_FILE)) || credentials(&home()).iter().any(|c| at.iter().any(|p| c.holds(p)));
+    hit.then(|| format!("refused: {path} is a kubeconfig, or lies in the folder of them: it says which cluster is reached and with whose sign-in, so no tool writes it, in any permission mode. {}.", super::boundary::INSTEAD))
 }
 
 /// `~/.kube` whole (kubectl caches sign-ins under it), the files of `KUBECONFIG`, the listed ones, and the one of k3s where it is

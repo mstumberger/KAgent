@@ -1,5 +1,7 @@
 //! Running kubectl (kubernetes.md section 4), against the fake.
 
+use std::path::Path;
+
 use serde_json::json;
 
 use super::fake::{ctx, rig, view, MARKER};
@@ -27,6 +29,36 @@ async fn the_environment_is_cleared_but_for_five_variables() {
     assert!(calls[1].contains(&format!("--kubeconfig={}", file.display())));
 }
 
+/// H2 and L1 of the review: a field that makes kubectl read another file. `tokenFile` is sent to the server the file names.
+#[tokio::test]
+async fn a_kubeconfig_that_reads_a_token_file_or_a_relative_path_is_refused_before_the_cluster() {
+    let r = rig(true);
+    r.answer("get_nodes", r#"{"kind":"List","items":[]}"#);
+    let list = json!({"action": "list", "kind": "node"});
+    for (part, key, value, why) in [
+        ("user", "tokenFile", "/home/o/.config/kagent/token", "tokenFile"),
+        ("user", "client-key", "key.pem", "relative path"),
+        ("user", "client-certificate", "../cert.pem", "relative path"),
+        ("cluster", "certificate-authority", "ca.pem", "relative path"),
+    ] {
+        let mut v = view();
+        v[format!("{part}s")][0][part][key] = json!(value);
+        r.answer("config_view", &v.to_string());
+        let (text, bad) = r.run(list.clone()).await;
+        assert!(bad && text.contains(why) && text.contains("Nothing was sent to the cluster.") && !text.contains(value), "{key}: {text}");
+        let (text, _) = r.run(json!({"action": "clusters"})).await;
+        assert!(text.contains(why), "{key}: {text}");
+    }
+    assert!(r.sent().is_empty(), "{:?}", r.sent());
+    // As minikube writes them: absolute paths of a certificate and its key.
+    let mut v = view();
+    v["users"][0]["user"]["client-key"] = json!("/home/o/.minikube/client.key");
+    v["clusters"][0]["cluster"]["certificate-authority"] = json!("/home/o/.minikube/ca.crt");
+    r.answer("config_view", &v.to_string());
+    let (text, bad) = r.run(list).await;
+    assert!(!bad, "{text}");
+}
+
 #[tokio::test]
 async fn a_cloud_sign_in_is_refused_before_the_cluster() {
     let r = rig(true);
@@ -44,18 +76,22 @@ async fn a_cloud_sign_in_is_refused_before_the_cluster() {
 
 #[test]
 fn the_sign_in_is_read_from_the_view_and_no_error_quotes_it() {
-    let all = Contexts::parse(&view().to_string()).unwrap();
+    let all = Contexts::parse(&view().to_string(), Path::new("/copy")).unwrap();
     assert_eq!(all.sign_in("default"), Ok(SignIn::InFile), "a null exec is none");
     assert_eq!(all.sign_in("old-gke"), Ok(SignIn::Helper));
     assert!(!format!("{all:?}").contains(MARKER));
     // Two users of one name: the helper counts.
     let mut twice = view();
     twice["users"].as_array_mut().unwrap().push(json!({"name": "file", "user": {"exec": {"command": "x"}}}));
-    assert_eq!(Contexts::parse(&twice.to_string()).unwrap().sign_in("default"), Ok(SignIn::Helper));
+    assert_eq!(Contexts::parse(&twice.to_string(), Path::new("/copy")).unwrap().sign_in("default"), Ok(SignIn::Helper));
+    // A relative path that kubectl wrote out in full, from the folder of the copy.
+    let mut full = view();
+    full["users"][0]["user"]["client-key"] = json!("/copy/key.pem");
+    assert!(Contexts::parse(&full.to_string(), Path::new("/copy")).unwrap().sign_in("default").unwrap_err().contains("relative path"));
     for broken in [format!("{{\"users\": \"{MARKER}\"}}"), format!("not json {MARKER}")] {
-        assert!(!Contexts::parse(&broken).unwrap_err().contains(MARKER));
+        assert!(!Contexts::parse(&broken, Path::new("/copy")).unwrap_err().contains(MARKER));
     }
-    assert!(Contexts::parse(r#"{"contexts": null, "users": null}"#).unwrap().sign_in("default").unwrap_err().contains("It has: none"));
+    assert!(Contexts::parse(r#"{"contexts": null, "users": null}"#, Path::new("/copy")).unwrap().sign_in("default").unwrap_err().contains("It has: none"));
 }
 
 #[tokio::test]

@@ -53,7 +53,8 @@ impl Runner {
         if !out.success() || out.capped {
             return Err(format!("kubectl cannot read the kubeconfig {raw}"));
         }
-        Ok((program, file, Contexts::parse(&out.stdout)?))
+        let contexts = Contexts::parse(&out.stdout, file.parent().unwrap_or(Path::new("/")))?;
+        Ok((program, file, contexts))
     }
 
     /// The cluster, checked: a trusted kubectl, a usable file, a context that signs in with the file alone.
