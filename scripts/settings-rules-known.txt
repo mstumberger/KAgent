@@ -27,7 +27,7 @@ allow/EntryForm.tsx tsx-input-type
 hooks/HookEditor.tsx tsx-input-type
 sections/Subagents.tsx tsx-input-type
 sections/Tasks.tsx tsx-input-type
-sections/Tools.tsx tsx-input-type
+sections/TurnLimits.tsx tsx-input-type
 subagents/ProfileEditor.tsx tsx-input-type
 subagents/WorkerCard.tsx tsx-input-type
 

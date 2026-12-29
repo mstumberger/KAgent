@@ -6,7 +6,7 @@ import asyncio
 MENU = [
     ("General", ["General>", "Appearance", "Desktop>", "About>"]),
     ("Models and voice", ["Models>", "Voice>", "Usage", "Training"]),
-    ("Agent", ["Skills", "Memory", "Tools and permissions", "Subagents", "Coding agents", "Workflows", "Automations", "Hooks", "MCP servers", "Import"]),
+    ("Agent", ["Skills", "Memory", "Tools and permissions>", "Subagents", "Coding agents", "Workflows", "Automations", "Hooks", "MCP servers", "Import"]),
     ("Work", ["Projects>", "Time tracker>", "Calendar>"]),
     ("Watching", ["Watchers", "Network", "Markets>"]),
     ("Connections", ["Browser", "Web", "Telegram>", "Remote access", "Agents", "Home Assistant"]),

@@ -35,6 +35,9 @@ import WebSection from "./sections/Web";
 import Skills from "./sections/Skills";
 import Memory from "./sections/Memory";
 import Tools from "./sections/Tools";
+import ToolGroups from "./sections/ToolGroups";
+import ToolList from "./sections/ToolList";
+import TurnLimits from "./sections/TurnLimits";
 import Subagents from "./sections/Subagents";
 import Coders from "./sections/Coders";
 import Workflows from "./sections/Workflows";
@@ -342,12 +345,43 @@ export const SECTIONS: Section[] = [
   },
   {
     id: "tools",
-    title: "Tools and permissions",
+    title: "Permissions",
     group: "Agent",
-    description: "What the agent may do without asking: the permission mode, rules, per-tool overrides and tool groups.",
-    keywords: ["permission", "approval", "always allow", "override", "groups", "MCP", "read-only", "full control"],
+    parent: "tools",
+    description: "What the agent may do without asking: the permission mode, allowed commands and always-allow rules.",
+    keywords: ["permission", "approval", "always allow", "allowed commands", "shell", "read-only", "full control"],
     icon: "shield",
     component: Tools,
+  },
+  {
+    id: "tool-groups",
+    title: "Tool groups",
+    group: "Agent",
+    parent: "tools",
+    description: "Which groups of tools a chat and the MCP server may call.",
+    keywords: ["tools", "groups", "MCP", "claude code"],
+    icon: "box",
+    component: ToolGroups,
+  },
+  {
+    id: "tool-list",
+    title: "All tools",
+    group: "Agent",
+    parent: "tools",
+    description: "Every tool with its contract, and what you override for it.",
+    keywords: ["tools", "override", "contract", "risk", "allow", "deny"],
+    icon: "list",
+    component: ToolList,
+  },
+  {
+    id: "turn-limits",
+    title: "Limits",
+    group: "Agent",
+    parent: "tools",
+    description: "How far one message may go.",
+    keywords: ["max iterations", "silent rounds", "approval timeout", "turn"],
+    icon: "sliders",
+    component: TurnLimits,
   },
   {
     id: "agents",
