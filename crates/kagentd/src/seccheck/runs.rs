@@ -1,7 +1,9 @@
 //! Runs (security-checks.md section 7): one check on one target, one run per target at a time, the audit record on disk before anything
 //! starts (T-13), Stop ends it at once.
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::json;
 use tokio::task::JoinHandle;
@@ -146,10 +148,12 @@ impl SecCheck {
 
     async fn work(self: Arc<Self>, slot: Slot, run_id: String, target: Target, check: &'static Check, resolved: Resolved) -> Ended {
         let tools = checks::Tools { resolver: self.deps.resolver.clone(), fetcher: self.deps.fetcher.clone() };
-        let (report, stopped) = tokio::select! {
+        let limit = Duration::from_millis(self.limit_ms.load(Ordering::SeqCst));
+        let (mut report, stopped) = tokio::select! {
             biased;
             _ = slot.cancel.cancelled() => (Report::ended(Outcome::Skipped("stopped".into())), true),
-            report = checks::run(check, &resolved, &tools) => (report, false),
+            // Dropping the check kills its child process.
+            report = tokio::time::timeout(limit, checks::run(check, &resolved, &tools)) => (report.unwrap_or_else(|_| Report::ended(Outcome::Failed("took too long".into()))), false),
         };
         let now = self.now();
         if let Some(look) = &report.look {
@@ -158,9 +162,12 @@ impl SecCheck {
                 tracing::warn!("security check: the proof could not be stored: {e}");
             }
         }
-        let outcome = self.store.apply(&target.id, check.id, &report, now).unwrap_or_else(|_| Outcome::Failed("the results could not be stored".into()));
+        let (look, note) = (report.look.take(), report.note.take());
+        let (sec, id) = (self.clone(), target.id.clone());
+        let stored = tokio::task::spawn_blocking(move || sec.store.apply(&id, check.id, &report, now).ok()).await;
+        let outcome = stored.ok().flatten().unwrap_or_else(|| Outcome::Failed("the results could not be stored".into()));
         let state = if stopped { "stopped" } else { "done" };
-        if let Err(e) = self.store.run_ended(&run_id, state, &outcome, report.note.as_deref(), now) {
+        if let Err(e) = self.store.run_ended(&run_id, state, &outcome, note.as_deref(), now) {
             tracing::warn!("security check: the end of a run could not be stored: {e}");
         }
         let findings = self.store.findings(Some(&target.id), Some("open"), now).map(|f| f.len()).unwrap_or(0);
@@ -169,7 +176,7 @@ impl SecCheck {
         }
         self.sweep();
         drop(slot);
-        Ended { outcome, look: report.look }
+        Ended { outcome, look }
     }
 
     pub fn sweep(&self) {

@@ -79,6 +79,15 @@ fn parse(input: &Value) -> Result<Call, String> {
     })
 }
 
+/// Stops the run when it is dropped.
+struct StopOnDrop(Arc<SecCheck>, String);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.stop(&self.1);
+    }
+}
+
 pub struct SecurityCheckTool {
     contract: ToolContract,
     sec: SecCell,
@@ -130,6 +139,8 @@ impl SecurityCheckTool {
 
     async fn run(&self, sec: &Arc<SecCheck>, target: &str, check: &str, ctx: &ToolContext) -> Result<ToolOutput, String> {
         let started = sec.start(target, check, &format!("agent:{}", ctx.session_id)).await.map_err(|r| r.message)?;
+        // A call that is given up (a timeout, a stopped turn) ends its run; for a run that has ended this does nothing.
+        let _stop = StopOnDrop(sec.clone(), started.run_id.clone());
         let mut done = started.done;
         let ended = tokio::select! {
             ended = &mut done => ended,

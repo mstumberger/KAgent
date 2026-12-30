@@ -235,7 +235,7 @@ async fn a_piece_over_64_kib_and_a_full_store_fail_the_check() {
     small.total_max = 2;
     assert!(small.put_evidence("f", "proof", "three").unwrap_err().contains("full"));
     // The same store limit seen by a run: the check fails and fixes nothing.
-    let found = super::checks::Found { severity: "medium", title: "t", place: ".env".into(), caveat: "c", fix: "f", evidence: ".env".into(), asset: ("file", ".env".into()) };
+    let found = super::checks::Found { severity: "medium", title: "t", place: ".env".into(), raw: ".env".into(), caveat: "c", fix: "f", evidence: ".env".into(), asset: "file" };
     let report = super::checks::Report { found: vec![found], ..super::checks::Report::ended(Outcome::Ran) };
     assert!(matches!(small.apply(&t.id, "inventory", &report, r.sec.now()).unwrap(), Outcome::Failed(_)));
 }

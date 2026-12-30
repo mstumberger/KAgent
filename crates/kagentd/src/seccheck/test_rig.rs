@@ -119,10 +119,12 @@ impl Rig {
         self.clock.fetch_add(seconds, Ordering::SeqCst);
     }
 
-    /// A folder in the home with an empty `.git` folder: enough for the registration rules.
+    /// A folder in the home with a new repository: what the registration rules ask for.
     pub fn folder_with_git(&self, name: &str) -> PathBuf {
         let p = self.home.join(name);
-        std::fs::create_dir_all(p.join(".git")).unwrap();
+        std::fs::create_dir_all(&p).unwrap();
+        let out = kagent_core::gitsafe::command(&p, "init", &["-q"]).unwrap().output().unwrap();
+        assert!(out.status.success());
         p
     }
 

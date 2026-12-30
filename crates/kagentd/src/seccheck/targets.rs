@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::settings::{self, Kind, SeccheckSection, Target, TARGETS_MAX};
-use super::{host, internal, Refusal, SecCheck};
+use super::{git, host, internal, Refusal, SecCheck};
 
 /// A repository as stored: an existing folder inside the home (not the home itself) by its real path, with a `.git` that KAgent's
 /// hardened git accepts.
@@ -28,6 +28,8 @@ pub fn repo_folder(raw: &str, home: &Path) -> Result<PathBuf, String> {
     }
     match kagent_core::gitsafe::gitdir_problem(&real) {
         Some(_) => Err("its .git is not one KAgent runs git in".into()),
+        // An empty or broken `.git`: git must see this very folder as a repository, not one above it.
+        None if !git::is_toplevel(&real) => Err("its .git is not the repository of this folder".into()),
         None => Ok(real),
     }
 }

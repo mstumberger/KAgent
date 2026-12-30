@@ -1,12 +1,14 @@
 //! Findings and assets (security-checks.md section 8): the id is a hash of target, check and place, so the same run twice updates. Only a
 //! check that ran can make a finding `fixed`; `fixed` is never set by hand.
 
-use rusqlite::{params, OptionalExtension};
+use std::collections::HashSet;
+
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::checks::{NewAsset, Outcome, Report};
-use super::evidence::{EvidenceRow, ROLE_PROOF};
+use super::evidence::{evidence_total, EvidenceRow, ROLE_PROOF};
 use super::store::Store;
 use super::{internal, Refusal};
 use crate::net::guard::clean;
@@ -54,21 +56,21 @@ pub struct Asset {
     pub in_scope: bool,
 }
 
-fn hashed(prefix: &str, parts: [&str; 3]) -> String {
+fn hashed(prefix: &str, parts: [&[u8]; 3]) -> String {
     let mut h = Sha256::new();
     for p in parts {
-        h.update(p.as_bytes());
+        h.update(p);
         h.update([0]);
     }
     format!("{prefix}_{}", h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect::<String>())
 }
 
-fn asset_id(target: &str, kind: &str, value: &str) -> String {
-    hashed("a", [target, kind, value])
+fn asset_id(target: &str, kind: &str, value: &[u8]) -> String {
+    hashed("a", [target.as_bytes(), kind.as_bytes(), value])
 }
 
-pub fn finding_id(target: &str, check: &str, place: &str) -> String {
-    hashed("f", [target, check, place])
+pub fn finding_id(target: &str, check: &str, place: &[u8]) -> String {
+    hashed("f", [target.as_bytes(), check.as_bytes(), place])
 }
 
 /// An `until` as the page or a client writes it: `YYYY-MM-DD` (that day's start, UTC) or RFC 3339.
@@ -79,47 +81,51 @@ fn until_of(text: &str) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(text).ok().map(|t| t.timestamp())
 }
 
-impl Store {
-    fn asset_seen(&self, target: &str, a: &NewAsset, now: i64) -> rusqlite::Result<()> {
-        let parent = a.parent.as_ref().map(|(k, v)| asset_id(target, k, v));
-        self.conn().execute(
-            "INSERT INTO assets(id,target,kind,value,parent,first_seen,last_seen,in_scope) VALUES(?1,?2,?3,?4,?5,?6,?6,?7)
-             ON CONFLICT(id) DO UPDATE SET last_seen=?6, parent=?5, in_scope=?7",
-            params![asset_id(target, a.kind, &a.value), target, a.kind, clean::line(&a.value, VALUE_MAX), parent, now, a.in_scope],
-        )?;
-        Ok(())
-    }
+fn asset_seen(c: &Connection, target: &str, a: &NewAsset, now: i64) -> rusqlite::Result<()> {
+    let parent = a.parent.as_ref().map(|(k, v)| asset_id(target, k, v.as_bytes()));
+    let id = asset_id(target, a.kind, a.raw.as_deref().unwrap_or(a.value.as_bytes()));
+    c.prepare_cached(
+        "INSERT INTO assets(id,target,kind,value,parent,first_seen,last_seen,in_scope) VALUES(?1,?2,?3,?4,?5,?6,?6,?7)
+         ON CONFLICT(id) DO UPDATE SET last_seen=?6, parent=?5, in_scope=?7",
+    )?
+    .execute(params![id, target, a.kind, clean::line(&a.value, VALUE_MAX), parent, now, a.in_scope])?;
+    Ok(())
+}
 
+impl Store {
     /// Stores what a check saw and returns its outcome: `failed` when its evidence could not be kept. Only a check that `ran` makes
-    /// what it did not see `fixed`.
+    /// what it did not see `fixed`. One transaction: all of a run or nothing of it. It blocks: an async caller uses `spawn_blocking`.
     pub fn apply(&self, target: &str, check: &str, report: &Report, now: i64) -> rusqlite::Result<Outcome> {
+        let conn = self.conn();
+        let c = conn.unchecked_transaction()?;
         for a in &report.assets {
-            self.asset_seen(target, a, now)?;
+            asset_seen(&c, target, a, now)?;
         }
         let mut outcome = report.outcome.clone();
-        let mut seen = Vec::new();
+        let mut seen = HashSet::new();
+        let mut total = evidence_total(&c)?;
         for f in &report.found {
-            let id = finding_id(target, check, &f.place);
-            self.conn().execute(
+            let id = finding_id(target, check, &f.raw);
+            c.prepare_cached(
                 "INSERT INTO findings(id,target,check_id,severity,title,place,asset,caveat,fix,state,first_seen,last_seen)
                  VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'open',?10,?10)
                  ON CONFLICT(id) DO UPDATE SET severity=?4, title=?5, caveat=?8, fix=?9, last_seen=?10, fixed_at=NULL,
                  state=CASE state WHEN 'fixed' THEN 'open' ELSE state END",
-                params![id, target, check, f.severity, f.title, clean::line(&f.place, VALUE_MAX), asset_id(target, f.asset.0, &f.asset.1), f.caveat, f.fix, now],
-            )?;
-            if let Err(why) = self.put_evidence(&id, ROLE_PROOF, &f.evidence) {
+            )?
+            .execute(params![id, target, check, f.severity, f.title, clean::line(&f.place, VALUE_MAX), asset_id(target, f.asset, &f.raw), f.caveat, f.fix, now])?;
+            if let Err(why) = self.write_evidence(&c, &mut total, &id, ROLE_PROOF, &f.evidence) {
                 outcome = Outcome::Failed(why);
             }
-            seen.push(id);
+            seen.insert(id);
         }
         if outcome == Outcome::Ran {
-            let c = self.conn();
             let mut st = c.prepare("SELECT id FROM findings WHERE target=?1 AND check_id=?2 AND state<>'fixed'")?;
             let known: Vec<String> = st.query_map(params![target, check], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-            for id in known.iter().filter(|id| !seen.contains(id)) {
+            for id in known.iter().filter(|id| !seen.contains(*id)) {
                 c.execute("UPDATE findings SET state='fixed', fixed_at=?2, accepted_reason=NULL, accepted_until=NULL WHERE id=?1", params![id, now])?;
             }
         }
+        c.commit()?;
         Ok(outcome)
     }
 
@@ -131,24 +137,28 @@ impl Store {
 
     pub fn findings(&self, target: Option<&str>, state: Option<&str>, now: i64) -> rusqlite::Result<Vec<Finding>> {
         self.expire(now)?;
-        let mut all: Vec<Finding> = {
-            let c = self.conn();
-            let mut st = c.prepare(
-                "SELECT id,target,check_id,severity,title,place,asset,caveat,fix,state,accepted_reason,accepted_until,first_seen,last_seen FROM findings
-                 WHERE (?1 IS NULL OR target=?1) AND (?2 IS NULL OR state=?2)
-                 ORDER BY CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END, first_seen, place",
-            )?;
-            let rows = st.query_map(params![target, state], |r| {
-                Ok(Finding {
-                    id: r.get(0)?, target: r.get(1)?, check: r.get(2)?, severity: r.get(3)?, title: r.get(4)?, place: r.get(5)?, asset: r.get(6)?,
+        let c = self.conn();
+        // One query: a finding's rows are next to each other, one for each piece of its evidence.
+        let mut st = c.prepare(
+            "SELECT f.id,target,check_id,severity,title,place,asset,caveat,fix,state,accepted_reason,accepted_until,first_seen,last_seen,e.sha256,e.role,e.size
+             FROM findings f LEFT JOIN evidence e ON e.finding=f.id
+             WHERE (?1 IS NULL OR target=?1) AND (?2 IS NULL OR state=?2)
+             ORDER BY CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END, first_seen, place, f.id, e.role, e.sha256",
+        )?;
+        let mut all: Vec<Finding> = Vec::new();
+        let mut rows = st.query(params![target, state])?;
+        while let Some(r) = rows.next()? {
+            let id: String = r.get(0)?;
+            if all.last().is_none_or(|f| f.id != id) {
+                all.push(Finding {
+                    id, target: r.get(1)?, check: r.get(2)?, severity: r.get(3)?, title: r.get(4)?, place: r.get(5)?, asset: r.get(6)?,
                     caveat: r.get(7)?, fix: r.get(8)?, state: r.get(9)?, accepted_reason: r.get(10)?, accepted_until: r.get(11)?, first_seen: r.get(12)?, last_seen: r.get(13)?,
                     evidence: Vec::new(),
-                })
-            })?;
-            rows.collect::<rusqlite::Result<_>>()?
-        };
-        for f in &mut all {
-            f.evidence = self.evidence_of(&f.id)?;
+                });
+            }
+            if let (Some(sha256), Some(f)) = (r.get::<_, Option<String>>(14)?, all.last_mut()) {
+                f.evidence.push(EvidenceRow { sha256, role: r.get(15)?, size: r.get(16)? });
+            }
         }
         Ok(all)
     }

@@ -71,7 +71,8 @@ impl Store {
                 fixed_at INTEGER, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, target TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, parent TEXT,
                 first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, in_scope INTEGER NOT NULL);
-             CREATE TABLE IF NOT EXISTS evidence(finding TEXT NOT NULL, sha256 TEXT NOT NULL, role TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY(finding, sha256, role));",
+             CREATE TABLE IF NOT EXISTS evidence(finding TEXT NOT NULL, sha256 TEXT NOT NULL, role TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY(finding, sha256, role));
+             CREATE INDEX IF NOT EXISTS evidence_sha ON evidence(sha256);",
         )?;
         Ok(Self { conn: Mutex::new(conn), dir: dir.to_path_buf(), total_max: super::evidence::TOTAL_MAX })
     }

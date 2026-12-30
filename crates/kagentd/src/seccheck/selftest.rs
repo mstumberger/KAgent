@@ -56,7 +56,7 @@ fn repository(dir: &Path, files: &[&str]) -> Result<(), String> {
         std::fs::write(dir.join(f), "fixture\n").map_err(|e| e.to_string())?;
     }
     for (sub, args) in [("init", vec!["-q"]), ("add", [vec!["-f", "--"], files.to_vec()].concat())] {
-        let status = kagent_core::gitsafe::command(dir, sub, &args)?.output().map_err(|_| "git could not be started")?.status;
+        let status = super::git::command(dir, sub, &args)?.output().map_err(|_| "git could not be started")?.status;
         if !status.success() {
             return Err("git could not build the fixture".into());
         }

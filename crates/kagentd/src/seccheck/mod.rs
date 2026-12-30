@@ -5,6 +5,7 @@
 pub mod checks;
 pub mod evidence;
 pub mod findings;
+pub mod git;
 pub mod host;
 pub mod http;
 pub mod proof;
@@ -19,6 +20,7 @@ pub mod tool;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use tokio_util::sync::CancellationToken;
@@ -58,6 +60,9 @@ pub fn internal(e: impl std::fmt::Display) -> Refusal {
     Refusal::new("internal", format!("the security check store failed: {e}"))
 }
 
+/// The most one check may take.
+pub const CHECK_LIMIT_MS: u64 = 120_000;
+
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 /// What the daemon gives the module; a test gives fakes.
@@ -79,6 +84,8 @@ pub struct SecCheck {
     pub store: Store,
     /// The one run of a target: target -> (run id, its Stop).
     running: Mutex<HashMap<String, (String, CancellationToken)>>,
+    /// The most a check may take, in ms (section 7); a test makes it small.
+    pub limit_ms: AtomicU64,
 }
 
 impl SecCheck {
@@ -86,7 +93,7 @@ impl SecCheck {
         let store = Store::open(&deps.data)?;
         // Nothing runs when the daemon starts: what was open has failed. Then what is old goes.
         store.close_open_runs((deps.clock)())?;
-        let sec = Arc::new(Self { deps, store, running: Mutex::default() });
+        let sec = Arc::new(Self { deps, store, running: Mutex::default(), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
         sec.sweep();
         Ok(sec)
     }
@@ -113,6 +120,8 @@ mod tests_access;
 mod tests_proof;
 #[cfg(test)]
 mod tests_runs;
+#[cfg(test)]
+mod tests_sec_runs;
 #[cfg(test)]
 mod tests_targets;
 #[cfg(test)]

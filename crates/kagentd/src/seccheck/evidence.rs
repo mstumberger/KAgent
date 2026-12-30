@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -25,6 +25,11 @@ pub struct EvidenceRow {
     pub size: i64,
 }
 
+/// What all kept pieces hold together.
+pub fn evidence_total(c: &Connection) -> rusqlite::Result<u64> {
+    c.query_row("SELECT COALESCE(SUM(size),0) FROM (SELECT DISTINCT sha256, size FROM evidence)", [], |r| r.get::<_, i64>(0)).map(|n| n as u64)
+}
+
 fn sha(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -36,17 +41,25 @@ impl Store {
 
     /// Writes the piece, reads it back, and only then stores the row. `Err` is what makes the check `failed`.
     pub fn put_evidence(&self, finding: &str, role: &str, content: &str) -> Result<(), String> {
+        let c = self.conn();
+        let mut total = evidence_total(&c).map_err(|_| "the evidence store cannot be read")?;
+        self.write_evidence(&c, &mut total, finding, role, content)
+    }
+
+    /// `put_evidence` on the caller's connection; `total` is what the store holds, read once per run and kept up here.
+    pub fn write_evidence(&self, c: &Connection, total: &mut u64, finding: &str, role: &str, content: &str) -> Result<(), String> {
         let content = crate::import::redact::secrets(content);
         let bytes = content.as_bytes();
         if bytes.len() > PIECE_MAX {
             return Err("a piece of evidence is larger than 64 KiB".into());
         }
         let name = sha(bytes);
-        let stored: i64 = self
-            .conn()
-            .query_row("SELECT COALESCE(SUM(size),0) FROM (SELECT DISTINCT sha256, size FROM evidence WHERE sha256<>?1)", [&name], |r| r.get(0))
+        let kept: bool = c
+            .prepare_cached("SELECT EXISTS(SELECT 1 FROM evidence WHERE sha256=?1)")
+            .and_then(|mut st| st.query_row([&name], |r| r.get(0)))
             .map_err(|_| "the evidence store cannot be read")?;
-        if stored as u64 + bytes.len() as u64 > self.total_max {
+        let added = if kept { 0 } else { bytes.len() as u64 };
+        if *total + added > self.total_max {
             return Err("the evidence store is full".into());
         }
         let file = self.evidence_file(&name);
@@ -63,9 +76,10 @@ impl Store {
             Ok(_) => return Err("a piece of evidence did not read back as it was written".into()),
             Err(_) => return Err("the evidence could not be written".into()),
         }
-        self.conn()
-            .execute("INSERT OR REPLACE INTO evidence(finding,sha256,role,size) VALUES(?1,?2,?3,?4)", params![finding, name, role, bytes.len() as i64])
+        c.prepare_cached("INSERT OR REPLACE INTO evidence(finding,sha256,role,size) VALUES(?1,?2,?3,?4)")
+            .and_then(|mut st| st.execute(params![finding, name, role, bytes.len() as i64]))
             .map_err(|_| "the evidence could not be recorded")?;
+        *total += added;
         Ok(())
     }
 

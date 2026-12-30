@@ -92,6 +92,10 @@ An existing folder inside the home (not the home itself), stored as its canonica
 the registration itself (how: `registered`). Before every run the folder is checked again: the same canonical path, inside the home, the `.git`
 there. If not, the run is refused.
 
+Git must see the folder as its own repository: every git call of the module is started with `GIT_CEILING_DIRECTORIES` set to the folder's parent,
+and `git rev-parse --show-toplevel` must give the canonical path itself, at registration, at Verify and before a run. So an empty or broken `.git`
+never reaches a repository above it.
+
 ### 5.2 `site`
 
 A host name only: no scheme, path, port, user or address literal (also not `[::1]`, a decimal or a hex form). Stored normalised: lower case, no
@@ -132,6 +136,10 @@ model, a page or a tool result.
 | `proof` | `site` | Verify ownership | the proof of section 5.2. It is the one check that runs on an `unproven` or `lapsed` target. No finding |
 | `inventory` | `repo` | List tracked files | `git ls-files` through `gitsafe.rs`, counted by kind (the extension). No file content is read |
 
+A listing that is empty is looked at again (`git ls-tree -r --name-only -z HEAD`): when the last commit holds files, the index is missing or
+emptied and the check is `failed (the index is missing or empty)`. Only a repository with no commit, or with an empty tree, is `ran` with 0 files.
+More than 1,000 flagged files in one run is `failed (too many flagged files: N)` and nothing of the run is stored.
+
 `inventory` stores a finding only for a tracked file whose name is `.env`, `id_rsa`, `id_ed25519`, `serviceAccountKey.json` or ends in `.pem`,
 `.jks` or `.p12`: title "a key or secrets file is tracked in git", severity `medium`, `where` and the evidence are the path only, never content.
 
@@ -145,6 +153,8 @@ Every check of a run ends as `ran`, `skipped` (why) or `failed` (why). A skipped
 A run is one or more checks on one target (S1: one check).
 
 - One run per target at a time; a second one is refused.
+- A check has 120 s. Then it is `failed (took too long)`, its child process is killed and the target is free again.
+- A call of the tool that is given up (its time limit, a stopped turn) stops its run.
 - Before anything starts, one audit record of kind `seccheck` (target, check, check version, at, who) is written. When it cannot be written,
   nothing runs (T-13). The result (outcomes and the count of findings) is a second record at the end.
 - Refused when the switch is off, the target is unknown, the check is unknown or not for the target's kind, or the target is `unproven` or
@@ -157,7 +167,9 @@ A run is one or more checks on one target (S1: one check).
 A finding is `{id, target, check, severity, title, where, asset?, caveat, fix, state, acceptedReason?, acceptedUntil?, firstSeen, lastSeen}`.
 
 - `severity`: `info`, `low`, `medium`, `high`. `state`: `open`, `fixed`, `accepted`.
-- `id` is a hash of target, check and place (`where`), so the same run twice updates and does not duplicate.
+- `id` is a hash of target, check and place (`where`), so the same run twice updates and does not duplicate. The hash takes the bytes of a
+  path as git gives them: two names that are not UTF-8 and show alike stay two findings.
+- What a run found is stored in one transaction: all of it or none.
 - A finding that a later complete run (outcome `ran`) of the same check does not see becomes `fixed`; seen again, it is `open` again. A skipped,
   failed or stopped check changes no finding it did not see.
 - `accepted` needs a reason (1 to 500 characters) and an end date at most 180 days ahead, set only by the owner's window. After the date it is `open`
