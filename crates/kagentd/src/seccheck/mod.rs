@@ -5,6 +5,7 @@
 pub mod checks;
 pub mod code;
 pub mod code_findings;
+pub mod code_history;
 pub mod code_patterns;
 pub mod code_tree;
 pub mod evidence;
@@ -143,6 +144,8 @@ pub mod test_rig;
 mod tests_access;
 #[cfg(test)]
 mod tests_code;
+#[cfg(test)]
+mod tests_code_history;
 #[cfg(test)]
 mod tests_code_runs;
 #[cfg(test)]

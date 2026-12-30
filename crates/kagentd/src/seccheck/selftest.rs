@@ -58,13 +58,8 @@ fn repository(dir: &Path, files: &[(&str, &str)]) -> Result<(), String> {
         std::fs::write(dir.join(name), content).map_err(|e| e.to_string())?;
     }
     let names = files.iter().map(|f| f.0).collect();
-    for (sub, args) in [("init", vec!["-q"]), ("add", [vec!["-f", "--"], names].concat())] {
-        let status = super::git::command(dir, sub, &args)?.output().map_err(|_| "git could not be started")?.status;
-        if !status.success() {
-            return Err("git could not build the fixture".into());
-        }
-    }
-    Ok(())
+    git(dir, "init", &["-q"])?;
+    git(dir, "add", &[vec!["-f", "--"], names].concat())
 }
 
 fn line(check: &str, positive: bool, negative: bool) -> String {
@@ -103,6 +98,45 @@ async fn secrets(tools: &Tools) -> Result<String, String> {
     Ok(line(check.id, found.outcome == Outcome::Ran && found.found.len() == 1 && hidden && !code_patterns::scan(&made_up(), "x").is_empty(), clean.outcome == Outcome::Ran && clean.found.is_empty()))
 }
 
+/// A key that a later commit removed, and a history that never held one.
+async fn history(tools: &Tools) -> Result<String, String> {
+    let temp = Temp::new().map_err(|e| e.to_string())?;
+    let (with, without) = (temp.0.join("with"), temp.0.join("without"));
+    repository(&with, &[("config.py", &format!("key = \"{}\"\n", made_up()))])?;
+    repository(&without, &[("config.py", "password = \"${PASSWORD}\"\n")])?;
+    for dir in [&with, &without] {
+        commit(dir)?;
+    }
+    std::fs::write(with.join("config.py"), "key = None\n").map_err(|e| e.to_string())?;
+    git(&with, "add", &["--", "config.py"])?;
+    commit(&with)?;
+    let check = checks::check(checks::HISTORY).ok_or("no such check")?;
+    let found = checks::run(check, &Resolved::Repo(with), tools).await;
+    let clean = checks::run(check, &Resolved::Repo(without), tools).await;
+    if let Outcome::Skipped(why) = &found.outcome {
+        return Ok(format!("{}: skipped ({why})", check.id));
+    }
+    let right = found.outcome == Outcome::Ran && found.found.len() == 1 && found.found[0].severity == "high" && !found.found[0].evidence.contains(&made_up());
+    Ok(line(check.id, right, clean.outcome == Outcome::Ran && clean.found.is_empty()))
+}
+
+/// The hardened git on a fixture of the self test, under a name of its own.
+fn git(dir: &Path, sub: &str, args: &[&str]) -> Result<(), String> {
+    let mut command = super::git::command(dir, sub, args)?;
+    for who in ["AUTHOR", "COMMITTER"] {
+        command.env(format!("GIT_{who}_NAME"), "selftest").env(format!("GIT_{who}_EMAIL"), "selftest@localhost");
+    }
+    let status = command.output().map_err(|_| "git could not be started")?.status;
+    if !status.success() {
+        return Err("git could not build the fixture".into());
+    }
+    Ok(())
+}
+
+fn commit(dir: &Path) -> Result<(), String> {
+    git(dir, "commit", &["-q", "-m", "fixture"])
+}
+
 async fn proof(code: &CodeEnv) -> Result<String, String> {
     let check = checks::check(checks::PROOF).ok_or("no such check")?;
     let site = Resolved::Site { host: "fixture.example".into(), token: "0123".into() };
@@ -131,6 +165,7 @@ pub async fn run(check: Option<&str>, sandbox: Arc<dyn SandboxProbe>) -> Result<
             checks::INVENTORY => inventory(&tools).await?,
             checks::PROOF => proof(&code).await?,
             checks::SECRETS => secrets(&tools).await?,
+            checks::HISTORY => history(&tools).await?,
             _ => format!("{}: no self test", c.id),
         });
     }

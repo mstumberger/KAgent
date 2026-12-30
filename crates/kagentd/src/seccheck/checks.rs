@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::code::CodeEnv;
+use super::code_history;
 use super::code_tree;
 use super::git::Runner;
 use super::proof::{self, Fetcher, Look};
@@ -30,11 +31,13 @@ pub struct Check {
 pub const PROOF: &str = "proof";
 pub const INVENTORY: &str = "inventory";
 pub const SECRETS: &str = "secrets";
+pub const HISTORY: &str = "secrets-history";
 
-pub const CHECKS: [Check; 3] = [
+pub const CHECKS: [Check; 4] = [
     Check { id: PROOF, kinds: &[Kind::Site], title: "Verify ownership", version: 1 },
     Check { id: INVENTORY, kinds: &[Kind::Repo], title: "List tracked files", version: 1 },
     Check { id: SECRETS, kinds: &[Kind::Repo], title: "Leaked secrets in the files", version: 1 },
+    Check { id: HISTORY, kinds: &[Kind::Repo], title: "Leaked secrets in the history", version: 1 },
 ];
 
 pub fn check(id: &str) -> Option<&'static Check> {
@@ -130,6 +133,7 @@ pub async fn run(check: &Check, target: &Resolved, tools: &Tools) -> Report {
         (PROOF, Resolved::Site { host, token }) => prove(host, token, tools).await,
         (INVENTORY, Resolved::Repo(dir)) => inventory(dir).await,
         (SECRETS, Resolved::Repo(dir)) => code_tree::secrets(dir, &tools.code).await,
+        (HISTORY, Resolved::Repo(dir)) => code_history::history(dir, &tools.code).await,
         // Fail closed (T-16).
         _ => Report::ended(Outcome::Failed("this check does not run on this target".into())),
     }
