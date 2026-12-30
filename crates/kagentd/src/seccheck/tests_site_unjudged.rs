@@ -156,3 +156,18 @@ async fn port80_timeout_fails() {
     let (r, _) = headers(with(GOOD), Some(slow)).await;
     assert!(matches!(&r.outcome, Outcome::Failed(w) if w.contains("port 80")), "{:?}", r.outcome);
 }
+
+/// A site that starts to answer every path with what one row takes for its file says nothing about that path.
+#[tokio::test]
+async fn a_path_answered_like_any_path_is_not_clean() {
+    let _ports = ports().await;
+    let (lab, step) = staged(|_, _| reply(200, &[], b"DB_HOST=1\n")).await;
+    let target = lab.proven().await;
+    assert_eq!(lab.run(&target, PUBLIC_FILES).await, Outcome::Ran);
+    assert!(open_env(&lab, &target.id));
+    step.store(1, Ordering::SeqCst);
+    assert_eq!(lab.run(&target, PUBLIC_FILES).await, Outcome::Ran);
+    assert!(open_env(&lab, &target.id), "the row was not judged, so the finding stays");
+    let note = lab.sec.store.last_note(&target.id, PUBLIC_FILES).unwrap().unwrap_or_default();
+    assert!(note.ends_with(", 1 not judged"), "{note}");
+}

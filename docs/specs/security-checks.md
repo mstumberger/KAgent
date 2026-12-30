@@ -620,7 +620,8 @@ what a `GET` of it does. A web server writes each request to its log, as for any
 `/.well-known/security.txt` is the file that SHOULD exist: one `HEAD`, which asks for the headers of a file only; a 404 or 410 is an `info` finding. Any other answer is no finding.
 
 A row is **not judged** when its answer is 429, 500 or higher, a challenge (`cf-mitigated: challenge`) or a redirect to a host other
-than the target's. A plain 403, and a redirect on the same host, are "not public". A row that was not judged fixes no older finding of
+than the target's, and also when its answer would be a hit but the answer to the random path matches the same marker: the site answers
+any path alike, so nothing is known about this one. A plain 403, and a redirect on the same host, are "not public". A row that was not judged fixes no older finding of
 it. The check is `failed` at its end when the random path was not judged, when more than half of the rows were not judged, or when any
 answer was 429 or 500 and higher. When an answer redirected to another host the reason is "the site redirects to <host>: register
 that name as a target", and the host is an asset that is never asked. A status is judged alone nowhere.

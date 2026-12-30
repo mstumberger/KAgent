@@ -203,7 +203,7 @@ impl Unjudged {
     fn why(&self) -> String {
         match &self.moved {
             Some(host) => format!("the site redirects to {host}: register that name as a target"),
-            None => format!("{} paths were not judged: the site answered them with a challenge, 429 or a server error", self.count),
+            None => format!("{} paths were not judged: the site answered them with a challenge, 429, a server error or as it answers any path", self.count),
         }
     }
 }
@@ -224,8 +224,14 @@ async fn ask(session: &Session, seen: &mut Seen) -> Result<(), String> {
             rows += 1;
             continue;
         }
-        let as_anything = base.status == 200 && base.hits.get(i) == Some(&true);
-        if page.status != 200 || page.hits.first() != Some(&true) || as_anything {
+        if page.status != 200 || page.hits.first() != Some(&true) {
+            continue;
+        }
+        // A site that answers any path with the same kind of content says nothing about this one.
+        if base.status == 200 && base.hits.get(i) == Some(&true) {
+            seen.skip(file.path);
+            unjudged.count += 1;
+            rows += 1;
             continue;
         }
         let length = page.length.map_or_else(|| "an unannounced number of".into(), |n| n.to_string());
