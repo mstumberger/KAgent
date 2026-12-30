@@ -636,6 +636,7 @@ Checked in this order. The challenge is taken out at step 2, so every try uses i
 The lengths and characters of the header are judged before anything else is done with it. The body is read once, at most the 2 MiB of the API (413 `invalid_input` above that, and no failure).
 
 - **Enforced in the broker, not in the route**: `PermissionBroker::resolve_proven` takes a `StepUpProof`, a type only the check above can make, and compares it once more with the card, the decision and the device under the lock it answers under; every way to answer a card returns false for a card of 9.2 A without one when a device is behind the caller, and for a yes of a device that is out. A new route or a bug in a handler cannot allow such a card.
+- **Cards of the machine alone** (`security-checks.md` section 10, today the card of `security_check`): the broker refuses a yes from a paired device, with a Step-up too, and from Telegram; `POST /approvals/{id}` answers 403 `machine_only`. A no is taken.
 - For class B the check is a middleware behind the bearer check and before the handler; it reads the body (within the limit) to hash it and gives the same bytes on.
 - The signature check uses `ring` (in the tree). A replay fails at step 2; a daemon restart forgets all challenges.
 - A header on a request that needs none is checked all the same and refused when wrong. Without a Gateway key (the window, an agent) the header is nothing: it is not read and uses nothing up.

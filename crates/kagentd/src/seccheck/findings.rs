@@ -81,6 +81,11 @@ fn until_of(text: &str) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(text).ok().map(|t| t.timestamp())
 }
 
+/// A name as it is stored: a secret inside it is replaced (T-09), then one clean line. The ids hash what was found, not this.
+fn shown(name: &str) -> String {
+    clean::line(&crate::import::redact::secrets(name), VALUE_MAX)
+}
+
 fn asset_seen(c: &Connection, target: &str, a: &NewAsset, now: i64) -> rusqlite::Result<()> {
     let parent = a.parent.as_ref().map(|(k, v)| asset_id(target, k, v.as_bytes()));
     let id = asset_id(target, a.kind, a.raw.as_deref().unwrap_or(a.value.as_bytes()));
@@ -88,7 +93,7 @@ fn asset_seen(c: &Connection, target: &str, a: &NewAsset, now: i64) -> rusqlite:
         "INSERT INTO assets(id,target,kind,value,parent,first_seen,last_seen,in_scope) VALUES(?1,?2,?3,?4,?5,?6,?6,?7)
          ON CONFLICT(id) DO UPDATE SET last_seen=?6, parent=?5, in_scope=?7",
     )?
-    .execute(params![id, target, a.kind, clean::line(&a.value, VALUE_MAX), parent, now, a.in_scope])?;
+    .execute(params![id, target, a.kind, shown(&a.value), parent, now, a.in_scope])?;
     Ok(())
 }
 
@@ -112,7 +117,7 @@ impl Store {
                  ON CONFLICT(id) DO UPDATE SET severity=?4, title=?5, caveat=?8, fix=?9, last_seen=?10, fixed_at=NULL,
                  state=CASE state WHEN 'fixed' THEN 'open' ELSE state END",
             )?
-            .execute(params![id, target, check, f.severity, f.title, clean::line(&f.place, VALUE_MAX), asset_id(target, f.asset, &f.raw), f.caveat, f.fix, now])?;
+            .execute(params![id, target, check, f.severity, f.title, shown(&f.place), asset_id(target, f.asset, &f.raw), f.caveat, f.fix, now])?;
             if let Err(why) = self.write_evidence(&c, &mut total, &id, ROLE_PROOF, &f.evidence) {
                 outcome = Outcome::Failed(why);
             }

@@ -13,6 +13,7 @@ use serde_json::json;
 
 use crate::socket_ticket::{self, Gate, Purpose};
 use crate::AppState;
+use kagent_core::protocol::AgentEvent;
 
 pub async fn ws_handler(
     State(st): State<Arc<AppState>>,
@@ -34,8 +35,9 @@ pub async fn ws_handler(
     if gate == Gate::OldPage {
         return socket_ticket::tell_old_page(ws, serde_json::to_value(kagent_core::protocol::AgentEvent::notice("error", socket_ticket::OLD_PAGE)).unwrap_or_default());
     }
+    let paired = phone.is_some();
     let out = phone.map(|p| st.remote.clone().until_out(p.device, cut));
-    ws.on_upgrade(move |socket| client_loop(st, socket, out))
+    ws.on_upgrade(move |socket| client_loop(st, socket, out, paired))
 }
 
 /// The close code of a socket whose Paired device may not be here any more (remote.md section 10.1).
@@ -54,16 +56,24 @@ pub async fn cut_off(out: Option<impl Future<Output = ()>>) {
     }
 }
 
-async fn client_loop(st: Arc<AppState>, mut socket: WebSocket, out: Option<impl Future<Output = ()>>) {
+async fn client_loop(st: Arc<AppState>, mut socket: WebSocket, out: Option<impl Future<Output = ()>>, paired: bool) {
     // Around the whole loop: a phone that reads nothing (a send that waits) is cut off too.
     tokio::select! {
-        _ = stream_events(&st, &mut socket) => return,
+        _ = stream_events(&st, &mut socket, paired) => return,
         _ = cut_off(out) => {}
     }
     let _ = tokio::time::timeout(Duration::from_secs(1), socket.send(revoked())).await;
 }
 
-async fn stream_events(st: &AppState, socket: &mut WebSocket) {
+/// An event as a socket gets it; `paired`: the socket of a paired device (security-checks.md section 4).
+fn event_text(mut ev: AgentEvent, paired: bool) -> serde_json::Result<String> {
+    if let (true, AgentEvent::SettingsChanged { settings }) = (paired, &mut ev) {
+        crate::seccheck::settings::for_phone(settings);
+    }
+    serde_json::to_string(&ev)
+}
+
+async fn stream_events(st: &AppState, socket: &mut WebSocket, paired: bool) {
     // Hello: version + current pending approvals so a reconnecting UI catches up.
     let hello = json!({
         "type": "hello",
@@ -90,7 +100,7 @@ async fn stream_events(st: &AppState, socket: &mut WebSocket) {
         tokio::select! {
             ev = rx.recv() => match ev {
                 Ok(ev) => {
-                    let Ok(text) = serde_json::to_string(&ev) else { continue };
+                    let Ok(text) = event_text(ev, paired) else { continue };
                     if socket.send(Message::Text(text.into())).await.is_err() {
                         return;
                     }
@@ -119,5 +129,18 @@ async fn stream_events(st: &AppState, socket: &mut WebSocket) {
                 Some(Err(_)) => return,
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_phones_socket_gets_the_switch_of_the_security_checks_only() {
+        let ev = || AgentEvent::SettingsChanged { settings: serde_json::json!({"seccheck": {"enabled": true, "cloudReports": true, "targets": [{"value": "example.org"}]}}) };
+        let phone = event_text(ev(), true).unwrap();
+        assert!(!phone.contains("example.org") && !phone.contains("cloudReports") && phone.contains("enabled"), "{phone}");
+        assert!(event_text(ev(), false).unwrap().contains("example.org"));
     }
 }

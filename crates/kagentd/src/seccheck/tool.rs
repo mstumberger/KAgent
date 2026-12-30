@@ -14,13 +14,52 @@ use serde_json::{json, Value};
 
 use super::checks::{self, Outcome};
 use super::settings::{Kind, Target};
-use super::{selftest, SecCheck};
+use super::{report, selftest, Refusal, SecCheck};
 use crate::net::guard::clean;
 
 pub const NAME: &str = "security_check";
 pub const GROUP: &str = "seccheck";
 const ASKS: &str = "a security check is started only by the owner, one click each time";
 const NOT_OWNER: &str = "a security check is started only when the owner himself asks for it; no setting changes that";
+const NOT_FROM_PHONE: &str = "security checks are not used from a paired device; do it at the machine";
+const NOT_FROM_TELEGRAM: &str = "a security check is not started from Telegram; do it at the machine";
+
+/// What a model is told of a refusal: the code and a fixed sentence. The message may hold an address or a path; it is the page's.
+pub fn said(r: &Refusal) -> String {
+    let sentence = match r.code {
+        "not_found" => "no target of the list has this id",
+        "unknown_check" => "there is no such check",
+        "wrong_kind" => "this check does not run on this kind of target",
+        "off" => "security checks are switched off",
+        "unreadable" => "the security check settings cannot be read",
+        "busy" => "a run of this target is going on",
+        "not_proven" => "the ownership of this target is not proven",
+        "lapsed" => "the proof of this target has lapsed",
+        "not_built" => "this check is not built yet",
+        "audit_failed" => "the audit record could not be written, so nothing was started",
+        _ => "the security check could not do this",
+    };
+    format!("{}: {sentence}; details are on the page Settings -> Security checks", r.code)
+}
+
+/// What the turn of an assessed call is: where its words came from and what started it.
+#[derive(Debug, Clone, Copy)]
+struct Seen {
+    origin: Origin,
+    started_by: Option<&'static str>,
+}
+
+impl Seen {
+    /// The owner's own message at the machine.
+    fn may_run(seen: Option<Self>) -> bool {
+        matches!(seen, Some(Seen { origin: Origin::Chat, started_by: None }))
+    }
+
+    /// The answer of this turn stays on the machine's screen (not Telegram, voice or an outside agent).
+    fn at_machine(seen: Option<Self>) -> bool {
+        matches!(seen, Some(Seen { origin: Origin::Chat, .. }))
+    }
+}
 
 pub type SecCell = Arc<OnceLock<Arc<SecCheck>>>;
 /// Whether every model this turn may reach is local (T-11).
@@ -92,8 +131,8 @@ pub struct SecurityCheckTool {
     contract: ToolContract,
     sec: SecCell,
     local: LocalModel,
-    /// What started the turn of each call that was assessed; a call with no entry was shown to nobody.
-    started: Mutex<HashMap<(String, String), Option<&'static str>>>,
+    /// The turn of each call that was assessed; a call with no entry was shown to nobody.
+    started: Mutex<HashMap<(String, String), Seen>>,
 }
 
 impl SecurityCheckTool {
@@ -121,7 +160,7 @@ impl SecurityCheckTool {
         let call = parse(input)?;
         let sec = self.sec()?;
         if let Call::Run { target, check } = &call {
-            let t = sec.target(target).map_err(|r| r.message)?;
+            let t = sec.target(target).map_err(|r| said(&r))?;
             let c = checks::check(check).ok_or("there is no such check")?;
             if !c.kinds.contains(&t.kind) {
                 return Err(format!("the check {} does not run on a {}", c.id, t.kind.word()));
@@ -138,7 +177,7 @@ impl SecurityCheckTool {
     }
 
     async fn run(&self, sec: &Arc<SecCheck>, target: &str, check: &str, ctx: &ToolContext) -> Result<ToolOutput, String> {
-        let started = sec.start(target, check, &format!("agent:{}", ctx.session_id)).await.map_err(|r| r.message)?;
+        let started = sec.start(target, check, &format!("agent:{}", ctx.session_id)).await.map_err(|r| said(&r))?;
         // A call that is given up (a timeout, a stopped turn) ends its run; for a run that has ended this does nothing.
         let _stop = StopOnDrop(sec.clone(), started.run_id.clone());
         let mut done = started.done;
@@ -150,9 +189,9 @@ impl SecurityCheckTool {
             }
         }
         .map_err(|_| "the check ended without a result".to_string())?;
-        let t = sec.target(target).map_err(|r| r.message)?;
-        let report = sec.report_text(Some(target), |x| self.details(sec, ctx, x)).map_err(|r| r.message)?;
-        let why = ended.outcome.why().filter(|_| self.details(sec, ctx, &t)).map(|w| format!(": {}", clean::line(w, clean::LOG))).unwrap_or_default();
+        let t = sec.target(target).map_err(|r| said(&r))?;
+        let report = sec.report_text(Some(target), |x| self.details(sec, ctx, x)).map_err(|r| said(&r))?;
+        let why = ended.outcome.why().filter(|_| self.details(sec, ctx, &t)).map(|w| format!(": {}", report::why_for_model(check, w))).unwrap_or_default();
         let text = format!("{check} {}{why}\n{report}", ended.outcome.word());
         Ok(if ended.outcome == Outcome::Ran { ToolOutput::ok(text) } else { ToolOutput::error(format!("not checked. {text}")) })
     }
@@ -190,12 +229,16 @@ impl Tool for SecurityCheckTool {
         if started.len() > 256 {
             started.clear();
         }
-        started.insert((site.session_id.to_string(), site.call_id.to_string()), started_by);
+        started.insert((site.session_id.to_string(), site.call_id.to_string()), Seen { origin: site.origin, started_by });
         self.assess(input)
     }
 
     async fn precheck(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
         let refused = |why: String| Some(format!("not executed: {why}."));
+        // Before anything that could say what is on the list.
+        if kagent_core::audit::remote::current().is_some() {
+            return refused(NOT_FROM_PHONE.into());
+        }
         let call = match self.checked(input) {
             Ok((call, _)) => call,
             Err(why) => return refused(why),
@@ -203,28 +246,31 @@ impl Tool for SecurityCheckTool {
         if !matches!(call, Call::Run { .. }) {
             return None;
         }
-        if kagent_core::audit::remote::current().is_some() {
-            return refused("security checks are not started from a paired device; do it at the machine".into());
-        }
-        match self.started.lock().unwrap().get(&(ctx.session_id.clone(), ctx.call_id.clone())).copied().flatten() {
-            Some(what) => refused(format!("this is never done from {what}: {NOT_OWNER}")),
-            None => None,
+        match self.started.lock().unwrap().get(&(ctx.session_id.clone(), ctx.call_id.clone())).copied() {
+            Some(Seen { origin: Origin::Telegram, .. }) => refused(NOT_FROM_TELEGRAM.into()),
+            Some(Seen { started_by: Some(what), .. }) => refused(format!("this is never done from {what}: {NOT_OWNER}")),
+            _ => None,
         }
     }
 
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
-        let shown = self.started.lock().unwrap().remove(&(ctx.session_id.clone(), ctx.call_id.clone()));
+        let seen = self.started.lock().unwrap().remove(&(ctx.session_id.clone(), ctx.call_id.clone()));
+        if kagent_core::audit::remote::current().is_some() {
+            return Ok(ToolOutput::error(format!("not executed: {NOT_FROM_PHONE}.")));
+        }
         let (call, sec) = match self.checked(&input) {
             Ok(c) => c,
             Err(why) => return Ok(ToolOutput::error(why)),
         };
+        // A turn whose answer leaves the machine gets outcomes and counts, whatever the model and the settings say.
+        let details = |x: &Target| Seen::at_machine(seen) && self.details(sec, &ctx, x);
         let out = match call {
-            Call::List => sec.list_text().map(ToolOutput::ok).map_err(|r| r.message),
-            Call::Report(t) => sec.report_text(t.as_deref(), |x| self.details(sec, &ctx, x)).map(ToolOutput::ok).map_err(|r| r.message),
+            Call::List => sec.list_text(details).map(ToolOutput::ok).map_err(|r| said(&r)),
+            Call::Report(t) => sec.report_text(t.as_deref(), details).map(ToolOutput::ok).map_err(|r| said(&r)),
             Call::Selftest(c) => selftest::run(c.as_deref()).await.map(ToolOutput::ok),
             Call::Run { target, check } => {
-                // No card was made for this very call, or another than the owner started the turn: refused.
-                if shown != Some(None) || kagent_core::audit::remote::current().is_some() {
+                // No card was made for this very call, or another than the owner at the machine started the turn: refused.
+                if !Seen::may_run(seen) {
                     return Ok(ToolOutput::error(format!("not executed: {NOT_OWNER}.")));
                 }
                 self.run(sec, &target, &check, &ctx).await

@@ -15,6 +15,15 @@ const ON_PAGE: &str = "The details are on the page Settings -> Security checks: 
 /// The most findings and assets a report writes out.
 const LISTED: usize = 100;
 
+/// Why a check did not run, as a model reads it. What the proof of a site found (an address, a redirect's host) stays on the page.
+pub fn why_for_model(check: &str, why: &str) -> String {
+    if check == super::checks::PROOF {
+        "the proof was not found; why is on the page".into()
+    } else {
+        clean::line(why, clean::LOG)
+    }
+}
+
 fn date(at: i64) -> String {
     chrono::DateTime::from_timestamp(at, 0).unwrap_or_default().format("%Y-%m-%d %H:%M UTC").to_string()
 }
@@ -50,7 +59,8 @@ impl SecCheck {
         Ok(out)
     }
 
-    pub fn list_text(&self) -> Result<String, Refusal> {
+    /// Without `details` a target is its id, kind and proof state only: no path, host or label.
+    pub fn list_text(&self, details: impl Fn(&Target) -> bool) -> Result<String, Refusal> {
         let mut out = vec![FENCE.to_string(), "Targets:".into()];
         let targets = self.config().targets;
         if targets.is_empty() {
@@ -58,7 +68,11 @@ impl SecCheck {
         }
         for t in &targets {
             let state = self.store.proof(t).map_err(internal)?.state(self.now()).word();
-            out.push(format!("- {} {} {} (label: {}): {state}", t.id, t.kind.word(), clean::line(&t.value, 200), clean::line(&t.label, 60)));
+            out.push(if details(t) {
+                format!("- {} {} {} (label: {}): {state}", t.id, t.kind.word(), clean::line(&t.value, 200), clean::line(&t.label, 60))
+            } else {
+                format!("- {} {}: {state}", t.id, t.kind.word())
+            });
         }
         out.push("Checks:".into());
         out.extend(CHECKS.iter().map(|c| format!("- {} ({}): {}", c.id, c.kinds.iter().map(|k| k.word()).collect::<Vec<_>>().join(", "), c.title)));
@@ -72,7 +86,7 @@ impl SecCheck {
             None => out.push("never run".into()),
             Some(run) => {
                 for c in &run.checks {
-                    let why = c.why.as_deref().filter(|_| details).map(|w| format!(" ({})", clean::line(w, clean::LOG))).unwrap_or_default();
+                    let why = c.why.as_deref().filter(|_| details).map(|w| format!(" ({})", why_for_model(&c.check, w))).unwrap_or_default();
                     let note = c.note.as_deref().filter(|_| details).map(|n| format!("; {}", clean::line(n, clean::LOG))).unwrap_or_default();
                     out.push(format!("last run {}: {} {}{why}{note}", date(run.at), c.check, c.outcome));
                 }
@@ -92,9 +106,13 @@ impl SecCheck {
             out.push(format!("and {} more, on the page", open.len() - LISTED));
         }
         let assets = self.store.assets(Some(&t.id)).map_err(internal)?;
-        for a in assets.iter().take(LISTED) {
-            let scope = if a.in_scope { "" } else { ", not a target, never checked" };
-            out.push(format!("asset {}: {}{scope}", a.kind, clean::line(&a.value, 200)));
+        for a in assets.iter().filter(|a| a.in_scope).take(LISTED) {
+            out.push(format!("asset {}: {}", a.kind, clean::line(&a.value, 200)));
+        }
+        // What a proof or a check found outside the targets (an address, a redirect's host) stays on the page (section 10).
+        let outside = assets.iter().filter(|a| !a.in_scope).count();
+        if outside > 0 {
+            out.push(format!("{outside} addresses or hosts that are not targets were seen; they are listed on the page"));
         }
         Ok(())
     }

@@ -19,7 +19,7 @@ use super::test_rig::{rig, Rig};
 use super::tests_runs::repo;
 use super::tool::{all_local, SecCell, SecurityCheckTool, NAME};
 
-struct Script(Mutex<VecDeque<Vec<ToolCall>>>);
+pub(super) struct Script(pub Mutex<VecDeque<Vec<ToolCall>>>);
 
 #[async_trait]
 impl ModelClient for Script {
@@ -31,19 +31,19 @@ impl ModelClient for Script {
     }
 }
 
-struct Desk {
-    r: Rig,
-    agent: Arc<Agent>,
-    events: broadcast::Sender<AgentEvent>,
-    session: String,
-    model: Arc<Script>,
+pub(super) struct Desk {
+    pub r: Rig,
+    pub agent: Arc<Agent>,
+    pub events: broadcast::Sender<AgentEvent>,
+    pub session: String,
+    pub model: Arc<Script>,
 }
 
-fn call(input: Value) -> ToolCall {
+pub(super) fn call(input: Value) -> ToolCall {
     ToolCall { id: format!("c{}", uuid::Uuid::new_v4().simple()), name: NAME.into(), input }
 }
 
-async fn desk(local: bool) -> Desk {
+pub(super) async fn desk(local: bool) -> Desk {
     let r = rig();
     let cell: SecCell = Default::default();
     let _ = cell.set(r.sec.clone());
@@ -78,7 +78,7 @@ async fn desk(local: bool) -> Desk {
 
 impl Desk {
     /// One call from `source`; every card is answered yes.
-    async fn run(&self, session: &str, turn: &str, source: CallSource, input: Value) -> (Vec<ApprovalRequest>, ToolCallStatus, String) {
+    pub async fn run(&self, session: &str, turn: &str, source: CallSource, input: Value) -> (Vec<ApprovalRequest>, ToolCallStatus, String) {
         let (a, s, t, c) = (self.agent.clone(), session.to_string(), turn.to_string(), call(input));
         let mut rx = self.events.subscribe();
         let running = tokio::spawn(CALL_SOURCE.scope(source, kagent_core::audit::remote::scope(kagent_core::audit::remote::current(), async move { a.execute_call(&s, &t, &c, &CancellationToken::new(), PrivilegeMethod::None).await })));
@@ -93,7 +93,7 @@ impl Desk {
         (cards, status, message.content)
     }
 
-    async fn chat(&self, input: Value) -> (Vec<ApprovalRequest>, ToolCallStatus, String) {
+    pub async fn chat(&self, input: Value) -> (Vec<ApprovalRequest>, ToolCallStatus, String) {
         self.run(&self.session, "turn", CallSource::Chat, input).await
     }
 
