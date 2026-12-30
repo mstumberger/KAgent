@@ -218,6 +218,11 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![The context card with a part open](../web/public/whats-new/context-detail-1.png)
 
+- **Leave things out**: in the same card point at a tool, a skill or a recalled memory, press **Leave out** and confirm. It holds for this
+  conversation only; **Put back** is under **Not sent now**.
+
+  ![The context card with Leave out on a tool](../web/public/whats-new/context-leave-out-1.png)
+
 - **Import**: Settings, Import finds your sessions of Claude Code, ZCode and Copilot CLI. Press **Continue**, choose folders and a period,
   press **Preview**, then **Import**.
 
