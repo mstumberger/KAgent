@@ -6,7 +6,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::agents::unasking;
-use super::workflow::{args, refused, WorkflowAccess};
+use super::workflow::{args, refused, steers_past_left_out, WorkflowAccess};
 use crate::tool::{Tool, ToolContext, ToolContract, ToolOutput};
 use crate::workflow::EngineError;
 
@@ -64,6 +64,10 @@ impl Tool for WorkflowMessage {
         let Some(found) = engine.run_for(&ctx.session_id, run).filter(|r| r.origin_session.as_deref() == Some(ctx.session_id.as_str())) else {
             return Ok(refused(EngineError::NotFound(format!("no run '{run}'")), "the message was not sent"));
         };
+        // A worker that holds what this conversation leaves out meanwhile is not steered from here (context.md section 10).
+        if let Some(refused) = steers_past_left_out(&engine, &ctx.session_id, &found) {
+            return Ok(refused);
+        }
         // The owner's words are looked up in this conversation only, and relayed whole or not at all (workflows.md section 25.5).
         let owner = match a.owner_ref.as_deref().filter(|r| !r.trim().is_empty()) {
             Some(excerpt) => match engine.owner_text(&ctx.session_id, &found, task, excerpt).await {

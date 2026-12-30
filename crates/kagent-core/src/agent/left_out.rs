@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use serde_json::Value;
 
 use super::Agent;
-use crate::protocol::{AgentEvent, ToolCall};
+use crate::protocol::{AgentEvent, ToolCall, ToolCallStatus};
 use crate::session::context_off::ContextOff;
 use crate::session::SessionMeta;
 use crate::tool::ToolSpec;
@@ -119,6 +119,16 @@ impl Agent {
         }
         let input = self.tools.get(&call.name).map(|t| normalize_input(&t.contract().input_schema, call.input.clone()));
         self.left_out_refusal(session_id, &call.name, input.as_ref().unwrap_or(&call.input))
+    }
+
+    /// `left_out_refusal` for a call of the loop, as its result. It is counted like any result, so the same call made again and again
+    /// meets the rule against repeats (agent-loop.md I.3).
+    pub(crate) fn left_out_result(&self, session_id: &str, turn_id: &str, call: &ToolCall) -> Option<(ToolCallStatus, String)> {
+        let why = self.left_out_refusal(session_id, &call.name, &call.input)?;
+        Some(match self.same_call_refusal(session_id, turn_id, call, true) {
+            Some(repeated) => (ToolCallStatus::NotDone, repeated),
+            None => (ToolCallStatus::Denied, why.to_string()),
+        })
     }
 
     /// The tools live voice may declare in `session_id` (voice.md section 3): none that is left out, and none at all while the list

@@ -128,3 +128,29 @@ async fn a_group_that_is_off_is_refused_in_a_child_whose_profile_names_it() {
     assert!(status == ToolCallStatus::Denied && text.contains("group 'shell' is off in settings"), "{text}");
     r.agent.cancel_child(&r.session, &child.id).await.unwrap();
 }
+
+/// context.md section 10: a coding agent cannot be held to what its parent leaves out, so it does not start when it holds some of it:
+/// its files and its shell, and the web and MCP servers of its own, which KAgent never sees.
+#[tokio::test]
+async fn a_coder_does_not_start_while_something_it_holds_is_left_out() {
+    use kagent_core::session::context_off::ContextOff;
+    let (r, fake) = coder::with_launcher(&[]).await;
+    let one = |s: &str| vec![s.to_string()];
+    for (off, named) in [
+        (ContextOff { tools: one("shell"), ..Default::default() }, "shell"),
+        (ContextOff { tool_groups: one("web"), ..Default::default() }, "web"),
+        (ContextOff { tools: one("web_search"), ..Default::default() }, "web"),
+        (ContextOff { mcp_servers: one("docs"), ..Default::default() }, "mcp__docs"),
+        (ContextOff { tools: one("mcp__docs__search"), ..Default::default() }, "mcp__docs"),
+    ] {
+        r.agent.set_context_off(&r.session, &off).await.unwrap();
+        let e = r.agent.start_coder(coder::req(&r.session, "job")).await.map(|_| ()).unwrap_err().to_string();
+        assert_eq!(e, format!("not started: profile 'claude-edit' would not be held to what this conversation leaves out ({named}): the owner puts it back first"));
+    }
+    nothing_exists(&r).await;
+    assert_eq!(fake.launched(), 0, "no process");
+    // What it does not hold does not stop it.
+    r.agent.set_context_off(&r.session, &ContextOff { tool_groups: one("calendar"), skills: one("alpha"), ..Default::default() }).await.unwrap();
+    r.agent.start_coder(coder::req(&r.session, "job")).await.unwrap();
+    assert_eq!(fake.launched(), 1);
+}

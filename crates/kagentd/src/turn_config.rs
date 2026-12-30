@@ -69,6 +69,7 @@ impl TurnConfig {
             now: chrono::Local::now(),
             brain: &brain,
             declare_core: s.declare_mode() == kagent_core::agent::declare::Declare::Core,
+            whats_new: !turn.off.hides_skill("whats-new"),
         };
         let (system_prompt, mut session_prompt) = (prompt::build(&input), prompt::session(&input));
         let unattended = matches!(kagent_core::model::current_source(), kagent_core::model::CallSource::Task | kagent_core::model::CallSource::Subagent);
@@ -112,3 +113,6 @@ pub fn recall_scope(turn: &TurnContext, s: &settings::Settings) -> memory::Recal
     }
     memory::RecallScope { project: turn.project.clone().filter(|p| !p.trim().is_empty()), refs }
 }
+
+#[cfg(test)]
+mod tests_left_out;

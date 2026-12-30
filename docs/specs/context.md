@@ -602,7 +602,8 @@ noise), no card and no root run. The answer is `denied` with the sentence above.
 - A coding agent and the workers of a workflow run started by `workflow_run` cannot be held to it at execution (their tools are not this
   conversation's, or their sessions are not its children). `coder_run` and `workflow_run` are therefore refused before anything exists when
   a tool left out belongs to a group that agent or worker holds (a research run and a profile without `toolGroups` hold every group). Skills
-  left out do not refuse them. `workflow_message` to a run that holds one is refused the same way.
+  left out do not refuse them. `workflow_message` to a run
+  that holds one, and the own words of `workflow_answer`, are refused the same way.
 - **A scheduled task carries the list.** The `tasks` tool's `add` and `update` store on the task all that the calling conversation leaves
   out, its parents' too: tools, groups, servers, skills and memories (`Task.contextOff`, `automations.md` section 1). Every session of a run
   of that task has it as its own `contextOff` from before its first turn, whoever asks for the run, after a restart too; a task that keeps

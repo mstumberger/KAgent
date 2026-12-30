@@ -10,8 +10,9 @@ use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::agent::children::authority::Authority;
 use crate::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput, ToolRegistry};
-use crate::workflow::{report, Engine, EngineError, StartRequest};
+use crate::workflow::{report, Engine, EngineError, Run, StartRequest};
 
 mod answer;
 mod ask;
@@ -67,6 +68,14 @@ pub(super) fn refused(e: EngineError, what: &str) -> ToolOutput {
 pub(super) fn args<T: serde::de::DeserializeOwned>(input: Value) -> Result<T, ToolOutput> {
     let input = if input.is_null() { json!({}) } else { input };
     serde_json::from_value::<T>(input).map_err(|e| ToolOutput::error(format!("the input is not valid: {e}")))
+}
+
+/// The refusal of a word of `session` to a worker of `run` that holds what the conversation leaves out: the run was started before that
+/// and goes on, but it is not steered from there (context.md section 10).
+pub(super) fn steers_past_left_out(engine: &Engine, session: &str, run: &Run) -> Option<ToolOutput> {
+    let limit = Authority { left_out: engine.agent().authority(session).left_out, ..Default::default() };
+    let why = engine.worker_outside(&run.definition, &limit)?;
+    Some(ToolOutput::not_done(&why.replacen("not started: ", "", 1), "nothing was sent; tell the owner"))
 }
 
 // ------------------------------------------------------------------ workflow_run

@@ -73,8 +73,8 @@ impl Agent {
         let input = normalize_input(&contract.input_schema, call.input.clone());
         let call = ToolCall { input, ..call.clone() };
         // What the owner left out of the conversation (context.md section 10): not run, and nothing is looked up or asked.
-        if let Some(why) = self.left_out_refusal(session_id, &call.name, &call.input) {
-            return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why.to_string(), started, "left out of the conversation".into(), origin);
+        if let Some((status, why)) = self.left_out_result(session_id, turn_id, &call) {
+            return self.finish(session_id, turn_id, &call, status, why, started, "left out of the conversation".into(), origin);
         }
         // The store of the security checks is no tool's to read or write (security-checks.md section 2).
         if let Some(why) = crate::agent::hooks::protect::seccheck_refusal(&call.name, &call.input) {
@@ -146,8 +146,8 @@ impl Agent {
         }
 
         // A hook may have rewritten the input: a skill left out is not loaded through it.
-        if let Some(why) = self.left_out_refusal(session_id, &call.name, &call.input) {
-            return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why.to_string(), started, assessment.summary, origin);
+        if let Some((status, why)) = self.left_out_result(session_id, turn_id, &call) {
+            return self.finish(session_id, turn_id, &call, status, why, started, assessment.summary, origin);
         }
 
         // A project's rule at every door (routes.md section 12.12): decided here, at execution, whatever the model was shown.

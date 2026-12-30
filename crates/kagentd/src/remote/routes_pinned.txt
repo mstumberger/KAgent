@@ -59,3 +59,4 @@ stepUp POST /triggers/{id}/mismatch/dismiss
 pass GET /triggers
 pass GET /triggers/{id}/decisions
 stepUp POST /runs/{id}/export
+stepUp PUT /sessions/{id}/context/off

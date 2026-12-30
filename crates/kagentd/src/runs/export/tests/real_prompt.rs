@@ -58,6 +58,7 @@ fn config() -> AgentConfig {
         now: chrono::Local::now(),
         brain: "",
         declare_core: false,
+        whats_new: true,
     };
     AgentConfig { model_ref: "fake::m".into(), system_prompt: crate::prompt::build(&input).into(), session_prompt: crate::prompt::session(&input), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None }
 }

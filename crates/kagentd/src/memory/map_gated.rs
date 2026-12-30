@@ -54,7 +54,7 @@ async fn memory_map_gated() {
         })
         .unwrap();
     let machine = serde_json::json!({"distro": "Arch Linux", "kernel": "6.12", "hostname": "archbox", "user": "owner"});
-    let system_prompt = crate::prompt::build(&crate::prompt::PromptInput { persona_name: "KAgent", address: "", language: "en", machine: &machine, tool_names: &[], skills_index: "", memory_block: &block, memory_rule: false, permission_mode: "full", now: chrono::Local::now(), brain: "Qwen 2.5 7B (qwen2.5:7b-instruct, Ollama)", declare_core: false });
+    let system_prompt = crate::prompt::build(&crate::prompt::PromptInput { persona_name: "KAgent", address: "", language: "en", machine: &machine, tool_names: &[], skills_index: "", memory_block: &block, memory_rule: false, permission_mode: "full", now: chrono::Local::now(), brain: "Qwen 2.5 7B (qwen2.5:7b-instruct, Ollama)", declare_core: false, whats_new: true });
     let sessions = SessionStore::new(dir.path().join("sessions")).unwrap();
     let (events, _rx) = tokio::sync::broadcast::channel(4096);
     let cfg = AgentConfig { model_ref: "ollama::qwen2.5:7b-instruct".into(), system_prompt: system_prompt.into(), session_prompt: Default::default(), max_iterations: 2, options: kagent_core::model::ModelOptions { reasoning_level: None, max_output_tokens: Some(512), temperature: Some(0.0), response_schema: None, keep_alive: None, replay_reasoning: false }, privilege: Default::default(), context_tokens: WINDOW_TOKENS, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };

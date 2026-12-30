@@ -23,6 +23,7 @@ fn input(machine: &serde_json::Value) -> PromptInput<'_> {
         now: chrono::Local::now(),
         brain: "Qwen 2.5 7B (qwen2.5:7b-instruct, Ollama)",
         declare_core: false,
+        whats_new: true,
     }
 }
 
