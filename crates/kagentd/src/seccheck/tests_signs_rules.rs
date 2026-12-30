@@ -112,7 +112,7 @@ fn an_object_walk_and_its_timelines() {
 
 /// Looks, listings, probes and login posts, `of` each.
 fn stages(of: [u64; 4], step: u64, source: impl Fn(u64) -> IpAddr) -> Vec<WebEvent> {
-    let kinds = [(Method::Get, 200, PathClass::Other), (Method::Get, 200, PathClass::Listing), (Method::Get, 403, PathClass::Sensitive), (Method::Post, 200, PathClass::Login)];
+    let kinds = [(Method::Get, 200, PathClass::Other), (Method::Get, 200, PathClass::Listing), (Method::Get, 403, PathClass::Sensitive), (Method::Post, 401, PathClass::Login)];
     let deeds = kinds.iter().zip(of).flat_map(|(kind, n)| (0..n).map(move |_| *kind));
     deeds.enumerate().map(|(i, (method, status, class))| web(i as u64 * step, source(i as u64), method, status, class)).collect()
 }
@@ -122,7 +122,9 @@ fn several_stages_and_their_timelines() {
     assert_eq!(rules(vec![], stages([5, 3, 5, 0], 1, |_| ip(1))), [MULTI_STAGE]);
     assert_eq!(rules(vec![], stages([5, 0, 5, 3], 1, |_| ip(1))), [MULTI_STAGE]);
     let with_ssh = (0..3).map(|i| login(i, ip(1), Login::Failed, 1)).collect();
-    assert_eq!(rules(with_ssh, stages([5, 3, 0, 0], 1, |_| ip(1))), [MULTI_STAGE]);
+    assert_eq!(rules(with_ssh, stages([5, 0, 5, 0], 1, |_| ip(1))), [MULTI_STAGE]);
+    let without_probing = (0..3).map(|i| login(i, ip(1), Login::Failed, 1)).collect();
+    assert!(rules(without_probing, stages([5, 3, 0, 0], 1, |_| ip(1))).is_empty(), "probing is needed");
     assert!(rules(vec![], stages([4, 3, 5, 0], 1, |_| ip(1))).is_empty(), "one under");
     assert!(rules(vec![], stages([5, 3, 0, 0], 1, |_| ip(1))).is_empty(), "two stages only");
     assert!(rules(vec![], stages([5, 3, 5, 0], 60, |_| ip(1))).is_empty(), "over 10 minutes");

@@ -121,3 +121,33 @@ async fn spreads_on_two_accounts_are_both_told() {
     let said = serde_json::to_string(&raised).unwrap();
     assert!(!said.contains("root") && !said.contains("admin"), "{said}");
 }
+
+/// Requests of one source as nginx writes them: `(how many, request, status)`.
+fn requests(w: &Watch, source: &str, of: &[(usize, &str, u16)]) -> String {
+    let at = w.now().format("%d/%b/%Y:%H:%M:%S +0000");
+    let lines = of.iter().flat_map(|(n, request, status)| std::iter::repeat_n((request, status), *n));
+    lines.map(|(request, status)| format!("{source} - - [{at}] \"{request} HTTP/1.1\" {status} 10 \"-\" \"x\"\n")).collect()
+}
+
+/// F3: pages whose address ends in `/` are no folder listings, and a login that worked is no attempt to break in.
+#[tokio::test]
+async fn a_visitor_and_an_editor_show_no_stages() {
+    let w = watched().await;
+    let visitor = requests(&w, "203.0.113.9", &[(3, "GET /blog/post/", 200), (10, "GET /assets/site.css", 200), (3, "POST /login", 200)]);
+    let editor = requests(&w, "198.51.100.9", &[(20, "GET /wp-admin/", 200), (6, "GET /wp-admin/post.php", 200), (3, "GET /blog/", 200), (3, "POST /wp-login.php", 302), (2, "POST /wp-login.php", 200)]);
+    w.web_log(&(visitor + &editor));
+    w.tick().await;
+    assert_eq!(rules(&w), Vec::<String>::new());
+    // Folders that are refused, or asked for with a listing's sort links, with probes and refused logins: the stages of an attacker.
+    for listing in [("GET /backup/", 403), ("GET /old/?C=M;O=A", 200)] {
+        let w = watched().await;
+        w.web_log(&requests(&w, "203.0.113.9", &[(3, listing.0, listing.1), (5, "GET /.env", 404), (3, "POST /login", 401)]));
+        w.tick().await;
+        assert_eq!(rules(&w), ["srv-multi-stage"], "{listing:?}");
+    }
+    // Without probing, three other stages are not one.
+    let w = watched().await;
+    w.web_log(&requests(&w, "203.0.113.9", &[(5, "GET /a", 200), (3, "GET /backup/", 403), (3, "POST /login", 401)]));
+    w.tick().await;
+    assert_eq!(rules(&w), Vec::<String>::new());
+}

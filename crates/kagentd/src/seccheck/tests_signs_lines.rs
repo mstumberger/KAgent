@@ -106,7 +106,7 @@ fn a_web_line_gives_fields_only_and_another_format_is_not_understood() {
 #[test]
 fn paths_fall_into_their_classes() {
     let keys = Keys::default();
-    let of = |target: &str| class(target, &keys);
+    let of = |target: &str| class(target, 200, &keys);
     for target in ["/.env", "/blog/.ENV", "/.git/config", "/a/.git/objects/x", "/wp-admin/", "/phpmyadmin", "/backup.zip?x=1"] {
         assert_eq!(of(target), PathClass::Sensitive, "{target}");
     }
@@ -115,9 +115,10 @@ fn paths_fall_into_their_classes() {
     }
     assert_eq!(of("/api/order/17"), PathClass::Numbered { number: 17, under: keys.hash("/api/order") });
     assert_eq!(of("/api/order/17/?full=1"), of("/api/order/17"));
-    for target in ["/", "/files/", "/files?C=M;O=D"] {
-        assert_eq!(of(target), PathClass::Listing, "{target}");
+    for (target, status) in [("/files/", 403), ("/files/", 404), ("/files?C=M;O=D", 200), ("/?C=N&O=A", 200)] {
+        assert_eq!(class(target, status, &keys), PathClass::Listing, "{target}");
     }
+    assert_eq!((of("/files/"), of("/"), class("/", 403, &keys)), (PathClass::Other, PathClass::Other, PathClass::Other));
     for target in ["/index.html", "/a/17x", "/search?q=/.env", "/.well-known/security.txt", "/99999999999999999999999"] {
         assert_eq!(of(target), PathClass::Other, "{target}");
     }
@@ -139,12 +140,12 @@ fn the_pinned_paths_are_still_in_the_list_they_came_from() {
         assert!(LOGIN_ENDS.contains(&path), "{path}");
     }
     for path in site.iter().chain(&PROBES).copied() {
-        assert_eq!(class(path, &keys), PathClass::Sensitive, "{path}");
+        assert_eq!(class(path, 200, &keys), PathClass::Sensitive, "{path}");
     }
     for path in LOGIN_ENDS {
-        assert_eq!(class(path, &keys), PathClass::Login, "{path}");
+        assert_eq!(class(path, 200, &keys), PathClass::Login, "{path}");
     }
-    assert_ne!(class(SECURITY_TXT, &keys), PathClass::Sensitive);
+    assert_ne!(class(SECURITY_TXT, 200, &keys), PathClass::Sensitive);
 }
 
 /// G5: what comes out of the parser can hold no text of a line.

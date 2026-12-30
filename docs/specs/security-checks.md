@@ -847,8 +847,8 @@ and the state says what was skipped.
   with the most lines is the count, so one try is not counted twice. Other sshd lines are ignored.
 - A web line, nginx `combined` only: time, peer address, method (`GET HEAD POST PUT DELETE OPTIONS PATCH`, else `other`), status, bytes and
   a **path class**: `sensitive` (the paths of the site check, section 17.5, and a short list of admin and configuration probes), `login` (a
-  short list of path ends), `numbered` (the last segment is digits: the number and a keyed hash of the path before it), `listing` (ends with
-  `/`, or an Apache listing sort query), `other`. Path, query, referrer and user agent are dropped.
+  short list of path ends), `numbered` (the last segment is digits: the number and a keyed hash of the path before it), `listing` (an
+  Apache listing sort query, or a path other than `/` that ends in `/` and was answered 403 or 404; a page view is none), `other`. Path, query, referrer and user agent are dropped.
 - Of a web line over 8 KiB (nginx writes each non-ASCII byte of the referrer and agent as `\xNN`) the address, time, request and status are
   read and the rest up to the line's end is not looked at: a long line does not hide its sender.
 - A line that does not fit is counted as not understood and dropped. When more than half of a pass's web lines of at most 8 KiB are not
@@ -864,7 +864,7 @@ Thresholds are constants of one table in code. The ATT&CK ids are our mapping, n
 | `srv-login-spray` | fails for many accounts (high); or one account fails from many sources (review: every server with a `root` sees this) | 10 min | 8 | high or review | T1110.003 |
 | `srv-login-after-failures` | logs in after many failures | 10 min | 10 failures | high | T1110, T1078 |
 | `srv-object-walk` | asks for numbered paths under one path, numbers within 200 of each other, more than half answered 401, 403 or 404 | 5 min | 20 paths | high | T1190 |
-| `srv-multi-stage` | shows 3 of 4 stages: looking (5 `other` GETs answered 200), listing (3 `listing`), probing (5 `sensitive`), logging in (3 `login` POSTs or 3 failed ssh logins) | 10 min | 3 stages | high | T1595, T1110 |
+| `srv-multi-stage` | shows 3 of 4 stages, probing one of them: looking (5 `other` GETs answered 200), listing (3 `listing`), probing (5 `sensitive`), logging in (3 refused `login` POSTs, 401, 403 or 429, or 3 failed ssh logins) | 10 min | 3 stages | high | T1595, T1110 |
 | `srv-persists-after-refusal` | goes on after 20 answers of 401, 403 or 429 | 10 min | 20 more requests | review | T1595 |
 
 The table of ATT&CK names: T1595 Active Scanning, T1595.003 Wordlist Scanning, T1110 Brute Force, T1110.003 Password Spraying, T1078 Valid
@@ -881,8 +881,8 @@ Accounts, T1190 Exploit Public-Facing Application.
 - A restart empties the windows. Idle or on battery the passes are up to 20 minutes apart, and more than 512 KiB of web log or 256 KiB of
   login log between passes falls behind and in the end is skipped.
 - A log that is rotated, or cut in place and grown past the old position, between two passes loses lines.
-- Paths are not decoded (`%2e`), and a site whose pages end in `/` counts them as listings, so a normal visitor who also logs in several
-  times can look like three stages. The trusted list is the answer for the owner's own addresses.
+- Paths are not decoded (`%2e`). A folder listing that is answered 200 without a sort query is not told from a page. A login form that
+  answers 200 to a wrong password does not count as a refused login. `srv-multi-stage` is raised only with probing among its stages.
 - A server that is already taken over writes what it likes into its logs, or nothing. No finding is not proof of safety.
 - Not verified: any real server, real nginx or journal output, real ssh.
 

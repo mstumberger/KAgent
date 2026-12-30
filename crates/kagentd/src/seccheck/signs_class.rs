@@ -32,8 +32,9 @@ fn sorts_a_listing(query: &str) -> bool {
     matches!(parts.next(), Some("C=N" | "C=M" | "C=S" | "C=D")) && matches!(parts.next(), Some("O=A" | "O=D"))
 }
 
-/// The class of a request target. The path and the query are not kept.
-pub fn class(target: &str, keys: &Keys) -> PathClass {
+/// The class of a request target and the status it was answered with. The path and the query are not kept. A page view of an address that
+/// ends in `/` is no folder listing: that takes a listing's sort query, or a folder other than `/` that was refused or is not there.
+pub fn class(target: &str, status: u16, keys: &Keys) -> PathClass {
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let lower = path.to_ascii_lowercase();
     let end = lower.trim_end_matches('/');
@@ -50,7 +51,7 @@ pub fn class(target: &str, keys: &Keys) -> PathClass {
             }
         }
     }
-    if path.ends_with('/') || sorts_a_listing(query) {
+    if sorts_a_listing(query) || (path != "/" && path.ends_with('/') && matches!(status, 403 | 404)) {
         return PathClass::Listing;
     }
     PathClass::Other

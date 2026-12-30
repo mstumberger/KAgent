@@ -137,12 +137,13 @@ fn combined(text: &str, long: bool, keys: &Keys) -> Option<WebEvent> {
     if !long && (!quoted.starts_with('"') || !quoted.ends_with('"') || quoted.matches('"').count() != 4) {
         return None;
     }
+    let status = status.parse().ok()?;
     let mut parts = request.split(' ');
     let (method, class) = match (parts.next(), parts.next(), parts.next(), parts.next()) {
-        (Some(m), Some(target), Some(protocol), None) if protocol.starts_with("HTTP/") => (method(m), class(target, keys)),
+        (Some(m), Some(target), Some(protocol), None) if protocol.starts_with("HTTP/") => (method(m), class(target, status, keys)),
         _ => (Method::Other, PathClass::Other),
     };
-    Some(WebEvent { at, source, method, status: status.parse().ok()?, bytes: bytes.parse().unwrap_or(0), class })
+    Some(WebEvent { at, source, method, status, bytes: bytes.parse().unwrap_or(0), class })
 }
 
 pub fn web(line: &[u8], keys: &Keys) -> Parsed<WebEvent> {

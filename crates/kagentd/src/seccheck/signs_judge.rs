@@ -281,7 +281,7 @@ fn multi_stage(source: IpAddr, logins: &[Timed<LoginEvent>], web: &[Timed<WebEve
             (PathClass::Other, Method::Get) if e.event.status == 200 => Deed::Look,
             (PathClass::Listing, _) => Deed::Listing,
             (PathClass::Sensitive, _) => Deed::Probe,
-            (PathClass::Login, Method::Post) => Deed::Post,
+            (PathClass::Login, Method::Post) if matches!(e.event.status, 401 | 403 | 429) => Deed::Post,
             _ => return None,
         };
         Some(Timed { at: e.at, event: deed, fresh: e.fresh })
@@ -306,7 +306,8 @@ fn multi_stage(source: IpAddr, logins: &[Timed<LoginEvent>], web: &[Timed<WebEve
             let [looks, listings, probes, posts, failed, invalid, closed] = n;
             let logging_in = posts >= STAGE_LOGINS || count_failures(failed, invalid, closed) >= STAGE_LOGINS;
             let stages = [looks >= STAGE_LOOKS, listings >= STAGE_LISTINGS, probes >= STAGE_PROBES, logging_in].iter().filter(|s| **s).count();
-            if stages >= rule.threshold && best.is_none_or(|b| stages >= b.2) {
+            // Without probing it is someone using the site.
+            if stages >= rule.threshold && probes >= STAGE_PROBES && best.is_none_or(|b| stages >= b.2) {
                 best = Some((i, j, stages, n));
             }
         }
