@@ -7,7 +7,9 @@ use chrono::{DateTime, Local, Utc};
 
 use super::collect::{Found, Kind};
 use super::manifest::{Left, Lists};
+use super::restore::Restored;
 use super::Made;
+use crate::paths::Paths;
 
 pub fn at(t: DateTime<Utc>) -> String {
     t.with_timezone(&Local).format("%Y-%m-%d %H:%M").to_string()
@@ -85,4 +87,37 @@ pub fn would(found: &Found, dir: &Path) -> String {
     let dbs = found.items.iter().filter(|i| i.kind == Kind::Db).count();
     out += &format!("{} files, {dbs} of them databases, whose newest rows are not in the sizes above\n", found.items.len());
     out + &about(&found.lists) + "nothing was written; this was a dry run\n"
+}
+
+/// A path as one word of a shell.
+fn word(p: &Path) -> String {
+    format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
+}
+
+pub fn restored(r: &Restored, paths: &Paths) -> String {
+    let (head, l) = (&r.manifest.head, &r.manifest.lists);
+    let mut out = format!("Restored into {}: {} files, as they were on {} in KAgent {} ({})\n", r.into.display(), r.manifest.files.len(), at(head.created_at), head.version, head.commit);
+    out += &lines("Was not in the backup, although it should have been:", &l.unreadable);
+    let keys: Vec<String> = l.left_out.iter().filter(|l| l.why.starts_with("a key")).map(|l| l.path.clone()).chain(l.blanked.iter().map(|b| format!("the keys in {b}"))).collect();
+    out += &names("Not in the backup, to be entered or made again:", &keys);
+    out += &names("To be downloaded again:", &l.fetch_again);
+    if !r.links.is_empty() {
+        let links: Vec<Left> = r.links.iter().map(|(from, to)| Left::new(from, to)).collect();
+        out += &lines("Links, and where they lead. Look at them if the backup is not your own:", &links);
+    }
+    out += "Keys from the desktop keyring are not in it either. Starts that wait in the queue or for a trigger do not start in a restored copy.\n\n";
+    out += &format!("To look at it, while your KAgent keeps running:\n  KAGENT_HOME={} KAGENT_PORT=7979 kagentd serve\n", word(&r.into));
+    out += "A restored copy has the same tasks, triggers and Telegram pairing. Do not let two KAgents work at once: stop it when you have looked.\n\n";
+    out += "To put it in place, with KAgent stopped (the folders of now are renamed, not deleted):\n  systemctl --user stop kagentd\n";
+    let old = format!("before-{}", Utc::now().format("%Y%m%dT%H%M%SZ"));
+    for (area, live) in [("config", &paths.config), ("data", &paths.data)] {
+        let aside = live.with_file_name(format!("{}.{old}", live.file_name().unwrap_or_default().to_string_lossy()));
+        if live.exists() {
+            out += &format!("  mv -T {} {}\n", word(live), word(&aside));
+        }
+        out += &format!("  mv -T {} {}\n", word(&r.into.join(area)), word(live));
+    }
+    out += "  systemctl --user start kagentd\n";
+    out += "Old changes can be undone only when the data lies where it lay before.\n";
+    out
 }

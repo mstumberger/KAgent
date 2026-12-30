@@ -1,7 +1,7 @@
 # Backup (v0.0.4)
 
 `kagentd backup` writes one file with everything KAgent stores that cannot be made or fetched again, reads it back to check it, and then
-removes old backups by a fixed rule. Status: B1 is built; B2, B3 and B4 are not. It is security work: the file holds the owner's private data.
+removes old backups by a fixed rule. Status: B1 and B2 are built; B3 and B4 are not. It is security work: the file holds the owner's private data.
 
 Stages, one pull request each: **B1** make, list, verify, tidy, and the protection of the folder. **B2** restore into an empty folder.
 **B3** the keys, encrypted. **B4**, only if the owner wants it: a Settings page and a daily time.
@@ -148,13 +148,17 @@ file descriptor works, and a wrong one gives nothing.
 
 - `--into` must be empty or not there; it is made 0700. `<config>`, `<data>`, and any folder inside them are refused. There is no `--force`.
 - The file is untrusted input. Refused before the first write: another `format`, an absolute path, `..`, a path not under `config/` or `data/`, a
-  path twice, a kind other than file, folder and link, an entry the manifest does not name, over 1,000,000 entries, or more bytes than the
-  manifest says. Links are made last, and nothing is written through one. Modes are limited to 0700 and 0600.
+  path twice, a path below a file or a link, a kind other than file and link, an entry the manifest does not name, a control character in a name,
+  over 1,000,000 entries, a name over 16 KB, or a size or sum other than the manifest says. So the file is read three times: the heads alone, all of it
+  against its list, and once more to write. Links are made last, and nothing is written through one. Modes are limited to 0700 and 0600.
 - Each file is compared with its sum while it is written. A difference stops the restore, and what it made is removed.
+- Every link is printed with where it leads: in a backup that is not the owner's own it could lead KAgent to write elsewhere. Settings of a foreign
+  backup can hold hooks and triggers too, so the owner restores only his own. The sums do not prove who made a file (section 2).
 - `keys.json` is not unpacked: B3 offers each key for the keyring by name, and only on the owner's yes at the terminal.
 - The report says how to look at it (`KAGENT_HOME=DIR kagentd serve` with another `KAGENT_PORT`) and warns: **a restored copy has the same tasks,
   triggers and Telegram pairing. Do not let two KAgents work at once.**
 - Moving it into place is by hand in this version, with KAgent stopped. The commands are printed: the old folders are renamed, never deleted.
+- The restored folder is not on the list of section 8 until it is in its place: the agent could read it there. It is for the owner to delete or move.
 - Undo records name their copies by full path (`<data>/changes/...`), so old changes can be undone only when the data lies at its old place again.
 
 ## 8. What the agent may do
@@ -175,8 +179,8 @@ reads entry by entry. `flate2`, `sha2` and `rusqlite` are there already.
 ## 10. Code
 
 `crates/kagentd/src/backup/`: `mod.rs` (the commands), `stores.rs` (the table), `collect.rs` (the walk), `manifest.rs`, `folder.rs` (lock, room, leftovers),
-`snapshot.rs` (one file or database while KAgent runs), `write.rs`, `check.rs`, `tidy.rs`, `report.rs`; later `restore.rs` (B2) and `keys.rs` (B3). Section 8 is
-`hooks/protect/backup.rs`, called from `protect.rs`, `protect/boundary.rs` and `tools/shell.rs`. The program as a whole: `tests/backup_command.rs`.
+`snapshot.rs` (one file or database while KAgent runs), `write.rs`, `check.rs`, `tidy.rs`, `report.rs`; `restore.rs`; later `keys.rs` (B3). Section 8 is
+`hooks/protect/backup.rs`, called from `protect.rs`, `protect/boundary.rs` and `tools/shell.rs`. The program as a whole: `tests/backup_command.rs`, and `tests/backup_restore.rs` with a real daemon on a restored folder.
 
 ## 11. Tests
 
@@ -189,7 +193,7 @@ Temporary folders, made-up keys and a made-up keyring only. A test that finds it
 - **Damage:** one changed byte, a cut file, a missing and an extra entry each fail `verify`.
 - **Stopped at each step** (error, TERM, kill): no file with a backup's name, the next run cleans up, older backups untouched.
 - **Tidying:** a table of dates; foreign files, links and a wrong manifest stay.
-- **Restore:** every refusal of section 7 with a hostile archive; a daemon on the restored folder shows the same sessions, memory, tickets and time.
+- **Restore:** every refusal of section 7 with a hostile archive; a daemon on the restored folder shows the same sessions, memory and tickets.
 - **The agent:** each command of section 8 and each read of a backup in every permission mode.
 - **Keys:** a wrong passphrase gives nothing; no key or passphrase in the output, the log, `/proc/<pid>/cmdline`, the environment or a file.
 

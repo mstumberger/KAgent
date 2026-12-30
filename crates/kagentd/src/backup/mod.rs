@@ -6,6 +6,7 @@ mod collect;
 mod folder;
 mod manifest;
 mod report;
+mod restore;
 mod snapshot;
 mod stores;
 mod tidy;
@@ -27,32 +28,42 @@ const FAILED: i32 = 1;
 const WRONG_USE: i32 = 2;
 const NOT_ALL: i32 = 3;
 
-const USAGE: &str = "usage: kagentd backup [--to DIR] [--dry-run]     make a backup, check it, remove old ones\n       kagentd backup list [--to DIR]         the backups of a folder\n       kagentd backup verify FILE             read a backup and compare it with its list";
+const USAGE: &str = "usage: kagentd backup [--to DIR] [--dry-run]     make a backup, check it, remove old ones\n       kagentd backup list [--to DIR]         the backups of a folder\n       kagentd backup verify FILE             read a backup and compare it with its list\n       kagentd backup restore FILE --into DIR unpack a backup into a new or empty folder";
 
 #[derive(Debug, PartialEq)]
 enum Asked {
     Make { to: Option<PathBuf>, dry_run: bool },
     List { to: Option<PathBuf> },
     Verify(PathBuf),
+    Restore { file: PathBuf, into: PathBuf },
 }
 
 fn parse(args: &[String]) -> Result<Asked, String> {
-    let (mut to, mut dry_run, mut words) = (None, false, Vec::new());
+    let (mut to, mut into, mut dry_run, mut words) = (None, None, false, Vec::new());
     let mut rest = args.iter();
     while let Some(a) = rest.next() {
         match a.as_str() {
             "--to" => to = Some(PathBuf::from(rest.next().filter(|d| !d.is_empty()).ok_or("--to needs a folder")?)),
+            "--into" => into = Some(PathBuf::from(rest.next().filter(|d| !d.is_empty()).ok_or("--into needs a folder")?)),
             "--dry-run" => dry_run = true,
             "--with-keys" => return Err("--with-keys is not built yet: a backup has no keys in it".into()),
             a if a.starts_with('-') => return Err(format!("unknown option {a}")),
             a => words.push(a),
         }
     }
+    if let (["restore", file], false, None, Some(into)) = (words.as_slice(), dry_run, &to, &into) {
+        return Ok(Asked::Restore { file: file.into(), into: into.clone() });
+    }
+    if words.first() == Some(&"restore") {
+        return Err("restore needs a file and --into with a new or empty folder".into());
+    }
+    if into.is_some() {
+        return Err("--into belongs to restore".into());
+    }
     match (words.as_slice(), dry_run, &to) {
         ([], ..) => Ok(Asked::Make { to, dry_run }),
         (["list"], false, _) => Ok(Asked::List { to }),
         (["verify", file], false, None) => Ok(Asked::Verify(file.into())),
-        (["restore", ..], ..) => Err("restore is not built yet. A backup opens with: tar xzf FILE -C EMPTY_FOLDER".into()),
         _ => Err("this is not a command of backup".into()),
     }
 }
@@ -82,6 +93,16 @@ pub fn main(args: &[String]) -> i32 {
             }
         },
         Asked::List { to } => list(&to.unwrap_or_else(|| folder::default_dir(&paths))),
+        Asked::Restore { file, into } => match restore::restore(&paths, &file, &into, &stop) {
+            Ok(done) => {
+                print!("{}", report::restored(&done, &paths));
+                GOOD
+            }
+            Err(e) => {
+                eprintln!("nothing was restored: {}", report::plain(&e));
+                FAILED
+            }
+        },
         Asked::Verify(file) => match check::verify(&file, &stop) {
             Ok(m) => {
                 println!("good: {} files, made {} by KAgent {} ({})", m.files.len(), report::at(m.head.created_at), m.head.version, m.head.commit);
@@ -132,7 +153,7 @@ fn make(paths: &Paths, dir: PathBuf, now: DateTime<Utc>, stop: &Stop) -> Result<
     }
     let folder = Folder::open(&dir, paths)?;
     let found = collect::collect(paths);
-    folder.room_for(found.items.iter().map(|i| i.size).sum())?;
+    folder::room(&folder.dir, found.items.iter().map(|i| i.size).sum())?;
     // One name a second: a second run in the same one takes the next.
     let now = (0..5).map(|s| now + chrono::Duration::seconds(s)).find(|t| !folder.dir.join(tidy::name_of(*t)).exists()).ok_or("the folder has backups of these seconds already")?;
     let now = chrono::SubsecRound::trunc_subsecs(now, 0);
@@ -190,3 +211,5 @@ fn list(dir: &Path) -> i32 {
 mod tests;
 #[cfg(test)]
 mod tests_live;
+#[cfg(test)]
+mod tests_restore;
