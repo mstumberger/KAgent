@@ -76,14 +76,14 @@ function Ask({ row, word, label }: { row: string; word: string; label: string })
   );
 }
 
-function Confirm({ leave, out, indent }: { leave: Leave; out: boolean; indent: number }) {
+function Confirm({ leave, out, indent, label }: { leave: Leave; out: boolean; indent: number; label: string }) {
   const actions = useContext(Actions);
   if (!actions) return null;
   const word = out ? "Leave out" : "Put back";
   return (
-    <div className="cx-confirm" role="group" aria-label={`${word}: ${leave.name}`} style={{ paddingLeft: indent }}>
+    <div className="cx-confirm" role="group" aria-label={`${word}: ${label}`} style={{ paddingLeft: indent }}>
       <span>
-        {out ? "Leave out of this conversation?" : "Put back into this conversation?"} The next request is sent without the prompt cache (about{" "}
+        {out ? `Leave "${label}" out of this conversation?` : `Put "${label}" back into this conversation?`} The next request is sent without the prompt cache (about{" "}
         {tokenText(actions.used)} tokens as new input).
       </span>
       <span className="cx-confirm-buttons">
@@ -102,7 +102,7 @@ function Confirm({ leave, out, indent }: { leave: Leave; out: boolean; indent: n
 export function Leavable({ leave, row, label, indent, children }: { leave?: Leave; row: string; label: string; indent: number; children: ReactNode }) {
   const actions = useContext(Actions);
   if (!leave || !actions) return children;
-  if (actions.asked === row) return <Confirm leave={leave} out indent={indent} />;
+  if (actions.asked === row) return <Confirm leave={leave} out indent={indent} label={label} />;
   return (
     <div className="cx-leavable" data-leave={`${leave.kind}:${leave.name}`}>
       {children}
@@ -126,7 +126,7 @@ export function LeftOutBlock({ entries }: { entries: LeftOutEntry[] }) {
       {entries.map((e) => {
         const row = `leftOut/${e.kind}/${e.name}`;
         return actions?.asked === row ? (
-          <Confirm key={row} leave={e} out={false} indent={0} />
+          <Confirm key={row} leave={e} out={false} indent={0} label={entryName(e)} />
         ) : (
           <div key={row} className="cx-line cx-item cx-leftout" data-leftout={`${e.kind}:${e.name}`}>
             <span className="cx-iname">{entryName(e)}</span>

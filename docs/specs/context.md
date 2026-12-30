@@ -113,8 +113,9 @@ View usage...                          (Settings -> Usage)
   detail). Open rows stay open across a re-read (by part and item id). An answer without `groups` and `notSent` (an older daemon)
   draws the card without chevrons and without "Not sent now", never an error. The fields of the detail are section 8.
 - Leaving out (section 10). A row whose item carries `leave` has a small button "Leave out", shown on hover and on keyboard focus,
-  always on a touch screen. The click sends nothing: the row becomes the confirm "Leave out of this conversation? The next request
-  is sent without the prompt cache (about 41.2K tokens as new input)." with "Leave out" and "Cancel" (the number is the view's
+  always on a touch screen. The click sends nothing: the row becomes the confirm, which names the row: `Leave "Files" out of this
+  conversation?` (in "Left out by you": `Put "Files" back into this conversation?`), then "The next request is sent without the
+  prompt cache (about 41.2K tokens as new input)." with "Leave out" and "Cancel" (the number is the view's
   `used`). The confirm sends `PUT /api/sessions/:id/context/off` with the whole new list, read with `GET` just before; the card
   then reads the view and the detail again and shows "Applies to the next request" until a `contextUsage` event of the
   conversation arrives. "Not sent now" has the block "Left out by you" (`notSent.leftOut`) with "Put back" per entry (the same

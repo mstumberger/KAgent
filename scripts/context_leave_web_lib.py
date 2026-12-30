@@ -1,5 +1,6 @@
 """Leaving things out in the context card, for test-context-web.py (context.md sections 3 and 10): the mocked
 `/api/sessions/s1/context/off` and the detail that follows what it holds, and the checks."""
+import re
 import asyncio, json
 
 from context_web_lib import DETAIL_STATE, item, open_card, close_card, part_row, toggle
@@ -110,9 +111,9 @@ async def leave_checks(env, results, theme, state, view, part, emit):
     await press(page, button("toolGroup:web"))
     await page.until("!!document.querySelector('.cx-card .cx-confirm')", "the confirm")
     c = await page.js(CONFIRM)
-    results[f"{t}: the row turns into the confirm, with the cost, Cancel focused"] = c == {
-        "text": "Leave out of this conversation? The next request is sent without the prompt cache (about 41.2K tokens as new input).",
-        "buttons": [["Leave out", False], ["Cancel", False]], "focus": "Cancel"} and LEAVE["puts"] == []
+    named = re.fullmatch(r'Leave "([^"]+)" out of this conversation\? The next request is sent without the prompt cache \(about 41\.2K tokens as new input\)\.', c["text"])
+    results[f"{t}: the row turns into the confirm that names it, with the cost, Cancel focused"] = bool(named) and \
+        c["buttons"] == [["Leave out", False], ["Cancel", False]] and c["focus"] == "Cancel" and LEAVE["puts"] == []
     await page.js("document.querySelector('.cx-confirm').scrollIntoView({block: 'center'})")
     await page.shot(f"{t}-leave-confirm")
     await press(page, ".cx-card .cx-confirm [data-cancel]")
@@ -155,7 +156,7 @@ async def leave_checks(env, results, theme, state, view, part, emit):
     await press(page, put_back)
     await page.until("!!document.querySelector('.cx-card .cx-confirm')", "the confirm")
     c = await page.js(CONFIRM)
-    results[f"{t}: Put back asks the same way"] = c["text"].startswith("Put back into this conversation? The next request is sent without the prompt cache") and c["buttons"][0][0] == "Put back"
+    results[f"{t}: Put back asks the same way"] = c["text"].startswith('Put "printer" back into this conversation? The next request is sent without the prompt cache') and c["buttons"][0][0] == "Put back"
     await press(page, ".cx-card .cx-confirm [data-confirm]")
     await page.until("!!document.querySelector('.cx-card .cx-error')", "the refusal")
     results[f"{t}: a 400 shows the daemon's reason"] = (await page.js(LEFT))["error"] == "unknown memory 'printer'"
