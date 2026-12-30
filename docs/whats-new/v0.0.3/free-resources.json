@@ -1,0 +1,12 @@
+{
+ "area": "Models and providers",
+ "title": "Free GPU and memory",
+ "text": "See what KAgent and the local model servers hold of GPU memory, RAM and swap, and free the idle models at a click. A sleeping model KAgent used is unloaded by itself, since it still holds swap. A model too small for the conversation is skipped and the reason is shown.",
+ "steps": [
+  "Open System, then Overview, and look at GPU and memory.",
+  "Press Free GPU and memory to unload the models that are idle.",
+  "If a busy model was skipped, press Interrupt and free to unload it too."
+ ],
+ "pictures": [],
+ "notTried": true
+}
