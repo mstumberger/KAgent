@@ -47,12 +47,17 @@ fn a_new_target_is_off_the_list_of_outside_agents_and_live_voice() {
 }
 
 /// The lines of the module that may give a program an argument or parse an address: each takes a constant or the target's own value.
-const ALLOWED: [(&str, &str, &str); 4] = [
+const ALLOWED: [(&str, &str, &str); 5] = [
     ("git.rs", "gitread::command(boxed, dir, sub, args)", "git in the sandbox: the folder of the target, a subcommand and flags that are constants of the module"),
     ("host.rs", "Url::parse(&format!(\"https://{name}/\"))", "the name the owner is registering, to normalise it; nothing is sent"),
     ("proof.rs", "Url::parse(&address)", "the fixed well-known path on the registered target's host"),
     ("site_fetch.rs", "Url::parse(&format!(\"{scheme}://", "the registered target's host on port 443 or 80, a path of a check's fixed table, sent to the judged addresses"),
+    ("server_ssh.rs", "command.args(&arguments)", "ssh with the fixed options of section 18.1; the one variable is the registered alias, after `--`"),
 ];
+
+/// The one file that starts ssh, and the two words it needs for that: it starts the program, and `sh` is the fixed remote command.
+/// Reason: section 18.1 V1. Every other file of the module is held to the rule.
+const SSH_RUNNER: (&str, [&str; 2]) = ("server_ssh.rs", ["Command::new", "\"sh\""]);
 
 /// Section 2: no program but the hardened git, and no address but the one of a registered host.
 #[test]
@@ -68,7 +73,9 @@ fn the_module_builds_no_command_line_and_no_address_of_its_own() {
         }
         let code = std::fs::read_to_string(&path).unwrap();
         // `tokio::process::Command::from` takes the command `gitsafe` built.
-        assert!(!code.contains("Command::new") && !code.contains("\"sh\""), "{name}");
+        for word in ["Command::new", "\"sh\""] {
+            assert!(!code.contains(word) || (name == SSH_RUNNER.0 && SSH_RUNNER.1.contains(&word)), "{name}: {word}");
+        }
         for line in code.lines().filter(|l| [".arg(", ".args(", "Url::parse(", "gitread::command("].iter().any(|w| l.contains(w))) {
             let allowed = ALLOWED.iter().position(|(file, part, _)| *file == name && line.contains(part));
             used.push(allowed.unwrap_or_else(|| panic!("{name}: not an allowed line: {line}")));

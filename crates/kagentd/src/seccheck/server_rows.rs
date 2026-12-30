@@ -1,0 +1,74 @@
+//! The answer of the check script cut into its rows (security-checks.md section 18.1 V3 and V4). A line counts as a marker only when it
+//! holds the run's token and names the row that is due.
+
+use std::collections::HashMap;
+
+use super::server_script::ROWS;
+
+pub const ROW_MAX: usize = 200 * 1024;
+/// The status of a row whose program or file the server does not have.
+pub const NOT_THERE: i32 = 78;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub status: i32,
+    /// Untrusted: what the server printed.
+    pub text: String,
+}
+
+/// What one row gave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Said<'a> {
+    Text(&'a str),
+    NotThere,
+    /// Missing, cut, too long or ended with a failure: never read as clean.
+    NotChecked,
+}
+
+#[derive(Debug, Default)]
+pub struct Rows(HashMap<&'static str, Row>);
+
+impl Rows {
+    pub fn said(&self, id: &str) -> Said<'_> {
+        match self.0.get(id) {
+            Some(Row { status: 0, text }) => Said::Text(text),
+            Some(Row { status: NOT_THERE, .. }) => Said::NotThere,
+            _ => Said::NotChecked,
+        }
+    }
+}
+
+/// Only a row with both of its markers is kept.
+pub fn parse(answer: &str, token: &str) -> Rows {
+    let marker = format!("@{token} ");
+    let mut rows = Rows::default();
+    let mut ids = ROWS.iter().map(|r| r.0);
+    let mut due = ids.next();
+    // The row that is open: its text and whether it grew past the cap.
+    let mut open: Option<(String, bool)> = None;
+    for line in answer.split('\n') {
+        let Some(id) = due else { break };
+        match (line.strip_prefix(&marker), &mut open) {
+            (Some(rest), None) if rest.strip_prefix("b ") == Some(id) => open = Some((String::new(), false)),
+            (Some(rest), Some(_)) if rest.strip_prefix("e ").and_then(|r| r.strip_prefix(id)).is_some_and(|r| r.starts_with(' ')) => {
+                let status = rest.rsplit(' ').next().and_then(|s| s.parse::<i32>().ok());
+                if let (Some(status), Some((text, long))) = (status, open.take()) {
+                    if !long {
+                        rows.0.insert(id, Row { status, text: text.trim_end_matches('\n').to_string() });
+                    }
+                }
+                due = ids.next();
+            }
+            (_, Some((text, long))) => {
+                if text.len() + line.len() >= ROW_MAX {
+                    *long = true;
+                } else {
+                    text.push_str(line);
+                    text.push('\n');
+                }
+            }
+            _ => {}
+        }
+    }
+    rows
+}
