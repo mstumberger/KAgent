@@ -876,6 +876,10 @@ No answer carries a key, not even masked. Changes to earlier answers (additions 
   that never ran) an estimate of the next one (`measured: false`, `last: null`); 404 for an unknown session.
   With `?detail=1` also `groups: [{part, items}]` and `notSent: {tools, skillsByName, shortened}` (`context.md` section 8); the
   event never carries them.
+- `GET /api/sessions/:id/context/off` (`context.md` section 10): `{toolGroups, mcpServers, tools, skills}`, what the conversation
+  leaves out (all four lists, empty when nothing is). `PUT` takes the same object as the whole new value (a list left out of the body is
+  empty, another key is refused) and answers as `GET`. 400 `invalid_input` for an unknown name or one the loop needs, 404, 409 while a
+  turn of the conversation runs. Owner's token only; a phone needs a Step-up for `PUT`. `sessionMetaChanged` on a change.
 - Event `contextUsage {sessionId, usage}`: the same view, completed with the answer, sent after every answered model request of a
   turn. A summary, a title and the live voice model never send one.
 - `PUT /api/sessions/:id/recording {on}`: the meta; `GET /api/sessions/:id/recording[?confirm=owner-text]`: the redacted recording

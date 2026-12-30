@@ -541,3 +541,53 @@ dark and light.
 The detail: the system text is byte for byte what it was for a plain chat, `core`, a subagent's job, a folder with `AGENTS.md`, plan
 mode, an approved plan and a skill named with `/`; for a request with every kind of message each group adds up to its part; the event
 and the plain GET have the fields of section 2 only; `?detail=1` answers for a kept view and for an estimate; the three rules of section 7.
+
+## 10. Leaving things out of one conversation (security work)
+
+The owner can leave a tool group, an MCP server, one tool or a skill out of ONE conversation. The global switches stay in Settings.
+
+**Stored.** `SessionMeta.contextOff` (`config.md` section 19): `{toolGroups, mcpServers, tools, skills}`, each a list of names. It is
+saved with the conversation, so it holds after a restart; a fork copies it. `mcpServers` holds server names (the group
+`mcp__<server>`), `tools` any registered tool name (`mcp__<server>__<tool>` or a tool of KAgent), `toolGroups` a group of KAgent's own
+tools.
+
+**Declaration.** A request of the conversation declares none of the tools left out, `tool_search` does not find them, the static
+prompt names no rule and no "more tools" topic for them, and the skills index (the names-only line too) does not list a skill left
+out. The kept declared set of the prompt cache (section 6.3) starts again after a change, so a removed tool does not come back from
+it. The kept context view is dropped, as after a compaction.
+
+**Execution (the enforcement).** A call of a tool left out is not run and raises no permission question, from the model, a subagent,
+the live voice model and a hook that rewrote its input alike. Its result is an error that says
+`This tool is left out of this conversation by the owner.` `load_skill` of a skill left out is refused with the same words. A message of
+the owner that names a skill (`/name`) still loads it: that is the owner's own act.
+
+**Delegation** (`agents.md` section 2c: a child never holds more than its parent).
+
+- A subagent is held to what its parent leaves out, at every call, through the whole chain of parents, as it is now (putting something
+  back frees the running child too). Nothing is copied into the child.
+- A coding agent and the workers of a workflow run started by `workflow_run` cannot be held to it at execution (their tools are not
+  this conversation's, or their sessions are not its children). `coder_run` and `workflow_run` are therefore refused before anything
+  exists when a tool left out belongs to a group that agent or worker holds (a coding agent holds `files` and `shell`, a research run
+  and a profile without `toolGroups` every group). Skills left out do not refuse them.
+- What the owner starts (a run from the board, a schedule, a trigger) and a scheduled task are conversations of their own.
+
+**Never left out** (the loop needs them; a request that names one, or a group that holds one, is refused with 400 and the reason):
+
+| Tool | Why |
+|---|---|
+| `todo_write` | the daemon's notes ask for the todo list and the task file is made from it |
+| `todo_read` | the list is read back after a compaction |
+| `plan_exit` | plan mode can only be left through it |
+| `ask_owner` | the model's way to put a decision to the owner |
+| `tool_search` | without it, a `core` declaration cannot find the other tools |
+
+The group `agent` holds them, so it is refused as a group; its other tools can be left out one by one. A meta file that names a
+protected tool all the same is ignored for that tool.
+
+**Route** (`api.md` section 6): `GET` and `PUT /api/sessions/:id/context/off`. A name that does not exist is refused (400, the name in the
+message); a name already saved stays accepted, so a removed server or skill does not block the next change. A change while a turn of the
+conversation runs is refused (409). Only the owner changes it: the route takes the owner's token (a paired phone needs a Step-up), no
+agent token, capture key or MCP route reaches it, and no tool writes the field.
+
+Not covered: a file of a left-out skill can still be read with the file tools, and the error of `load_skill` for an unknown name lists
+every skill.
