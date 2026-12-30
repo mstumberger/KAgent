@@ -907,6 +907,66 @@ that the parser's result has no text field; a planted marker in every text posit
 record, trace or API answer. The self test of section 10 (all checks) holds one built sample that must raise `srv-probe-burst` and one that
 must not.
 
+### 19.7 Signs on this PC (S6b; security work)
+
+With the owner's switch on, KAgent looks every 5 minutes at the processes and loopback listeners of THIS PC and raises a KAgent alert for
+three rules. It never stops a process, never changes anything and sends no request to any port. Three dangers decide the rules: a process
+environment is full of secrets; process names, variable names and paths are written by whoever started the process (hostile data, never
+instructions); and a wrong alert costs trust.
+
+- **H1, opt-in.** `settings.seccheck.signs` gets `thisPc` (default false) and `trustedPrograms` (at most 50 names of 1 to 15 bytes of
+  `[A-Za-z0-9._-]`; a bad one fails the save). Both are left out of the settings file while empty. Only the owner's window changes them, as the
+  rest of `signs` (G1): no model tool sees or changes them, a paired phone is refused and a running turn's note shows no value. With
+  `seccheck.enabled = false` (also: changed outside KAgent) or `thisPc = false` nothing under `/proc` is read by this feature.
+- **H2, what is read**, all below one root folder (`/proc`; a test gives a fake tree): `comm` of every process (at most 4096 a pass, the rest
+  counted and said in the state); `environ` only of processes whose owner is the daemon's own user id (the owner of the process folder), at
+  most 128 KiB each, and a file that cannot be opened is skipped and counted, never an alert; the `exe` link only of a process that already
+  carries the process name or variable marker of H5; `net/tcp` and `net/tcp6`, listeners on loopback addresses only. No program is started, no
+  socket is opened, nothing is written outside KAgent's own store.
+- **H3, environment values stay inside one function.** It takes the raw bytes and returns only: which proxy variable names are set
+  (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and their lowercase forms); for `SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`,
+  `CURL_CA_BUNDLE` and `GIT_SSL_CAINFO` the name and the value when it is an absolute path; and the number of variable names that begin with a
+  tool's prefix (H5). No other value, no proxy address, no other name. The bytes are dropped inside the function and no error carries any of
+  them. A last entry cut by the 128 KiB cap is not read.
+- **H4, `host-proxy-ca`.** A certificate variable points at an interception certificate when its path is absolute, is not under a system
+  trust folder (`/etc/ssl`, `/etc/pki`, `/etc/ca-certificates`, `/usr/share/ca-certificates`, `/usr/lib/ssl`, `/usr/local/share/ca-certificates`,
+  and any path with a component `certifi`; a path with `..` is under none), opens (the last component is no link, a regular file, at most
+  256 KiB and no larger) and holds 1 to 3 `-----BEGIN CERTIFICATE-----` blocks. No certificate is parsed. A proxy variable alone is nothing
+  (a company proxy is not flagged); such a certificate without a proxy variable is Review; both in one process are High. A process whose
+  `comm` is in `trustedPrograms` is not judged by this rule.
+- **H5, `host-attack-tool` and `tool-artex-marker`.** One table of tools in code, one entry: `artex`, process name `artex`, loopback listeners
+  8787 and 8788 (both must listen), variable name prefix `ARTEX_`, and a folder `data` beside the program (the parent of `exe`) that holds the
+  file `jwt.key` and the folders `traffic` and `transcripts` (only their presence is looked at; none is opened). These are four kinds of
+  marker. Two or more different kinds in one pass: `host-attack-tool`, Review. Exactly one: `tool-artex-marker`, Info. Both say in fixed
+  words that these are defaults anyone can change and that other programs use the same port: a lead, not proof.
+- **H6, alerts.** Raised as a standing state (alerts.md section 1.2), cooldown 24 hours. Keys hold no process id:
+  `signs:host-proxy-ca:this-pc:<comm>:<first 12 hex of SHA-256 of the path>`, `signs:host-attack-tool:this-pc:<tool>`,
+  `signs:tool-artex-marker:this-pc:<tool>`. Title and cause are fixed words. Evidence holds only: `comm` (cleaned, at most 15 characters),
+  a process id, variable names of the fixed lists, the certificate path (cleaned, at most 160 characters, quoted and called data), port
+  numbers, the tool's name in the table and counts. Nothing is proposed. Acknowledging through the agent always asks. A pass raises at most 3
+  new alerts, the highest severity first, then one `host-signs-more`; what was only counted stays free to be told by a later pass.
+- **H7, schedule.** A cadence of 300 s in the watcher's periodic checks: no new task and no new consumer. The first pass after the daemon
+  starts waits one full cadence. With the watchers switched off (`watchers.enabled = false`) there is no pass.
+- **H8, a server.** The check `server-listen` already reads the loopback listeners: when 8787 and 8788 both listen on loopback there is one
+  finding (medium) with the same "a lead, not proof" sentence. The script and its version are unchanged.
+- **H9, the rules.**
+
+| id | What it says | severity | ATT&CK (our mapping) |
+|---|---|---|---|
+| `host-proxy-ca` | a program trusts a certificate that can intercept its encrypted traffic | Review, with a proxy variable High | T1557, T1553.004 |
+| `host-attack-tool` | two or more kinds of the defaults of a known attack tool | Review | T1588.002 |
+| `tool-artex-marker` | one kind of them | Info | T1588.002 |
+| `host-signs-more` | further finds past the 3 alerts of one pass, counted | Review | - |
+
+The names: T1557 Adversary-in-the-Middle, T1553.004 Subvert Trust Controls: Install Root Certificate, T1588.002 Obtain Capabilities: Tool.
+
+The page shows the switch, the trusted programs and the last pass (fixed words and counts, kept in memory only).
+
+**Limits.** All names and defaults can be changed, so no alert is no proof of safety. Only processes of the daemon's own user show their
+variables. A path is looked at on this PC: a process in a container may mean another file. A certificate inside a large bundle, or installed
+in the system store, is not seen. A program that lives shorter than the 5 minutes between passes is not seen. After a restart of the daemon,
+an acknowledged find that is still there is raised once more. Not verified: any real attack tool.
+
 ## 20. Tickets, retests, export and the hardening guide (S8; security work)
 
 A finding's text comes from checks of hostile things (a repository, a site, a server). It was cleaned when it was stored, but every new place it
