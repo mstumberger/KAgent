@@ -38,12 +38,14 @@ const fn rule(id: &'static str, severity: Severity, window: u64, threshold: usiz
 }
 
 pub const HOST_PROXY_CA: &str = "host-proxy-ca";
+pub const HOST_ATTACK_TOOL: &str = "host-attack-tool";
+pub const TOOL_LEAD: &str = "tool-artex-marker";
 pub const HOST_MORE: &str = "host-signs-more";
 pub const HOST_MORE_TITLE: &str = "This PC: more finds than are told one by one";
 pub const HOST_MORE_SAYS: &str = "More things of this kind were found than are told one by one.";
 
 /// The rules of this PC (section 19.7): the window is the time between two looks.
-pub const HOST_RULES: [Rule; 1] = [Rule {
+pub const HOST_RULES: [Rule; 3] = [Rule {
     id: HOST_PROXY_CA,
     severity: Severity::Review,
     window: 300,
@@ -51,6 +53,23 @@ pub const HOST_RULES: [Rule; 1] = [Rule {
     attack: &["T1557", "T1553.004"],
     says: "A program on this computer trusts a certificate that is not one of the system's. Whoever holds its key can read and change the program's encrypted traffic.",
     title: "This PC: a program trusts an interception certificate",
+}, Rule {
+    id: HOST_ATTACK_TOOL,
+    severity: Severity::Review,
+    window: 300,
+    // Kinds of marker.
+    threshold: 2,
+    attack: &["T1588.002"],
+    says: "Two or more kinds of the default signs of a known attack tool are on this computer. These are defaults anyone can change, and other programs use the same port: a lead, not proof.",
+    title: "This PC: the defaults of a known attack tool",
+}, Rule {
+    id: TOOL_LEAD,
+    severity: Severity::Info,
+    window: 300,
+    threshold: 1,
+    attack: &["T1588.002"],
+    says: "One kind of the default signs of a known attack tool is on this computer. These are defaults anyone can change, and other programs use the same port: a lead, not proof.",
+    title: "This PC: one default sign of a known attack tool",
 }];
 
 pub const RULES: [Rule; 6] = [
@@ -63,7 +82,7 @@ pub const RULES: [Rule; 6] = [
 ];
 
 /// Ids and names as attack.mitre.org had them on 2026-12-30 (content v20.2).
-pub const ATTACK: [(&str, &str); 8] = [
+pub const ATTACK: [(&str, &str); 9] = [
     ("T1595", "Active Scanning"),
     ("T1595.003", "Active Scanning: Wordlist Scanning"),
     ("T1110", "Brute Force"),
@@ -72,6 +91,7 @@ pub const ATTACK: [(&str, &str); 8] = [
     ("T1190", "Exploit Public-Facing Application"),
     ("T1557", "Adversary-in-the-Middle"),
     ("T1553.004", "Subvert Trust Controls: Install Root Certificate"),
+    ("T1588.002", "Obtain Capabilities: Tool"),
 ];
 
 pub fn rule_of(id: &str) -> &'static Rule {

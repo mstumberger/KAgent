@@ -21,6 +21,7 @@ pub mod host_env;
 pub mod host_judge;
 pub mod host_pass;
 pub mod host_read;
+pub mod host_tools;
 pub mod http;
 pub mod md;
 pub mod proof;
@@ -231,6 +232,8 @@ mod tests_guide;
 mod tests_host_pass;
 #[cfg(test)]
 mod tests_host_read;
+#[cfg(test)]
+mod tests_host_tools;
 #[cfg(test)]
 mod tests_proof;
 #[cfg(test)]
