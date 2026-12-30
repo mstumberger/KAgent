@@ -1,5 +1,6 @@
 // Card 1 of the Local models page (local-models.md sections 4 and 8): every graphics card with its
 // memory, their total, RAM and the offload switch.
+import FreeButton from "../../resources/FreeButton";
 import StatusCard from "../parts/StatusCard";
 import { Row, Toggle } from "../ui";
 import { cardsOf, size, type Gpu, type LocalModelsView } from "./api";
@@ -51,6 +52,9 @@ export default function Machine({ view, offload, onOffload }: { view: LocalModel
           <Toggle checked={offload} onChange={onOffload} label="Offload" />
         </Row>
       )}
+      <Row label="Held by models" hint="Unload the models that are idle and give their graphics memory, RAM and swap back.">
+        <FreeButton />
+      </Row>
     </StatusCard>
   );
 }

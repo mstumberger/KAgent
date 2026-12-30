@@ -4,6 +4,7 @@ import { Page, PageHeader } from "../components/page/Page";
 import Disk from "./Disk";
 import Footprint from "./Footprint";
 import Health from "./Health";
+import ResourcesCard from "../resources/ResourcesCard";
 import { takePendingTab, type SystemTab } from "./health/open";
 
 interface Snapshot {
@@ -96,6 +97,7 @@ export default function System() {
       {tab === "health" && <Health />}
       {tab === "disk" && <Disk />}
       {tab === "overview" && <Doctor />}
+      {tab === "overview" && <ResourcesCard />}
       {tab === "overview" && <Footprint />}
       {tab === "overview" && <div className="cards-grid">
         <div className="card">
