@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use kagent_core::agent::TurnOpts;
 
+use kagent_core::session::context_off::ContextOff;
 use kagent_core::skills::SkillSource;
 use kagent_core::tool::{Tool, ToolContext};
 use serde_json::json;
@@ -154,4 +155,20 @@ async fn the_author_tools_update_the_library_and_tell_the_ui_at_once() {
     assert!(!out.is_error, "{}", out.content);
     assert!(!home.path().join("config/skills/bluetooth-fix").exists());
     assert!(hub.view("bluetooth-fix", false).is_none());
+}
+
+#[test]
+fn a_skill_a_conversation_leaves_out_is_not_named_but_the_owner_can_still_ask_for_it() {
+    let home = tempfile::tempdir().unwrap();
+    let (hub, bundled, _rx) = hub_in(home.path(), &[]);
+    write_skill(&bundled, "alpha", "first");
+    write_skill(&bundled, "beta", "second");
+    hub.reload();
+    let off = ContextOff { skills: vec!["alpha".into()], ..Default::default() };
+    for budget in [3000, 1] {
+        let index = hub.index_without(budget, None, &off);
+        assert!(!index.contains("alpha") && index.contains("beta"), "also in the names-only line: {index}");
+    }
+    assert!(hub.index_for(3000, None).contains("alpha"), "another conversation");
+    assert!(hub.turn_opts("/alpha go").system_suffix.is_some(), "a message of the owner that names it is their own act");
 }

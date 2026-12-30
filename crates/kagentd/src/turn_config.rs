@@ -28,7 +28,7 @@ impl TurnConfig {
         let enabled: Vec<String> = self
             .tool_index
             .iter()
-            .filter(|(_, g)| s.tool_groups.is_empty() || s.tool_groups.iter().any(|x| x == g))
+            .filter(|(n, g)| (s.tool_groups.is_empty() || s.tool_groups.iter().any(|x| x == g)) && !turn.off.hides_tool(n))
             .map(|(n, _)| n.clone())
             .collect();
         let memory_tools = enabled.iter().any(|n| kagent_core::tools::group_of(n) == "memory");
@@ -55,7 +55,7 @@ impl TurnConfig {
             None => s.chat_model.clone(),
         };
         // Only the skills the project rules let into this turn (skills.md section 13).
-        let skills_index = self.skills.index_for(s.skills_config().index_budget_chars, Some(&scope));
+        let skills_index = self.skills.index_without(s.skills_config().index_budget_chars, Some(&scope), &turn.off);
         let input = prompt::PromptInput {
             persona_name: &s.persona.name,
             address: &s.persona.address,
@@ -72,7 +72,7 @@ impl TurnConfig {
         };
         let (system_prompt, mut session_prompt) = (prompt::build(&input), prompt::session(&input));
         let unattended = matches!(kagent_core::model::current_source(), kagent_core::model::CallSource::Task | kagent_core::model::CallSource::Subagent);
-        if self.code_graph.as_ref().is_some_and(|g| g.offered(turn.project.as_deref(), unattended)) {
+        if self.code_graph.as_ref().is_some_and(|g| !turn.off.hides_tool("mcp__code-graph__query_graph") && g.offered(turn.project.as_deref(), unattended)) {
             session_prompt.push("codeGraph", prompt::CODE_GRAPH_RULE);
         }
         // The model's own output limit is the only source: `options.maxOutputTokens` is no longer read (models.md section 6).

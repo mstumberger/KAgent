@@ -56,10 +56,12 @@ impl Agent {
     /// The tools a session is offered: the enabled groups, less what its restriction takes.
     pub(crate) fn tools_for(&self, session_id: &str) -> Vec<ToolSpec> {
         let restriction = self.restriction(session_id);
+        // What the owner left out of the conversation (context.md section 10): not declared, and refused when called.
+        let off = self.left_out(session_id);
         self.tools
             .specs()
             .into_iter()
-            .filter(|t| self.tool_enabled(&t.name) && self.offered_here(session_id, &t.name) && restriction.as_ref().map_or(!WORKER_ONLY.contains(&t.name.as_str()), |r| r.allows(&t.name)))
+            .filter(|t| !off.hides_tool(&t.name) && self.tool_enabled(&t.name) && self.offered_here(session_id, &t.name) && restriction.as_ref().map_or(!WORKER_ONLY.contains(&t.name.as_str()), |r| r.allows(&t.name)))
             .map(|t| self.offer(session_id, t)).collect()
     }
 

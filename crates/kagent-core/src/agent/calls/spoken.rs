@@ -18,6 +18,11 @@ impl Agent {
     /// `prime_call` with the context of the call (a lookup through the root helper uses `privilege`).
     pub async fn prime_call_as(&self, session_id: &str, call: &ToolCall, privilege: PrivilegeMethod) {
         let Some(tool) = self.tools.get(&call.name) else { return };
+        // Nothing is looked up for a call that will be refused.
+        self.load_left_out(session_id).await;
+        if self.left_out_refusal(session_id, &call.name, &call.input).is_some() {
+            return;
+        }
         // Not behind a project's door before the owner's click (routes.md section 12.12).
         if !session_id.is_empty() && !matches!(self.door_gate(session_id, call, true).await, DoorGate::Pass) {
             return;
@@ -41,7 +46,8 @@ impl Agent {
         let listed = self.listed_sync(session_id, call, &assessment, Origin::Voice);
         let engine_asks = matches!(self.permissions.evaluate_listed(session_id, &call.name, &assessment, Origin::Voice, listed.as_ref().map(|l| l.entry.as_str())), Decision::Ask { .. });
         // What is refused in every mode is not asked out loud first: the call goes on and gets its refusal.
-        let ask = assessment.refuse.is_none() && (engine_asks || (assessment.always_ask && !assessment.read_only));
+        let refused = assessment.refuse.is_some() || self.left_out_refusal(session_id, &call.name, &input).is_some();
+        let ask = !refused && (engine_asks || (assessment.always_ask && !assessment.read_only));
         Some((assessment, ask))
     }
 }

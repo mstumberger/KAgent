@@ -148,6 +148,8 @@ impl Agent {
             .entry(session_id.to_string())
             .or_insert(state)
             .clone();
+        // What is left out, its parents' too, is known before anything of the session is declared or run.
+        self.load_left_out(session_id).await;
         // Plan mode is in the meta, so it outlives a daemon restart: the engine follows it.
         self.permissions.set_planning(session_id, planning);
         Ok(state)
@@ -178,6 +180,7 @@ impl Agent {
 
     pub fn forget(&self, session_id: &str) {
         self.folders.forget(session_id);
+        self.forget_left_out(session_id);
         if let Some(s) = self.sessions.lock().unwrap().remove(session_id) {
             if let Some(c) = s.running.lock().unwrap().take() {
                 c.cancel();

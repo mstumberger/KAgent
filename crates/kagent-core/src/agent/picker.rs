@@ -100,7 +100,7 @@ impl Agent {
         };
         let chosen = if origin == SessionOrigin::Subagent { None } else { chosen };
         let model_ref = self.job_model(session_id).or(chosen).unwrap_or_default();
-        super::TurnContext { session_id: session_id.to_string(), user_text: user_text.to_string(), project, model_ref, estimate: false }
+        super::TurnContext { session_id: session_id.to_string(), user_text: user_text.to_string(), project, model_ref, off: self.left_out(session_id), estimate: false }
     }
 
     /// A fallback switch keeps the level only when the fallback model offers it.

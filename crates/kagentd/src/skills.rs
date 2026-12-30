@@ -7,6 +7,7 @@ use std::sync::{Arc, RwLock};
 use chrono::{DateTime, Utc};
 use kagent_core::agent::TurnOpts;
 use kagent_core::protocol::AgentEvent;
+use kagent_core::session::context_off::ContextOff;
 use kagent_core::content_rule::{ContentRules, TurnScope};
 use kagent_core::skills::{frontmatter, LoadSkill, SkillCounter, SkillEntry, SkillGuard, SkillLibrary, SkillProjects, SkillRoot, SkillSource, tool::expand_dirs};
 use kagent_core::tool::Tool;
@@ -145,7 +146,12 @@ impl SkillHub {
     /// The prompt index of a turn of `scope`, within `skills.indexBudgetChars`: a skill of a project whose rule refuses the turn's
     /// models is not named (skills.md section 13).
     pub fn index_for(&self, budget_chars: u32, scope: Option<&TurnScope>) -> String {
-        self.library.read().unwrap().index_where(budget_chars as usize, &|e| self.allows(e, scope))
+        self.index_without(budget_chars, scope, &ContextOff::default())
+    }
+
+    /// `index_for` of a conversation that leaves skills out (context.md section 10): they are not named, in either line.
+    pub fn index_without(&self, budget_chars: u32, scope: Option<&TurnScope>, off: &ContextOff) -> String {
+        self.library.read().unwrap().index_where(budget_chars as usize, &|e| !off.hides_skill(&e.name) && self.allows(e, scope))
     }
 
     /// The owner makes a skill general (`DELETE /api/skills/:name/project`): it no longer carries the project it was written in.
