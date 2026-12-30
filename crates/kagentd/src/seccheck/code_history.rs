@@ -212,7 +212,7 @@ async fn read(dir: &Path, env: &CodeEnv, git: &Runner) -> Result<Lines, Outcome>
     let key = env.key;
     let (poured, judged) = tokio::join!(pour(dir, env, git, sender), code::blocking(move |stop| Lines::default().all(chunks, &key, stop)));
     // What git failed at comes first: the other side then saw a history cut short.
-    poured.map_err(|why| Outcome::Failed(why.into()))?;
+    poured.map_err(Runner::ended)?;
     judged
 }
 
@@ -226,7 +226,7 @@ pub async fn history(dir: &Path, env: &CodeEnv) -> Report {
         Ok((true, out)) if out.starts_with(b"false") => {}
         Ok((true, _)) => return fail("the clone is shallow: its history is not all here"),
         Ok(_) => return fail(FAILED),
-        Err(why) => return fail(why),
+        Err(why) => return Report::ended(Runner::ended(why)),
     }
     // What the files hold now is the finding of `secrets`. When they cannot be judged, nothing counts as current.
     let current = code_tree::fingerprints(dir, env).await.unwrap_or_default();

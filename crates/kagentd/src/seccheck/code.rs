@@ -8,7 +8,7 @@ use std::io::{ErrorKind, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -54,6 +54,8 @@ impl Default for Limits {
 #[derive(Clone)]
 pub struct CodeEnv {
     pub sandbox: Arc<dyn SandboxProbe>,
+    /// `prlimit` of this machine; without it git is not started.
+    pub prlimit: Option<PathBuf>,
     /// The key of the fingerprints (section 16.2).
     pub key: [u8; 32],
     pub limits: Limits,

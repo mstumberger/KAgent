@@ -173,7 +173,7 @@ pub async fn run(check: Option<&str>, sandbox: Arc<dyn SandboxProbe>) -> Result<
         return Err("there is no such check".into());
     }
     let unused = Arc::new(Fixture { address: "127.0.0.1", body: "" });
-    let code = CodeEnv { sandbox, key: rand::random(), limits: Limits::default() };
+    let code = CodeEnv { sandbox, prlimit: kagent_core::sandbox::gitread::prlimit(), key: rand::random(), limits: Limits::default() };
     let tools = Tools { resolver: unused.clone(), fetcher: unused, code: code.clone() };
     let mut out = vec!["Self test on built fixtures; no target was touched.".to_string()];
     for c in checks::CHECKS.iter().filter(|c| check.is_none_or(|w| w == c.id)) {

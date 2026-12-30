@@ -121,7 +121,7 @@ impl SecCheck {
 
     /// What the code checks are given.
     pub fn code_env(&self) -> code::CodeEnv {
-        code::CodeEnv { sandbox: self.deps.sandbox.clone(), key: self.key, limits: code::Limits::default() }
+        code::CodeEnv { sandbox: self.deps.sandbox.clone(), prlimit: kagent_core::sandbox::gitread::prlimit(), key: self.key, limits: code::Limits::default() }
     }
 
     pub fn now(&self) -> i64 {

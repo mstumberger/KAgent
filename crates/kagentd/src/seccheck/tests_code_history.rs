@@ -115,3 +115,65 @@ async fn a_history_too_large_shallow_or_without_a_sandbox_never_reads_as_clean()
     }
     assert_eq!(r.sec.store.findings(None, Some("open"), r.sec.now()).unwrap().len(), 1, "nothing was fixed");
 }
+
+#[tokio::test]
+async fn info_symlink_is_refused() {
+    let r = rig();
+    let t = planted(&r, "work", &[("evil/attributes", "* -diff\n"), ("a.py", &format!("key = \"{}\"\n", token()))]);
+    let dir = PathBuf::from(&t.value);
+    commit(&dir);
+    put(&dir, "a.py", "key = None\n");
+    commit(&dir);
+    std::fs::remove_dir_all(dir.join(".git/info")).unwrap();
+    std::os::unix::fs::symlink("../evil", dir.join(".git/info")).unwrap();
+    let report = direct(&r, &t, "secrets-history", |_| {}).await;
+    assert!(matches!(&report.outcome, Outcome::Failed(why) if why.contains(".git")), "{:?} with {} findings", report.outcome, report.found.len());
+}
+
+#[tokio::test]
+async fn a_graft_hides_no_history() {
+    let r = rig();
+    let t = planted(&r, "work", &[("a.py", &format!("key = \"{}\"\n", token()))]);
+    let dir = PathBuf::from(&t.value);
+    commit(&dir);
+    put(&dir, "a.py", "key = None\n");
+    commit(&dir);
+    let out = super::git::command(&dir, "rev-parse", &["HEAD"]).unwrap().output().unwrap();
+    std::fs::create_dir_all(dir.join(".git/info")).unwrap();
+    // The last commit said to have no parent.
+    std::fs::write(dir.join(".git/info/grafts"), &out.stdout).unwrap();
+    let count = super::git::command(&dir, "rev-list", &["--count", "HEAD"]).unwrap().output().unwrap();
+    assert_eq!(count.stdout, b"1\n", "outside the sandbox the graft counts");
+    let report = direct(&r, &t, "secrets-history", |_| {}).await;
+    assert_eq!((report.outcome, report.found.len()), (Outcome::Ran, 1));
+}
+
+#[tokio::test]
+async fn history_without_prlimit() {
+    let r = rig();
+    let t = planted(&r, "work", &[("a.py", "x = 1\n")]);
+    for check in ["secrets", "secrets-history", "files"] {
+        let report = direct(&r, &t, check, |c| c.prlimit = None).await;
+        assert_eq!(report.outcome, Outcome::Skipped(NO_SANDBOX.into()), "{check}");
+    }
+}
+
+/// The sandbox of this machine, said to have no working systemd scope.
+struct NoScope;
+
+#[async_trait::async_trait]
+impl super::code::SandboxProbe for NoScope {
+    async fn probe(&self) -> kagent_core::sandbox::Probe {
+        let probe = super::code::SandboxProbe::probe(&*super::test_rig::sandbox()).await;
+        kagent_core::sandbox::Probe { scope: false, ..probe }
+    }
+}
+
+#[tokio::test]
+async fn the_history_is_read_without_a_scope_too() {
+    let r = rig();
+    let t = planted(&r, "work", &[("a.py", &format!("key = \"{}\"\n", token()))]);
+    commit(Path::new(&t.value));
+    let report = direct(&r, &t, "secrets-history", |c| c.sandbox = std::sync::Arc::new(NoScope)).await;
+    assert_eq!((report.outcome, report.found.len()), (Outcome::Ran, 1));
+}

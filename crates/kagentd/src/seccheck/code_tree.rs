@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use super::checks::{Outcome, Report};
-use super::code::{self, go_on, CodeEnv, Looked, Skipped, NO_SANDBOX};
+use super::code::{self, go_on, CodeEnv, Looked, Skipped};
 use super::code_findings::{Judged, Sightings, CAVEAT, CAVEAT_EXAMPLE};
 use super::git::Runner;
 
@@ -14,10 +14,7 @@ pub const FIX: &str = "Change this key or password where it is used first, then 
 
 /// The tracked names of `dir`, listed by git in the sandbox, within the limit; or how the check ends.
 pub async fn listed(dir: &Path, env: &CodeEnv) -> Result<Vec<Vec<u8>>, Outcome> {
-    let names = Runner::boxed(env).await?.tracked(dir).await.map_err(|why| match why {
-        NO_SANDBOX => Outcome::Skipped(why.into()),
-        _ => Outcome::Failed(why.into()),
-    })?;
+    let names = Runner::boxed(env).await?.tracked(dir).await.map_err(Runner::ended)?;
     if names.len() > env.limits.files {
         return Err(Outcome::Failed("too many files".into()));
     }

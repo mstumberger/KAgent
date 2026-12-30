@@ -355,10 +355,17 @@ the audit record first.
 - **git runs in the strict sandbox** (`kagent-core/src/sandbox/gitread.rs`): `bwrap` only (the probe of `sandbox/mod.rs` proved that the
   network is cut and the home folder hidden), new user, pid, ipc, uts and network namespaces, a cleared environment, the system read-only, the
   repository bound read-only at its own path (for a linked worktree or a submodule also its git folders, read-only), `<git folder>/info` covered
-  by an empty folder, cpu seconds limited. Inside it git is started with the argv of `gitsafe` (no hook, no fsmonitor, no transport, no
+  by an empty folder (its `attributes` can hide a change and its `grafts` a commit; an `info` that is a link or a file cannot be covered, so
+  the check is `failed (its .git is not one KAgent runs git in)`), cpu seconds limited. Inside it git is started with the argv of `gitsafe` (no hook, no fsmonitor, no transport, no
   external diff, no text conversion, no pager) and additionally `--no-replace-objects`, `core.attributesFile=/dev/null`,
-  `core.bigFileThreshold=512m`, `GIT_ATTR_SOURCE` set to the empty tree (no `.gitattributes` of the repository hides a change as binary),
+  `core.bigFileThreshold=512m`, `core.commitGraph=false` (that file can name other parents than the commits do),
+  `core.packedGitLimit=1g`, `GIT_ATTR_SOURCE` set to the empty tree (no `.gitattributes` of the repository hides a change as binary),
   no global or system configuration.
+- **Memory**: each git call has its own systemd user scope with at most 2 GiB (no swap) and 64 processes. Where the probe found that such a
+  scope does not work, `prlimit --as` gives each process at most 4 GiB of address space instead. A git that reaches it ends, and the check
+  is `failed`.
+- `inventory` and the look at the top folder of a repository (`rev-parse --show-toplevel`, section 5.1) stay as in S1: hardened git, not in
+  the sandbox. They read names only, never an object's content.
 - **When there is no working `bwrap`, or no `prlimit` in `/usr/bin` or `/bin`, the three checks are `skipped (no sandbox on this system)`.**
   git is never run without it. The `unshare` fallback is not used: it leaves `/` writable.
 - **The files are read by the daemon itself**, not in the sandbox: reading runs no code of the repository. Every read has these limits: the path
@@ -473,7 +480,7 @@ and KAgent installs neither: the program `osv-scanner` and its offline database 
 
 - A secret of no known shape, under another name, encoded, split over lines, in a binary or a file over 1 MiB, is missed.
 - The patterns judge text: an example can be listed as a secret, and a real one as an example (by its path).
-- The sandbox has no memory limit of its own; the time limit ends a run.
+- Without a systemd user scope the memory limit counts address space of each process, not what the call uses in all.
 - A repository can change while it is read.
 - A file that became binary or over 1 MiB is not seen any more, so its finding reads `fixed`.
 - A repository with SHA-256 object names fails the history check.

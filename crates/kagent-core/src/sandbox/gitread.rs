@@ -4,16 +4,22 @@
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use super::{outer_env, speech, strict, system_args, Probe};
+use super::{outer_env, scoped_as, short_id, speech, strict, system_args, Probe};
 use crate::gitsafe;
 
-/// Flags before the subcommand, on top of `gitsafe`'s: no replaced objects, no attributes file named by the configuration, and no file
-/// below 512 MiB taken for binary by its size.
-const PRE: [&str; 5] = ["--no-replace-objects", "-c", "core.attributesFile=/dev/null", "-c", "core.bigFileThreshold=512m"];
+/// Flags before the subcommand, on top of `gitsafe`'s: no replaced objects, no attributes file named by the configuration, no file
+/// below 512 MiB taken for binary by its size, no commit graph (a file that can name other parents than the commits do), and at most
+/// 1 GiB of packs mapped at a time, so a large history fits the memory limit.
+const PRE: [&str; 9] = ["--no-replace-objects", "-c", "core.attributesFile=/dev/null", "-c", "core.bigFileThreshold=512m", "-c", "core.commitGraph=false", "-c", "core.packedGitLimit=1g"];
 /// The object id of the empty tree: as the source of attributes, no `.gitattributes` of the repository is read.
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 /// The cpu seconds of one call.
 const CPU_SECONDS: u64 = 125;
+/// The memory and the processes of one call, by its own systemd scope.
+const MEMORY_MB: u32 = 2048;
+const TASKS_MAX: u32 = 64;
+/// Without a scope: the address space of each process (4 GiB; more than the scope, because mapped packs count here).
+const ADDRESS_SPACE: u64 = 4 * 1024 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
@@ -23,9 +29,22 @@ pub enum Refused {
     Repository,
 }
 
-/// The git folders of `dir` to show beside it, and the folders of them to hide. A `.git` that is a folder lies inside `dir`; a file
+/// What a call runs in: the probed sandbox and `prlimit` of this machine.
+#[derive(Debug, Clone)]
+pub struct Boxed {
+    pub probe: Probe,
+    pub prlimit: Option<PathBuf>,
+}
+
+/// `prlimit` of this machine, by absolute path.
+pub fn prlimit() -> Option<PathBuf> {
+    speech::prlimit()
+}
+
+/// The git folders of `dir` to show beside it, and the folders of them to hide: `info`, whose files can hide a change (`attributes`) or
+/// a commit (`grafts`). One that is no real folder cannot be covered, so the repository is refused. A `.git` that is a folder lies inside `dir`; a file
 /// (a linked worktree, a submodule) names one that `gitsafe::gitdir_problem` has accepted.
-fn folders(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+fn folders(dir: &Path) -> Result<(Vec<PathBuf>, Vec<PathBuf>), Refused> {
     let dotgit = dir.join(".git");
     let mut bound = Vec::new();
     let mut own = vec![dotgit.clone()];
@@ -39,17 +58,25 @@ fn folders(dir: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
             own.extend(common.map(Path::to_path_buf));
         }
     }
-    let hidden = own.iter().map(|g| g.join("info")).filter(|i| std::fs::symlink_metadata(i).is_ok_and(|m| m.is_dir())).collect();
-    (bound, hidden)
+    let mut hidden = Vec::new();
+    for info in own.iter().map(|g| g.join("info")) {
+        match std::fs::symlink_metadata(&info) {
+            Ok(m) if m.is_dir() => hidden.push(info),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err(Refused::Repository),
+        }
+    }
+    Ok((bound, hidden))
 }
 
-/// The whole command line (pure but for the look at the git folders): `bwrap ... -- prlimit ... -- git -C <dir> ...`.
-pub fn command_line(dir: &Path, prlimit: &Path, git: &[String]) -> Vec<String> {
+/// The whole command line (pure but for the look at the git folders): `bwrap ... -- prlimit ... -- git -C <dir> ...`. Without a
+/// `scope` around it, `prlimit` bounds the memory.
+pub fn command_line(dir: &Path, prlimit: &Path, scope: bool, git: &[String]) -> Result<Vec<String>, Refused> {
     let s = |x: &str| x.to_string();
     let mut a: Vec<String> = ["bwrap", "--unshare-user", "--unshare-ipc", "--unshare-pid", "--unshare-net", "--unshare-uts", "--unshare-cgroup-try", "--die-with-parent", "--new-session", "--clearenv"].iter().map(|x| s(x)).collect();
     a.extend(system_args());
     a.extend([s("--proc"), s("/proc"), s("--dev"), s("/dev"), s("--tmpfs"), s("/tmp")]);
-    let (bound, hidden) = folders(dir);
+    let (bound, hidden) = folders(dir)?;
     for p in std::iter::once(dir.to_path_buf()).chain(bound) {
         let p = p.display().to_string();
         a.extend([s("--ro-bind"), p.clone(), p]);
@@ -65,18 +92,26 @@ pub fn command_line(dir: &Path, prlimit: &Path, git: &[String]) -> Vec<String> {
         a.extend([s("--setenv"), s(k), s(v)]);
     }
     a.push(s("--"));
-    a.extend([prlimit.display().to_string(), format!("--cpu={CPU_SECONDS}"), s("--core=0"), s("--nofile=4096"), s("--")]);
+    a.extend([prlimit.display().to_string(), format!("--cpu={CPU_SECONDS}"), s("--core=0"), s("--nofile=4096")]);
+    if !scope {
+        a.push(format!("--as={ADDRESS_SPACE}"));
+    }
+    a.push(s("--"));
     a.extend(git.iter().cloned());
-    a
+    Ok(a)
 }
 
 /// `git <sub> <args>` in `dir` inside the sandbox, its standard output piped and its error output dropped (it may quote the
 /// repository). The child and everything in its namespaces die when the handle is dropped.
-pub fn command(probe: &Probe, dir: &Path, sub: &str, args: &[&str]) -> Result<tokio::process::Command, Refused> {
-    strict(probe).map_err(|_| Refused::NoSandbox)?;
-    let prlimit = speech::prlimit().ok_or(Refused::NoSandbox)?;
+pub fn command(boxed: &Boxed, dir: &Path, sub: &str, args: &[&str]) -> Result<tokio::process::Command, Refused> {
+    strict(&boxed.probe).map_err(|_| Refused::NoSandbox)?;
+    let prlimit = boxed.prlimit.as_deref().ok_or(Refused::NoSandbox)?;
     let git = gitsafe::argv(dir, &PRE, sub, args).map_err(|_| Refused::Repository)?;
-    let argv = command_line(dir, &prlimit, &git);
+    let scope = boxed.probe.scope;
+    let mut argv = command_line(dir, prlimit, scope, &git)?;
+    if scope {
+        argv = scoped_as(argv, &format!("kagent-seccheck-{}", short_id()), "KAgent code check", MEMORY_MB, TASKS_MAX);
+    }
     crate::footprint::note_spawn("git");
     let mut c = tokio::process::Command::new(&argv[0]);
     c.args(&argv[1..]).env_clear().envs(outer_env()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0).kill_on_drop(true);

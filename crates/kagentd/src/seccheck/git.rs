@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use kagent_core::sandbox::{gitread, Probe};
+use kagent_core::sandbox::gitread;
 use tokio::io::AsyncReadExt;
 
 use super::checks::Outcome;
@@ -56,7 +56,7 @@ const NOT_OURS: &str = "its .git is not one KAgent runs git in";
 /// How a git call of a check runs: the hardened way alone (`inventory`, which reads names), or inside the sandbox too (section 16.1).
 pub enum Runner {
     Plain,
-    Boxed(Probe),
+    Boxed(gitread::Boxed),
 }
 
 impl Runner {
@@ -64,8 +64,16 @@ impl Runner {
     pub async fn boxed(env: &CodeEnv) -> Result<Self, Outcome> {
         let probe = env.sandbox.probe().await;
         match kagent_core::sandbox::strict(&probe) {
-            Ok(_) => Ok(Self::Boxed(probe)),
+            Ok(_) => Ok(Self::Boxed(gitread::Boxed { probe, prlimit: env.prlimit.clone() })),
             Err(_) => Err(Outcome::Skipped(NO_SANDBOX.into())),
+        }
+    }
+
+    /// How a check ends when git could not do its work: without a sandbox it is skipped, else it failed (section 16.1).
+    pub fn ended(why: &str) -> Outcome {
+        match why {
+            NO_SANDBOX => Outcome::Skipped(why.into()),
+            _ => Outcome::Failed(why.into()),
         }
     }
 
@@ -77,7 +85,7 @@ impl Runner {
                 c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
                 c
             }
-            Self::Boxed(probe) => gitread::command(probe, dir, sub, args).map_err(|e| match e {
+            Self::Boxed(boxed) => gitread::command(boxed, dir, sub, args).map_err(|e| match e {
                 gitread::Refused::NoSandbox => NO_SANDBOX,
                 gitread::Refused::Repository => NOT_OURS,
             })?,

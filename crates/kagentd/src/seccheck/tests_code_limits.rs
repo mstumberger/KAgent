@@ -52,7 +52,7 @@ fn a_scan_looks_at_its_stop_flag_and_at_the_count_at_every_hit() {
 fn a_dockerfile_of_many_stages_is_read_in_time() {
     let begun = Instant::now();
     assert_eq!(unpinned_image("Dockerfile", &filled(|n| format!("FROM a:1 AS s{n}\n"))), None);
-    assert!(begun.elapsed() < Duration::from_secs(10), "{:?}", begun.elapsed());
+    assert!(begun.elapsed() < Duration::from_secs(3), "{:?}", begun.elapsed());
 }
 
 #[tokio::test]
