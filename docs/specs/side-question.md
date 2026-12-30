@@ -1,7 +1,7 @@
 # Side question (v0.0.4)
 
 The owner asks something about the open conversation while its turn runs ("which file was that?", "why not sqlite?") and gets an answer
-beside the chat. The question and its answer never enter the conversation, and the turn goes on. Status: Q1 is built, Q2 is not.
+beside the chat. The question and its answer never enter the conversation, and the turn goes on. Status: Q1 and Q2 are built.
 
 Stages, one pull request each: **Q1** the daemon: the request, the route, the events. **Q2** the chat window: `/btw` and the panel.
 
@@ -12,7 +12,7 @@ Stages, one pull request each: **Q1** the daemon: the request, the route, the ev
 - A panel above the composer: the question, the answer as it is written, the model's name, and what it cost or "free" on a local model.
   Buttons: **Stop** while it writes, then **Copy**, **Ask in the conversation** (the question goes into the composer, not sent) and **Close**.
 - One line under the answer: "Not part of the conversation. KAgent's work does not know about it."
-- One side question per conversation at a time. A new one replaces the finished one. Closing the panel, a reload or a restart loses it: nothing is
+- One side question per conversation at a time. A new one replaces the finished one; while one is answered the next stays in the composer. Closing the panel, a reload or a restart loses it: nothing is
   stored.
 - Each question stands alone: the model does not see the side question before it.
 - To correct the running work the owner writes a normal message: it is given to the turn at its next request. The panel does not do that.
@@ -97,7 +97,8 @@ out of memory: refused while a turn runs, with "The running turn uses another lo
   of the session. `agent/mod.rs` gains one line that keeps the last request's fixed part; `context_view.rs`
   gives what the next request would have (`next_fixed`), for the context view and for this.
 - `kagentd/src/side_api.rs`: the routes. `protocol/event.rs`: `SideAnswer`.
-- `web/src/components/side/`: the panel. `web/src/commands.ts`: the command.
+- `web/src/components/side/`: the panel (`SidePanel.tsx`) and its state per conversation (`side.ts`). `web/src/commands.ts`: the command, which
+  `Chat.tsx` takes before an edit, the Plan toggle and the attachments: they stay as they are.
 
 ## 7. Tests (no root, no network, a scripted model)
 
@@ -112,11 +113,12 @@ out of memory: refused while a turn runs, with "The running turn uses another lo
 - Stop, a deleted conversation, a failing provider: one last event with the right state.
 - No event of a turn is sent. The voice pipeline says nothing.
 - The answer holds neither a stored key nor the mark.
+- The window (`scripts/test-side-web.py`): `/btw` during a turn sends no message, the panel in each state, the price, Stop, a small window, both themes.
 
 ## 8. Not built, not verified
 
 - Not built: follow-up questions, a side question by voice or Telegram, one that may read files, keeping an answer.
 - Not verified: how much of the cache a real provider reads for the side request, and what a llama.cpp router with one slot keeps of the turn's prompt
   after it. Both are to be measured in Q1, the second on a local model.
-- The branches `context/detail-view` and `context/c0-colours` are not on GitHub. Whether they change the chat window at the same place as Q2 is to be
-  asked before Q2 starts.
+- The branches `context/detail-view` and `context/c0-colours` are not on GitHub, so whether they change the chat window at the same place was not
+  checked. Here it is one line above `UsageLine` in `Chat.tsx` and one block in its `onSubmit`.

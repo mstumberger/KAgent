@@ -37,6 +37,9 @@ import { useVoice } from "../voice/useVoice";
 import { countRender } from "../perfCount";
 import { voice } from "../voice/controller";
 import ForkHost from "../components/fork/ForkHost";
+import SidePanel from "../components/side/SidePanel";
+import { askSide, openSide } from "../components/side/side";
+import { sideArg } from "../commands";
 import EditBanner from "../components/fork/EditBanner";
 import ForkedLine from "../components/fork/ForkedLine";
 import { askEditName, useEditing } from "../components/fork/edit";
@@ -271,6 +274,7 @@ export default function Chat() {
           </>
         ) : (
         <>
+        <SidePanel session={s.activeSession} onMove={(q) => setText((t) => (t.trim() ? `${t}\n${q}` : q))} />
         <UsageLine sessionId={s.activeSession} />
         <form
           className="composer"
@@ -280,6 +284,14 @@ export default function Chat() {
             if (text.trim() === "/plan" && pics.items.length === 0 && docs.items.length === 0) {
               // The command alone: the next message starts in plan mode.
               setPlanNext({ session: s.activeSession, on: true });
+              setText("");
+              return;
+            }
+            // A side question is no message: the attachments, an edit and the Plan toggle stay as they are (side-question.md).
+            const side = sideArg(text);
+            if (side !== null && s.activeSession) {
+              if (!side) openSide(s.activeSession);
+              else if (!askSide(s.activeSession, side)) return notify("A side question is being answered: stop it or wait.");
               setText("");
               return;
             }
