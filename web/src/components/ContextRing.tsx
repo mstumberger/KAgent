@@ -38,8 +38,12 @@ function PlanRow({ model }: { model: string }) {
 export function ContextCard({ view, running, onCompacted }: { view: ContextUsage; running: boolean; onCompacted: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // The owner's choice of what the bar is a share of; null follows the view (context.md section 3).
+  const [scale, setScale] = useState<"window" | "used" | null>(null);
+  const shown = scale ?? (view.used < view.window * 0.15 ? "used" : "window");
   const t = view.total;
   const whole = view.window > 0 ? view.window : view.used;
+  const barWhole = view.window > 0 && shown === "used" ? view.used : whole;
   const compact = async () => {
     setBusy(true);
     setError("");
@@ -88,9 +92,18 @@ export function ContextCard({ view, running, onCompacted }: { view: ContextUsage
       <div className="cx-title">Context</div>
       <div className="cx-bar" role="img" aria-label={`${percentText(view.used, whole)} of ${tokenText(whole)} used`}>
         {view.parts.map((p) => (
-          <i key={p.id} className={`cx-seg cx-${p.id}`} data-part={p.id} style={{ width: `${whole > 0 ? Math.min(100, (p.tokens / whole) * 100) : 0}%` }} />
+          <i key={p.id} className={`cx-seg cx-${p.id}`} data-part={p.id} style={{ width: `${barWhole > 0 ? Math.min(100, (p.tokens / barWhole) * 100) : 0}%` }} />
         ))}
       </div>
+      {view.window > 0 && (
+        <div className="cx-scale" role="group" aria-label="The bar shows a share">
+          {(["window", "used"] as const).map((s) => (
+            <button key={s} type="button" aria-pressed={shown === s} onClick={() => setScale(s)}>
+              {s === "window" ? "of the window" : "of what is used"}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="cx-total">
         <b data-total>{view.window > 0 ? percentText(view.used, view.window) : tokenText(view.used)}</b>
         <span className="cx-dim">{view.window > 0 ? tokenText(view.window) : "window not known"}</span>

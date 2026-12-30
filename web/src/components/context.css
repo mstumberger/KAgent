@@ -95,8 +95,8 @@
 }
 .cx-bar {
   display: flex;
-  height: 6px;
-  border-radius: 3px;
+  height: 8px;
+  border-radius: 4px;
   overflow: hidden;
   background: color-mix(in srgb, var(--dim) 25%, transparent);
 }
@@ -106,6 +106,26 @@
 }
 .cx-seg + .cx-seg {
   box-shadow: inset 1px 0 0 var(--glass);
+}
+.cx-scale {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+}
+/* The card sits in the composer's bar, whose buttons are 32 px high (model-menu.css): the switch is small. */
+.cx-card .cx .cx-scale button {
+  height: 20px;
+  padding: 0 6px;
+  font-size: 11px;
+  color: var(--dim);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.cx-card .cx .cx-scale button[aria-pressed="true"] {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--dim) 20%, transparent);
 }
 .cx-total {
   display: flex;

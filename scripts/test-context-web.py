@@ -5,7 +5,8 @@
 fake event socket. Checks: the ring's fill and level (under where compaction runs, from there, from 95 % of the window), the card's
 rows (plan, session, tokens with the cache parts and reasoning), the bar's segments and the legend (percentages of the window, "<1 %",
 the number format), the compaction line and the estimate line, an event that updates the open card, "Compact conversation" (its
-POST and the read after it), Escape. Dark and light, 1200x820. Screenshots go to /tmp/kagent-context-shots/. Run from the repo root
+POST and the read after it), Escape. Dark and light, 1200x820. On a large window the bar shows the share of what is used (under 15 %),
+with the two-way switch under it. Screenshots go to /tmp/kagent-context-shots/. Run from the repo root
 after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere; KAGENT_TEST_STUB=1 answers the daemon routes with the stand-in)."""
 import tempfile
 import asyncio, json, sys
@@ -51,6 +52,14 @@ CARD = """(() => { const c = document.querySelector('.cx-card'); if (!c) return 
     compact: c.querySelector('.cx-action')?.textContent, compactDisabled: !!c.querySelector('.cx-action')?.disabled}; })()"""
 
 
+BAR = """(() => { const b = document.querySelector('.cx-card .cx-bar'); return {bar: b.getBoundingClientRect().width, height: b.getBoundingClientRect().height,
+  px: [...b.children].map(s => s.getBoundingClientRect().width), switch: [...document.querySelectorAll('.cx-scale button')].map(x => [x.textContent, x.getAttribute('aria-pressed')])}; })()"""
+
+
+async def emit(page, usage):
+    await page.js("window.__emit(" + json.dumps({"type": "contextUsage", "sessionId": "s1", "usage": usage}) + ")")
+
+
 def limit_view():
     """GET /api/usage with a limit on DeepSeek (usage.md section 3)."""
     lim = {"id": "requests", "name": "Requests per day", "used": 47, "total": 50, "unit": "requests", "resetsAt": None, "source": "provider", "level": "nearlyOut"}
@@ -82,6 +91,37 @@ async def checks(env, results, theme):
     results[f"{t}: the bar has one segment per part, by share of the window"] = list(widths) == ["system", "tools", "messages"] and all(abs(widths[k] - w) < 0.06 for k, w in (("system", 12.8), ("tools", 27.65), ("messages", 0.8)))
     results[f"{t}: each part has its own colour"] = len({s[2] for s in c["segments"]}) == 3
     results[f"{t}: where it compacts, and no estimate line for a measured view"] = c["compactAt"] == "Compacts at 160K" and not c["estimated"]
+
+    # A small context on a large window: a share of the window is a sliver of the bar, so it shows the share of what is used.
+    seven = [part(i, i, n) for i, n in (("system", 2_400), ("tools", 4_800), ("summary", 200), ("messages", 800), ("toolIo", 500), ("reasoning", 200), ("notes", 100))]
+    await emit(page, view(used=9_000, window=1_000_000, parts=seven))
+    await page.until("document.querySelector('.cx-total .cx-dim')?.textContent === '1M'", "the large window")
+    b = await page.js(BAR)
+    results[f"{t}: under 15 % of the window the parts fill the 8 px bar"] = b["height"] == 8 and abs(sum(b["px"]) - b["bar"]) < 1 and min(b["px"]) >= 1
+    results[f"{t}: under 15 % the switch stands on 'of what is used'"] = b["switch"] == [["of the window", "false"], ["of what is used", "true"]]
+    await page.shot(f"{t}-large-window")
+    await page.js("[...document.querySelectorAll('.cx-scale button')].find(x => x.textContent === 'of the window').click()")
+    await page.until("document.querySelector('.cx-scale button').getAttribute('aria-pressed') === 'true'", "the share of the window")
+    b = await page.js(BAR)
+    results[f"{t}: 'of the window' draws each part's share of the window"] = abs(sum(b["px"]) / b["bar"] - 0.009) < 0.002
+    c = await page.js(CARD)
+    results[f"{t}: the legend's percentages stay of the window in both"] = [l[2] for l in c["legend"]] == ["<1 %"] * 7
+    await emit(page, view(used=150_000, window=1_000_000, parts=[part("system", "System prompt", 150_000)]))
+    await page.until("document.querySelector('[data-total]')?.textContent === '15 %'", "15 %")
+    results[f"{t}: the owner's choice stays when the view changes"] = (await page.js(BAR))["switch"][0][1] == "true"
+    await emit(page, view(used=3_000, window=0, compact_at=0, parts=[part("system", "System prompt", 3_000)]))
+    await page.until("document.querySelector('.cx-total .cx-dim')?.textContent === 'window not known'", "an unknown window")
+    results[f"{t}: no switch with an unknown window"] = (await page.js(BAR))["switch"] == []
+    await page.click(".cx-ring")
+    await page.key("Escape", "Escape", 27)
+    await page.until("!document.querySelector('.cx-card')", "the card closed")
+    STATE["view"] = view(used=150_000, window=1_000_000, parts=[part("system", "System prompt", 150_000)])
+    await page.click(".cx-ring")
+    await page.until("document.querySelector('.cx-total .cx-dim')?.textContent === '1M'", "the card at 15 %")
+    results[f"{t}: from 15 % of the window the switch starts on 'of the window'"] = (await page.js(BAR))["switch"] == [["of the window", "true"], ["of what is used", "false"]]
+    STATE["view"] = view()
+    await emit(page, view())
+    await page.until("document.querySelector('.cx-total .cx-dim')?.textContent === '200K'", "the first view again")
 
     # An event of the open conversation updates the ring and the open card (context.md section 2).
     await page.js("window.__emit(" + json.dumps({"type": "contextUsage", "sessionId": "s1", "usage": view(used=170_000)}) + ")")
