@@ -971,12 +971,13 @@ The record is written before the run shows as ended: `{id, finding, at, toolVers
 | `still_there` | the check ran to the end and found it | `open`, or stays `accepted` |
 | `not_checked` | the check was skipped, failed or stopped, or did not read the place | not changed by the retest; `reason` says why |
 
-"Did not read the place" is the rule of section 8 that keeps a finding from being fixed: a file that is binary or too large now, a part of a
-server that did not answer, a place a site check could not judge. A failed run that nevertheless saw the finding is `not_checked` too; the run
+"Did not read the place" is the rule of section 8 that keeps a finding from being fixed: a tracked file that is binary or too large now,
+missing from the working tree or replaced by a link or another thing that is no regular file, a part of a server that did not answer or a
+folder its login cannot search, a place a site check could not judge, such as on a site that answers every path alike. A failed run that nevertheless saw the finding is `not_checked` too; the run
 itself treats what it saw as every run does.
 
 Records are listed under the finding, newest first, at most 50 per finding: the oldest go, with their snapshot, and `retestsTotal` says how many
-there have been. Each retest adds one evidence snapshot of role `verification` (the retest, its result and, when found, the evidence of the
+there have been. A snapshot stays as long as its record, also of a finding fixed for more than 90 days. Each retest adds one evidence snapshot of role `verification` (the retest, its result and, when found, the evidence of the
 check). A retest closes the finding, never the ticket. A daemon that stops during a retest leaves no record; the run is `failed` (section 7).
 
 ### 20.4 Export (E4 to E7)

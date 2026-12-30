@@ -140,9 +140,12 @@ impl Store {
         Ok(())
     }
 
-    /// Only what belongs to findings `fixed` for 90 days; evidence of an open or accepted finding stays.
+    /// Only what belongs to findings `fixed` for 90 days; evidence of an open or accepted finding stays, and so does the snapshot of a
+    /// retest as long as its record is kept (section 20.3).
     pub fn sweep_evidence(&self, now: i64) -> rusqlite::Result<()> {
-        self.drop_evidence("finding IN (SELECT id FROM findings WHERE state='fixed' AND fixed_at < ?1)", (now - FIXED_KEPT_SECS).into())
+        let what = "finding IN (SELECT id FROM findings WHERE state='fixed' AND fixed_at < ?1)
+            AND NOT EXISTS (SELECT 1 FROM retests r WHERE r.finding=evidence.finding AND r.sha256=evidence.sha256)";
+        self.drop_evidence(what, (now - FIXED_KEPT_SECS).into())
     }
 
     /// The owner removed the target.

@@ -25,7 +25,7 @@ pub fn only(r: &Rig) -> Finding {
     all.into_iter().next().unwrap()
 }
 
-async fn retest(sec: &Arc<SecCheck>, finding: &str) -> Retest {
+pub async fn retest(sec: &Arc<SecCheck>, finding: &str) -> Retest {
     let started = sec.retest(finding, "owner").await.unwrap();
     let id = started.run_id.clone();
     started.done.await.unwrap();
@@ -35,7 +35,7 @@ async fn retest(sec: &Arc<SecCheck>, finding: &str) -> Retest {
     latest
 }
 
-fn snapshots(f: &Finding) -> usize {
+pub fn snapshots(f: &Finding) -> usize {
     f.evidence.iter().filter(|e| e.role == ROLE_VERIFICATION).count()
 }
 

@@ -214,6 +214,8 @@ mod tests_proof;
 #[cfg(test)]
 mod tests_retest;
 #[cfg(test)]
+mod tests_retest_unread;
+#[cfg(test)]
 mod tests_runs;
 #[cfg(test)]
 mod tests_sec_fetch;
