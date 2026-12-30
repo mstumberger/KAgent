@@ -274,10 +274,16 @@ them, they are in the message line.
  "data": {"callId": "...", "tool": "sysctl", "input": {...redacted}, "status": "ok", "summary": "...", "durationMs": 42, "outputSha256": "..."},
  "prev": "<hash of seq 11>", "hash": "<sha256 hex>"}
 ```
-- `kind`: `toolCall | approval | change | undo | alert | containment | start | stop | hook | telegram | agent | worklog | remote`.
+- `kind`: `toolCall | toolStart | approval | change | undo | alert | containment | start | stop | hook | telegram | agent | worklog | remote`.
+- A `toolStart` record (2026-12-30) is written right before a call runs, when its tool is not a read-only one or the call was judged a
+  change; `shell` is such a tool, so a command that only reads has one too. It is `{callId, turnId, origin, tool, input, inputSha256}`
+  (the redacted input as text, cut at 300 bytes, and the hash of all of it) with `originDetail` and `remote` as in `toolCall`. When it cannot be written the call is refused and
+  nothing runs (`agent/calls/record.rs`). The `toolCall` record follows at the end; a `toolStart` without one means that the daemon ended
+  while the tool worked. A read-only tool has the `toolCall` record alone. The cost is one more append (section "Writing" below: no wait for
+  the disk) of about 500 bytes and 0.1 ms (measured in a debug build).
 - A `remote` record (v0.0.4, `remote.md` section 13), session `owner`: `{event, device?: {id, name}, ...}` for the Gateway key, a pairing, a refused
   handshake count, a Remote session, a remote request that changes something, a Step-up given or refused, a revoke, a start of a mode (`public: true`: the
-  warning was logged). A `toolCall`, `change`, `undo` or `approval` record with a Paired device behind it also has `remote: {device, name, remoteSession}`, an
+  warning was logged). A `toolCall`, `toolStart`, `change`, `undo` or `approval` record with a Paired device behind it also has `remote: {device, name, remoteSession}`, an
   `approval` then `stepUp: true|false`. Never a key, code, signature, push address, query or body.
 - A `worklog` record (v0.0.3, `time-tracker.md` section 13.8), session `owner`: `{via: "owner window", action, issue, date, start, seconds,
   worklogId, result, commentChars}`; never the comment's text, never the credential.

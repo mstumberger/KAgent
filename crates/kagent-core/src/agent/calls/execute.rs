@@ -14,6 +14,9 @@ use crate::protocol::{AgentEvent, Message, ToolCall, ToolCallStatus};
 use crate::tool::{PrivilegeMethod, ResultKind, ToolContext};
 use crate::util::{budget_output, normalize_input, validate_schema};
 
+/// How long a tool's own check before the card may take.
+const PRECHECK_LIMIT: Duration = Duration::from_secs(20);
+
 impl Agent {
     /// One call, in the work folder of its conversation: where a command without a `cwd` runs, and where its paths are judged from.
     pub(crate) async fn execute_call_from(
@@ -185,7 +188,9 @@ impl Agent {
             return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, assessment.summary, origin);
         }
         // What the tool refuses before anyone is asked (the root shell switched off): no card for a dead end.
-        if let Some(why) = tokio::time::timeout(Duration::from_secs(20), tool.precheck(&call.input, &ctx)).await.ok().flatten() {
+        // A check that gives no answer in time is a refusal too: it may have been about to say no.
+        let checked = tokio::time::timeout(PRECHECK_LIMIT, tool.precheck(&call.input, &ctx)).await;
+        if let Some(why) = checked.unwrap_or_else(|_| Some(format!("not executed: the check of {} before it runs gave no answer in {} seconds, so nothing was run. Try again later, or tell the owner.", call.name, PRECHECK_LIMIT.as_secs()))) {
             return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, assessment.summary, origin);
         }
         // The allow list of the shell tool (allow-list.md): matched on the call as it will run, after the hooks.
@@ -249,6 +254,12 @@ impl Agent {
                 return self.finish(session_id, turn_id, &call, ToolCallStatus::NotDone, super::super::children::overwrite::CHANGED.into(), started, assessment.summary, origin);
             }
             judged = Some(probe.judged());
+        }
+        // No change without a record of it on disk (config.md section 6).
+        if !(contract.read_only && assessment.read_only) {
+            if let Err(why) = self.record_before(session_id, turn_id, &call, origin) {
+                return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, assessment.summary, origin);
+            }
         }
         let scope = crate::tools::change::judged::Scope::new(judged);
         let run = crate::tools::change::judged::JUDGED.scope(scope.clone(), tool.call(call.input.clone(), ctx.clone()));

@@ -15,6 +15,8 @@ const GENESIS: &str = "000000000000000000000000000000000000000000000000000000000
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuditKind {
     ToolCall,
+    /// A tool call that is not read-only is about to run (config.md section 6). Its `ToolCall` record follows when it ended.
+    ToolStart,
     Approval,
     Change,
     Undo,
@@ -46,6 +48,7 @@ impl AuditKind {
             Self::Remote => "remote",
             Self::Resources => "resources",
             Self::ToolCall => "toolCall",
+            Self::ToolStart => "toolStart",
             Self::Approval => "approval",
             Self::Change => "change",
             Self::Undo => "undo",

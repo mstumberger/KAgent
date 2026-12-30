@@ -30,6 +30,9 @@ source of truth for names, input schemas, per-call assessment and output format.
   "done" before the effect exists (queued, asked, shown: say so), a refusal says what to
   do instead, and a list or text that is cut says how much was cut and how to get the
   rest (`util::more_note`, `util::cut_with_note`).
+- **A tool's own check** (`precheck`, before the card) has 20 seconds. One that gives no answer in time refuses the call, status `denied`,
+  and nothing runs: it may have been about to say no.
+- **A record before a change**: a call that is not read-only runs only after its `toolStart` record is in the audit log (`config.md` section 6).
 - **Missing program** (e.g. `nvidia-smi` absent): return `ok` with `unavailable:
   <program> not installed` for that section, never fail the whole tool.
 - **Per-call assessment** (`assess`): fields `read_only, needs_approval, always_ask,
