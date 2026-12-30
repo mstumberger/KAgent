@@ -928,6 +928,15 @@ A fix is not a route: the window calls the tool through `POST /api/ui/tools/heal
 | `POST /api/footprint/unit` | the owner's click: adds the missing limit lines to the installed unit and runs `daemon-reload`; `{added, status, note}`; 409 under `KAGENT_HOME` |
 
 
+## 15.3 GPU and memory (resources.md)
+
+Owner only (`/api`): an agent token gets 403, `/api/agent/*` and MCP have no such route, there is no tool for the model.
+
+| Method and path | What |
+|---|---|
+| `GET /api/resources` | `{gpus: [{index, name, usedMb, totalMb}], memory: {availableMb, swapUsedMb, swapTotalMb}, held: [{id, kind: "ownRouter" \| "router" \| "ollama" \| "helper" \| "daemon", name, state, busy, gpuMb, ramMb, swapMb, freeable, why}], others: {gpuMb, swapMb}}`. A number that cannot be read is null. Loads and wakes nothing |
+| `POST /api/resources/free` | `{force?}` (unknown fields refused): unloads what is idle, with `force` also what is busy; `{freed: [{name, gpuMb, ramMb, swapMb}], skipped: [{name, why}], failed: [{name, why}], before, after}`; 409 while a run is under way. Written to the audit log (kind `resources`) |
+
 ## 16. The browser extension (v0.0.3)
 
 Spec: `extension.md`. Two sides: the owner's (the window, bearer token) and the extension's (a capture key and its origin).

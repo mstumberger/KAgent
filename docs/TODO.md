@@ -828,6 +828,11 @@ Small security fixes found by reviews of the work above, each with its own spec 
 - [x] The window host's end (`specs/shell.md`): a host gone before its address was read counts as an end, so the daemon opens a new one; the order of the recording loop in replay is the order the model made the calls. Not verified: a real window host (fakes only).
 - [x] Page suites that read before the answer had arrived: four suites (time, health, training datasets, instruction import) failed under load because they read the page before its answer was there; they now wait for the condition. One real page bug came out of it: the instruction import showed its result before the list was refreshed (`web/src/settings/import/InstructionOffers.tsx`). `scripts/gate.sh --keep-going` now shows the output of every failed suite. Not verified: the suites on a loaded machine other than this one.
 
+## Free GPU and memory (`specs/resources.md`)
+
+- [x] A model whose known window cannot take the request is not loaded: the walk goes on with a notice; a full window is no provider failure; the waiting line says when a summary is being made. `GET /api/resources`, `POST /api/resources/free` (owner only), the card in System, Overview and the button in Local models; a sleeping model KAgent used is unloaded by the daemon (section 3a).
+  Not verified (fakes only): a real llama.cpp router, real nvidia-smi and `/proc` numbers, a real Ollama. The window of an unloaded router model is read from the router's model list (`--ctx-size`); not verified on the real router for unloaded models in KAgent (the facts file says `/models` lists the full args).
+
 ## Plasma widget, the file split and the owner's checks (v0.0.3, open)
 
 - [ ] The Plasma widget (`docs/PLASMA-NATIVE.md`): 1a, built: the compact icon with its state by colour (muted, screen-watch eye, alert badge), the waveform when the slot is wide, and the popup with Listen, Mute, Open KAgent and Stop everything (the daemon's refusal shown as plain text, "daemon not reachable" instead of a stale state, the link to the daemon in `DaemonClient.qml` with the token only in the `Authorization` header). 1b, built: the orb in the popup (`popupLook`, `orb` by default, `waveform` brings the old view back), a Canvas drawing with its rules in `orb.js` tested with node (`scripts/test-plasmoid-orb.mjs`, a gate suite).
