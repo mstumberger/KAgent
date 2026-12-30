@@ -148,6 +148,9 @@ pub fn services(rows: &Rows) -> Judged {
         let failed = failed_units(text);
         out.counts.push(format!("{} failed units", failed.len()));
         out.hits.extend(failed.iter().take(LISTED).map(|n| unit_failed(n)));
+        if failed.len() > LISTED {
+            out.cut("units", what, command);
+        }
     } else if rows.not_there("units") {
         out.not_checked("units", what, "no systemd", command);
     }
@@ -159,7 +162,11 @@ pub fn services(rows: &Rows) -> Judged {
     }
     if let Some(text) = out.read(rows, "docker", "containers", "containers and their ports", "sudo docker ps") {
         out.counts.push(format!("{} containers", text.lines().filter(|l| !l.trim().is_empty()).count()));
-        out.hits.extend(published(text).into_iter().take(LISTED));
+        let found = published(text);
+        if found.len() > LISTED {
+            out.cut("containers", "containers and their ports", "sudo docker ps");
+        }
+        out.hits.extend(found.into_iter().take(LISTED));
     }
     out
 }

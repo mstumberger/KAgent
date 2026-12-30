@@ -9,7 +9,7 @@ use super::server_ssh::check_input;
 use super::tests_server_rig::rows;
 
 /// The script of this version. A change of the script fails here until the version is raised and the hash is taken again.
-const PINNED: (u32, &str) = (2, "5b1d3dd7a9e93498133f685145244caf80e22197ba6a7b17262c9884089f5e45");
+const PINNED: (u32, &str) = (3, "5097387e9030930997c38f2e39b1225c9323cd28c670f6e7a1158fa07aa19707");
 
 #[test]
 fn script_is_pinned() {
@@ -123,7 +123,7 @@ fn row_reads_stdin() {
     let text = String::from_utf8_lossy(&out.stdout);
     let read = server_rows::parse(&text, token);
     for (id, _) in ROWS {
-        assert!(read.ended(id), "{id}");
+        assert!(read.status(id).is_some(), "{id}");
     }
     assert!(matches!(read.said("listen"), Said::Text(t) if t == "drained"));
 }

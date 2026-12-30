@@ -9,6 +9,8 @@ const DAY: i64 = 86_400;
 pub const HISTORY_DAYS: i64 = 30;
 pub const DISK_FULL_PERCENT: u32 = 90;
 const LISTED: usize = 50;
+/// Where the rows that search end their list (`head -n 200`).
+const ROW_LINES: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct File {
@@ -96,6 +98,10 @@ pub fn files(rows: &Rows) -> Judged {
     for (row, what, command) in sets {
         let Some(text) = out.read(rows, row, row, what, command) else { continue };
         let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        // The password file is on every server: a row without one line was not read.
+        if row == "secrets" && lines.is_empty() {
+            out.not_checked(row, what, "nothing came back", command);
+        }
         let found: Vec<(Secret, File)> = lines.iter().filter_map(|l| file(l)).filter_map(|f| kind_of(row, &f.path).map(|k| (k, f))).collect();
         if found.len() < lines.len() {
             out.not_checked(row, what, "not every name was understood", command);
@@ -103,11 +109,19 @@ pub fn files(rows: &Rows) -> Judged {
         if row == "sites" {
             out.counts.push(format!("{} nginx site files seen; their content is not read (nginx settings are a later part)", found.len()));
         }
-        out.hits.extend(found.iter().filter_map(|(kind, f)| open_file(row, *kind, f)).take(LISTED));
+        let open: Vec<Hit> = found.iter().filter_map(|(kind, f)| open_file(row, *kind, f)).collect();
+        if open.len() > LISTED || (matches!(row, "nginx-keys" | "envs") && lines.len() >= ROW_LINES) {
+            out.cut(row, what, command);
+        }
+        out.hits.extend(open.into_iter().take(LISTED));
     }
     out.counts.push("folders the ssh user cannot open were not searched".into());
     if let Some(text) = out.read(rows, "disk", "disk", "disk space", "df -P") {
-        out.hits.extend(full_disks(text).into_iter().take(LISTED));
+        let full = full_disks(text);
+        if full.len() > LISTED {
+            out.cut("disk", "disk space", "df -P");
+        }
+        out.hits.extend(full.into_iter().take(LISTED));
     }
     let command = "sudo grep -c . ~/.ssh/authorized_keys";
     if let Some(n) = out.read(rows, "key-count", "key-count", "the number of login keys", command).and_then(|t| t.trim().parse::<u32>().ok()) {

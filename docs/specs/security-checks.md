@@ -700,7 +700,11 @@ hostile data; a check never changes the server and never uses `sudo`.
   pipe.)
 - **V4, limits**: per run and target at most one proof connection and one check connection; 60 s for each; every row under `timeout 5` where
   the server has `timeout`; 1 MiB of output read, more is `failed`, never a partial clean; 200 KiB a row. Stop and the time limit kill ssh
-  and what it started. A row that is missing, cut or ended with a failure is **not checked**, with the command for the owner to run, never
+  and what it started. A row says why it was not read by its exit status: 124 and 143 (BusyBox `timeout`) "took too long"; 77 what that row
+  lacks ("needs root"; "stat or find is not there" for the rows of secret files, sites and logs, which begin by asking for the program;
+  "docker is not running"); any other status "the read failed". Every list that is cut (50 findings of a kind, the 200 lines of a searching
+  row) is "not checked (too many to list)"; more than 1,000 findings end the check `failed`. A `secrets` row without a line, and a server
+  without an sshd config, are not checked. A row that is missing, cut or ended with a failure is **not checked**, with the command for the owner to run, never
   clean: what an earlier run found there stays, marked "Not read this time". A check none of whose rows answered is `failed`.
 - **V5, little is kept**: counts, unit names, ports and the first word of a program's name, values of a fixed list of sshd options, file
   modes, owners, names, sizes and dates. Never the content of a secret file, a key, a hash, an environment, a command line or a log line.

@@ -233,12 +233,12 @@ pub fn sshd(rows: &Rows) -> Judged {
             (effective(text), FROM_COMMAND)
         }
         None => {
-            let Some(text) = out.read(rows, "sshd-files", "sshd", what, command) else {
-                if rows.not_there("sshd-files") {
-                    out.counts.push("no ssh server settings on this server".into());
-                }
+            // No file to judge is not a server set well: ssh answered, so settings are somewhere.
+            if rows.not_there("sshd-files") {
+                out.not_checked("sshd", what, "no ssh server settings found", command);
                 return out;
-            };
+            }
+            let Some(text) = out.read(rows, "sshd-files", "sshd", what, command) else { return out };
             let read = configured(text);
             out.counts.push("ssh settings read from the config files".into());
             if read.match_skipped {

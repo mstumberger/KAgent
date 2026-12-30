@@ -29,9 +29,9 @@ pub enum Said<'a> {
 pub struct Rows(HashMap<&'static str, Row>);
 
 impl Rows {
-    /// The row ran to its end line, whatever its status.
-    pub fn ended(&self, id: &str) -> bool {
-        self.0.contains_key(id)
+    /// The exit status of a row that ran to its end line.
+    pub fn status(&self, id: &str) -> Option<i32> {
+        self.0.get(id).map(|r| r.status)
     }
 
     pub fn not_there(&self, id: &str) -> bool {

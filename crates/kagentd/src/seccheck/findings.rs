@@ -20,7 +20,7 @@ const VALUE_MAX: usize = 300;
 /// Added to the caveat of a finding whose file could not be read; the caveat is written anew when the finding is seen again.
 const NOT_READ: &str = " Not read this time: its file is binary or over 1 MiB now.";
 /// The same for a part of a server that did not answer.
-const NOT_ANSWERED: &str = " Not read this time: the server did not answer this part.";
+const NOT_ANSWERED: &str = " Not read this time: the server did not answer this part, or not all of it.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

@@ -111,7 +111,7 @@ async fn a_part_that_does_not_answer_fixes_nothing_and_is_listed_as_not_checked(
     assert!(matches!(ran(&r, &t, checks::SERVER_LISTEN).await, Outcome::Failed(_)));
     assert_eq!(findings()[0].state, "open");
     let lines = r.sec.not_checked(|_| true).unwrap().join("\n");
-    assert!(lines.contains("not checked (needs root): what listens on the server, run `sudo ss -tlnup`"), "{lines}");
+    assert!(lines.contains("not checked (the read failed): what listens on the server, run `sudo ss -tlnup`"), "{lines}");
     f.plays(&server_play(&token, &[("listen", 0, "tcp LISTEN 0 1 127.0.0.1:6379 0.0.0.0:*")]));
     assert_eq!(ran(&r, &t, checks::SERVER_LISTEN).await, Outcome::Ran);
     assert_eq!(findings()[0].state, "fixed");

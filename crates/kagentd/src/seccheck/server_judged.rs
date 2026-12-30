@@ -1,7 +1,7 @@
 //! What the rules of one server check make of the rows (security-checks.md section 18): findings, counts for the note, and what was not
 //! checked. A row that did not answer is never clean: what was found in it before is kept, and the owner gets the command to run.
 
-use super::checks::{Found, NewAsset, Outcome, Report, Unread};
+use super::checks::{Found, NewAsset, Outcome, Report, Unread, FINDINGS_MAX};
 use super::server_rows::{Rows, Said};
 use crate::net::guard::clean;
 
@@ -10,6 +10,20 @@ pub const PART: &str = "part";
 /// The start of a piece of a run's note that "Not checked" repeats.
 pub const NOT_CHECKED: &str = "not checked";
 const UNANSWERED: &str = "the server did not answer the reads of this check";
+
+/// Why a row did not answer. 77 is the script's own word for what a row lacks, and each row means one thing by it.
+fn why(row: &str, status: Option<i32>) -> &'static str {
+    match status {
+        None => "no answer",
+        Some(124 | 143) => "took too long",
+        Some(77) => match row {
+            "docker" => "docker is not running",
+            "secrets" | "nginx-keys" | "envs" | "logs" | "sites" => "stat or find is not there",
+            _ => "needs root",
+        },
+        Some(_) => "the read failed",
+    }
+}
 
 /// What one rule found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,12 +61,7 @@ impl Judged {
                 None
             }
             Said::NotChecked => {
-                let why = match rows.ended(row) {
-                    true if row == "docker" => "docker is not running",
-                    true => "needs root",
-                    false => "no answer",
-                };
-                self.not_checked(part, what, why, command);
+                self.not_checked(part, what, why(row, rows.status(row)), command);
                 None
             }
         }
@@ -66,11 +75,19 @@ impl Judged {
         }
     }
 
+    /// A list that is cut says so: what fell behind the cut was not looked at, so nothing of this part turns fixed.
+    pub fn cut(&mut self, part: &'static str, what: &str, command: &str) {
+        self.not_checked(part, what, "too many to list", command);
+    }
+
     pub fn answer(&mut self) {
         self.answered = true;
     }
 
     pub fn report(self, alias: &str) -> Report {
+        if self.hits.len() > FINDINGS_MAX {
+            return Report::ended(Outcome::Failed(format!("too many findings: {}", self.hits.len())));
+        }
         let mut report = Report::ended(if self.answered { Outcome::Ran } else { Outcome::Failed(UNANSWERED.into()) });
         let note: Vec<String> = self.counts.into_iter().chain(self.missing).collect();
         report.note = (!note.is_empty()).then(|| note.join("; "));

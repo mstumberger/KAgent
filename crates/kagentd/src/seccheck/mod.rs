@@ -210,6 +210,8 @@ mod tests_server_script;
 #[cfg(test)]
 mod tests_server_ssh;
 #[cfg(test)]
+mod tests_server_unread;
+#[cfg(test)]
 mod tests_server_state;
 #[cfg(test)]
 mod tests_sec_runs;
