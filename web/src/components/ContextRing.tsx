@@ -7,6 +7,7 @@ import { chargeText, contextLevel, percentText, readContext, spentText, tokenTex
 import { amount, dollars, percent, providerOfRef, usageOf, useUsage } from "../usage";
 import { showView } from "../store";
 import { NotSentBlock, PartList, RoomRow, useContextDetail } from "./ContextDetail";
+import { LeaveProvider, useLeaveActions } from "./LeftOut";
 import "./context.css";
 
 const R = 6.5;
@@ -44,6 +45,8 @@ export function ContextCard({ view, running, onCompacted, onClose }: { view: Con
   const shown = scale ?? (view.used < view.window * 0.15 ? "used" : "window");
   const [again, setAgain] = useState(0);
   const detail = useContextDetail(view.sessionId, again);
+  const leave = useLeaveActions(view, running, () => setAgain((n) => n + 1));
+  const leftOut = detail?.notSent?.leftOut?.length ?? 0;
   // The open rows, by part and item id: they stay open across a re-read.
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string) =>
@@ -124,15 +127,29 @@ export function ContextCard({ view, running, onCompacted, onClose }: { view: Con
         <b data-total>{view.window > 0 ? percentText(view.used, view.window) : tokenText(view.used)}</b>
         <span className="cx-dim">{view.window > 0 ? tokenText(view.window) : "window not known"}</span>
       </div>
-      <div className="cx-list">
-        <PartList parts={view.parts} tools={view.tools} detail={detail} whole={whole} open={open} toggle={toggle} jump={jump} />
-        {view.window > 0 && <RoomRow row="free" label="Free" tokens={Math.max(0, view.window - view.used)} whole={whole} />}
-        {view.compactAt > view.used && <RoomRow row="compact-left" label="Before it compacts" tokens={view.compactAt - view.used} whole={whole} />}
-        {(detail?.groups?.length ?? 0) > 0 && <div className="cx-meta" data-estimates>Sizes of items are estimates by characters.</div>}
-        {detail?.notSent && <NotSentBlock notSent={detail.notSent} open={open.has("notSent")} toggle={() => toggle("notSent")} />}
-        {view.compactAt > 0 && <div className="cx-meta" data-compact-at>Compacts at {tokenText(view.compactAt)}</div>}
-        {!view.measured && <div className="cx-meta" data-estimated>Estimated: no answer measured yet</div>}
-      </div>
+      {(leftOut > 0 || leave.applies) && (
+        <div className="cx-meta" data-left-count>
+          {leftOut > 0 && <span>{leftOut} left out of this conversation</span>}
+          {leftOut > 0 && leave.applies && <span> · </span>}
+          {leave.applies && <span data-applies>Applies to the next request</span>}
+        </div>
+      )}
+      {leave.error && (
+        <div className="cx-error" role="alert">
+          {leave.error}
+        </div>
+      )}
+      <LeaveProvider value={leave.actions}>
+        <div className="cx-list">
+          <PartList parts={view.parts} tools={view.tools} detail={detail} whole={whole} open={open} toggle={toggle} jump={jump} />
+          {view.window > 0 && <RoomRow row="free" label="Free" tokens={Math.max(0, view.window - view.used)} whole={whole} />}
+          {view.compactAt > view.used && <RoomRow row="compact-left" label="Before it compacts" tokens={view.compactAt - view.used} whole={whole} />}
+          {(detail?.groups?.length ?? 0) > 0 && <div className="cx-meta" data-estimates>Sizes of items are estimates by characters.</div>}
+          {detail?.notSent && <NotSentBlock notSent={detail.notSent} open={open.has("notSent")} toggle={() => toggle("notSent")} />}
+          {view.compactAt > 0 && <div className="cx-meta" data-compact-at>Compacts at {tokenText(view.compactAt)}</div>}
+          {!view.measured && <div className="cx-meta" data-estimated>Estimated: no answer measured yet</div>}
+        </div>
+      </LeaveProvider>
       {error && (
         <div className="cx-error" role="alert">
           {error}

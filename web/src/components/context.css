@@ -289,3 +289,70 @@ button[aria-expanded="true"] > .cx-chev::before {
   color: var(--dim);
   cursor: default;
 }
+
+/* Leaving out (context.md section 3). The button stands over the end of the name, which makes room for it, so the numbers stay. */
+.cx-leavable {
+  position: relative;
+}
+.cx-card .cx button.cx-leave:not(.mic-btn) {
+  height: 18px;
+  padding: 0 6px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--dim) 20%, transparent);
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.cx-card .cx button.cx-leave:not(.mic-btn):disabled {
+  color: var(--dim);
+  cursor: default;
+}
+.cx-card .cx .cx-leavable > button.cx-leave:not(.mic-btn) {
+  position: absolute;
+  top: 2px;
+  right: 100px;
+  opacity: 0;
+}
+.cx-card .cx .cx-leavable:hover > button.cx-leave:not(.mic-btn),
+.cx-card .cx .cx-leavable:focus-within > button.cx-leave:not(.mic-btn) {
+  opacity: 1;
+}
+.cx-leavable:hover .cx-iname,
+.cx-leavable:focus-within .cx-iname {
+  padding-right: 68px;
+}
+@media (hover: none) {
+  .cx-card .cx .cx-leavable > button.cx-leave:not(.mic-btn) {
+    opacity: 1;
+  }
+  .cx-leavable .cx-iname {
+    padding-right: 68px;
+  }
+}
+.cx-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 2px 0;
+  font-size: 12px;
+}
+.cx-confirm-buttons {
+  display: flex;
+  gap: 6px;
+}
+.cx-card .cx .cx-confirm button {
+  height: 22px;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--dim) 20%, transparent);
+  border: 1px solid var(--rim);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.cx-card .cx .cx-confirm button:disabled {
+  color: var(--dim);
+  cursor: default;
+}

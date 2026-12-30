@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { percentText, readContextDetail, tokenText, useContextEventCount } from "../contextUsage";
 import type { ContextDetail, ContextItem, ContextMore, ContextPart, NotSent } from "../contextUsage";
 import { groupName } from "../settings/groups";
+import { Leavable, LeftOutBlock } from "./LeftOut";
 
 /** Read the detail when the card opens, on each `contextUsage` event of the conversation and when `again` changes. */
 export function useContextDetail(sessionId: string, again: number): ContextDetail | null {
@@ -75,32 +76,35 @@ function Item({ item, path, level, tree }: { item: ContextItem; path: string; le
       <span className="cx-ipct">{percentText(item.tokens, tree.whole)}</span>
     </>
   );
+  const row = opens ? (
+    <button type="button" className="cx-line cx-item" data-item={path} style={style} title={title} aria-expanded={open} onClick={() => tree.toggle(path)}>
+      {inner}
+    </button>
+  ) : index !== undefined ? (
+    <button
+      type="button"
+      className="cx-line cx-item cx-jump"
+      data-item={path}
+      style={style}
+      title={`${title} - show the message`}
+      onClick={(e) => {
+        // Not a click that pins the card: the card closes.
+        e.stopPropagation();
+        tree.jump(index);
+      }}
+    >
+      {inner}
+    </button>
+  ) : (
+    <div className="cx-line cx-item" data-item={path} style={style} title={title}>
+      {inner}
+    </div>
+  );
   return (
     <>
-      {opens ? (
-        <button type="button" className="cx-line cx-item" data-item={path} style={style} title={title} aria-expanded={open} onClick={() => tree.toggle(path)}>
-          {inner}
-        </button>
-      ) : index !== undefined ? (
-        <button
-          type="button"
-          className="cx-line cx-item cx-jump"
-          data-item={path}
-          style={style}
-          title={`${title} - show the message`}
-          onClick={(e) => {
-            // Not a click that pins the card: the card closes.
-            e.stopPropagation();
-            tree.jump(index);
-          }}
-        >
-          {inner}
-        </button>
-      ) : (
-        <div className="cx-line cx-item" data-item={path} style={style} title={title}>
-          {inner}
-        </div>
-      )}
+      <Leavable leave={item.leave} row={path} label={item.label} indent={level * 14}>
+        {row}
+      </Leavable>
       {open && <Items items={item.children ?? []} more={item.more} path={path} level={level + 1} tree={tree} />}
     </>
   );
@@ -161,8 +165,8 @@ export function RoomRow({ row, label, tokens, whole }: { row: string; label: str
 
 /** What exists but was not sent: collapsed, drawn only when there is something in it; no share of the bar. */
 export function NotSentBlock({ notSent, open, toggle }: { notSent: NotSent; open: boolean; toggle: () => void }) {
-  const { tools, skillsByName, shortened } = notSent;
-  if (tools.length === 0 && skillsByName.length === 0 && shortened.count === 0) return null;
+  const { tools, skillsByName, shortened, leftOut = [] } = notSent;
+  if (tools.length === 0 && skillsByName.length === 0 && shortened.count === 0 && leftOut.length === 0) return null;
   return (
     <div data-not-sent>
       <button type="button" className="cx-line" aria-expanded={open} onClick={toggle}>
@@ -171,6 +175,7 @@ export function NotSentBlock({ notSent, open, toggle }: { notSent: NotSent; open
       </button>
       {open && (
         <div className="cx-unsent">
+          {leftOut.length > 0 && <LeftOutBlock entries={leftOut} />}
           {tools.length > 0 && (
             <section data-unsent="tools">
               <div className="cx-note">Tools not declared</div>

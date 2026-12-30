@@ -7,13 +7,14 @@ rows (plan, session, tokens with the cache parts and reasoning), the bar's segme
 the number format), the compaction line and the estimate line, an event that updates the open card, "Compact conversation" (its
 POST and the read after it), Escape. Dark and light, 1200x820. On a large window the bar shows the share of what is used (under 15 %),
 with the two-way switch under it. The detail (every part opens
-into its items) is in context_web_lib.py. Screenshots go to /tmp/kagent-context-shots/. Run from the repo root
+into its items) is in context_web_lib.py, leaving things out in context_leave_web_lib.py. Screenshots go to /tmp/kagent-context-shots/. Run from the repo root
 after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere; KAGENT_TEST_STUB=1 answers the daemon routes with the stand-in)."""
 import tempfile
 import asyncio, json, sys
 from picker_web_lib import ROUTES, Env, report
 from picker_fixtures_web_lib import QUERY
 from context_web_lib import DETAIL_STATE, detail_checks, detail_of, item as context_item
+from context_leave_web_lib import leave_checks, route as leave_route
 
 SHOTS = tempfile.gettempdir() + "/kagent-context-shots"
 STATE = {"view": None, "compacts": 0, "reads": 0}
@@ -47,6 +48,7 @@ def route(method, path, body):
 
 
 ROUTES.append(route)
+ROUTES.append(leave_route)
 
 RING = "(() => { const b = document.querySelector('.cx-ring'); return b ? {level: b.dataset.level, fraction: Number(b.dataset.fraction), label: b.getAttribute('aria-label')} : null; })()"
 CARD = """(() => { const c = document.querySelector('.cx-card'); if (!c) return null;
@@ -166,6 +168,7 @@ async def checks(env, results, theme):
     results[f"{t}: Escape closes the card"] = True
 
     await detail_checks(env, results, theme, STATE, view, part, emit)
+    await leave_checks(env, results, theme, STATE, view, part, emit)
 
 
 async def main():
