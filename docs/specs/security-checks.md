@@ -4,8 +4,8 @@ Security work. KAgent checks what the owner owns and has proven to own (reposito
 weak in plain words, and remembers it. It is a defender's tool: it finds weaknesses and never uses them.
 
 The core (S1) is: targets, proof of ownership, runs, findings, assets, evidence, the tool, the routes and the page, with the checks `proof`
-and `inventory`. The code check of a repository (S2: `secrets`, `secrets-history`, `files`) is section 16. The later stages are named in
-section 12 and are not built.
+and `inventory`. The code check of a repository (S2: `secrets`, `secrets-history`, `files`) is section 16. The check of a site (S3: `tls`, `headers`,
+`public-files`) is section 17. The later stages are named in section 12 and are not built.
 
 Four rules stand above everything else here:
 
@@ -155,6 +155,9 @@ model, a page or a tool result.
 | `secrets` | `repo` | Leaked secrets in the files | section 16.2 |
 | `secrets-history` | `repo` | Leaked secrets in the history | section 16.3 |
 | `files` | `repo` | Unsafe files and settings | section 16.4 |
+| `tls` | `site` | The certificate and TLS of the site | section 17.3 |
+| `headers` | `site` | Security headers, cookies and redirects | section 17.4 |
+| `public-files` | `site` | Files the site must not serve | section 17.5 |
 
 A listing that is empty (of `inventory` and of the checks of section 16) is looked at again (`git ls-tree -r --name-only -z HEAD`): when the last commit holds files, the index is missing or
 emptied and the check is `failed (the index is missing or empty)`. Only a repository with no commit, or with an empty tree, is `ran` with 0 files.
@@ -278,7 +281,8 @@ can be added, verified and removed and findings read and accepted; only `run` an
 | S2 | code check: leaked secrets (tree and history) and unsafe files, git in the sandbox (section 16). Built |
 | S2 next part | vulnerable packages, offline (`osv-scanner --offline`). Not built: the program and its database must first be installed by the owner (section 16.7) |
 | S2b | deep audit: a read-only review of one repository by workers, each finding argued and cross-checked. Not built, own sections later |
-| S3 | site check: what a stranger sees (TLS, headers, cookies, files left public, DNS records). Not built, own sections later |
+| S3 | site check: what a stranger sees (TLS, headers, cookies, files left public), section 17. Built |
+| S3 next part | DNS records of a site (CAA, SPF, DMARC, a CNAME that leads nowhere). Not built: section 17.6 |
 | S4 | server check over the owner's ssh, fixed reads only, and the proof of a `server`. Not built, own sections later |
 | S5 | active scan with signed detection templates, gated and off; needs the owner's new go. Not built, own sections later |
 | S6 | attack signs: alerts from the servers' logs and this PC. Not built, own sections later |
@@ -492,3 +496,141 @@ and KAgent installs neither: the program `osv-scanner` and its offline database 
 - A repository can change while it is read.
 - A file that became binary or over 1 MiB keeps its old findings open, and nothing closes them but a run that can read it, or the file
   leaving git; the owner can accept them.
+
+## 17. The check of a site (S3; security work)
+
+Three checks of the table, for targets of kind `site`, version 1, written in Rust with no outside scanner. They are the first part of KAgent
+that sends requests to a machine on the internet for a check. Started by the owner's click or the tool like every check (section 7); no
+schedule starts them. The rules of the core hold: a proven target, one run per target, 120 s a check, the audit record first.
+
+### 17.1 Hard rules
+
+| Rule | What it says |
+|---|---|
+| R1 | Requests go only to the host of a registered target whose proof holds at the time of the run (section 5.2), on port 443 and, for the one plain request of `headers`, port 80. The name is resolved once for the run, every address is judged by the rule of section 5.2 (one refused address refuses the name), and every connection of the run goes to those addresses. A redirect is never followed, to any host or path: it is a fact of the answer |
+| R2 | Only `GET` and `HEAD`, no body, no query string, no cookie, no credential, no `Authorization`. The User-Agent is `kagent-security-check`. No proxy of the environment. No script is run, no form sent, nobody logs in |
+| R3 | A budget per run and target: at most 60 requests (a TLS handshake counts as one), at most 2 at a time, at least 500 ms between the starts of two requests to one host, also across runs; 10 s a request; 120 s a check; 256 KiB read per answer and the rest dropped. A request over the budget, a request that fails or takes too long ends the check as `failed` with its reason, never as a clean `ran`; what was found until then is kept, and nothing is marked `fixed` |
+| R4 | Of an answer only the status, the header names, the values of the headers of section 17.2, the names and flags of its cookies, the announced length, the content type and whether a fixed type marker matched leave the fetcher. A body is never stored, logged, audited, shown or given to a model. The value of a cookie is never read out of its header |
+| R5 | Every string from the site (header values, cookie names, certificate names, the host of a redirect) is cleaned to one line with no control, bidirectional or hidden character and cut, before it is stored or shown, and stands under the fence of section 10 when a model reads it. It is data, never an instruction |
+| R6 | The checks are started like every check: the owner's click or a card, the audit record first, never unattended, never from a model alone, never against a target without a valid proof. No route and no tool input carries a host or an address: only the id of a registered target |
+| R7 | Nothing here tries a password, a known exploit, a path with an attack string, a port scan or a request that could change state. That is S5, which is not built |
+
+Stop on pushback (T-15): an answer of 403 or 429, or one with `cf-mitigated: challenge`, counts. After 5 in a row the time between two requests
+doubles; after 20 in a row the check stops and is `failed (the site pushed back)`.
+
+One fetcher (`seccheck/site_fetch.rs`) opens every connection of these checks, so R1 to R5 and T-15 hold in one place; a test reads the
+source and fails when another file of the site checks opens one.
+
+### 17.2 What is kept of an answer
+
+The header values that are read: `strict-transport-security`, `content-security-policy`, `x-frame-options`, `x-content-type-options`,
+`referrer-policy`, `server`, `x-powered-by`, `location`, `access-control-allow-origin`, `access-control-allow-credentials`,
+`cf-mitigated`. Each is cut at 2,000 characters for judging and at 200 where it is written into a finding's evidence. At most 100 header
+names and 30 cookies of an answer.
+
+### 17.3 `tls`: the certificate and TLS
+
+Two handshakes, one offering only TLS 1.3 and one only TLS 1.2. Nothing is sent after a handshake.
+
+| Found when | Severity |
+|---|---|
+| the certificate has ended, or ends within 7 days | high |
+| it ends within 30 days | medium |
+| it is not valid yet | high |
+| its names do not cover the host | high |
+| it is signed by itself | high |
+| no chain to a trusted root (when not signed by itself) | high |
+| TLS 1.3 is not accepted | low |
+
+- The roots are those the daemon's HTTP client trusts (the web PKI list). The chain is judged at a time when the certificate itself is valid, so
+  an ended certificate is named once, as ended. Revocation is not looked at.
+- **Old versions are not checked.** The TLS library of the workspace speaks 1.2 and 1.3 only, so SSL 3, TLS 1.0 and TLS 1.1 cannot be asked
+  for. The note of the run says "old TLS versions: not checked", and no second TLS library is added.
+- When neither handshake completes the check is `failed`.
+
+### 17.4 `headers`: headers, cookies, redirects
+
+Three requests: `GET /` over https; the same with the header `Origin: https://kagent-check.invalid`; `GET /` over plain http on port 80.
+No body is read.
+
+| Found when | Severity |
+|---|---|
+| no `Strict-Transport-Security` | medium |
+| its `max-age` is under 180 days (15,552,000 s) | low |
+| no `Content-Security-Policy` | medium |
+| the policy has `'unsafe-inline'`, `'unsafe-eval'` or a bare `*` in `default-src`, `script-src` or `object-src` | low |
+| neither `X-Frame-Options` nor `frame-ancestors` | medium |
+| `X-Content-Type-Options` is not `nosniff` | low |
+| no `Referrer-Policy`, or `unsafe-url` | low |
+| `Server` or `X-Powered-By` names a version | low |
+| a cookie without `Secure` | medium |
+| a cookie without `HttpOnly`, or without `SameSite` | low |
+| the foreign origin, or `*`, is allowed together with `Access-Control-Allow-Credentials: true` | high |
+| the foreign origin is allowed without credentials | low |
+| plain http answers without a redirect to https | medium |
+| plain http redirects to https on another host | info |
+
+- A port 80 that does not answer is no finding (the note says so).
+- When `/` answers with a redirect, the headers of a page (policy, framing, content type, referrer) cannot be judged, because the redirect is
+  not followed (R1). The rest is judged and the check is `failed`, saying so. The same when `/` answers 500 or higher.
+- One finding per rule, per cookie name for the cookie rules. The evidence is the request, the status and the header value; never a cookie's value.
+
+### 17.5 `public-files`: files a site must not serve
+
+First one `GET` of a random path, to learn how the site answers what does not exist. Then one request per row of a fixed table in code
+(`seccheck/site_files.rs`); no path comes from anywhere else and nothing is guessed from an answer. A row is a hit only when the answer is
+200 **and** the start of the content matches the row's type marker, and the answer to the random path does not match that same marker. So a
+site that answers 200 with one page to everything gives no finding. The content is tested in the fetcher's memory and dropped (R4).
+
+| Path | Marker | Severity |
+|---|---|---|
+| `/.env` | a `NAME=` line, not a page | high |
+| `/.git/HEAD` | begins `ref:`, or 40 hex characters | high |
+| `/.git/config` | a `[core]` line | high |
+| `/.svn/entries` | a format number on the first line, or `wc-entries` | medium |
+| `/.DS_Store` | the file's magic bytes | low |
+| `/backup.zip` | begins `PK` | high |
+| `/backup.sql`, `/dump.sql` | SQL statements or a dump's heading, not a page | high |
+| `/db.sqlite3` | the SQLite magic bytes | high |
+| `/config.php.bak`, `/wp-config.php.bak` | begins `<?php` | high |
+| `/.htpasswd` | a `user:hash` line | high |
+| `/server-status`, `/server-info` | Apache's heading | medium |
+| `/phpinfo.php` | `phpinfo()` and `PHP Version` | medium |
+| `/actuator/env` | JSON with `propertySources` | high |
+| `/actuator/heapdump` | begins `JAVA PROFILE` | high |
+| `/.aws/credentials` | `aws_access_key_id` | high |
+| `/id_rsa` | a private key block | high |
+| `/docker-compose.yml` | a `services:` line | medium |
+| `/.npmrc` | a `registry=` or `_authToken=` line | medium |
+| `/composer.lock` | JSON with `content-hash` | low |
+| `/debug` | a debugger's or profiler's page | medium |
+| `/metrics` | `# HELP` and `# TYPE` lines | low |
+
+`/.well-known/security.txt` is the file that SHOULD exist: one `HEAD`; a 404 or 410 is an `info` finding. Any other answer is no finding.
+
+A row answered 429 or 500 and higher was not judged: the check is `failed` at its end. A status is judged alone nowhere.
+
+### 17.6 Not built: DNS records
+
+CAA, SPF, DMARC and a CNAME that leads to a name that does not resolve need a client that can ask a resolver for those record types. The
+workspace has none in `Cargo.lock`, and KAgent does not shell out for it. A later part (`dns`) needs such a crate, chosen then. Until then
+`report` keeps the DNS records under "Not checked".
+
+### 17.7 Self test and tests
+
+`selftest` runs each of the three against answers built in code (no network): one that must be found and one that must not.
+
+The tests speak to servers on 127.0.0.1 started by the test, on ports 8881 to 8889, with certificates made in the test. In a test build the
+fetcher connects to loopback only, whatever else it is told. One test per rule R1 to R7: a redirect is not followed; a target whose proof is
+gone is refused and the server counts nothing; a private address is refused; request 61 is never sent; two requests are spaced; a slow
+server ends the check `failed`; a 10 MiB body is read to 256 KiB; the server sees only GET and HEAD, the fixed User-Agent, no cookie, no
+credential, no body; a planted body marker and cookie value are in no store file, evidence, audit record, route or tool answer; hostile
+header values and certificate names arrive cleaned.
+
+### 17.8 Not verified, and known limits
+
+- No real site was asked, at any time. The owner alone can try the three checks on a proven site of theirs.
+- The markers are written from the documentation of each program (from documentation, not recorded).
+- A CDN is not detected (T-05): the origin behind it is a target of its own.
+- Only the answer of `/` is judged for headers; another page of the site can differ. A redirect on `/` leaves the page headers unjudged.
+- A certificate is judged with the roots the daemon trusts, not those of a visitor's browser; revocation is not looked at.

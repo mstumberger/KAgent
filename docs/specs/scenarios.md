@@ -2886,3 +2886,15 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
    1 MiB line of keys ends within seconds, and Stop in the middle of a scan ends it as `skipped (stopped)`.
 6. **[auto]** A file with a finding that became binary or over 1 MiB keeps it open, marked "Not read this time". `files` finds each rule's positive fixture and not its negative one.
 7. **[owner]** Run the three checks on a repository of your own and look at what was found.
+
+## S-seccheck-S3 The check of a site (security-checks.md section 17; security work)
+
+1. **[auto]** A target without a valid proof: every site check is refused and the fake server counts no connection.
+2. **[auto]** A redirect to another host or path is not followed; a name that resolves to a private address is refused and nothing is sent.
+3. **[auto]** Request 61 is never sent; requests to one host are spaced; a slow server and 20 refusals in a row end the check `failed`.
+4. **[auto]** The server sees only GET and HEAD, the fixed User-Agent, no cookie, no credential, no body.
+5. **[auto]** A planted body marker and cookie value are in no store file, evidence, audit record, route answer or tool answer.
+6. **[auto]** `tls`: an ended certificate, a wrong name, one that ends in 5 days are found; a good one gives nothing.
+7. **[auto]** `headers`: each rule's positive and negative fixture; hostile header values arrive cleaned.
+8. **[auto]** `public-files`: a site that answers 200 to every path gives no finding; a real `/.git/HEAD` is found.
+9. **[owner]** Verify a site of your own, run the three checks and look at what was found.
