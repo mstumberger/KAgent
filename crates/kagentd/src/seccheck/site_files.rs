@@ -1,6 +1,6 @@
 //! The check `public-files` (security-checks.md section 17.5): a fixed table of files a site must not serve. A row is a hit only when
 //! the answer is 200 and the start of the content has the row's type, which is tested in the fetcher's memory and dropped. Nothing is
-//! guessed from an answer: every path is a line of this table. The markers are written from each program's documentation, not recorded.
+//! guessed from an answer: every path is a line of this table, and each is one whose GET changes nothing on the server (the spec says why). The markers are written from each program's documentation, not recorded.
 
 use super::checks::Report;
 use super::site::{Seen, Words};
@@ -105,8 +105,10 @@ fn actuator_env(start: &[u8]) -> bool {
     t.trim_start().starts_with('{') && t.contains("\"propertySources\"")
 }
 
-fn heapdump(start: &[u8]) -> bool {
-    start.starts_with(b"JAVA PROFILE")
+/// The list of endpoints names the heap dump. Asking for the dump itself would make the application write one.
+fn actuator_heapdump(start: &[u8]) -> bool {
+    let t = text(start);
+    t.trim_start().starts_with('{') && t.contains("\"heapdump\"")
 }
 
 fn aws(start: &[u8]) -> bool {
@@ -131,11 +133,6 @@ fn composer(start: &[u8]) -> bool {
     t.trim_start().starts_with('{') && t.contains("\"content-hash\"")
 }
 
-fn debugger(start: &[u8]) -> bool {
-    let t = text(start);
-    ["__debugger__", "Werkzeug Debugger", "Types of profiles available"].iter().any(|w| t.contains(w))
-}
-
 fn metrics(start: &[u8]) -> bool {
     plain(start).is_some_and(|t| t.contains("# HELP ") && t.contains("# TYPE "))
 }
@@ -144,7 +141,7 @@ const fn row(path: &'static str, severity: &'static str, title: &'static str, fi
     Row { path, severity, title, fix, marker }
 }
 
-pub const FILES: [Row; 24] = [
+pub const FILES: [Row; 23] = [
     row("/.env", "high", "The environment file is public", REMOVE, env),
     row("/.git/HEAD", "high", "The git folder is public", REPOSITORY, git_head),
     row("/.git/config", "high", "The git configuration is public", REPOSITORY, git_config),
@@ -161,13 +158,12 @@ pub const FILES: [Row; 24] = [
     row("/server-info", "medium", "The server information page is public", PAGE, server_info),
     row("/phpinfo.php", "medium", "A phpinfo page is public", PAGE, phpinfo),
     row("/actuator/env", "high", "The application's environment is public", PAGE, actuator_env),
-    row("/actuator/heapdump", "high", "A memory dump of the application is public", PAGE, heapdump),
+    row("/actuator", "high", "The heap dump endpoint is listed as public", PAGE, actuator_heapdump),
     row("/.aws/credentials", "high", "Cloud credentials are public", REMOVE, aws),
     row("/id_rsa", "high", "A private key is public", REMOVE, private_key),
     row("/docker-compose.yml", "medium", "The container setup is public", MANIFEST, compose),
     row("/.npmrc", "medium", "The package manager settings are public", REMOVE, npmrc),
     row("/composer.lock", "low", "The list of packages and versions is public", MANIFEST, composer),
-    row("/debug", "medium", "A debugging page is public", PAGE, debugger),
     row("/metrics", "low", "The application's metrics are public", PAGE, metrics),
 ];
 

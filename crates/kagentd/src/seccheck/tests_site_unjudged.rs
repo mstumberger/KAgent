@@ -61,8 +61,8 @@ async fn a_redirected_random_path_or_most_rows_fail_and_a_few_keep_their_finding
     let _ports = ports().await;
     let (lab, step) = staged(|step, g| match step {
         1 if g.path.starts_with("/kagent-check-") => moved(&g.path),
-        2 if row(g).is_some_and(|i| i < 13) => moved(&g.path),
-        3 if row(g).is_some_and(|i| i < 12) => moved(&g.path),
+        2 if row(g).is_some_and(|i| i < 12) => moved(&g.path),
+        3 if row(g).is_some_and(|i| i < 11) => moved(&g.path),
         // The same host is an answer like any other.
         4 => reply(301, &["location: https://shop.example/login"], b""),
         _ => reply(404, &[], b""),

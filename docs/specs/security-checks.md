@@ -586,31 +586,34 @@ First one `GET` of a random path, to learn how the site answers what does not ex
 200 **and** the start of the content matches the row's type marker, and the answer to the random path does not match that same marker. So a
 site that answers 200 with one page to everything gives no finding. The content is tested in the fetcher's memory and dropped (R4).
 
-| Path | Marker | Severity |
-|---|---|---|
-| `/.env` | a `NAME=` line, not a page | high |
-| `/.git/HEAD` | begins `ref:`, or 40 hex characters | high |
-| `/.git/config` | a `[core]` line | high |
-| `/.svn/entries` | a format number on the first line, or `wc-entries` | medium |
-| `/.DS_Store` | the file's magic bytes | low |
-| `/backup.zip` | begins `PK` | high |
-| `/backup.sql`, `/dump.sql` | SQL statements or a dump's heading, not a page | high |
-| `/db.sqlite3` | the SQLite magic bytes | high |
-| `/config.php.bak`, `/wp-config.php.bak` | begins `<?php` | high |
-| `/.htpasswd` | a `user:hash` line | high |
-| `/server-status`, `/server-info` | Apache's heading | medium |
-| `/phpinfo.php` | `phpinfo()` and `PHP Version` | medium |
-| `/actuator/env` | JSON with `propertySources` | high |
-| `/actuator/heapdump` | begins `JAVA PROFILE` | high |
-| `/.aws/credentials` | `aws_access_key_id` | high |
-| `/id_rsa` | a private key block | high |
-| `/docker-compose.yml` | a `services:` line | medium |
-| `/.npmrc` | a `registry=` or `_authToken=` line | medium |
-| `/composer.lock` | JSON with `content-hash` | low |
-| `/debug` | a debugger's or profiler's page | medium |
-| `/metrics` | `# HELP` and `# TYPE` lines | low |
+| Path | Marker | Severity | Why a `GET` changes nothing |
+|---|---|---|---|
+| `/.env` | a `NAME=` line, not a page | high | a file the server reads; nothing runs |
+| `/.git/HEAD` | begins `ref:`, or 40 hex characters | high | a file the server reads |
+| `/.git/config` | a `[core]` line | high | a file the server reads |
+| `/.svn/entries` | a format number on the first line, or `wc-entries` | medium | a file the server reads |
+| `/.DS_Store` | the file's magic bytes | low | a file the server reads |
+| `/backup.zip` | begins `PK` | high | a file the server reads; at most 256 KiB of it is read |
+| `/backup.sql`, `/dump.sql` | SQL statements or a dump's heading, not a page | high | a file the server reads; no SQL is run |
+| `/db.sqlite3` | the SQLite magic bytes | high | a file the server reads; no database is opened |
+| `/config.php.bak`, `/wp-config.php.bak` | begins `<?php` | high | a copy that does not end in `.php` is sent as text; a configuration only sets values |
+| `/.htpasswd` | a `user:hash` line | high | a file the server reads |
+| `/server-status`, `/server-info` | Apache's heading | medium | Apache documents both as pages that only report; no query string is sent, so no refresh or other option is |
+| `/phpinfo.php` | `phpinfo()` and `PHP Version` | medium | by convention a script that only calls `phpinfo()`, which prints the settings |
+| `/actuator/env` | JSON with `propertySources` | high | Spring Boot documents `GET` as reading the properties; changing one takes `POST` or `DELETE` |
+| `/actuator` | JSON that contains `"heapdump"`: the heap dump endpoint is listed as public | high | the discovery page of Spring Boot: a list of links, no endpoint of it is run |
+| `/.aws/credentials` | `aws_access_key_id` | high | a file the server reads |
+| `/id_rsa` | a private key block | high | a file the server reads |
+| `/docker-compose.yml` | a `services:` line | medium | a file the server reads |
+| `/.npmrc` | a `registry=` or `_authToken=` line | medium | a file the server reads |
+| `/composer.lock` | JSON with `content-hash` | low | a file the server reads |
+| `/metrics` | `# HELP` and `# TYPE` lines | low | the Prometheus exposition format: a scrape reads the counters |
 
-`/.well-known/security.txt` is the file that SHOULD exist: one `HEAD`; a 404 or 410 is an `info` finding. Any other answer is no finding.
+A path stands in the table only when it is known why asking for it changes nothing. `/actuator/heapdump` is never asked: a `GET` of it
+makes the application write a heap dump. `/debug` is not asked either: no program says what answers there, so nothing can be said about
+what a `GET` of it does. A web server writes each request to its log, as for any visitor.
+
+`/.well-known/security.txt` is the file that SHOULD exist: one `HEAD`, which asks for the headers of a file only; a 404 or 410 is an `info` finding. Any other answer is no finding.
 
 A row is **not judged** when its answer is 429, 500 or higher, a challenge (`cf-mitigated: challenge`) or a redirect to a host other
 than the target's. A plain 403, and a redirect on the same host, are "not public". A row that was not judged fixes no older finding of
