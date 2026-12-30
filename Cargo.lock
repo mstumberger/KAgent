@@ -1332,7 +1332,9 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "uuid",
+ "webpki-roots 1.0.12",
  "x11rb",
+ "x509-parser",
  "zbus 6.5.0",
 ]
 

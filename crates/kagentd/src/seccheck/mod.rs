@@ -21,6 +21,10 @@ pub mod runs;
 pub mod seal;
 pub mod selftest;
 pub mod settings;
+#[cfg(test)]
+pub mod site_cert;
+#[cfg(test)]
+pub mod site_fetch;
 pub mod store;
 pub mod store_runs;
 pub mod targets;
@@ -177,6 +181,10 @@ mod tests_sec_access;
 mod tests_sec_settings;
 #[cfg(test)]
 mod tests_sec_runs;
+#[cfg(test)]
+mod tests_site_fetch;
+#[cfg(test)]
+mod tests_site_rig;
 #[cfg(test)]
 mod tests_targets;
 #[cfg(test)]
