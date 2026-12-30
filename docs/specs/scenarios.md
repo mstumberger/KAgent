@@ -2875,7 +2875,8 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 ## S-seccheck-S2 The code check of a repository (security-checks.md section 16; security work)
 
 1. **[auto]** A made-up key in a tracked file is one `high` finding of `secrets` with file, line, kind and fingerprint; the value is in no store
-   file, evidence, audit record, route answer, tool answer or note.
+   file, evidence, audit record, route answer, tool answer or note, nor is any piece of six characters of it, also when it holds an `@` or
+   an escaped quote, or stands undetected beside another one.
 2. **[auto]** A key that an old commit added and a later one removed is found by `secrets-history` with its commit; one still in the files is
    `info` there ("also in the current files").
 3. **[auto]** `changeme`, `${VAR}`, `<your-key>`, `xxxxxxxx`, a path, a URL without credentials and a hash in a lockfile are no finding.

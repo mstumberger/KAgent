@@ -1,6 +1,6 @@
 //! The shapes of a secret in code (security-checks.md section 16.2, security work): the patterns of `import/redact.rs`, private key
 //! blocks and named values of high variety. A value found here stays in memory: it has no `Debug`, and nothing but its fingerprint
-//! and a line with it replaced ever leaves the code checks.
+//! and the name it is assigned to ever leaves the code checks.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -12,13 +12,18 @@ use crate::import::redact;
 
 /// The least Shannon entropy, in bits per character, of a named value.
 pub const ENTROPY_MIN: f64 = 3.0;
-/// The longest named value that is taken.
+/// The shortest and the longest named value that is taken.
+const VALUE_MIN: usize = 16;
 const VALUE_MAX: usize = 512;
+/// The longest name that is shown.
+const NAME_MAX: usize = 64;
 
 pub struct Hit {
     /// What is replaced, in the text that was scanned.
     pub range: Range<usize>,
     pub kind: &'static str,
+    /// The name of a named value, in the text that was scanned.
+    pub name: Option<Range<usize>>,
     /// The secret itself, as fingerprinted.
     pub value: String,
     /// It looks like an example by its own words.
@@ -27,6 +32,10 @@ pub struct Hit {
 
 struct Named {
     quoted: Regex,
+    /// The password of an address: up to the last `@` before a slash, white space or a quote.
+    userinfo: Regex,
+    /// A name, an optional type and what assigns, up to the end.
+    before: Regex,
     bare: Regex,
     material: Regex,
 }
@@ -38,7 +47,10 @@ fn named() -> &'static Named {
         const NAME: &str = r#"(?i)([A-Za-z0-9_.\-]*(?:password|passwd|secret|token|api[_\-]?key)[A-Za-z0-9_.\-]*)["']?(?:\s*:\s*&?'?[A-Za-z][A-Za-z ]{0,20})?\s*(?:=>|:=|=|:)\s*"#;
         let re = |tail: &str| Regex::new(&format!("{NAME}{tail}")).expect("a fixed pattern");
         Named {
-            quoted: re(r#"(?:"([^"\s]{16,})"|'([^'\s]{16,})')"#),
+            // With an escaped quote inside; else as it stands, for a text where a backslash at the end escapes nothing.
+            quoted: re(r#"(?:"((?:\\.|[^"\\\s]){8,})"|"([^"\s]{16,})"|'((?:\\.|[^'\\\s]){8,})'|'([^'\s]{16,})')"#),
+            userinfo: Regex::new(r#"(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@]+:([^\s@/]+(?:@[^\s@/"'`]+)*)@"#).expect("a fixed pattern"),
+            before: Regex::new(r#"([A-Za-z0-9_.\-]+)["']?(?:[ \t]*:[ \t]*&?'?[A-Za-z][A-Za-z ]{0,20})?[ \t]*(?:=>|:=|=|:)[ \t]*["']?$"#).expect("a fixed pattern"),
             bare: Regex::new(&format!(r"(?m){NAME}([A-Za-z0-9+/_\-=!@#$%^&*~.]{{16,}})(?:[ \t\r]*$|[ \t]+#)")).expect("a fixed pattern"),
             material: Regex::new(r"[A-Za-z0-9+/]{32,}").expect("a fixed pattern"),
         }
@@ -60,7 +72,7 @@ fn template(v: &str) -> bool {
         || v.chars().all(|c| matches!(c, 'x' | 'X' | '*' | '.' | '#' | '-' | '_'))
 }
 
-fn example(v: &str) -> bool {
+pub fn example(v: &str) -> bool {
     let low = v.to_ascii_lowercase();
     ["example", "sample", "dummy", "placeholder", "changeme", "change-me", "your-", "your_", "fake", "test"].iter().any(|w| low.contains(w))
         || ["password", "secret", "postgres", "admin", "root", "pass"].contains(&low.as_str())
@@ -76,7 +88,18 @@ fn a_place(v: &str) -> bool {
 pub fn named_value(name: &str, v: &str) -> bool {
     let name = name.to_ascii_lowercase();
     let about = ["url", "uri", "path", "file", "name", "field", "type", "id", "ref", "endpoint"].iter().any(|e| name.ends_with(e));
-    !about && v.len() <= VALUE_MAX && !template(v) && !a_place(v) && v.chars().any(|c| c.is_ascii_digit() || "!@#$%^&*+=".contains(c)) && entropy(v) >= ENTROPY_MIN
+    !about && (VALUE_MIN..=VALUE_MAX).contains(&v.len()) && !template(v) && !a_place(v) && v.chars().any(|c| c.is_ascii_digit() || "!@#$%^&*+=".contains(c)) && entropy(v) >= ENTROPY_MIN
+}
+
+/// Where in `text` the name stands that the value at `at` is given to (`NAME = "`, `"name": '`, `const NAME: &str = "`), as far as it
+/// is directly before it. One longer than `NAME_MAX` is no name, it is never cut; nor is the user of an address, which can be a key.
+pub fn name_before(text: &str, at: usize) -> Option<Range<usize>> {
+    // Few bytes are looked at, however long the line is.
+    let from = (at.saturating_sub(2 * NAME_MAX)..=at).find(|i| text.is_char_boundary(*i))?;
+    let name = named().before.captures(&text[from..at])?.get(1)?;
+    let (start, end) = (from + name.start(), from + name.end());
+    let cut = name.start() == 0 && from > 0;
+    (!cut && name.len() <= NAME_MAX && !text[..start].ends_with("//")).then_some(start..end)
 }
 
 /// Every kind `scan` names.
@@ -135,14 +158,15 @@ fn word_end(text: &str, mut end: usize) -> usize {
 /// Every secret of `text` (the text of the file `path`, or lines added to it), in the order of the patterns: where two overlap the
 /// first one says what it is, and both are replaced.
 pub fn scan(text: &str, path: &str) -> Vec<Hit> {
-    let (fixed, bearer, userinfo) = redact::shapes();
+    let (fixed, bearer, _) = redact::shapes();
     let name = base(path);
     let mut out: Vec<Hit> = Vec::new();
-    let mut add = |range: Range<usize>, kind, value: &str| {
+    let mut add_named = |range: Range<usize>, name, kind, value: &str| {
         if !template(value) {
-            out.push(Hit { range, kind, value: value.to_string(), example: example(value) });
+            out.push(Hit { range, kind, name, value: value.to_string(), example: example(value) });
         }
     };
+    let mut add = |range, kind, value: &str| add_named(range, None, kind, value);
     for m in fixed[0].find_iter(text) {
         // The key material alone, so the same key shows as the same one however it is written.
         let body = m.as_str().split_once("KEY").map_or("", |(_, rest)| rest);
@@ -175,18 +199,20 @@ pub fn scan(text: &str, path: &str) -> Vec<Hit> {
             add(before.end()..word_end(text, all.end()), "auth header", value);
         }
     }
-    for c in userinfo.captures_iter(text) {
-        let m = c.get(2).expect("group 2");
-        if !m.as_str().contains(['{', '$', '<', '*']) {
+    for c in named().userinfo.captures_iter(text) {
+        let m = c.get(1).expect("group 1");
+        // A template by its first part: what follows an `@` may be the text after the address.
+        if !m.as_str().split('@').next().is_some_and(|first| first.contains(['{', '$', '<', '*'])) {
             add(m.range(), "URL password", m.as_str());
         }
     }
     let n = named();
     let bare = configuration(&name).then(|| n.bare.captures_iter(text));
     for c in n.quoted.captures_iter(text).chain(bare.into_iter().flatten()) {
-        let Some(value) = c.get(2).or_else(|| c.get(3)) else { continue };
+        let Some(value) = (2..c.len()).find_map(|i| c.get(i)) else { continue };
         if named_value(&c[1], value.as_str()) {
-            add(value.range(), "named value", value.as_str());
+            let name = c.get(1).map(|n| n.range()).filter(|n| n.len() <= NAME_MAX);
+            add_named(value.range(), name, "named value", value.as_str());
         }
     }
     out

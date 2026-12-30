@@ -12,6 +12,7 @@ use regex::Regex;
 use super::checks::{Found, NewAsset, Outcome, Report, FINDINGS_MAX};
 use super::code::{self, Cancel, CodeEnv, Looked, Skipped};
 use super::code_tree::listed;
+use crate::net::guard::clean;
 
 pub struct Rule {
     /// What tells its finding apart from another rule's on the same file.
@@ -218,7 +219,7 @@ fn read(dir: &Path, names: &[Vec<u8>], env: &CodeEnv, stop: &AtomicBool) -> Resu
 }
 
 fn found(hit: &Hit) -> Found {
-    let path = String::from_utf8_lossy(&hit.path).into_owned();
+    let path = clean::line(&String::from_utf8_lossy(&hit.path), 300);
     let place = hit.line.map_or_else(|| path.clone(), |n| format!("{path}:{n}"));
     let raw = match hit.rule.id {
         "" => hit.path.clone(),

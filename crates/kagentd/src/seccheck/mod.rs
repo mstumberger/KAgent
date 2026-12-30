@@ -146,6 +146,8 @@ mod tests_access;
 #[cfg(test)]
 mod tests_code;
 #[cfg(test)]
+mod tests_code_evidence;
+#[cfg(test)]
 mod tests_code_files;
 #[cfg(test)]
 mod tests_code_history;

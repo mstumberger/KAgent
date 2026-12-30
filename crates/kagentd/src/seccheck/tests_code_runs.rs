@@ -51,7 +51,13 @@ fn files_under(dir: &Path, but: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// The values are in no file KAgent wrote (the store, the evidence, the conversations), no audit record, no route answer and none of
+/// Whether `bytes` hold a piece of six characters of one of `values` (or a shorter value whole).
+pub fn holds_a_part(bytes: &[u8], values: &[String]) -> bool {
+    let pieces: std::collections::HashSet<&[u8]> = values.iter().flat_map(|v| v.as_bytes().windows(v.len().min(6))).collect();
+    (1..=6).any(|n| pieces.iter().any(|p| p.len() == n) && bytes.windows(n).any(|w| pieces.contains(w)))
+}
+
+/// No part of the values is in any file KAgent wrote (the store, the evidence, the conversations), audit record, route answer or one of
 /// `said`. A failure names where, never the value.
 pub async fn nowhere(r: &Rig, target: &str, values: &[String], said: &[String]) {
     let mut held: Vec<(String, Vec<u8>)> = said.iter().enumerate().map(|(i, s)| (format!("answer {i}"), s.clone().into_bytes())).collect();
@@ -75,9 +81,7 @@ pub async fn nowhere(r: &Rig, target: &str, values: &[String], said: &[String]) 
     }
     served.abort();
     for (what, bytes) in held {
-        for value in values {
-            assert!(!bytes.windows(value.len()).any(|w| w == value.as_bytes()), "a secret's value is in {what}");
-        }
+        assert!(!holds_a_part(&bytes, values), "a part of a secret's value is in {what}");
     }
 }
 
@@ -171,7 +175,7 @@ async fn a_hostile_repository_runs_no_program_and_shows_nothing_from_outside() {
     std::os::unix::fs::symlink(&outside, dir.join("linked")).unwrap();
     let report = direct(&r, &t, "secrets", |_| {}).await;
     assert_eq!(report.outcome, Outcome::Ran);
-    assert!(report.found.iter().all(|f| f.place.starts_with(name)) && report.found.len() == 2, "only the repository's own file: {}", report.found.len());
+    assert!(report.found.iter().all(|f| f.place.starts_with("a b [31m.py:")) && report.found.len() == 2, "only the repository's own file: {}", report.found.len());
     let note = report.note.unwrap();
     assert!(note.contains("1 over 1 MiB") && note.contains("3 not regular files"), "{note}");
     assert_eq!(run(&r, &t.id, "secrets").await.unwrap(), Outcome::Ran);

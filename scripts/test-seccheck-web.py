@@ -173,9 +173,9 @@ async def run(page, home, results):
     await page.until("document.querySelectorAll('.sc-finding').length === 3", "the secret", 30)
     secret_item = "[...document.querySelectorAll('.sc-finding')].find(a => a.querySelector('code').textContent.startsWith('config.py:1'))"
     await press(page, secret_item, "Show what was found")
-    await page.until(f"!!({secret_item}).querySelector('.sc-evidence')", "the line of the secret")
+    await page.until(f"!!({secret_item}).querySelector('.sc-evidence')", "the evidence of the secret")
     results["a found secret is named by file, line and kind"] = await page.js(f"({secret_item}).querySelector('code').textContent.startsWith('config.py:1 [GitHub token #')")
-    results["its evidence is the line with the value replaced"] = await page.js(f"({secret_item}).querySelector('.sc-evidence').textContent.includes('[secret: GitHub token]')")
+    results["its evidence is the place, the name and the marker, no text of the line"] = await page.js(f"({secret_item}).querySelector('.sc-evidence').textContent.trim() === 'config.py:1\\nGITHUB = [secret: GitHub token]'")
     results["the value of the secret is nowhere in the page"] = not await page.js(f"document.documentElement.outerHTML.includes({json.dumps(SECRET)}) || document.body.innerText.includes({json.dumps(SECRET)})")
     wide += await shots(page, "secrets")
 

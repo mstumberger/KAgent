@@ -380,8 +380,8 @@ Found, each as a kind:
 | JWT | three base64url parts, the first starting `eyJ` |
 | Telegram token | the bot id, a colon, 35 characters |
 | auth header | `Authorization: Bearer` or `Basic` with 8 characters or more |
-| URL password | `scheme://user:password@host` |
-| named value | a name holding `password`, `passwd`, `secret`, `token` or `api_key`, then `=`, `:` or `=>`, then a quoted value of 16 to 512 characters without a space; in a configuration file (`.env*`, `.ini`, `.conf`, `.cfg`, `.properties`, `.yml`, `.yaml`, `.toml`, `.sh`) also an unquoted one |
+| URL password | `scheme://user:password@host`; the password runs to the last `@` before a slash, white space or a quote |
+| named value | a name holding `password`, `passwd`, `secret`, `token` or `api_key`, then `=`, `:` or `=>`, then a quoted value of 16 to 512 characters without a space (an escaped quote belongs to it); in a configuration file (`.env*`, `.ini`, `.conf`, `.cfg`, `.properties`, `.yml`, `.yaml`, `.toml`, `.sh`) also an unquoted one |
 
 A **named value** counts only when its Shannon entropy is at least **3.0 bits per character** (of the bytes of the value: a random 16
 characters reach about 4, `changemechangeme` 2.75, `xxxxxxxxxxxxxxxx` 0), it holds a digit or one of `!@#$%^&*+=`, it is no template
@@ -401,8 +401,15 @@ hex characters: the same secret in two places shows as the same one, and the val
 - Fix: "Change this key or password where it is used first, then take it out of the code. Removing the line does not help: the history keeps it."
 
 **The value never leaves the scanner** (T-09). It exists in memory while the check runs and is not stored, logged, audited, shown, given to a
-model or printed by a test. The evidence is the place and a short piece of the line with the value replaced by `[secret: <kind>]`; every
-value the run found is also replaced in every name and piece of evidence before anything is stored.
+model or printed by a test. **The evidence holds no text of the line**: it is the place, then the name the value is given to when it stands
+directly before it (`[A-Za-z0-9_.-]`, at most 64 characters, a longer one is left out whole) and the marker `[secret: <kind>]`:
+`DB_PASSWORD = [secret: named value]`. The user of an address is no such name: it can be the key itself.
+
+Every value the run found is also replaced by `[secret]` in every name (a path, an asset, the name before a value). All places are found
+first and replaced together, so of two values with the same beginning no tail is left. A value under 8 characters takes the whole part of the
+path with it; one under 4, or a short example word (`test`, `root`), is in most paths by chance, so only a part that is exactly the value is
+replaced. A name is one clean line (`net/guard/clean.rs`): no line break, escape byte or bidirectional character reaches the place or the
+evidence, and it is masked again after the cleaning.
 The redaction of the evidence store keeps these markers: only a marker of a known kind, whole, is set aside, and everything else is judged.
 
 ### 16.3 `secrets-history`: what was added in the history
