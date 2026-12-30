@@ -213,6 +213,11 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![The context card](../web/public/whats-new/context-view-1.png)
 
+- **What exactly is in it**: in the same card press a part with an arrow to open its items, and an item to open what is inside. A message row
+  takes you to that message, and **Not sent now** lists what was left out of the request.
+
+  ![The context card with a part open](../web/public/whats-new/context-detail-1.png)
+
 - **Import**: Settings, Import finds your sessions of Claude Code, ZCode and Copilot CLI. Press **Continue**, choose folders and a period,
   press **Preview**, then **Import**.
 

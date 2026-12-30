@@ -125,6 +125,34 @@ async def open_context(page):
     await page.until("!!document.querySelector('.cx-card')", "the context card")
 
 
+def context_detail():
+    """The same conversation with its detail: invented items that add up to their parts."""
+    context_view()
+    i = context.context_item
+    memory = [i("user.md", "user.md", 1_300), i("machine.md", "machine.md", 900), i("map", "Memory map", 400)]
+    system = [i("rules", "Rules of KAgent", 4_600), i("memory", "Memory files", 2_600, children=memory), i("skills", "Skills index", 1_400), i("agents", "AGENTS.md", 1_200)]
+    tools = [i("files", "files", 8_200, count=6), i("shell", "shell", 6_100, count=3), i("web", "web", 4_300, count=2), i("mcp", "mcp__browser", 2_800, count=9)]
+    owner = i("owner", "Owner", 4_000, count=1, children=[i("m0", CONTEXT_CHAT[0]["content"], 4_000, index=0)])
+    messages = [owner, i("assistant", "Assistant", 26_000, count=1)]
+    context.DETAIL_STATE["data"] = {"groups": [{"part": "system", "items": system}, {"part": "tools", "items": tools}, {"part": "messages", "items": messages}],
+                                    "notSent": {"tools": [{"group": "network", "count": 9, "chars": 12_300}, {"group": "calendar", "count": 3, "chars": 4_100}],
+                                                "skillsByName": ["pdf", "spreadsheets", "release-notes"], "shortened": {"count": 3, "chars": 41_000}}}
+
+
+async def open_parts(page):
+    await open_context(page)
+    await page.until("!!document.querySelector('.cx-legend button.cx-line')", "the parts with a chevron")
+    await page.click(".cx-legend li[data-part=system] button.cx-line")
+    await page.click('.cx-card [data-item="system/memory"]')
+
+
+async def open_unsent(page):
+    await open_context(page)
+    await page.until("!!document.querySelector('.cx-card [data-not-sent] button')", "what was not sent")
+    await page.click(".cx-card [data-not-sent] button")
+    await page.js("document.querySelector('.cx-card [data-not-sent]').scrollIntoView({block: 'end'})")
+
+
 CONTEXT_CHAT = [{"role": "user", "content": "Summarise the last week of the server log."},
                 {"role": "assistant", "content": "Three restarts of the web service, all after the nightly update, and one full disk warning on Tuesday."}]
 
@@ -148,6 +176,10 @@ SCENES = [
     scene("memory-tree-1", "Deploy only after the form tests pass", hash="&view=settings&section=memory", ready=".ui-row", before=memories, after=open_memory,
           handlers=[memory.memory_route]),
     scene("context-view-1", "Compact", ready=".cx-ring", before=context_view, after=open_context, handlers=CONTEXT_ROUTES,
+          sessions={"s1": {"title": "The server log", "updatedAt": AT.format(9)}}, messages={"s1": CONTEXT_CHAT}),
+    scene("context-detail-1", "Memory files", ready=".cx-ring", before=context_detail, after=open_parts, handlers=CONTEXT_ROUTES,
+          sessions={"s1": {"title": "The server log", "updatedAt": AT.format(9)}}, messages={"s1": CONTEXT_CHAT}),
+    scene("context-detail-2", "Not sent now", ready=".cx-ring", before=context_detail, after=open_unsent, handlers=CONTEXT_ROUTES,
           sessions={"s1": {"title": "The server log", "updatedAt": AT.format(9)}}, messages={"s1": CONTEXT_CHAT}),
     scene("import-sessions-1", "Claude Code", hash="&view=settings&section=import", ready=".ui-section-scroll", before=scan, handlers=[imports.import_route]),
 ]

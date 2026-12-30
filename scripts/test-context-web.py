@@ -13,7 +13,7 @@ import tempfile
 import asyncio, json, sys
 from picker_web_lib import ROUTES, Env, report
 from picker_fixtures_web_lib import QUERY
-from context_web_lib import DETAIL_STATE, detail_checks, detail_of
+from context_web_lib import DETAIL_STATE, detail_checks, detail_of, item as context_item
 
 SHOTS = tempfile.gettempdir() + "/kagent-context-shots"
 STATE = {"view": None, "compacts": 0, "reads": 0}
