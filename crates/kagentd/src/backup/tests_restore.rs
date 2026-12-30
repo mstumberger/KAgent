@@ -40,7 +40,7 @@ fn what_was_saved_comes_back_as_it_was() {
     let h = Home::new();
     h.put("config/settings.json", "{\"a\":1}");
     let script = h.put("config/skills/s/run.sh", "#!/bin/sh\n");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap(); // not a program
     let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
     std::fs::File::open(&script).unwrap().set_modified(old).unwrap();
     let deep = format!("data/sessions/{}/{}/x.jsonl", "a".repeat(120), "b".repeat(120));
