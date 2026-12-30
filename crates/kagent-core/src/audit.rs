@@ -32,6 +32,8 @@ pub enum AuditKind {
     Worklog,
     /// Remote access: its key, its devices and their requests (remote.md section 13). Never a key, a hash, a code, a query or a body.
     Remote,
+    /// The owner's click on Free GPU and memory, with what was let go (resources.md section 3).
+    Resources,
 }
 
 impl AuditKind {
@@ -42,6 +44,7 @@ impl AuditKind {
             Self::Agent => "agent",
             Self::Worklog => "worklog",
             Self::Remote => "remote",
+            Self::Resources => "resources",
             Self::ToolCall => "toolCall",
             Self::Approval => "approval",
             Self::Change => "change",

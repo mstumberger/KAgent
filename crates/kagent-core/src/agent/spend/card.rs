@@ -47,6 +47,7 @@ pub fn answer_of(decision: ApprovalDecision) -> Answer {
 /// The request the loop built, as the guard sees it.
 pub(crate) struct Built<'a> {
     pub session_id: &'a str,
+    pub turn_id: &'a str,
     pub state: &'a SessionState,
     pub config: &'a AgentConfig,
     /// The estimated prompt tokens of the request (the view's count).
@@ -60,7 +61,7 @@ impl Agent {
     /// The guard before the request the loop built.
     pub(crate) async fn spend_gate(&self, built: Built<'_>, ctx: Option<&SpendCtx>, turn: &mut TurnSpend) -> Gate {
         let Some(ctx) = ctx else { return Gate::Send };
-        let Built { session_id, state, config, tokens, last, cancel } = built;
+        let Built { session_id, turn_id, state, config, tokens, last, cancel } = built;
         let model = config.model_ref.as_str();
         let per_m = match ctx.source.price(model) {
             Priced::Free => return Gate::Send,
@@ -105,7 +106,7 @@ impl Agent {
                         judge.cover = turn.cover;
                         continue;
                     }
-                    Answer::Summarize => match self.compact_rest(session_id, state, config, cancel).await {
+                    Answer::Summarize => match self.compact_rest((session_id, Some(turn_id)), state, config, cancel).await {
                         Ok(_) => {
                             turn.approved_once = true;
                             Gate::Again
