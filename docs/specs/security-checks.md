@@ -369,8 +369,10 @@ the audit record first.
 - **When there is no working `bwrap`, or no `prlimit` in `/usr/bin` or `/bin`, the three checks are `skipped (no sandbox on this system)`.**
   git is never run without it. The `unshare` fallback is not used: it leaves `/` writable.
 - **The files are read by the daemon itself**, not in the sandbox: reading runs no code of the repository. Every read has these limits: the path
-  is opened without following a link at its end, what was opened must be a regular file whose real path (`/proc/self/fd`) lies inside the
-  repository, at most 1 MiB is read. A link in the tree is never followed, so it cannot show `/etc/passwd` or the home folder.
+  is opened beneath the repository's folder by the kernel (`openat2` with `RESOLVE_BENEATH` and `RESOLVE_NO_SYMLINKS`), what was opened must
+  be a regular file, its mode is read from that descriptor, and at most 1 MiB is read. A link on any part of the way, a `..` that leads out or
+  an absolute name (a crafted index can hold them) is refused before anything is opened, so no file outside is touched. On a Linux
+  without `openat2` (before 5.6) the check is `failed`.
 - Only the files `git ls-files -z` names: nothing untracked, nothing ignored. More than 20,000 is `failed (too many files)`.
 - Not read, and counted in the note of the run: binary files (a NUL byte), files over 1 MiB, entries that are no regular file (links,
   submodules), files that are tracked but gone. A file that is there and cannot be read makes the check `failed`.

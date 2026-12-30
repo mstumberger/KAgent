@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
+use super::beneath::{self, Beneath};
 use super::checks::{Outcome, Report};
 use super::code::{self, go_on, CodeEnv, Looked, Skipped};
 use super::code_findings::{Judged, Sightings, CAVEAT, CAVEAT_EXAMPLE};
@@ -24,9 +25,10 @@ pub async fn listed(dir: &Path, env: &CodeEnv) -> Result<Vec<Vec<u8>>, Outcome> 
 fn read(dir: &Path, names: &[Vec<u8>], env: &CodeEnv, stop: &AtomicBool) -> Result<(Sightings, Skipped), &'static str> {
     let mut seen = Sightings::default();
     let mut skipped = Skipped::default();
+    let folder = Beneath::open(dir)?;
     for name in names {
         go_on(stop)?;
-        match code::look(dir, name, env.limits.file) {
+        match folder.file(name).map_or_else(|what| what, |file| beneath::text(file, env.limits.file)) {
             Looked::Text(text) => {
                 skipped.read += 1;
                 seen.add(&env.key, name, &text, 1, false, stop)?;

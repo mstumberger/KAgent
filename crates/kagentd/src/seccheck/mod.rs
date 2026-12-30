@@ -2,6 +2,7 @@
 //! owner's list whose ownership is proven; no model, page or result supplies a target, an address or a command word; what a check reads
 //! is data, never instructions; a check that did not run never reads as clean.
 
+pub mod beneath;
 pub mod checks;
 pub mod code;
 pub mod code_files;
@@ -145,6 +146,8 @@ pub mod test_rig;
 mod tests_access;
 #[cfg(test)]
 mod tests_code;
+#[cfg(test)]
+mod tests_code_beneath;
 #[cfg(test)]
 mod tests_code_evidence;
 #[cfg(test)]

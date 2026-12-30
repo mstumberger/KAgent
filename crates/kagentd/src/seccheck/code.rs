@@ -1,14 +1,7 @@
-//! What the checks of a repository's code share (security-checks.md section 16.1): the sandbox, the limits, and reading a tracked
-//! file. A file is opened without following a link, must be a regular file whose real path lies inside the repository, and at most
-//! `Limits::file` of it is read: nothing of the repository is run.
+//! What the checks of a repository's code share (security-checks.md section 16.1): the sandbox, the limits, the blocking thread that
+//! ends with the check, and what a tracked file can turn out to be (`beneath.rs` opens it). Nothing of the repository is run.
 
-use std::ffi::OsStr;
-use std::fs::OpenOptions;
-use std::io::{ErrorKind, Read};
-use std::os::fd::AsRawFd;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::OpenOptionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -119,37 +112,6 @@ pub enum Looked {
     NotAFile,
     Gone,
     Unreadable,
-}
-
-/// The tracked file `name` (bytes as git gives them) of `dir`, a real path.
-pub fn look(dir: &Path, name: &[u8], max: u64) -> Looked {
-    let path = dir.join(OsStr::from_bytes(name));
-    // Never a link at the end, never a wait on a pipe.
-    let file = match OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&path) {
-        Ok(f) => f,
-        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => return Looked::Gone,
-        Err(e) if e.kind() == ErrorKind::PermissionDenied => return Looked::Unreadable,
-        Err(e) if e.raw_os_error() == Some(libc::ELOOP) => return Looked::NotAFile,
-        Err(_) => return Looked::Unreadable,
-    };
-    let Ok(meta) = file.metadata() else { return Looked::Unreadable };
-    // Where what was opened really is: a linked folder on the way may lead anywhere.
-    let inside = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd())).is_ok_and(|real| real.starts_with(dir));
-    if !meta.is_file() || !inside {
-        return Looked::NotAFile;
-    }
-    if meta.len() > max {
-        return Looked::Large;
-    }
-    let mut bytes = Vec::new();
-    if file.take(max + 1).read_to_end(&mut bytes).is_err() {
-        return Looked::Unreadable;
-    }
-    match () {
-        _ if bytes.len() as u64 > max => Looked::Large,
-        _ if bytes.contains(&0) => Looked::Binary,
-        _ => Looked::Text(String::from_utf8_lossy(&bytes).into_owned()),
-    }
 }
 
 /// What the reading of a tree did not read, for the note of a run (counts only).

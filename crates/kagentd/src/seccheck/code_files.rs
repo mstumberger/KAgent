@@ -2,7 +2,6 @@
 //! files. Each rule is one function; no code of the project and no package manager runs.
 
 use std::collections::HashSet;
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -10,6 +9,7 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
+use super::beneath::{self, Beneath};
 use super::checks::{Found, NewAsset, Outcome, Report, FINDINGS_MAX};
 use super::code::{self, go_on, CodeEnv, Looked, Skipped};
 use super::code_tree::listed;
@@ -189,18 +189,19 @@ struct Hit {
 
 fn read(dir: &Path, names: &[Vec<u8>], env: &CodeEnv, stop: &AtomicBool) -> Result<(Vec<Hit>, Skipped), &'static str> {
     let (mut hits, mut skipped) = (Vec::new(), Skipped::default());
+    let folder = Beneath::open(dir)?;
     for name in names {
         go_on(stop)?;
         let shown = String::from_utf8_lossy(name);
-        // The name alone is enough for these two: the file is not opened for them.
+        let opened = folder.file(name);
+        // The name alone is enough for the first; the mode is that of the very file that was opened.
         if secret_name(&shown) {
             hits.push(Hit { path: name.clone(), rule: &KEY_TRACKED, line: None });
-            let meta = std::fs::symlink_metadata(dir.join(std::ffi::OsStr::from_bytes(name)));
-            if meta.is_ok_and(|m| m.is_file() && key_file_open(&shown, m.permissions().mode())) {
+            if opened.as_ref().is_ok_and(|(_, m)| key_file_open(&shown, m.permissions().mode())) {
                 hits.push(Hit { path: name.clone(), rule: &KEY_OPEN, line: None });
             }
         }
-        match code::look(dir, name, env.limits.file) {
+        match opened.map_or_else(|what| what, |file| beneath::text(file, env.limits.file)) {
             Looked::Text(text) => {
                 skipped.read += 1;
                 hits.extend(RULES.iter().filter_map(|(rule, found)| found(&shown, &text).map(|line| Hit { path: name.clone(), rule, line: Some(line) })));
