@@ -1118,7 +1118,7 @@ context of it; nothing under `/etc/rancher` is accepted. It holds no credential.
 tools, the `settings` tool, a task, a hook, an outside agent or a paired phone. `PUT /api/settings` changes `enabled` and `cloudReports` only; `targets`
 are written by the routes of `api.md` section 36.
 `signs` (attack signs, `security-checks.md` section 19; empty by default, left out of the file while empty) is changed by `PUT /api/settings`:
-at most 20 servers, each a target id once, and at most 50 trusted entries, each an IPv4 or IPv6 address or a network (`203.0.113.0/24`);
+at most 20 servers, each a target id once, and at most 50 trusted entries, each an IPv4 or IPv6 address or a network (`203.0.113.0/24`), a network at least /8 (IPv4) or /16 (IPv6);
 unknown keys and an entry that does not parse fail the save. Where a server's logs were read up to is in `seccheck.sqlite`.
 The owner's saves are sealed (a SHA-256 of the section in `seccheck.sqlite`); a section with another hash counts as off until it is confirmed
 (`security-checks.md` section 4).

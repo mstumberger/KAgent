@@ -789,8 +789,10 @@ constant reads may travel; log lines are written by the attacker and are hostile
 ### 19.1 Rules
 
 - **G1, switched on per server.** `settings.seccheck.signs` (config.md section 38) names the servers and the trusted addresses. Empty by
-  default: nothing is read. Only the owner's window changes it (`PUT /api/settings`); the `settings` tool and no model tool sees or changes it,
-  a paired phone is refused and the note a running turn gets about a changed setting shows no value of it. A target that is not of kind
+  default: nothing is read. Only the owner's window changes it (`PUT /api/settings`); no model tool changes it, the `settings` tool does not show
+  it, a paired phone is refused and the note a running turn gets about a changed setting shows no value of it. It is kept in `settings.json`,
+  which is write-protected but not read-protected: the file and shell tools can read it, so a model can learn which servers are watched and
+  which addresses are trusted. It cannot change them. A target that is not of kind
   `server`, not on the list or not proven is never read: the entry stays and the page says why. `seccheck.enabled = false` (also: the section
   was changed outside KAgent) stops every read. Switching a server off forgets where its logs were read up to.
 - **G2, two constant reads.** A second constant script with its own version, pinned by hash and held to the same forbidden words as the
@@ -808,7 +810,8 @@ constant reads may travel; log lines are written by the attacker and are hostile
   numbers, names of path classes and ATT&CK ids. Never a byte of a log line. Titles and causes are fixed sentences with those values.
 - **G7, fairness.** A source on the trusted list never alerts. For a server marked "behind a proxy" the web rules are not judged (the log
   holds the proxy's address); the login rules stay. A private, loopback or link-local source is judged like any other and its alert says "an
-  address inside your network". One alert per rule, server and source in an hour. No rule proposes a change.
+  address inside your network". A trusted network is at least /8 (IPv4) or /16 (IPv6): a wider one would silence attacks from anyone. An
+  IPv4-mapped entry (`::ffff:10.0.0.0/104`) is the IPv4 network. One alert per rule, server and source in an hour. No rule proposes a change.
   An IPv6 source is its /64 everywhere: in the window, against the trusted list (an entry covers at least the whole /64), in the cooldown and
   in the alert, which shows `2001:db8:1:2::/64`.
 - **G7a, a cap on alerts.** A pass of one server raises at most 5 alerts, the highest severity first, then one `srv-signs-more` (review) with a

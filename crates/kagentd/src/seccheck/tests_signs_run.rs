@@ -137,7 +137,7 @@ async fn nothing_is_read_unless_the_owner_switched_this_server_on() {
     w.tick().await;
     assert_eq!(w.reads(), 1);
     // A change from outside counts as off.
-    w.r.settings.write().unwrap().patch(json!({"seccheck": {"signs": {"trusted": ["0.0.0.0/0"]}}})).unwrap();
+    w.r.settings.write().unwrap().patch(json!({"seccheck": {"signs": {"trusted": ["198.51.100.7"]}}})).unwrap();
     w.tick().await;
     assert_eq!(w.reads(), 1);
 }
@@ -363,7 +363,7 @@ fn the_loop_waits_with_the_power_state_and_starts_late() {
 #[test]
 fn networks_parse_and_hold_their_addresses() {
     let ip = |t: &str| t.parse().unwrap();
-    for (net, inside, outside) in [("203.0.113.7", "203.0.113.7", "203.0.113.8"), ("10.0.0.0/8", "10.9.9.9", "11.0.0.1"), ("2001:db8::/32", "2001:db8::5", "2001:db9::5"), ("0.0.0.0/0", "8.8.8.8", "::1")] {
+    for (net, inside, outside) in [("203.0.113.7", "203.0.113.7", "203.0.113.8"), ("10.0.0.0/8", "10.9.9.9", "11.0.0.1"), ("2001:db8::/32", "2001:db8::5", "2001:db9::5"), ("::ffff:10.0.0.0/104", "10.1.2.3", "11.0.0.1")] {
         let n = Network::parse(net).unwrap();
         assert!(n.holds(ip(inside)) && !n.holds(ip(outside)), "{net}");
     }
@@ -409,6 +409,11 @@ fn only_the_owners_route_changes_signs_and_no_model_sees_it() {
     assert_eq!(r.sec.config().signs.servers.len(), 1);
     for bad in [
         json!({"trusted": ["not an address"]}),
+        json!({"trusted": ["0.0.0.0/0"]}),
+        json!({"trusted": ["::/0"]}),
+        json!({"trusted": ["10.0.0.0/7"]}),
+        json!({"trusted": ["2000::/15"]}),
+        json!({"trusted": ["::ffff:0:0/96"]}),
         json!({"trusted": vec!["10.0.0.1"; TRUSTED_MAX + 1]}),
         json!({"servers": (0..=SERVERS_MAX).map(|i| json!({"target": format!("t_{i:08x}")})).collect::<Vec<_>>()}),
         json!({"servers": [server, server]}),

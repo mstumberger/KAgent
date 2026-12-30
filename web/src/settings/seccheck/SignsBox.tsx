@@ -9,17 +9,15 @@ interface Props {
   target: Target;
   watched: WatchedServer[];
   enabled: boolean;
-  onSaved: () => void;
+  saving: boolean;
+  onSigns: (patch: object) => Promise<void>;
 }
 
-export default function SignsBox({ target, watched, enabled, onSaved }: Props) {
-  const { save, error } = useSettingPatch();
+export default function SignsBox({ target, watched, enabled, saving, onSigns }: Props) {
+  const { error } = useSettingPatch();
   const mine = watched.find((s) => s.target === target.id);
   const others = watched.filter((s) => s.target !== target.id);
-  const put = async (servers: WatchedServer[]) => {
-    await save("seccheck", { signs: { servers } });
-    onSaved();
-  };
+  const put = (servers: WatchedServer[]) => onSigns({ servers });
   const unread = !enabled ? "security checks are off" : target.proof.state !== "proven" ? "the ownership of this server is not proven" : "";
   const last = target.signs?.last;
   return (
@@ -28,12 +26,12 @@ export default function SignsBox({ target, watched, enabled, onSaved }: Props) {
         label="Watch this server's logs for attack signs"
         hint="About every 5 minutes KAgent reads the new lines of its login log and web log over SSH, judges them on this computer and keeps none of them. It only alerts: nothing is blocked."
       >
-        <Toggle title="Watch this server's logs for attack signs" checked={!!mine} onChange={(on) => void put(on ? [...others, { target: target.id, behindProxy: false }] : others)} />
+        <Toggle title="Watch this server's logs for attack signs" checked={!!mine} disabled={saving} onChange={(on) => void put(on ? [...others, { target: target.id, behindProxy: false }] : others)} />
       </Row>
       {mine && (
         <>
           <Row label="This server is behind a proxy" hint="Behind a proxy the log holds the proxy's address: web rules are off.">
-            <Toggle title="This server is behind a proxy" checked={mine.behindProxy} onChange={(on) => void put([...others, { target: target.id, behindProxy: on }])} />
+            <Toggle title="This server is behind a proxy" checked={mine.behindProxy} disabled={saving} onChange={(on) => void put([...others, { target: target.id, behindProxy: on }])} />
           </Row>
           <div role="status">
             {unread ? (

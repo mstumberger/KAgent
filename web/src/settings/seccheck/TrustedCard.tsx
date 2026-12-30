@@ -3,13 +3,13 @@ import { useState, type FormEvent } from "react";
 import { Field, GroupCard } from "../ui";
 import { useSettingPatch } from "../useSettingPatch";
 
-export default function TrustedCard({ trusted, onSaved }: { trusted: string[]; onSaved: () => void }) {
-  const { save, error, busy } = useSettingPatch();
+export default function TrustedCard({ trusted, saving, onSigns }: { trusted: string[]; saving: boolean; onSigns: (patch: object) => Promise<void> }) {
+  const { error } = useSettingPatch();
   const [text, setText] = useState(trusted.join("\n"));
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const list = text.split(/\s+/).filter(Boolean);
-    if (await save("seccheck", { signs: { trusted: list } })) onSaved();
+    await onSigns({ trusted: list });
   };
   return (
     <GroupCard title="Trusted addresses" description="Your own addresses and monitoring: they never raise an attack sign on a watched server.">
@@ -23,7 +23,7 @@ export default function TrustedCard({ trusted, onSaved }: { trusted: string[]; o
           </p>
         )}
         <div className="row">
-          <button type="submit" disabled={busy || text.split(/\s+/).filter(Boolean).join(" ") === trusted.join(" ")}>
+          <button type="submit" disabled={saving || text.split(/\s+/).filter(Boolean).join(" ") === trusted.join(" ")}>
             Save addresses
           </button>
         </div>

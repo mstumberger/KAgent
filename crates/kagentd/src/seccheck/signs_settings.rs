@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 
 pub const SERVERS_MAX: usize = 20;
 pub const TRUSTED_MAX: usize = 50;
+/// The widest networks that may be trusted: more would silence attacks from anyone.
+pub const WIDEST_V4: u32 = 8;
+pub const WIDEST_V6: u32 = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -52,7 +55,18 @@ impl Network {
         let base: IpAddr = address.parse().ok()?;
         let width = number(base).1;
         let bits = bits.unwrap_or(width);
-        (bits <= width).then_some(Self { base, bits })
+        if bits > width {
+            return None;
+        }
+        // Sources are kept as IPv4 where they are mapped, so an entry that means those is made IPv4 too.
+        Some(match base {
+            IpAddr::V6(a) if bits >= 96 && a.to_ipv4_mapped().is_some() => Self { base: a.to_canonical(), bits: bits - 96 },
+            _ => Self { base, bits },
+        })
+    }
+
+    fn too_wide(&self) -> bool {
+        self.bits < if self.base.is_ipv4() { WIDEST_V4 } else { WIDEST_V6 }
     }
 
     /// An IPv6 source is its /64 (`signs_window::source_of`), so an entry never reaches less than that.
@@ -93,8 +107,16 @@ impl SignsSection {
                 return Err(format!("signs: server {} is not a target's id, or is there twice", i + 1));
             }
         }
-        if let Some(i) = self.trusted.iter().position(|t| Network::parse(t).is_none()) {
-            return Err(format!("signs: trusted entry {} is not an address or a network like 203.0.113.0/24", i + 1));
+        for (i, entry) in self.trusted.iter().enumerate() {
+            let Some(network) = Network::parse(entry) else {
+                return Err(format!("signs: trusted entry {} is not an address or a network like 203.0.113.0/24", i + 1));
+            };
+            if network.too_wide() {
+                return Err(format!(
+                    "signs: trusted entry {} is too wide: it would silence attacks from a large part of the internet. A network is at least /{WIDEST_V4} (IPv4) or /{WIDEST_V6} (IPv6)",
+                    i + 1
+                ));
+            }
         }
         Ok(())
     }

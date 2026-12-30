@@ -284,6 +284,25 @@ async def run(page, home, results):
     await page.send("Page.reload")
     await page.until(f"!!({trusted})", "the card again")
     results["the trusted addresses are kept"] = await page.js(f"({trusted}).querySelector('textarea').value === '198.51.100.7\\n203.0.113.0/24'")
+    # Two switches pressed one right after the other: the list is saved whole, so the second waits until the first is read back.
+    await add(page, "server", "my-other", "Other server")
+    other = TARGET % json.dumps("Other server")
+    await page.until(f"!!({other})", "the second server")
+    prove(home, "my-other")
+    await page.js(f"{watch}[0].click()")
+    await page.until(f"{watch}.length === 1 && !{watch}[0].checked", "the first switched off")
+    await page.send("Page.reload")
+    theirs = f"({other}).querySelector('.sc-signs input[type=checkbox]')"
+    await page.until(f"!!({other}) && !!{theirs} && !!({server}) && !!({signs})", "both offered")
+    first = f"({watch})[0]"
+    results["a second switch waits while the first is saved"] = await page.js(f"(async () => {{ {first}.click(); await new Promise(r => setTimeout(r, 0)); const held = {theirs}.disabled; {theirs}.click(); return held; }})()")
+    await page.until(f"!!{theirs} && !{theirs}.disabled", "free again")
+    if not await page.js(f"{theirs}.checked"):
+        await page.js(f"{theirs}.click()")
+    await page.until(f"{theirs}.checked && !{theirs}.disabled", "the second watched")
+    await page.send("Page.reload")
+    await page.until(f"!!({other}) && !!{theirs} && !!({server}) && !!({signs})", "both again")
+    results["two quick switches end as the owner clicked"] = await page.js(f"{first}.checked && {theirs}.checked")
     wide += await shots(page, "targets")
 
     unnamed = await page.js(NAMED)
@@ -300,7 +319,7 @@ async def run(page, home, results):
     await press(page, "document.querySelector('[role=alertdialog]')", "Remove")
     await page.until(f"!({mine}) && !document.querySelector('.sc-finding')", "the target and its findings gone")
     results["removing a target removes its findings"] = True
-    for label in ("My site", "My server"):
+    for label in ("My site", "My server", "Other server"):
         await press(page, TARGET % json.dumps(label), "Remove")
         await page.until("!!document.querySelector('[role=alertdialog]')", "the question")
         await press(page, "document.querySelector('[role=alertdialog]')", "Remove")
