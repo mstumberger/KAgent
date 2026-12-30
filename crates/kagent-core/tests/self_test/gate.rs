@@ -88,6 +88,8 @@ const STANDALONE_CALLERS: &[&str] = &[
     "kagentd/src/screen/find.rs",
     // screen watch, switched on by the owner: takes the picture
     "kagentd/src/screen_watch/capture.rs",
+    // test only: the web page fence of this suite (`#[cfg(test)]` in main.rs)
+    "kagentd/src/self_test/fences.rs",
     // the time tracker: the focused window and the idle time
     "kagentd/src/tracker/source.rs",
     // the watcher: reads which updates wait
