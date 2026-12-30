@@ -206,6 +206,8 @@ mod tests_server_proof;
 #[cfg(test)]
 mod tests_server_rig;
 #[cfg(test)]
+mod tests_server_script;
+#[cfg(test)]
 mod tests_server_ssh;
 #[cfg(test)]
 mod tests_server_state;

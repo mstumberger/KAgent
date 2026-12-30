@@ -47,7 +47,12 @@ impl Judged {
                 None
             }
             Said::NotChecked => {
-                self.not_checked(part, what, if rows.ended(row) { "needs root" } else { "no answer" }, command);
+                let why = match rows.ended(row) {
+                    true if row == "docker" => "docker is not running",
+                    true => "needs root",
+                    false => "no answer",
+                };
+                self.not_checked(part, what, why, command);
                 None
             }
         }

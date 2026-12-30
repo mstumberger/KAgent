@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use kagent_core::testkit::write_program;
 
 use super::server_rows::{self, Said, ROW_MAX};
-use super::server_script::{PROOF_SCRIPT, ROWS, SCRIPT, SCRIPT_VERSION};
+use super::server_script::{ROWS, SCRIPT, SCRIPT_VERSION};
 use super::server_ssh::{arguments, check_input, proof_input, Gone, Ssh, ANSWER_MAX, CHANGED_HOST, NOT_INSTALLED, PROOF_MAX, SSH_TIME, TOOK_TOO_LONG, TOO_BIG, UNKNOWN_HOST};
 use super::tests_server_rig::Fake;
 
@@ -62,38 +62,6 @@ async fn stdin_is_the_token_line_and_the_constant_script() {
     for bad in ["", "abc", "0123456789abcdef0123456789abcde;", "$(id)56789abcdef0123456789abcdef"] {
         assert!(check_input(bad).is_err(), "{bad}");
     }
-}
-
-/// The words of a script that could change a server or bring something in.
-#[test]
-fn no_row_changes_anything_and_nothing_is_formatted_into_the_script() {
-    let allowed_reads = ["apt-get -s -o Debug::NoLocking=1 upgrade", "command -v apt-get", "dnf -C -q updateinfo list --security", "command -v dnf", "command -v pacman"];
-    for (id, command) in ROWS.iter().copied().chain([("proof", PROOF_SCRIPT)]) {
-        let mut rest = command.replace("2>/dev/null", "").replace(">/dev/null", "");
-        assert!(!rest.contains('>'), "{id}: a redirect to a file");
-        // Folders and files that hold a program's name; a path to a program is not on this list and still counts.
-        let paths = ["/var/cache/dnf", "/var/lib/pacman/sync", "/var/lib/apt/periodic/update-success-stamp", "/var/lib/apt/lists", "/.ssh/", "/etc/ssh/"];
-        for read in allowed_reads.into_iter().chain(paths) {
-            rest = rest.replace(read, "");
-        }
-        let words: Vec<&str> = rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).collect();
-        for word in ["sudo", "su", "doas", "rm", "mv", "cp", "dd", "tee", "chmod", "chown", "kill", "pkill", "curl", "wget", "nc", "apt", "apt-get", "dnf", "yum", "pacman", "install", "update", "eval", "cat", "ssh", "scp", "sed", "awk", "xargs", "python", "perl", "sh", "bash"] {
-            assert!(!words.contains(&word), "{id}: {word}");
-        }
-        for (at, _) in command.match_indices("systemctl ") {
-            let then = &command[at + "systemctl ".len()..];
-            assert!(command[..at].ends_with("command -v ") || then.starts_with("--failed ") || then.starts_with("is-active "), "{id}: {then}");
-        }
-        assert!(!command.contains("-delete") && !command.contains("-execdir"), "{id}");
-        for (at, _) in command.match_indices("-exec ") {
-            assert!(command[at..].starts_with("-exec stat "), "{id}");
-        }
-    }
-    let source = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/seccheck/server_script.rs")).unwrap();
-    for word in ["format!", "push_str", "String", "env!", "include!", "include_str!", ".to_string", " + ", "replace("] {
-        assert!(!source.contains(word), "{word}");
-    }
-    assert!(!SCRIPT.contains("read -r") && SCRIPT.matches("$T").count() == 2 * ROWS.len());
 }
 
 /// The runner has one place that starts a program.
@@ -222,7 +190,7 @@ async fn without_ssh_nothing_is_started() {
 fn the_real_runner_looks_at_three_paths_and_the_proof_script_is_one_bounded_read() {
     let ssh = Ssh::system();
     assert_eq!(ssh.programs, ["/usr/bin/ssh", "/bin/ssh", "/usr/local/bin/ssh"].map(std::path::PathBuf::from));
-    assert_eq!((ssh.time, SSH_TIME, PROOF_MAX, SCRIPT_VERSION), (SSH_TIME, Duration::from_secs(60), 200, 1));
+    assert_eq!((ssh.time, SSH_TIME, PROOF_MAX, SCRIPT_VERSION), (SSH_TIME, Duration::from_secs(60), 200, 2));
     assert_eq!(proof_input(), b"head -c 200 -- \"$HOME/.kagent-check\"\n");
     assert_eq!((Gone::NotInstalled.why(), Gone::TooBig.why(), Gone::Failed(UNKNOWN_HOST).why()), (NOT_INSTALLED, TOO_BIG, UNKNOWN_HOST));
 }

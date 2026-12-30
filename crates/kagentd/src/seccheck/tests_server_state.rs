@@ -62,11 +62,14 @@ fn a_private_port_a_container_publishes_to_everyone_is_high() {
 
 #[test]
 fn what_cannot_be_read_is_said_with_its_command() {
-    let answer = [("units", 0, ""), ("firewall-units", 0, "inactive\nactive\ninactive"), ("ufw", 77, ""), ("nft", 77, ""), ("docker", 1, "")];
+    let answer = [("units", 0, ""), ("firewall-units", 0, "inactive\nactive\ninactive"), ("ufw", 77, ""), ("nft", 77, ""), ("docker", 77, "")];
     let report = server_state::services(&rows(&answer)).report("web1");
     let note = report.note.unwrap();
     for command in ["sudo ufw status", "sudo nft list ruleset", "sudo docker ps"] {
-        assert!(note.contains("not checked (needs root): ") && note.contains(command), "{note}");
+        assert!(note.contains("not checked (") && note.contains(command), "{note}");
+    }
+    for part in ["(needs root): the ufw rules", "(needs root): the nftables rules", "(docker is not running): containers"] {
+        assert!(note.contains(part), "{note}");
     }
     assert!(report.found.is_empty() && report.unread.len() == 3);
     let pacman = server_state::updates(&rows(&[("apt", 78, ""), ("dnf", 78, ""), ("pacman", 0, ""), ("reboot", 0, "running 1\nnewest 1"), ("lists", 0, "")]), 0).report("web1");

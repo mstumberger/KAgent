@@ -161,7 +161,7 @@ model, a page or a tool result.
 | `tls` | `site` | The certificate and TLS of the site | section 17.3 |
 | `headers` | `site` | Security headers, cookies and redirects | section 17.4 |
 | `public-files` | `site` | Files the site must not serve | section 17.5 |
-| `server-listen`, `server-ssh`, `server-updates`, `server-services`, `server-files`, `server-logs` | `server` | section 18.3 | section 18 |
+| `server-listen`, `server-ssh`, `server-updates`, `server-services`, `server-files`, `server-logs` | `server` | The six checks of a server | section 18.3 |
 
 A listing that is empty (of `inventory` and of the checks of section 16) is looked at again (`git ls-tree -r --name-only -z HEAD`): when the last commit holds files, the index is missing or
 emptied and the check is `failed (the index is missing or empty)`. Only a repository with no commit, or with an empty tree, is `ran` with 0 files.
@@ -680,6 +680,13 @@ hostile data; a check never changes the server and never uses `sudo`.
 - **V3, a constant script**, one file of the source, made of a table of rows `{id, command}`. No row holds `sudo`, `su`, a redirect to a
   file, `rm`, `mv`, `cp`, `chmod`, `chown`, `kill`, `systemctl` with anything but `--failed` or `is-active`, a package manager verb other than
   the two reads of row `apt` and `dnf`, `curl`, `wget` or `nc`. A source scan proves it, and that nothing is formatted into the script. Each
+  The two reads of `apt` and `dnf` write no cache: `apt-get -s` with `Dir::Cache::pkgcache=` and `Dir::Cache::srcpkgcache=` empty (it
+  writes its cache files otherwise, when it can), `dnf -C`. `apt-get` is asked for `upgrade --with-new-pkgs`, so a security update that
+  brings a new package (a kernel) is counted. `docker` is asked only when `/var/run/docker.pid` exists, so a stopped daemon is not started
+  through `docker.socket`, and only at `-H unix:///var/run/docker.sock`, so the server's `DOCKER_HOST` or context cannot send the request
+  to another host; a docker that does not run is "not checked (docker is not running)", not clean and not a finding. Every row reads from
+  `/dev/null`, so no program takes a part of the script. A test holds the SHA-256 of the script next to its version: a change of the
+  script fails it until both are changed. Each
   run has a random token of 32 hex characters; every row's output stands between lines that hold it, so text a server program prints cannot
   fake the start or end of a row. The token is never an argument and is not formatted into the script: it is the one line `T=<token>` sent
   on stdin before the constant script. (A `read -r T` in the script would not work: `dash`, the `sh` of Debian and Ubuntu, reads ahead on a

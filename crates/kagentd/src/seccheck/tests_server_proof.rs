@@ -164,5 +164,5 @@ async fn a_run_sends_the_check_script_only_to_a_server_proven_today_or_just_read
     assert!(calls[before + 1].input.ends_with(SCRIPT) && calls[before + 1].input.starts_with("T="));
     let records = r.records.kept.lock().unwrap();
     let start = records.iter().rev().find(|d| d["phase"] == "start").unwrap();
-    assert!(start["script"] == 1 && start["rows"].as_array().unwrap().len() > 10);
+    assert!(start["script"] == 2 && start["rows"].as_array().unwrap().len() > 10);
 }
