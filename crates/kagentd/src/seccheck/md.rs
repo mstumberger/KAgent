@@ -15,13 +15,21 @@ pub fn code(text: &str) -> String {
     }
 }
 
+/// Text of several lines as an indented code block: every line is indented, so none of it can leave the block. A lone CR ends a line in
+/// Markdown, so it is taken as one here too. The block must follow a blank line after a plain paragraph, never a list item.
+pub fn block(text: &str) -> String {
+    let one_ending = text.replace("\r\n", "\n").replace('\r', "\n");
+    one_ending.split('\n').map(|l| format!("    {l}")).collect::<Vec<_>>().join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_value_stays_in_its_span() {
+    fn a_value_stays_in_its_span_and_a_text_in_its_block() {
         assert_eq!(code("a`b\n# c"), "`a'b # c`");
         assert_eq!(code(""), "-");
+        assert_eq!(block("x\r```\r\n<b>\n\n![i](http://e)"), "    x\n    ```\n    <b>\n    \n    ![i](http://e)");
     }
 }

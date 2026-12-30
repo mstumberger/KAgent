@@ -11,6 +11,8 @@ pub mod code_history;
 pub mod code_patterns;
 pub mod code_tree;
 pub mod evidence;
+pub mod export;
+pub mod export_text;
 pub mod findings;
 pub mod git;
 pub mod host;
@@ -87,7 +89,7 @@ impl Refusal {
 
     pub fn status(&self) -> StatusCode {
         match self.code {
-            "bad_target" | "bad_state" | "bad_project" | "unknown_check" | "wrong_kind" => StatusCode::BAD_REQUEST,
+            "bad_target" | "bad_state" | "bad_project" | "bad_format" | "unknown_check" | "wrong_kind" => StatusCode::BAD_REQUEST,
             "not_found" => StatusCode::NOT_FOUND,
             "audit_failed" | "evidence_mismatch" | "internal" => StatusCode::INTERNAL_SERVER_ERROR,
             _ => StatusCode::CONFLICT,
@@ -201,6 +203,8 @@ mod tests_code_limits;
 mod tests_code_runs;
 #[cfg(test)]
 mod tests_code_store;
+#[cfg(test)]
+mod tests_export;
 #[cfg(test)]
 mod tests_proof;
 #[cfg(test)]

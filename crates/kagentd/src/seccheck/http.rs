@@ -5,13 +5,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Extension, Json, Router};
 use serde_json::{json, Value};
 
 use super::checks::CHECKS;
+use super::export::{Download, Of};
 use super::settings::{Kind, Target};
 use super::{internal, Refusal, SecCheck};
 use crate::tickets::Tickets;
@@ -140,6 +141,32 @@ async fn ticket(State(s): Sec, Extension(tickets): Extension<Arc<Tickets>>, Path
     ok(json!({"ticket": key, "created": created}))
 }
 
+/// A download (section 20.4, E7): the owner's browser gets the bytes as a file and keeps no copy of the answer.
+fn download(d: Download) -> Response {
+    let headers = [
+        (header::CONTENT_TYPE, d.content_type.to_string()),
+        (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{}\"", d.name)),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
+        (header::CACHE_CONTROL, "no-store".to_string()),
+    ];
+    (headers, d.bytes).into_response()
+}
+
+async fn export(s: Arc<SecCheck>, of: Of, query: HashMap<String, String>) -> Answer {
+    let format = query.get("format").cloned().unwrap_or_default();
+    // The evidence is read from files.
+    let made = tokio::task::spawn_blocking(move || s.export(&of, &format, WHO)).await.map_err(internal)??;
+    Ok(download(made))
+}
+
+async fn export_finding(State(s): Sec, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>) -> Answer {
+    export(s, Of::Finding(id), q).await
+}
+
+async fn export_target(State(s): Sec, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>) -> Answer {
+    export(s, Of::Target(id), q).await
+}
+
 async fn confirm(State(s): Sec) -> Answer {
     s.confirm_settings()?;
     Ok(StatusCode::NO_CONTENT.into_response())
@@ -160,5 +187,7 @@ pub fn routes<S: Clone + Send + Sync + 'static>(sec: Arc<SecCheck>) -> Router<S>
         .route("/seccheck/findings/{id}/evidence/{sha}", get(evidence))
         .route("/seccheck/findings/{id}/retest", post(retest))
         .route("/seccheck/findings/{id}/ticket", post(ticket))
+        .route("/seccheck/findings/{id}/export", get(export_finding))
+        .route("/seccheck/targets/{id}/export", get(export_target))
         .with_state(sec)
 }

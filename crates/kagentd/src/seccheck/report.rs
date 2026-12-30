@@ -43,31 +43,44 @@ impl SecCheck {
     pub fn not_checked(&self, details: impl Fn(&Target) -> bool) -> Result<Vec<String>, Refusal> {
         let mut out = Vec::new();
         for t in &self.config().targets {
-            let name = if details(t) { clean::line(&t.label, 60) } else { self.name(t, false) };
-            let complete = self.store.has_complete_run(&t.id).map_err(internal)?;
-            if !complete {
-                out.push(format!("{name}: no check has run to the end"));
-            }
-            // What a server's check could not read, with the command for the owner.
-            if t.kind == Kind::Server {
-                for c in CHECKS.iter().filter(|c| c.kinds.contains(&t.kind)) {
-                    let note = self.store.last_note(&t.id, c.id).map_err(internal)?.unwrap_or_default();
-                    out.extend(note.split("; ").filter(|p| p.starts_with(NOT_CHECKED)).map(|p| format!("{name}: {p}")));
-                }
-            }
-            // Each check by its own last run: one that ran says nothing about another.
-            for c in CHECKS.iter().filter(|c| c.kinds.contains(&t.kind)) {
-                let said = match self.store.last_outcome(&t.id, c.id).map_err(internal)?.as_deref() {
-                    Some("failed") => "failed",
-                    Some("skipped") => "was skipped",
-                    None if complete && c.id != super::checks::PROOF => "has not run",
-                    _ => continue,
-                };
-                out.push(format!("{name}: the check \"{}\" {said}", c.title));
-            }
+            self.not_checked_of(t, details(t), &mut out)?;
         }
         out.push(NOT_BUILT.to_string());
         Ok(out)
+    }
+
+    /// What was not checked of one target, or of the whole feature: the lines of one export of a target.
+    pub(super) fn not_checked_for(&self, t: &Target) -> Result<Vec<String>, Refusal> {
+        let mut out = Vec::new();
+        self.not_checked_of(t, true, &mut out)?;
+        out.push(NOT_BUILT.to_string());
+        Ok(out)
+    }
+
+    fn not_checked_of(&self, t: &Target, details: bool, out: &mut Vec<String>) -> Result<(), Refusal> {
+        let name = if details { clean::line(&t.label, 60) } else { self.name(t, false) };
+        let complete = self.store.has_complete_run(&t.id).map_err(internal)?;
+        if !complete {
+            out.push(format!("{name}: no check has run to the end"));
+        }
+        // What a server's check could not read, with the command for the owner.
+        if t.kind == Kind::Server {
+            for c in CHECKS.iter().filter(|c| c.kinds.contains(&t.kind)) {
+                let note = self.store.last_note(&t.id, c.id).map_err(internal)?.unwrap_or_default();
+                out.extend(note.split("; ").filter(|p| p.starts_with(NOT_CHECKED)).map(|p| format!("{name}: {p}")));
+            }
+        }
+        // Each check by its own last run: one that ran says nothing about another.
+        for c in CHECKS.iter().filter(|c| c.kinds.contains(&t.kind)) {
+            let said = match self.store.last_outcome(&t.id, c.id).map_err(internal)?.as_deref() {
+                Some("failed") => "failed",
+                Some("skipped") => "was skipped",
+                None if complete && c.id != super::checks::PROOF => "has not run",
+                _ => continue,
+            };
+            out.push(format!("{name}: the check \"{}\" {said}", c.title));
+        }
+        Ok(())
     }
 
     /// Without `details` a target is its id, kind and proof state only: no path, host or label.

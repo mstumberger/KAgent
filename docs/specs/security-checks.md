@@ -1003,7 +1003,8 @@ target. The setting `cloudReports` has no say: nothing leaves the machine but th
  "notChecked": ["..."], "notice": "No findings is not proof of safety."}
 ```
 
-`run` is null for the export of one finding and for a target that never ran.
+`run` is null for the export of one finding and for a target that never ran; a check of a run leaves out `why` and `note` when there is none, as the
+run route does.
 
 **Markdown** (E5): our own headings and words. Every value that is not ours is one cleaned line in a code span (backticks in it become `'`), so it
 makes no link, image, HTML, table or heading. Evidence text is an indented code block, every line of it indented.

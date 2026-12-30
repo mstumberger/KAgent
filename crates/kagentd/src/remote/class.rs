@@ -69,6 +69,8 @@ pub(super) const REFUSED: &[(&str, &str, &str)] = &[
     ("/seccheck/findings/{id}/evidence/{sha}", "GET", SECCHECK),
     ("/seccheck/findings/{id}/retest", "POST", SECCHECK),
     ("/seccheck/findings/{id}/ticket", "POST", SECCHECK),
+    ("/seccheck/findings/{id}/export", "GET", SECCHECK),
+    ("/seccheck/targets/{id}/export", "GET", SECCHECK),
     ("/voice/start", "POST", "the desktop's own microphone"),
     ("/voice/mute", "POST", "the desktop's own microphone"),
     ("/voice/listen-start", "POST", "the desktop's own microphone"),
