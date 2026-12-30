@@ -8,7 +8,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use super::findings::Finding;
-use super::report::NO_PROOF_OF_SAFETY;
+use super::report::{why_for_model, NO_PROOF_OF_SAFETY};
 use super::retest::Retest;
 use super::settings::{Kind, Target};
 use super::store_runs::Run;
@@ -251,10 +251,10 @@ fn target_out(t: &Target) -> TargetOut {
     TargetOut { id: t.id.clone(), kind: kind_word(t.kind), value: clean::line(&t.value, 200), label: clean::line(&t.label, 60) }
 }
 
-/// Why and note of a run as the report writes them: one line each.
+/// Why and note of a run as the report writes them: one line each, and what a failed proof found stays on the page.
 fn cleaned(mut run: Run) -> Run {
     for c in &mut run.checks {
-        c.why = c.why.take().map(|w| clean::line(&w, clean::LOG));
+        c.why = c.why.take().map(|w| why_for_model(&c.check, &w));
         c.note = c.note.take().map(|n| clean::line(&n, clean::LOG));
     }
     run

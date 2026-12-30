@@ -1006,14 +1006,18 @@ target. The setting `cloudReports` has no say: nothing leaves the machine but th
 ```
 
 `run` is null for the export of one finding and for a target that never ran; a check of a run leaves out `why` and `note` when there is none, as the
-run route does.
+run route does. Why the proof of a site or server failed reads here as in the report of section 10 ("the proof was not found; why is on
+the page"): an address it resolved to or a host it redirected to is in no format.
 
 **Markdown** (E5): our own headings and words. Every value that is not ours is one cleaned line in a code span (backticks in it become `'`), so it
 makes no link, image, HTML, table or heading. Evidence text is an indented code block, every line of it indented.
 
 **CSV** (E5): one row per finding; `id,target,check,severity,title,where,caveat,fix,state,acceptedReason,acceptedUntil,firstSeen,lastSeen,ticket,retests,lastRetest`
 and a last column whose header is the sentence that no findings is not proof of safety. Every cell is quoted, quotes are doubled, line breaks
-stay inside the quotes, rows end with CR LF. A cell that starts with `=`, `+`, `-`, `@`, a tab, a CR or a LF gets a leading `'`. No evidence text.
+stay inside the quotes, rows end with CR LF. A cell that starts with a tab, a CR or a LF, or whose first character after spaces and quote
+marks is `=`, `+`, `-`, `@` or one of their full-width forms `＝ ＋ － ＠`, gets a leading `'`. A spreadsheet set to another separator (`;`,
+tab) does not see our quotes in the middle of a row and starts cells inside our values, so the same `'` is put after every `;`, tab, CR or LF
+inside a cell that such a character follows. No evidence text.
 
 **Zip** (E6): written by a small writer of our own (stored entries, CRC-32 of `flate2`): `report.md`, `findings.json`, `findings.csv`, one file
 per evidence snapshot named by its sha256, and `manifest.json`:
@@ -1047,7 +1051,8 @@ listed the files". A server check that could not read a part says so.
 ### 20.6 Limits and not verified
 
 - Only the owner can still try: the downloads in their own browser, the CSV in their spreadsheet program, the zip handed to somebody.
-- The guard of CSV cells covers the leading characters named above; a spreadsheet program with other formula starts is not covered.
+- The guard of CSV cells covers the characters named above; a spreadsheet program with other formula starts is not covered.
+- A CSV opened with `;` or tab as the separator shows our columns wrongly split; only no part of it reads as a formula. Choose the comma.
 - The manifest shows that an archive is complete and consistent, not who made it: it is not signed.
 - A retest looks with the check's own rules: `gone` means this check no longer finds it, not that the weakness is gone.
 - A ticket's text is a copy: a finding that changes later does not change its ticket.

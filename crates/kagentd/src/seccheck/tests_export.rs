@@ -8,7 +8,7 @@ use super::test_rig::{rig, Rig, START};
 use super::tests_code::token;
 use super::tests_retest::{leaked, only};
 
-const PLANTED: [&str; 4] = ["=HYPERLINK(\"http://evil.test\",\"x\")", "<script>alert(1)</script>", "![x](http://evil.test/i.png)", "a | b\n# head\r`z`"];
+const PLANTED: [&str; 5] = [";=1+1; \"=2\"\t=3\n =4;;\"\"@SUM(1);\"=5", "=HYPERLINK(\"http://evil.test\",\"x\")", "<script>alert(1)</script>", "![x](http://evil.test/i.png)", "a | b\n# head\r`z`"];
 
 fn text_of(r: &Rig, of: &Of, format: &str) -> String {
     String::from_utf8(r.sec.export(of, format, "owner").unwrap().bytes).unwrap()
@@ -36,6 +36,41 @@ fn rows(csv: &str) -> Vec<Vec<String>> {
     }
     assert!(!quoted && row.is_empty() && cell.is_empty(), "the file ends with a row");
     rows
+}
+
+/// The cells as a program that takes `separator` for the comma reads them: a quote counts only at the start of a cell.
+fn cells(csv: &str, separator: char) -> Vec<String> {
+    let (mut cells, mut cell, mut quoted, mut start) = (Vec::new(), String::new(), false, true);
+    let mut chars = csv.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if start => (quoted, start) = (true, false),
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                chars.next();
+                cell.push('"');
+            }
+            '"' if quoted => quoted = false,
+            c if !quoted && (c == separator || c == '\r' || c == '\n') => {
+                cells.push(std::mem::take(&mut cell));
+                start = true;
+            }
+            c => {
+                cell.push(c);
+                start = false;
+            }
+        }
+    }
+    cells.push(cell);
+    cells
+}
+
+fn no_cell_is_a_formula(csv: &str) {
+    for separator in [',', ';', '\t'] {
+        for c in cells(csv, separator) {
+            let first = c.trim_start();
+            assert!(!first.starts_with(['=', '+', '-', '@', '\u{ff1d}', '\u{ff0b}', '\u{ff0d}', '\u{ff20}']), "{separator:?}: {c:?}\n{csv}");
+        }
+    }
 }
 
 /// The Markdown without what is inert: indented code blocks (after a blank line and no list item) and code spans.
@@ -77,7 +112,7 @@ async fn a_planted_text_in_every_field_is_inert_in_every_format() {
         let r = rig();
         let id = planted_all(&r, text).await;
         let mut section = r.sec.config();
-        section.targets[0].label = text.replace(['\n', '\r'], " ");
+        section.targets[0].label = text.replace(['\n', '\r', '\t'], " ");
         r.owner_sets(serde_json::to_value(&section).unwrap());
         r.settings.write().unwrap().patch(json!({"seccheck": {"targets": section.targets}})).unwrap();
         r.sec.seal_current();
@@ -92,7 +127,8 @@ async fn a_planted_text_in_every_field_is_inert_in_every_format() {
             let rows = rows(&csv);
             assert_eq!((rows.len(), rows[0].len(), rows[1].len()), (2, 17, 17), "{csv}");
             assert!(rows[1].iter().all(|c| !c.starts_with(['=', '+', '-', '@', '\t', '\r', '\n'])), "{csv}");
-            assert!(rows[1].iter().any(|c| c.trim_start_matches('\'') == text), "the word is kept whole: {csv}");
+            assert!(rows[1].iter().any(|c| c.replace('\'', "") == text), "the word is kept whole: {csv}");
+            no_cell_is_a_formula(&csv);
             let json: Value = serde_json::from_str(&text_of(&r, &of, "json")).unwrap();
             let f = &json["findings"][0];
             assert_eq!((f["where"].as_str(), f["fix"].as_str(), f["retests"][0]["reason"].as_str()), (Some(text), Some(text), Some(text)));
@@ -106,6 +142,13 @@ fn a_cell_that_could_be_a_formula_starts_with_a_quote_mark() {
         assert_eq!(cell(&format!("{start}1")), format!("\"'{start}1\""), "{start:?}");
     }
     assert_eq!(cell("a \"b\"\nc,d"), "\"a \"\"b\"\"\nc,d\"");
+    for start in [" =", "  +", "\u{a0}@", "\u{ff1d}", "\u{ff0b}", "\u{ff0d}", " \u{ff20}"] {
+        assert_eq!(cell(&format!("{start}1")), format!("\"'{start}1\""), "{start:?}");
+    }
+    // Where another program could start a cell of its own.
+    for (text, safe) in [("a;=1", "a;'=1"), ("a; +1", "a;' +1"), ("a\t-1", "a\t'-1"), ("a\n@1", "a\n'@1"), ("a;\"=1", "a;'\"\"=1"), ("a;b - c", "a;b - c")] {
+        assert_eq!(cell(text), format!("\"{safe}\""), "{text:?}");
+    }
 }
 
 #[tokio::test]
@@ -212,4 +255,42 @@ async fn the_archive_holds_the_three_files_the_evidence_and_the_manifest() {
     let sha = &f.evidence[0].sha256;
     std::fs::write(r.dir.path().join("data/seccheck/evidence").join(&sha[..2]).join(sha), "changed").unwrap();
     assert_eq!(r.sec.export(&Of::Target(f.target), "zip", "owner").err().unwrap().code, "evidence_mismatch");
+}
+
+#[tokio::test]
+async fn retests_and_evidence_are_in_the_text_formats() {
+    let r = rig();
+    let (_, f) = leaked(&r).await;
+    super::tests_retest::retest(&r.sec, &f.id).await;
+    for of in [Of::Finding(f.id.clone()), Of::Target(f.target.clone())] {
+        let md = text_of(&r, &of, "md");
+        assert!(md.contains("- Retests: 1\n  - ") && md.contains("`still_there` - `the check found it again`"), "{md}");
+        assert!(md.contains("\nEvidence, `proof`:\n\n    config.py:1\n    GITHUB = [secret: GitHub token]"), "{md}");
+        assert!(!live(&md).contains("GITHUB"), "the evidence is inert text");
+        let rows = rows(&text_of(&r, &of, "csv"));
+        assert_eq!((rows[0][14].as_str(), rows[1][14].as_str()), ("retests", "1"));
+        assert!(rows[1][15].starts_with("still_there "), "{rows:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_export_holds_nothing_of_another_target_and_no_more_than_the_report() {
+    let r = rig();
+    let (_, f) = leaked(&r).await;
+    let other = super::tests_code_runs::planted(&r, "elsewhere", &[("other-name.py", &format!("GITHUB = \"{}\"\n", token()))]);
+    super::tests_runs::run(&r, &other.id, "secrets").await.unwrap();
+    // A proof that is redirected: the host it named is an address seen, not a target.
+    let (site, _) = r.site("shop.example");
+    *r.net.answer.lock().unwrap() = Some(Ok(super::proof::Answer { status: 302, location: Some("https://redirect-host.example.net/x".into()), ..Default::default() }));
+    assert_eq!(r.sec.verify(&site.id, "owner").await.unwrap_err().code, "not_proven");
+    let on_page = r.sec.store.assets(Some(&site.id)).unwrap();
+    assert!(on_page.iter().any(|a| !a.in_scope && a.value == "redirect-host.example.net"), "{on_page:?}");
+    for format in ["md", "json", "csv"] {
+        let mine = text_of(&r, &Of::Target(f.target.clone()), format);
+        assert!(!mine.contains("other-name.py") && !mine.contains(&other.id), "{mine}");
+        let theirs = text_of(&r, &Of::Target(site.id.clone()), format);
+        assert!(!theirs.contains("redirect-host"), "{format}: {theirs}");
+    }
+    let json: Value = serde_json::from_str(&text_of(&r, &Of::Target(site.id), "json")).unwrap();
+    assert_eq!((json["run"]["checks"][0]["why"].as_str(), json["otherAssets"].as_u64()), (Some("the proof was not found; why is on the page"), Some(on_page.iter().filter(|a| !a.in_scope).count() as u64)));
 }

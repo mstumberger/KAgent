@@ -78,10 +78,30 @@ pub fn markdown(b: &Bundle, one: bool) -> String {
     out.join("\n")
 }
 
-/// One cell: quoted, quotes doubled, line breaks kept inside; a cell a spreadsheet would read as a formula starts with `'`.
+/// Where a program that takes another separator, or breaks a line inside a cell, would start a cell of its own.
+const BREAKS: [char; 4] = [';', '\t', '\r', '\n'];
+
+/// Whether `rest`, as the start of a cell, can be read as a formula: its first character after spaces and quote marks is one of the
+/// signs, also in their full-width forms.
+fn formula(rest: &str) -> bool {
+    let first = rest.trim_start_matches(|c: char| c == '"' || (c.is_whitespace() && !BREAKS.contains(&c)));
+    first.starts_with(['=', '+', '-', '@', '\u{ff1d}', '\u{ff0b}', '\u{ff0d}', '\u{ff20}'])
+}
+
+/// One cell: quoted, quotes doubled, line breaks kept inside. A `'` stands where a spreadsheet would read a formula: at the start, and
+/// after every `;`, tab or line break inside, which another separator setting takes for the start of a cell.
 pub fn cell(text: &str) -> String {
-    let guard = if text.starts_with(['=', '+', '-', '@', '\t', '\r', '\n']) { "'" } else { "" };
-    format!("\"{guard}{}\"", text.replace('"', "\"\""))
+    let mut out = String::with_capacity(text.len() + 3);
+    if text.starts_with(['\t', '\r', '\n']) || formula(text) {
+        out.push('\'');
+    }
+    for (at, c) in text.char_indices() {
+        out.push(c);
+        if BREAKS.contains(&c) && formula(&text[at + c.len_utf8()..]) {
+            out.push('\'');
+        }
+    }
+    format!("\"{}\"", out.replace('"', "\"\""))
 }
 
 pub const COLUMNS: [&str; 16] = ["id", "target", "check", "severity", "title", "where", "caveat", "fix", "state", "acceptedReason", "acceptedUntil", "firstSeen", "lastSeen", "ticket", "retests", "lastRetest"];
