@@ -281,6 +281,7 @@ impl Agent {
         let run = crate::allowlist::LISTED.scope(listed, crate::content_rule::UNSCOPED.scope(unscoped, crate::sandbox::worker::CURRENT.scope(wbox, run)));
         // A tool that lets only the owner do a thing sees whether the phone behind the call signed it (remote.md section 9.2).
         let run = crate::audit::remote::answered_call(signed, run);
+        let run = super::super::left_out::as_caller(self.left_out(session_id), run);
         let outcome = tokio::select! {
             r = run => Some(r),
             // A timed-out call is cancelled too: a write still waiting on a blocking thread then does not start (tools.md section 4).

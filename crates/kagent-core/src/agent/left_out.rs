@@ -14,6 +14,22 @@ use crate::session::SessionMeta;
 /// What a call of something left out is answered with.
 pub const LEFT_OUT: &str = "This tool is left out of this conversation by the owner.";
 
+tokio::task_local! {
+    /// What the conversation of the running tool call leaves out, its parents' too: for a tool that starts or stores work which no longer
+    /// belongs to that conversation (`tasks`, `tickets`).
+    static CALLER: ContextOff;
+}
+
+/// What the conversation of the tool call that runs now leaves out; nothing outside a call.
+pub fn of_caller() -> ContextOff {
+    CALLER.try_with(Clone::clone).unwrap_or_default()
+}
+
+/// Run `call` as a tool call of a conversation that leaves out `off`.
+pub(crate) async fn as_caller<F: std::future::Future>(off: ContextOff, call: F) -> F::Output {
+    CALLER.scope(off, call).await
+}
+
 /// A chain of parents longer than this is a loop in the files.
 const MAX_CHAIN: usize = 16;
 
@@ -79,6 +95,17 @@ impl Agent {
         let off = self.left_out(session_id);
         let skill = (tool == "load_skill").then(|| input.get("name").and_then(Value::as_str)).flatten();
         (off.hides_tool(tool) || skill.is_some_and(|name| off.hides_skill(name.trim()))).then_some(LEFT_OUT)
+    }
+
+    /// Leave `more` out of a conversation too, beside what it leaves out already (a run of a scheduled task, automations.md section 1).
+    pub async fn add_context_off(&self, id: &str, more: &ContextOff) -> Result<(), LeftOutError> {
+        let own = self.store.meta(id).await?.context_off.unwrap_or_default().normalized();
+        let mut all = own.clone();
+        all.join(more);
+        if all != own {
+            self.set_context_off(id, &all).await?;
+        }
+        Ok(())
     }
 
     /// The owner leaves things out of a conversation, or puts them back (the daemon's route; no tool calls this). Refused for what the

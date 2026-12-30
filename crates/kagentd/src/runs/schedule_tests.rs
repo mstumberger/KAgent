@@ -30,6 +30,9 @@ impl TaskRunner for Never {
     async fn session(&self, _p: SessionPolicy, _t: &str, _e: Option<&str>) -> anyhow::Result<String> {
         anyhow::bail!("a workflow task has no session")
     }
+    async fn leave_out(&self, _s: &str, _o: &kagent_core::session::context_off::ContextOff) -> anyhow::Result<()> {
+        anyhow::bail!("a workflow task has no session")
+    }
     async fn send(&self, _s: &str, _p: &str) -> anyhow::Result<()> {
         anyhow::bail!("a workflow task has no turn")
     }
