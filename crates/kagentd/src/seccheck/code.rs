@@ -16,6 +16,8 @@ use async_trait::async_trait;
 use kagent_core::sandbox::{Cached, Probe};
 use sha2::{Digest, Sha256};
 
+use super::checks::Outcome;
+
 /// Where the checks ask whether there is a sandbox; a test gives a fake.
 #[async_trait]
 pub trait SandboxProbe: Send + Sync {
@@ -78,6 +80,26 @@ impl Cancel {
     pub fn flag(&self) -> Arc<AtomicBool> {
         self.0.clone()
     }
+}
+
+/// Said by a loop that ends because the check was given up.
+pub const STOPPED: &str = "stopped";
+
+/// `Err` once the check is given up.
+pub fn go_on(stop: &AtomicBool) -> Result<(), &'static str> {
+    match stop.load(Ordering::SeqCst) {
+        true => Err(STOPPED),
+        false => Ok(()),
+    }
+}
+
+/// `work` on a blocking thread, with the flag that is set when the caller is dropped (Stop, the time of the check): the async side
+/// always goes on, whatever the repository holds.
+pub async fn blocking<T: Send + 'static>(work: impl FnOnce(&AtomicBool) -> Result<T, &'static str> + Send + 'static) -> Result<T, Outcome> {
+    let cancel = Cancel::default();
+    let stop = cancel.flag();
+    let done = tokio::task::spawn_blocking(move || work(&stop)).await;
+    done.map_err(|_| Outcome::Failed("the files could not be read".into()))?.map_err(|why| Outcome::Failed(why.into()))
 }
 
 impl Drop for Cancel {

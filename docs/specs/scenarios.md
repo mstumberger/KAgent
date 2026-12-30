@@ -2882,6 +2882,7 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 3. **[auto]** `changeme`, `${VAR}`, `<your-key>`, `xxxxxxxx`, a path, a URL without credentials and a hash in a lockfile are no finding.
 4. **[auto]** A hostile repository (link to `/etc/passwd`, sparse 2 GiB file, textconv, filter, pager, external diff, fsmonitor) runs no
    program and reads nothing outside itself.
-5. **[auto]** Without a working sandbox the three checks are `skipped (no sandbox on this system)`; over a limit they are `failed`.
+5. **[auto]** Without a working sandbox the three checks are `skipped (no sandbox on this system)`; over a limit they are `failed`; a
+   1 MiB line of keys ends within seconds, and Stop in the middle of a scan ends it as `skipped (stopped)`.
 6. **[auto]** `files` finds each rule's positive fixture and not its negative one.
 7. **[owner]** Run the three checks on a repository of your own and look at what was found.

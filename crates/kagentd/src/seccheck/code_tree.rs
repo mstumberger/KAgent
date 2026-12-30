@@ -1,11 +1,12 @@
 //! The check `secrets` (security-checks.md section 16.2): the shapes of a secret in the tracked files.
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
-use super::checks::{Outcome, Report, FINDINGS_MAX};
-use super::code::{self, Cancel, CodeEnv, Looked, Skipped, NO_SANDBOX};
-use super::code_findings::{Sightings, CAVEAT, CAVEAT_EXAMPLE};
+use super::checks::{Outcome, Report};
+use super::code::{self, go_on, CodeEnv, Looked, Skipped, NO_SANDBOX};
+use super::code_findings::{Judged, Sightings, CAVEAT, CAVEAT_EXAMPLE};
 use super::git::Runner;
 
 pub const TITLE: &str = "a key or password is written in a tracked file";
@@ -27,13 +28,11 @@ fn read(dir: &Path, names: &[Vec<u8>], env: &CodeEnv, stop: &AtomicBool) -> Resu
     let mut seen = Sightings::default();
     let mut skipped = Skipped::default();
     for name in names {
-        if stop.load(Ordering::SeqCst) {
-            return Err("stopped");
-        }
+        go_on(stop)?;
         match code::look(dir, name, env.limits.file) {
             Looked::Text(text) => {
                 skipped.read += 1;
-                seen.add(&env.key, name, &text, 1, false);
+                seen.add(&env.key, name, &text, 1, false, stop)?;
             }
             Looked::Binary => skipped.binary += 1,
             Looked::Large => skipped.large += 1,
@@ -45,33 +44,25 @@ fn read(dir: &Path, names: &[Vec<u8>], env: &CodeEnv, stop: &AtomicBool) -> Resu
     Ok((seen, skipped))
 }
 
-/// What the tracked files hold, read on a blocking thread that ends when the check is given up.
-pub async fn sightings(dir: &Path, env: &CodeEnv) -> Result<(Sightings, Skipped), Outcome> {
+/// The fingerprints of what the tracked files hold, for the check of the history.
+pub async fn fingerprints(dir: &Path, env: &CodeEnv) -> Result<HashSet<String>, Outcome> {
     let names = listed(dir, env).await?;
-    let cancel = Cancel::default();
-    let (dir, env, stop): (PathBuf, CodeEnv, _) = (dir.to_path_buf(), env.clone(), cancel.flag());
-    let done = tokio::task::spawn_blocking(move || read(&dir, &names, &env, &stop)).await;
-    done.map_err(|_| Outcome::Failed("the files could not be read".into()))?.map_err(|why| Outcome::Failed(why.into()))
+    let (dir, env) = (dir.to_path_buf(), env.clone());
+    code::blocking(move |stop| Ok(read(&dir, &names, &env, stop)?.0.all.into_iter().map(|s| s.fingerprint).collect())).await
 }
 
 pub async fn secrets(dir: &Path, env: &CodeEnv) -> Report {
-    let (seen, skipped) = match sightings(dir, env).await {
-        Ok(x) => x,
+    let names = match listed(dir, env).await {
+        Ok(names) => names,
         Err(outcome) => return Report::ended(outcome),
     };
-    if seen.all.len() > FINDINGS_MAX {
-        return Report::ended(Outcome::Failed(format!("too many findings: {}", seen.all.len())));
-    }
-    let mut report = Report::ended(Outcome::Ran);
-    report.note = Some(skipped.note());
-    report.assets = seen.assets(&dir.to_string_lossy());
-    report.found = seen
-        .all
-        .iter()
-        .map(|s| {
+    let (dir, env) = (dir.to_path_buf(), env.clone());
+    let done = code::blocking(move |stop| {
+        let (seen, skipped) = read(&dir, &names, &env, stop)?;
+        seen.report(&dir.to_string_lossy(), skipped.note(), FIX, stop, |_, s| {
             let (severity, caveat) = if s.example { ("low", CAVEAT_EXAMPLE) } else { ("high", CAVEAT) };
-            seen.finding(s, None, severity, TITLE, caveat, FIX)
+            Judged { commit: None, severity, title: TITLE, caveat }
         })
-        .collect();
-    report
+    });
+    done.await.unwrap_or_else(Report::ended)
 }

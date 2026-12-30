@@ -1,16 +1,17 @@
 //! The check `files` (security-checks.md section 16.4): unsafe files and settings, by the names, the mode and the lines of tracked
 //! files. Each rule is one function; no code of the project and no package manager runs.
 
+use std::collections::HashSet;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::OnceLock;
 
 use regex::Regex;
 
 use super::checks::{Found, NewAsset, Outcome, Report, FINDINGS_MAX};
-use super::code::{self, Cancel, CodeEnv, Looked, Skipped};
+use super::code::{self, go_on, CodeEnv, Looked, Skipped};
 use super::code_tree::listed;
 use crate::net::guard::clean;
 
@@ -89,7 +90,8 @@ pub fn unpinned_image(path: &str, text: &str) -> Option<usize> {
     if !dockerfile(&name) {
         return None;
     }
-    let mut stages: Vec<String> = Vec::new();
+    // A set: a hostile file names tens of thousands of stages.
+    let mut stages: HashSet<String> = HashSet::new();
     for (n, line) in lines(text) {
         let mut words = line.split_whitespace();
         if !words.next().is_some_and(|w| w.eq_ignore_ascii_case("from")) {
@@ -97,9 +99,9 @@ pub fn unpinned_image(path: &str, text: &str) -> Option<usize> {
         }
         let mut words = words.filter(|w| !w.starts_with("--"));
         let Some(image) = words.next() else { continue };
-        let known = image == "scratch" || stages.iter().any(|s| s.eq_ignore_ascii_case(image));
+        let known = image == "scratch" || stages.contains(&image.to_ascii_lowercase());
         if words.next().is_some_and(|w| w.eq_ignore_ascii_case("as")) {
-            stages.extend(words.next().map(str::to_string));
+            stages.extend(words.next().map(str::to_ascii_lowercase));
         }
         if !known && !pinned(image) {
             return Some(n);
@@ -188,9 +190,7 @@ struct Hit {
 fn read(dir: &Path, names: &[Vec<u8>], env: &CodeEnv, stop: &AtomicBool) -> Result<(Vec<Hit>, Skipped), &'static str> {
     let (mut hits, mut skipped) = (Vec::new(), Skipped::default());
     for name in names {
-        if stop.load(Ordering::SeqCst) {
-            return Err("stopped");
-        }
+        go_on(stop)?;
         let shown = String::from_utf8_lossy(name);
         // The name alone is enough for these two: the file is not opened for them.
         if secret_name(&shown) {
@@ -234,13 +234,10 @@ pub async fn files(dir: &Path, env: &CodeEnv) -> Report {
         Ok(n) => n,
         Err(outcome) => return Report::ended(outcome),
     };
-    let cancel = Cancel::default();
-    let (folder, env, stop): (PathBuf, CodeEnv, _) = (dir.to_path_buf(), env.clone(), cancel.flag());
-    let done = tokio::task::spawn_blocking(move || read(&folder, &names, &env, &stop)).await;
-    let (hits, skipped) = match done {
-        Ok(Ok(x)) => x,
-        Ok(Err(why)) => return Report::ended(Outcome::Failed(why.into())),
-        Err(_) => return Report::ended(Outcome::Failed("the files could not be read".into())),
+    let (folder, env) = (dir.to_path_buf(), env.clone());
+    let (hits, skipped) = match code::blocking(move |stop| read(&folder, &names, &env, stop)).await {
+        Ok(x) => x,
+        Err(outcome) => return Report::ended(outcome),
     };
     if hits.len() > FINDINGS_MAX {
         // The count stops one over the limit.

@@ -152,6 +152,8 @@ mod tests_code_files;
 #[cfg(test)]
 mod tests_code_history;
 #[cfg(test)]
+mod tests_code_limits;
+#[cfg(test)]
 mod tests_code_runs;
 #[cfg(test)]
 mod tests_proof;

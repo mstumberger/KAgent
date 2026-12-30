@@ -180,13 +180,18 @@ pub fn scan(text: &str, path: &str) -> Vec<Hit> {
         if lockfile(&name) && i > 1 {
             continue;
         }
+        // The word the last hit stopped in: a line can be one word with thousands of hits, and its end is looked for once.
+        let mut word = 0..0;
         for m in re.find_iter(text) {
+            if !word.contains(&m.end()) {
+                word = m.end()..word_end(text, m.end());
+            }
             let kind = match i {
                 1 => kind_of_prefix(m.as_str()),
                 2 => "JWT",
                 _ => "bot token",
             };
-            add(m.start()..word_end(text, m.end()), kind, m.as_str());
+            add(m.start()..word.end.max(m.end()), kind, m.as_str());
         }
     }
     if lockfile(&name) {

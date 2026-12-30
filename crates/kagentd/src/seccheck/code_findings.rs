@@ -1,10 +1,12 @@
 //! From hits to findings (security-checks.md section 16.2): the fingerprint, the name before the value, the severity. No other text of
 //! the line is kept. The values are gathered here only to be replaced in every name before anything is handed on (T-09).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
-use super::checks::{Found, NewAsset};
-use super::code;
+use super::checks::{Found, NewAsset, Outcome, Report, FINDINGS_MAX};
+use super::code::{self, go_on};
 use super::code_patterns::{example, marker, name_before, scan};
 use crate::net::guard::clean;
 
@@ -19,6 +21,9 @@ const WHOLE_PART: usize = 8;
 /// A value shorter than this, or a short example word (`test`, `root`), is in most paths by chance: only a part that is exactly the
 /// value is replaced.
 const BY_CHANCE: usize = 4;
+/// The most values that are held to be replaced in names: hits inside one another are one finding and yet more than one value.
+const VALUES_MAX: usize = 4 * FINDINGS_MAX;
+pub const TOO_MANY: &str = "too many findings";
 
 /// The fingerprint of a value: 16 hex of its HMAC under the store's key.
 pub fn fingerprint(key: &[u8], value: &str) -> String {
@@ -28,7 +33,7 @@ pub fn fingerprint(key: &[u8], value: &str) -> String {
 /// One secret at one place, with nothing of its value.
 pub struct Sighting {
     /// The path as git gives it.
-    pub path: Vec<u8>,
+    pub path: Arc<[u8]>,
     pub line: usize,
     pub kind: &'static str,
     pub fingerprint: String,
@@ -42,25 +47,41 @@ pub struct Sighting {
 pub struct Sightings {
     pub all: Vec<Sighting>,
     values: BTreeSet<String>,
-    seen: HashMap<(Vec<u8>, String), usize>,
+    seen: HashMap<(Arc<[u8]>, String), usize>,
+}
+
+/// How one sighting counts in a report; `commit` for the history, whose text follows the place.
+pub struct Judged<'a> {
+    pub commit: Option<&'a str>,
+    pub severity: &'static str,
+    pub title: &'static str,
+    pub caveat: &'static str,
 }
 
 impl Sightings {
     /// What `text` (the file `path`, or lines added to it that start at line `first`) holds. One sighting per path and value: the
-    /// first of a call, or with `latest` the last call's (the history is read newest first).
-    pub fn add(&mut self, key: &[u8], path: &[u8], text: &str, first: usize, latest: bool) -> Vec<usize> {
+    /// first of a call, or with `latest` the last call's (the history is read newest first). It ends as soon as there are too many,
+    /// and at every hit when the check is given up.
+    pub fn add(&mut self, key: &[u8], path: &[u8], text: &str, first: usize, latest: bool, stop: &AtomicBool) -> Result<Vec<usize>, &'static str> {
         let shown = String::from_utf8_lossy(path);
         let hits = scan(text, &shown);
         let lower = shown.to_ascii_lowercase();
         let example_path = ["test", "fixture", "example", "sample"].iter().any(|w| lower.contains(w));
+        let path: Arc<[u8]> = path.into();
         let mut order: Vec<usize> = (0..hits.len()).collect();
         order.sort_by_key(|i| hits[*i].range.start);
         let mut added = Vec::new();
         let mut here = BTreeSet::new();
         let (mut line, mut counted, mut covered, mut reached) = (first, 0, 0, 0);
         for i in order {
+            go_on(stop)?;
             let hit = &hits[i];
-            self.values.insert(hit.value.clone());
+            if !self.values.contains(&hit.value) {
+                self.values.insert(hit.value.clone());
+            }
+            if self.all.len() > FINDINGS_MAX || self.values.len() > VALUES_MAX {
+                return Err(TOO_MANY);
+            }
             // Where the hits before this one end: a name that touches one is not shown.
             let before = reached;
             reached = reached.max(hit.range.end);
@@ -80,21 +101,24 @@ impl Sightings {
                 _ => hit.name.clone().or_else(|| name_before(text, hit.range.start)),
             };
             let name = name.filter(|n| n.start >= before).map(|n| text[n].to_string());
-            let sighting = Sighting { path: path.to_vec(), line, kind: hit.kind, fingerprint: fingerprint.clone(), name, example: example_path || hit.example };
-            match self.seen.get(&(path.to_vec(), fingerprint.clone())) {
+            let sighting = Sighting { path: path.clone(), line, kind: hit.kind, fingerprint: fingerprint.clone(), name, example: example_path || hit.example };
+            match self.seen.get(&(path.clone(), fingerprint.clone())) {
                 Some(&at) if latest => {
                     self.all[at] = sighting;
                     added.push(at);
                 }
                 Some(_) => {}
                 None => {
-                    self.seen.insert((path.to_vec(), fingerprint), self.all.len());
+                    self.seen.insert((path.clone(), fingerprint), self.all.len());
                     added.push(self.all.len());
                     self.all.push(sighting);
                 }
             }
         }
-        added
+        match self.all.len() > FINDINGS_MAX {
+            true => Err(TOO_MANY),
+            false => Ok(added),
+        }
     }
 
     /// `text` (a path or a name) with every value of the run replaced: a name can hold what a file holds. All places of all values are
@@ -134,22 +158,34 @@ impl Sightings {
         self.masked(&clean::line(&self.masked(text), SHOWN))
     }
 
-    /// The finding of one sighting; `commit` for the history, whose text follows the place.
-    pub fn finding(&self, s: &Sighting, commit: Option<&str>, severity: &'static str, title: &'static str, caveat: &'static str, fix: &'static str) -> Found {
-        let path = self.shown(&String::from_utf8_lossy(&s.path));
-        let at = commit.map(|c| format!(" (commit {c})")).unwrap_or_default();
-        let place = format!("{path}:{}{at} [{} #{}]", s.line, s.kind, s.fingerprint);
-        let name = s.name.as_deref().map(|n| format!("{} = ", self.shown(n))).unwrap_or_default();
-        let evidence = format!("{path}:{}{at}\n{name}{}", s.line, marker(s.kind));
-        let raw = [s.path.as_slice(), s.fingerprint.as_bytes()].join(&0);
-        Found { severity, title, place, raw, caveat, fix, evidence, asset: "file" }
-    }
-
-    /// The repository and each file a sighting names.
-    pub fn assets(&self, repo: &str) -> Vec<NewAsset> {
-        let mut out = vec![NewAsset { kind: "repo", value: repo.to_string(), raw: None, parent: None, in_scope: true }];
-        let paths: BTreeSet<&Vec<u8>> = self.all.iter().map(|s| &s.path).collect();
-        out.extend(paths.into_iter().map(|p| NewAsset { kind: "file", value: self.shown(&String::from_utf8_lossy(p)), raw: Some(p.clone()), parent: Some(("repo", repo.to_string())), in_scope: true }));
-        out
+    /// What the run hands on: the repository, each file a sighting names, and one finding for each. `judge` says how a sighting counts.
+    pub fn report<'a>(&'a self, repo: &str, note: String, fix: &'static str, stop: &AtomicBool, judge: impl Fn(usize, &Sighting) -> Judged<'a>) -> Result<Report, &'static str> {
+        let mut report = Report::ended(Outcome::Ran);
+        report.note = Some(note);
+        report.assets.push(NewAsset { kind: "repo", value: repo.to_string(), raw: None, parent: None, in_scope: true });
+        // Each path is masked once.
+        let mut names: BTreeMap<&[u8], String> = BTreeMap::new();
+        for (i, s) in self.all.iter().enumerate() {
+            go_on(stop)?;
+            let path = names.entry(&s.path).or_insert_with(|| {
+                let value = self.shown(&String::from_utf8_lossy(&s.path));
+                report.assets.push(NewAsset { kind: "file", value: value.clone(), raw: Some(s.path.to_vec()), parent: Some(("repo", repo.to_string())), in_scope: true });
+                value
+            });
+            let j = judge(i, s);
+            let at = j.commit.map(|c| format!(" (commit {c})")).unwrap_or_default();
+            let name = s.name.as_deref().map(|n| format!("{} = ", self.shown(n))).unwrap_or_default();
+            report.found.push(Found {
+                severity: j.severity,
+                title: j.title,
+                place: format!("{path}:{}{at} [{} #{}]", s.line, s.kind, s.fingerprint),
+                raw: [&*s.path, s.fingerprint.as_bytes()].join(&0),
+                caveat: j.caveat,
+                fix,
+                evidence: format!("{path}:{}{at}\n{name}{}", s.line, marker(s.kind)),
+                asset: "file",
+            });
+        }
+        Ok(report)
     }
 }

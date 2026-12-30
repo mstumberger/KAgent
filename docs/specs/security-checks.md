@@ -367,6 +367,9 @@ the audit record first.
 - Only the files `git ls-files -z` names: nothing untracked, nothing ignored. More than 20,000 is `failed (too many files)`.
 - Not read, and counted in the note of the run: binary files (a NUL byte), files over 1 MiB, entries that are no regular file (links,
   submodules), files that are tracked but gone. A file that is there and cannot be read makes the check `failed`.
+- **A check always ends.** The files and the text of the history are judged on a blocking thread; the time limit and Stop reach the check at
+  once, and that thread looks at the same flag at every file, line and hit. Git's output waits in a channel of 8 pieces of 64 KiB. A run
+  that passes 1,000 findings, or 4,000 values, ends there as `failed (too many findings)`.
 - A shallow clone's history is not all there: `secrets-history` is `failed`.
 
 ### 16.2 `secrets`: the tracked files
@@ -419,7 +422,7 @@ The same patterns over the added lines of `git log --all -p --root --no-color --
 on top), read as a stream. In a merge only lines that neither side had are added lines. Commit messages are not read, nor commits that no
 ref and no `HEAD` reaches.
 
-- At most **200 MB** of patch text; more, or 120 s, is `failed`, never a partial clean result. A line over 1 MiB is cut and counted.
+- At most **200 MB** of patch text; more, or 120 s, is `failed`, never a partial clean result. A line over 1 MiB is cut and counted; a path over 16 KiB as git writes it is `failed`.
 - A finding is `path:line (commit <12 hex>) [kind #fingerprint]`, one per path and fingerprint, naming the oldest commit that added it.
 - A value that is **also in the current files** (same fingerprint) is the finding of `secrets`; the history check does not count it a second
   time: it is stored as `info`, titled "a secret in the history that is also in the current files".
