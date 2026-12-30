@@ -174,7 +174,7 @@ fn the_real_script_reads_from_the_position() {
 fn a_record_is_kept_per_server_and_goes_with_it() {
     let r = rig();
     let t = r.sec.add_target(super::settings::Kind::Server, "web1", None).unwrap();
-    let record = Record { cursor: Cursor { inode: Some(3), offset: 9, ..Default::default() }, failures: 2, last: Some(Report { at: 4, state: "read".into(), ..Default::default() }) };
+    let record = Record { cursor: Cursor { inode: Some(3), offset: 9, ..Default::default() }, failures: 2, last: Some(Report { at: 4, state: "read".into(), ..Default::default() }), ..Default::default() };
     r.sec.store.signs_keep(&t.id, &record).unwrap();
     r.sec.store.signs_keep("t_00000000", &record).unwrap();
     assert_eq!(r.sec.store.signs_record(&t.id).unwrap(), Some(record));

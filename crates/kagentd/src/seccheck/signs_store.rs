@@ -1,6 +1,8 @@
 //! What is kept of the attack signs per server (security-checks.md section 19.2), in `seccheck.sqlite`: where the logs were read up to,
 //! how often a pass failed in a row and what the last pass said. Numbers and fixed sentences only, never a byte of a log.
 
+use super::signs_read::Row;
+use super::signs_run::FAILURES_MAX;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
@@ -21,12 +23,34 @@ pub struct Report {
     pub dropped: u64,
 }
 
+/// Whether one of the two logs was ever read, and in how many passes in a row it has not been since.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Seen {
+    pub read: bool,
+    pub lost: u32,
+}
+
+impl Seen {
+    /// Notes one pass; `true` once, when a log that was read is unreadable for the third pass in a row.
+    pub fn lost(&mut self, row: &Row) -> bool {
+        if matches!(row, Row::Said(_)) {
+            *self = Self { read: true, lost: 0 };
+        } else if self.read {
+            self.lost = self.lost.saturating_add(1);
+        }
+        self.lost == FAILURES_MAX
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Record {
     pub cursor: Cursor,
     /// Failed passes in a row.
     pub failures: u32,
+    pub logins: Seen,
+    pub web: Seen,
     pub last: Option<Report>,
 }
 

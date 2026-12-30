@@ -53,6 +53,13 @@ pub(super) struct Slot {
     cancel: CancellationToken,
 }
 
+impl Slot {
+    /// Cancelled when the run is stopped, or when a pass of the attack signs is no longer wanted.
+    pub(super) fn token(&self) -> CancellationToken {
+        self.cancel.clone()
+    }
+}
+
 impl Drop for Slot {
     fn drop(&mut self) {
         self.sec.running().remove(&self.target);
@@ -102,6 +109,15 @@ impl Drop for Listed {
 impl SecCheck {
     pub fn is_running(&self, target: &str) -> bool {
         self.running().contains_key(target)
+    }
+
+    /// Stops the passes of the attack signs over every target that `wanted` no longer names: their ssh is killed.
+    pub(super) fn stop_passes(&self, wanted: impl Fn(&str) -> bool) {
+        for (target, (holder, cancel)) in self.running().iter() {
+            if holder == signs_run::SLOT && !wanted(target) {
+                cancel.cancel();
+            }
+        }
     }
 
     pub(super) fn claim(self: &Arc<Self>, target: &str, run_id: &str) -> Result<Slot, Refusal> {

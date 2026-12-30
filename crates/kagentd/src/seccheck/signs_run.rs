@@ -30,6 +30,7 @@ pub const FAILURES_MAX: u32 = 3;
 /// The id a pass holds its target's run slot with.
 pub const SLOT: &str = "signs";
 pub const UNREAD_RULE: &str = "srv-signs-unread";
+pub const NEITHER: &str = "neither log could be read on the server";
 
 pub const READ: &str = "the logs were read";
 pub const PARTLY: &str = "not everything could be read";
@@ -49,6 +50,7 @@ impl SecCheck {
     /// judged. Called after each change of the settings and before each look.
     pub fn signs_prune(&self) {
         let config = self.config();
+        self.stop_passes(|target| config.enabled && config.signs.server(target).is_some());
         let keep: Vec<&str> = if config.enabled { config.signs.servers.iter().map(|s| s.target.as_str()).collect() } else { Vec::new() };
         match self.store.signs_keep_only(&keep) {
             Ok(0) => {}
@@ -113,6 +115,15 @@ fn unread(target: &Target, why: &str) -> Hit {
     }
 }
 
+/// One of the two logs, read before, is lost while the other is still read. `name` and `log` are fixed words.
+fn row_lost(target: &Target, name: &str, log: &str, why: &str) -> Hit {
+    let mut hit = unread(target, why);
+    hit.key = format!("signs-unread:{}:{name}", target.id);
+    hit.title = format!("{}: the {log} could not be read {FAILURES_MAX} times in a row", target.label);
+    hit.evidence = "The other log is still read.".into();
+    hit
+}
+
 impl Signs {
     pub fn new(sec: Arc<SecCheck>, alerts: Arc<AlertManager>) -> Arc<Self> {
         Arc::new(Self { sec, alerts, keys: Keys::default(), windows: Default::default() })
@@ -148,7 +159,7 @@ impl Signs {
         if record.last.as_ref().is_some_and(|l| now >= l.at && now.abs_diff(l.at) < wait) || proof.state(now) != ProofState::Proven {
             return;
         }
-        let Ok(_slot) = self.sec.claim(id, SLOT) else { return };
+        let Ok(slot) = self.sec.claim(id, SLOT) else { return };
         let rows: Vec<&str> = SIGNS_ROWS.iter().map(|r| r.0).collect();
         if self.sec.audit(json!({"phase": "signs", "target": id, "script": SIGNS_VERSION, "rows": rows, "at": now, "who": "schedule"})).is_err() {
             tracing::warn!("attack signs: the audit record could not be written, so nothing was read");
@@ -156,10 +167,20 @@ impl Signs {
         }
         let epoch = self.sec.signs_epoch.load(Ordering::SeqCst);
         let seconds = u64::try_from(now).unwrap_or(0);
-        let answer = match self.sec.server_reproved(target, &proof).await {
-            Ok(()) => read(&self.sec.deps.ssh, &target.value, &record.cursor, seconds).await.map_err(|gone| gone.why().to_string()),
-            Err(refusal) => Err(refusal.message),
+        let work = async {
+            if let Err(refusal) = self.sec.server_reproved(target, &proof).await {
+                return Some(Err(refusal.message));
+            }
+            // Switched off while the proof was read: nothing else is sent.
+            if !self.sec.watches(id) {
+                return None;
+            }
+            Some(read(&self.sec.deps.ssh, &target.value, &record.cursor, seconds).await.map_err(|gone| gone.why().to_string()))
         };
+        // Switching off or removing the target drops the work, and with it the ssh child.
+        let cancel = slot.token();
+        let answer = tokio::select! { biased; _ = cancel.cancelled() => None, answer = work => answer };
+        let Some(answer) = answer else { return };
         // Switched off while the server answered: nothing of this pass counts.
         if epoch != self.sec.signs_epoch.load(Ordering::SeqCst) || !self.sec.watches(id) {
             return;
@@ -187,7 +208,6 @@ impl Signs {
         if record.cursor == Cursor::default() {
             windows.remove(&target.id);
         }
-        record.failures = 0;
         let mut notes = Vec::new();
         let logins = record.cursor.take_logins(&answer.logins, answer.clock, &mut notes);
         let web = record.cursor.take_web(&answer.web, &mut notes);
@@ -203,6 +223,7 @@ impl Signs {
         if ahead > 0 {
             notes.push(format!("{ahead} lines were stamped ahead of the server's clock and were not judged"));
         }
+        let neither = !matches!(answer.logins, Row::Said(_)) && !matches!(answer.web, Row::Said(_));
         let mut state = READ;
         if [&answer.logins, &answer.web].iter().any(|r| !matches!(r, Row::Said(_))) || notes.iter().any(|n| n == WEB_SHORT) {
             state = PARTLY;
@@ -216,6 +237,24 @@ impl Signs {
         } else if foreign {
             // What did parse is judged all the same.
             state = NOT_COMBINED;
+        }
+        if neither {
+            // A pass that read nothing is a failed pass.
+            state = NEITHER;
+            record.failures = record.failures.saturating_add(1);
+            if record.failures == FAILURES_MAX {
+                self.alerts.hit(unread(target, NEITHER));
+            }
+        } else {
+            record.failures = 0;
+            let web_lost = record.web.lost(&answer.web);
+            let logins_lost = record.logins.lost(&answer.logins);
+            for (lost, name, log) in [(logins_lost, "auth", "login log"), (web_lost, "access", "web log")] {
+                if lost {
+                    let why = notes.iter().find(|n| n.contains(log)).map_or_else(|| format!("the {log} could not be read"), Clone::clone);
+                    self.alerts.hit(row_lost(target, name, log, &why));
+                }
+            }
         }
         let judged = (logins.len() + web.len()) as u64;
         let window = windows.entry(target.id.clone()).or_default();

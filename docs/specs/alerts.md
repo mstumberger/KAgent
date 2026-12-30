@@ -235,4 +235,5 @@ health rule, so acknowledging one through the agent asks every time (section 1.1
 An IPv6 source is its /64. The half of `srv-login-spray` about one account has the dedupe key `signs:srv-login-spray:<target>:spread-<n>`,
 `n` a number held in memory for that account (never its name or hash). `srv-signs-more` has `signs-more:<target>`.
 
-`srv-signs-unread` has the dedupe key `signs-unread:<target>` and the fixed reason of the connection as its cause.
+`srv-signs-unread` has the dedupe key `signs-unread:<target>` and the fixed reason of the connection, or "neither log could be read on
+the server", as its cause. One log lost for 3 passes while the other is read has `signs-unread:<target>:auth` or `:access`.

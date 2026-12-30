@@ -297,3 +297,75 @@ async fn the_first_look_takes_the_servers_time() {
         assert_eq!(asked, format!("S={first}"), "skew {skew}");
     }
 }
+
+/// F8: a pass that read nothing is a failed pass, and three of them are one alert.
+#[tokio::test]
+async fn three_passes_that_read_nothing_are_one_alert() {
+    let w = watched().await;
+    w.status("auth", 77);
+    w.status("access", 77);
+    for _ in 0..3 {
+        w.tick().await;
+    }
+    let raised = w.raised();
+    assert_eq!(raised.len(), 1, "{raised:?}");
+    assert_eq!((raised[0].rule.as_str(), raised[0].cause.as_str()), (UNREAD_RULE, NEITHER));
+    assert_eq!((w.state().unwrap().as_str(), w.r.sec.store.signs_record(&w.t.id).unwrap().unwrap().failures), (NEITHER, 3));
+}
+
+/// F8: a log that was read before and is lost three passes in a row is told once, by its name.
+#[tokio::test]
+async fn a_log_that_was_read_and_is_lost_is_one_alert() {
+    let w = watched().await;
+    w.status("access", 77);
+    for _ in 0..2 {
+        w.tick().await;
+    }
+    assert_eq!(rules(&w), Vec::<String>::new());
+    for _ in 0..4 {
+        w.tick().await;
+    }
+    let raised = w.raised();
+    assert_eq!(raised.len(), 1, "{raised:?}");
+    assert_eq!((raised[0].rule.as_str(), raised[0].count), (UNREAD_RULE, 1));
+    assert_eq!(raised[0].title, "My server: the web log could not be read 3 times in a row");
+}
+
+/// Runs a pass while `meanwhile` happens a moment after it starts.
+async fn during(w: &Watch, meanwhile: impl FnOnce()) {
+    tokio::join!(w.tick(), async {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        meanwhile();
+    });
+}
+
+fn off(w: &Watch) {
+    w.r.owner_sets(serde_json::json!({"signs": {"servers": []}}));
+    w.r.sec.signs_prune();
+}
+
+/// F11: switched off while the proof is read, nothing else is sent.
+#[tokio::test]
+async fn off_during_the_proof_reads_no_log() {
+    let w = watch().await;
+    w.switch(false, &[]);
+    w.r.pass(2 * super::test_rig::DAY);
+    std::fs::write(w.file("slowproof"), "").unwrap();
+    during(&w, || off(&w)).await;
+    assert_eq!(w.reads(), 0);
+    assert_eq!(w.state(), None);
+}
+
+/// F11: switched off, or the target removed, while the logs are read: ssh is stopped and nothing is kept.
+#[tokio::test]
+async fn off_or_removed_during_the_read_stops_the_ssh() {
+    for remove in [false, true] {
+        let w = watch().await;
+        w.switch(false, &[]);
+        std::fs::write(w.file("slowread"), "").unwrap();
+        during(&w, || if remove { w.r.sec.remove_target(&w.t.id).unwrap() } else { off(&w) }).await;
+        assert_eq!((w.reads(), w.state()), (1, None), "remove: {remove}");
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        assert!(!w.file("finished").exists(), "the fake ssh was killed (remove: {remove})");
+    }
+}

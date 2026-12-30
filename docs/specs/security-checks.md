@@ -844,6 +844,10 @@ and the state says what was skipped.
 The server's time decides what is new: the first look takes it as the position in the login log, the position is never moved past it, and
 a line stamped more than 120 s after it is not judged (the pass says how many) and does not move anything. A pass without a time is failed.
 
+A pass in which neither log was read is a failed pass, like a connection that did not come up. A log that was read before and is
+unreadable 3 passes in a row, while the other is still read, is one `srv-signs-unread` (info) naming the log. Switching a server off,
+removing it or switching the feature off stops a pass that is going on: nothing else is sent, ssh is killed and nothing is stored.
+
 ### 19.3 Lines into fields
 
 - A login line of sshd (`short-iso`): time, outcome (failed, accepted, invalid user), source address, and a 64-bit keyed hash of the account

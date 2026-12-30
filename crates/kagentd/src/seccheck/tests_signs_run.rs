@@ -32,7 +32,7 @@ fn play(dir: &std::path::Path, token: &str) -> String {
     let d = dir.display();
     let one = |id: &str| format!("echo \"@$T b {id}\"\ncat '{d}/{id}'\necho\necho \"@$T r {id} 0\"\necho \"@$T e {id} $(cat '{d}/{id}.status')\"\n");
     format!(
-        "if [ -z \"$T\" ]; then echo 'kagent-check={token}'; exit 0; fi\nmkdir '{d}/open' 2>/dev/null || touch '{d}/overlap'\n[ -e '{d}/slow' ] && sleep 0.3\n[ -e '{d}/broken' ] && {{ rmdir '{d}/open'; echo 'Host key verification failed.' >&2; exit 255; }}\n{}{}echo \"@$T b clock\"\ncat '{d}/clock'\necho\necho \"@$T e clock 0\"\nrmdir '{d}/open'\n",
+        "if [ -z \"$T\" ]; then [ -e '{d}/slowproof' ] && sleep 1; echo 'kagent-check={token}'; exit 0; fi\n[ -e '{d}/slowread' ] && {{ sleep 3; touch '{d}/finished'; }}\nmkdir '{d}/open' 2>/dev/null || touch '{d}/overlap'\n[ -e '{d}/slow' ] && sleep 0.3\n[ -e '{d}/broken' ] && {{ rmdir '{d}/open'; echo 'Host key verification failed.' >&2; exit 255; }}\n{}{}echo \"@$T b clock\"\ncat '{d}/clock'\necho\necho \"@$T e clock 0\"\nrmdir '{d}/open'\n",
         one("auth"),
         one("access")
     )
