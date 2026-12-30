@@ -649,7 +649,7 @@ export const SECTIONS: Section[] = [
     id: "security-checks",
     title: "Security checks",
     group: "Watching",
-    description: "Check your own code folders and websites for weak spots. Off until you switch it on.",
+    description: "Check your own code folders, websites and servers for weak spots. Off until you switch it on.",
     keywords: ["security", "scan", "vulnerability", "secrets", "leak", "repository", "website", "proof", "findings", "varnost", "pregled"],
     icon: "shield",
     component: SecurityChecks,

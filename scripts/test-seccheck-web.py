@@ -4,7 +4,7 @@ kagentd on a temporary KAGENT_HOME (its own port, never 7878), in headless Chrom
 by the suite in the daemon's temporary home, and the website is a name under `.invalid`, so its Verify is refused.
 
 It covers: the empty state (off), add and check a repository (finding with its caveat, accept, evidence, a changed evidence file,
-a failed check, "Not checked"), the secrets check on a made-up value that must be nowhere in the page, a website with its proof instruction and a refused Verify, a server without Run, hostile names as
+a failed check, "Not checked"), the secrets check on a made-up value that must be nowhere in the page, a website with its proof instruction and a refused Verify, a server with its proof instruction (its Verify is never pressed: no ssh is started), hostile names as
 plain text, Stop on a check that waits, the question after the settings were changed outside, removing with a question, keyboard and labels, no sideways scroll at 360 px, no page error.
 Screenshots (360 and 1280 px, dark and light) go to KAGENT_SC_SHOTS, else a temporary folder that a clean run removes.
 Run from the repo root after `cargo build -p kagentd` and `pnpm build` in web/."""
@@ -236,7 +236,10 @@ async def run(page, home, results):
     await add(page, "server", "my-server", "My server")
     server = TARGET % json.dumps("My server")
     await page.until(f"!!({server})", "the server on the list")
-    results["a server says its proof is not built and has no Run or Verify"] = await page.js(f"({server}).innerText.includes('Proof comes with the server check (not built yet)') && ![...({server}).querySelectorAll('button')].some(b => /^(Run|Verify)/.test(b.textContent))")
+    # Verify and Run of a server are never pressed here: the daemon would start the real ssh.
+    lines = await page.js(f"[...({server}).querySelectorAll('code')].map(c => c.textContent)")
+    results["a server's proof instruction names the file and the line"] = lines[0] == "~/.kagent-check" and lines[1].startswith("kagent-check=") and len(lines[1]) == len("kagent-check=") + 32
+    results["an unproven server has Verify, and each of its six checks is disabled"] = await page.js(f"(() => {{ const b = [...({server}).querySelectorAll('button')]; const runs = b.filter(x => x.textContent.startsWith('Run: ')); return runs.length === 6 && runs.every(x => x.disabled) && b.some(x => x.textContent === 'Verify'); }})()")
     wide += await shots(page, "targets")
 
     unnamed = await page.js(NAMED)

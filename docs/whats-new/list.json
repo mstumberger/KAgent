@@ -1066,6 +1066,21 @@
      "notTried": true
     },
     {
+     "id": "server-check",
+     "area": "Settings and safety",
+     "title": "Check a server of yours over ssh",
+     "text": "Six new checks for a server you prove is yours: open ports, ssh settings, waiting updates, services and firewall, secret files and disk, and how far back logs reach. KAgent connects with your own ssh settings, only reads and never uses sudo.",
+     "steps": [
+      "Open Settings, then Security checks, and switch it on.",
+      "Add a server by its short name from your SSH settings.",
+      "Put the shown line into the file ~/.kagent-check on the server.",
+      "Press Verify, then Run next to a check.",
+      "Read Not checked: it lists what needed root, with the command."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "settings-subpages",
      "area": "Settings and safety",
      "title": "Settings with sub-pages and search",

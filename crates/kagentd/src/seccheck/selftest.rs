@@ -13,6 +13,8 @@ use super::checks::{self, Outcome, Resolved, Tools};
 use super::code::{CodeEnv, Limits, SandboxProbe};
 use super::code_patterns;
 use super::proof::{Answer, Fetcher};
+use super::server;
+use super::server_rows;
 use super::server_ssh::Ssh;
 use crate::web::guard::Resolver;
 
@@ -168,6 +170,29 @@ async fn proof(code: &CodeEnv) -> Result<String, String> {
     Ok(line(check.id, right, wrong))
 }
 
+/// The time the server fixtures are judged at.
+const NOW: i64 = 1_800_000_000;
+
+/// The rows of a made-up server: nothing is started and no server is asked.
+fn server_found(id: &str, given: &[(&str, &str)]) -> usize {
+    let answer: String = given.iter().map(|(row, text)| format!("@t b {row}\n{text}\n@t e {row} 0\n")).collect();
+    server::judge(id, &server_rows::parse(&answer, "t"), NOW).map_or(0, |j| j.hits.len())
+}
+
+/// The rows each server check must find something in, and those it must not.
+fn server_fixture(id: &str) -> Option<String> {
+    let (bad, good): (&[(&str, &str)], &[(&str, &str)]) = match id {
+        checks::SERVER_LISTEN => (&[("listen", "tcp LISTEN 0 1 0.0.0.0:6379 0.0.0.0:*")], &[("listen", "tcp LISTEN 0 1 127.0.0.1:6379 0.0.0.0:*")]),
+        checks::SERVER_SSH => (&[("sshd-t", "passwordauthentication yes")], &[("sshd-t", "passwordauthentication no")]),
+        checks::SERVER_UPDATES => (&[("apt", "Inst a [1] (2 Ubuntu:24.04/noble-security [amd64])")], &[("apt", ""), ("lists", "1800000000")]),
+        checks::SERVER_SERVICES => (&[("firewall-units", "inactive\ninactive\ninactive")], &[("firewall-units", "inactive\nactive\ninactive")]),
+        checks::SERVER_FILES => (&[("secrets", "644 root 1 /etc/shadow")], &[("secrets", "640 root 1 /etc/shadow")]),
+        checks::SERVER_LOGS => (&[("journal-first", "2027-01-10"), ("logs", "")], &[("journal-first", "2026-09-01"), ("logs", "")]),
+        _ => return None,
+    };
+    Some(line(id, server_found(id, bad) == 1, server_found(id, good) == 0))
+}
+
 /// One check of the table, or all of them.
 pub async fn run(check: Option<&str>, sandbox: Arc<dyn SandboxProbe>) -> Result<String, String> {
     if check.is_some_and(|c| checks::check(c).is_none()) {
@@ -185,7 +210,7 @@ pub async fn run(check: Option<&str>, sandbox: Arc<dyn SandboxProbe>) -> Result<
             checks::HISTORY => history(&tools).await?,
             checks::FILES => files(&tools).await?,
             checks::TLS | checks::HEADERS | checks::PUBLIC_FILES => super::site_selftest::run(c.id).await,
-            _ => format!("{}: no self test", c.id),
+            _ => server_fixture(c.id).unwrap_or_else(|| format!("{}: no self test", c.id)),
         });
     }
     Ok(out.join("\n"))

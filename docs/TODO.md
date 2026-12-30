@@ -367,6 +367,9 @@ first three are done first.
   Built: the three checks, their self tests and tests against fake sites on this machine.
   Not verified: any real site; the markers of the public files are from documentation.
 - [ ] Security checks, DNS records of a site (section 17.6): needs a resolver crate that asks CAA, TXT and CNAME; none is in the workspace.
+- [x] Security checks S4, the server check over the owner's ssh (`specs/security-checks.md` section 18): the proof of a server and six read-only checks.
+  Built: a fixed ssh command line and script, their tests with a fake ssh, the page and self tests. nginx settings are a later part.
+  Not verified: any real server or real ssh, the programs' real output on Debian, Fedora and Arch.
 - [ ] Security checks, vulnerable packages offline (section 16.7): needs `osv-scanner` and its offline database installed by the owner.
 
 ## Hybrid harness

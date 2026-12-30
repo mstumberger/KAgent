@@ -24,23 +24,32 @@ export default function TargetItem({ target, checks, enabled, busy, error, onVer
   const { proof, lastRun, kind } = target;
   const proven = proof.state === "proven";
   const open = lastRun?.state === "running" ? lastRun : undefined;
-  const mine = kind === "server" ? [] : checks.filter((c) => c.id !== PROOF_CHECK && c.kinds.includes(kind));
+  const mine = checks.filter((c) => c.id !== PROOF_CHECK && c.kinds.includes(kind));
   const blocked = !enabled ? "Switch on security checks above to run a check." : !proven ? "Prove it is yours to run a check." : "";
-  const problem = error ?? (kind === "server" ? undefined : proof.problem);
+  const problem = error ?? proof.problem;
   return (
     <article className="sc-target" aria-label={target.label}>
       <div className="sc-head">
         <h4>{target.label}</h4>
         <Badge tone="neutral">{KIND[kind]}</Badge>
-        {kind !== "server" && <Badge tone={PROOF[proof.state].tone}>{PROOF[proof.state].word}</Badge>}
+        <Badge tone={PROOF[proof.state].tone}>{PROOF[proof.state].word}</Badge>
       </div>
       <p className="hint sc-value">{target.value}</p>
       {proof.at !== undefined && (
         <p className="hint">
-          Last proven {day(proof.at)}: {proof.how === "file" ? "the file on the site holds your line." : "you added this folder yourself."}
+          Last proven {day(proof.at)}: {proof.how === "file" ? `the file on the ${kind} holds your line.` : "you added this folder yourself."}
         </p>
       )}
-      {kind === "server" && <p className="hint">Proof comes with the server check (not built yet)</p>}
+      {kind === "server" && !proven && target.token && (
+        <div className="sc-proof">
+          <p>
+            <b>Prove this server is yours.</b> On the server, as the user your SSH settings name, make this file holding only this line. Then press Verify.
+          </p>
+          <CopyLine label="File on the server" text="~/.kagent-check" />
+          <CopyLine label="Line in the file" text={`kagent-check=${target.token}`} />
+        </div>
+      )}
+      {kind === "server" && <p className="hint">Verify and each check connect with your own SSH settings and keys. They only read and never use sudo.</p>}
       {kind === "site" && !proven && target.token && (
         <div className="sc-proof">
           <p>
@@ -57,9 +66,9 @@ export default function TargetItem({ target, checks, enabled, busy, error, onVer
         </p>
       )}
       <div className="sc-actions">
-        {(kind === "site" || (kind === "repo" && !proven)) && (
+        {(kind !== "repo" || !proven) && (
           <button type="button" className={proven ? "" : "primary"} disabled={busy || !!open} onClick={onVerify}>
-            {kind === "site" && proven ? "Verify again" : "Verify"}
+            {kind !== "repo" && proven ? "Verify again" : "Verify"}
           </button>
         )}
         {open ? (
