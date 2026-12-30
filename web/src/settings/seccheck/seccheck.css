@@ -66,6 +66,9 @@
   flex: 1 1 220px;
   min-width: 0;
   user-select: all;
+  /* The lines for robots.txt and nginx keep their line breaks and never push the page sideways. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .sc-run ul,

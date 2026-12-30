@@ -906,7 +906,8 @@ Accounts, T1190 Exploit Public-Facing Application.
   which KAgent does not read.
 - The nginx and `robots.txt` lines are from documentation, not tried on a server. That nginx logs a request answered by `return` like any
   other is inferred, not read.
-- A decoy is on the owner's page, so a picture of the screen (screen watch, "look at my screen") taken while it is shown holds it.
+- A decoy is on the owner's page and in what is copied from it, so a picture of the screen (screen watch, "look at my screen") or a tool
+  that reads the clipboard can hold it.
 - Not verified: any real server, real nginx or journal output, real ssh.
 
 ### 19.6 Tests

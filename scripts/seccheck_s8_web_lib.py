@@ -112,7 +112,7 @@ async def guide(page, results, press, wait_text):
     await press(page, detail, "Hardening guide")
     await page.until("document.querySelectorAll('.sc-guide > li').length > 0", "the guide")
     items = "[...document.querySelectorAll('.sc-guide > li')]"
-    results["the guide lists its points, each with a check or by hand"] = await page.js(f"{items}.length === 24 && {items}.filter(li => li.querySelector('.ui-badge').textContent === 'By hand').length === 10")
+    results["the guide lists its points, each with a check or by hand"] = await page.js(f"{items}.length === 26 && {items}.filter(li => li.querySelector('.ui-badge').textContent === 'By hand').length === 12")
     said = await page.js("[...document.querySelectorAll('.sc-guide > li ul li')].map(li => li.textContent)")
     results["a covered point shows each target's last result, never safe"] = any("shop" in s and "last run found" in s for s in said) and any(s.endswith(": not run") for s in said) and not any("safe" in s.lower() for s in said)
     results["a label in the guide is text"] = await page.js("!document.querySelector('.sc-guide b')")

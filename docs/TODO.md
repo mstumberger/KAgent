@@ -378,9 +378,13 @@ first three are done first.
 - [x] Security checks S8 (`specs/security-checks.md` section 20): retest of a finding, a ticket from a finding, export of a finding or a report
   (Markdown, JSON, CSV, zip with a checked manifest) and the hardening guide. Built: all of it on the owner's page, by the owner's click only.
   Not verified: the downloads in the owner's own browser, the CSV in a real spreadsheet program, any real target.
+- [x] Security checks S9: decoy paths for a watched server (`specs/security-checks.md` section 19.8), alerts only. Built: four paths made by the
+  owner's click, the lines for robots.txt and nginx on the page, the High alert `srv-decoy-touch`, three points of the hardening guide.
+  Not verified: any real server, real nginx, a real crawler. Not built: decoy accounts, login names and API keys (they need the application's
+  own login log).
 - [ ] Attack signs, what is left: rotated logs, client address headers of a proxy, the rules
   `srv-egress-large`, `srv-origin-direct`, `srv-replay-with-control`, the rules on this PC (`host-proxy-ca`, `host-attack-tool`,
-  `tool-artex-marker`, `host-destructive-cmd`), decoy rules, tickets from alerts. Blocking and active scans are not planned in this item.
+  `tool-artex-marker`, `host-destructive-cmd`), decoy logins and keys, tickets from alerts. Blocking and active scans are not planned in this item.
 - [ ] Security checks, vulnerable packages offline (section 16.7): needs `osv-scanner` and its offline database installed by the owner.
 
 ## Hybrid harness
