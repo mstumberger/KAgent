@@ -142,7 +142,8 @@
 /* A list drawn whole: each message in a wrapper with its index that takes no place of its own. */
 .msg-one { display: contents; }
 .msg-one > * { flex-shrink: 0; }
-/* The message a jump landed on (useMessageJump.ts). */
+/* The message a jump landed on (useMessageJump.ts), with room above it for its outline. */
+.msg-slot, .msg-one > * { scroll-margin-top: 24px; }
 .msg-mark > * { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 /* 6. A warning in the flow has a bounded bar (ui-settings.md section 22): at most 30 % of the window high, it scrolls inside itself,

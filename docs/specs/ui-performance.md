@@ -82,7 +82,8 @@ and every earlier test look as they did.
   `scrollTop` (the browser's `overflow-anchor` does not see the spacer). On resize the heights are measured again by the observers.
 - **Stick to the bottom** as in section 3.5; the streaming bubble is after the list, always drawn.
 - **Jump to a message**: `window.dispatchEvent(new CustomEvent("kagent-jump-message", { detail: i }))` sets the scroll position to
-  the item's estimated place (the window moves there), then aligns the item with `scrollIntoView` for four frames while the items
+  the item's estimated place (the window moves there), then aligns the item with `scrollIntoView` (its `scroll-margin-top` leaves
+  24 px above it) for four frames while the items
   around it are measured, and the message is marked for about two seconds (`useMessageJump`). The context card calls it
   (context.md section 3), and the test uses it. A conversation of 80 messages or fewer is all in the page: each message stands in a
   wrapper with its index (`display: contents`, it takes no place), and the event scrolls it into view.

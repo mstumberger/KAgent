@@ -104,7 +104,8 @@ View usage...                          (Settings -> Usage)
 - "Not sent now" says what exists but was not sent, with no share of the bar: "Tools not declared" (per group: name, count, size),
   "Skills listed by name only" (the names), "Old results shortened" (how many, characters left out).
 - A row of a stored message (`index`) is a button: it closes the card, scrolls the conversation to that message and marks it for
-  about two seconds.
+  about two seconds. Its start stands 24 px under the top of the list, so the mark is seen whole. Only a row that opens
+  (`aria-expanded`) has a chevron.
 - Tool groups are shown by their display names (`web/src/settings/groups.ts`, the one source; an MCP server as "MCP: <server>"),
   under Tools and under "Not sent now".
 - Reading: the card reads `GET /api/sessions/:id/context?detail=1` when it opens, again on a `contextUsage` event of the open

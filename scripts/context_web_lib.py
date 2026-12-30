@@ -55,7 +55,7 @@ ROOM = """['free', 'compact-left'].map(r => { const e = document.querySelector(`
 def marked(index):
     """Whether message `index` is marked, and where it stands below the top of the list."""
     return ("(() => { const m = document.querySelector('.messages'); const s = m.querySelector('[data-i=\"%d\"]'); if (!s || !s.firstElementChild) return null; "
-            "const r = s.firstElementChild.getBoundingClientRect(), b = m.getBoundingClientRect(); return {mark: s.classList.contains('msg-mark'), in: r.top >= b.top - 40 && r.top < b.bottom}; })()" % index)
+            "const r = s.firstElementChild.getBoundingClientRect(), b = m.getBoundingClientRect(); return {mark: s.classList.contains('msg-mark'), in: r.top >= b.top + 8 && r.top < b.bottom}; })()" % index)
 
 
 async def room_and_unsent_checks(env, results, t, state, view, emit):
@@ -107,6 +107,8 @@ async def jump_checks(env, results, t, state, view, part):
         await page.until("!!document.querySelector('.cx-legend button.cx-line')", "the parts with a chevron")
         await page.click(part_row("messages"))
         await page.click('.cx-card [data-item="messages/owner"]')
+        glyphs = await page.js(GLYPHS % index)
+        results[f"{t}: {name}: a jump row has no chevron, an expander has one"] = glyphs == ["none", '""']
         await page.click(f'.cx-card [data-item="messages/owner/m{index}"].cx-jump')
         await page.until("!document.querySelector('.cx-card')", "the card closed")
         await page.until(f"({marked(index)})?.mark === true", "the mark")
@@ -118,6 +120,9 @@ async def jump_checks(env, results, t, state, view, part):
         await page.until("!!document.querySelector('.cx-card')", "one click opens the card again")
         results[f"{t}: {name}: one click opens the card again"] = True
         await close_card(page)
+
+
+GLYPHS = """['messages/owner/m%d', 'messages/owner'].map(p => getComputedStyle(document.querySelector(`.cx-card [data-item="${p}"] .cx-chev`), '::before').content)"""
 
 
 def unnamed_groups():

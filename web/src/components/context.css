@@ -183,7 +183,7 @@
   display: flex;
   justify-content: center;
 }
-button > .cx-chev::before {
+button[aria-expanded] > .cx-chev::before {
   content: "";
   width: 4px;
   height: 4px;
