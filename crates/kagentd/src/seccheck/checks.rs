@@ -32,12 +32,18 @@ pub const SECRETS: &str = "secrets";
 pub const HISTORY: &str = "secrets-history";
 pub const FILES: &str = "files";
 
-pub const CHECKS: [Check; 5] = [
+/// The checks of a site (section 17); `site::run` runs them.
+pub const TLS: &str = "tls";
+pub const HEADERS: &str = "headers";
+
+pub const CHECKS: [Check; 7] = [
     Check { id: PROOF, kinds: &[Kind::Site], title: "Verify ownership", version: 1 },
     Check { id: INVENTORY, kinds: &[Kind::Repo], title: "List tracked files", version: 1 },
     Check { id: SECRETS, kinds: &[Kind::Repo], title: "Leaked secrets in the files", version: 1 },
     Check { id: HISTORY, kinds: &[Kind::Repo], title: "Leaked secrets in the history", version: 1 },
     Check { id: FILES, kinds: &[Kind::Repo], title: "Unsafe files and settings", version: 1 },
+    Check { id: TLS, kinds: &[Kind::Site], title: "Certificate and TLS", version: 1 },
+    Check { id: HEADERS, kinds: &[Kind::Site], title: "Security headers, cookies and redirects", version: 1 },
 ];
 
 pub fn check(id: &str) -> Option<&'static Check> {

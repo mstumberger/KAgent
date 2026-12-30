@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 use super::checks::{self, Check, Outcome, Report, Resolved};
 use super::proof::{self, Look};
 use super::settings::{Kind, Target};
+use super::{site, site_fetch};
 use super::store::ProofState;
 use super::targets::repo_folder;
 use super::{internal, Refusal, SecCheck};
@@ -166,11 +167,18 @@ impl SecCheck {
     async fn work(self: Arc<Self>, slot: Slot, run_id: String, target: Target, check: &'static Check, resolved: Resolved) -> Ended {
         let tools = checks::Tools { resolver: self.deps.resolver.clone(), fetcher: self.deps.fetcher.clone(), code: self.code_env() };
         let limit = Duration::from_millis(self.limit_ms.load(Ordering::SeqCst));
+        let env = site_fetch::Env { resolver: self.deps.resolver.clone(), net: self.deps.site.clone(), now: self.now() };
+        let one = async {
+            match &resolved {
+                Resolved::Site { host, .. } if check.id != checks::PROOF => site::run(check.id, host, &env).await,
+                _ => checks::run(check, &resolved, &tools).await,
+            }
+        };
         let (mut report, stopped) = tokio::select! {
             biased;
             _ = slot.cancel.cancelled() => (Report::ended(Outcome::Skipped("stopped".into())), true),
             // Dropping the check kills its child process.
-            report = tokio::time::timeout(limit, checks::run(check, &resolved, &tools)) => (report.unwrap_or_else(|_| Report::ended(Outcome::Failed("took too long".into()))), false),
+            report = tokio::time::timeout(limit, one) => (report.unwrap_or_else(|_| Report::ended(Outcome::Failed("took too long".into()))), false),
         };
         let now = self.now();
         if let Some(look) = &report.look {

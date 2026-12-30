@@ -47,10 +47,11 @@ fn a_new_target_is_off_the_list_of_outside_agents_and_live_voice() {
 }
 
 /// The lines of the module that may give a program an argument or parse an address: each takes a constant or the target's own value.
-const ALLOWED: [(&str, &str, &str); 3] = [
+const ALLOWED: [(&str, &str, &str); 4] = [
     ("git.rs", "gitread::command(boxed, dir, sub, args)", "git in the sandbox: the folder of the target, a subcommand and flags that are constants of the module"),
     ("host.rs", "Url::parse(&format!(\"https://{name}/\"))", "the name the owner is registering, to normalise it; nothing is sent"),
     ("proof.rs", "Url::parse(&address)", "the fixed well-known path on the registered target's host"),
+    ("site_fetch.rs", "Url::parse(&format!(\"{scheme}://", "the registered target's host on port 443 or 80, a path of a check's fixed table, sent to the judged addresses"),
 ];
 
 /// Section 2: no program but the hardened git, and no address but the one of a registered host.

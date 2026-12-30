@@ -209,6 +209,21 @@ async fn start(tls: Option<TlsAcceptor>, answer: Answer) -> Server {
     Server { port, connections, log, most, task }
 }
 
+/// Accepts and closes at once: a port that speaks nothing.
+pub async fn deaf() -> Server {
+    let listener = listener().await;
+    let port = listener.local_addr().unwrap().port();
+    let connections = Arc::new(AtomicUsize::new(0));
+    let count = connections.clone();
+    let task = tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            count.fetch_add(1, Ordering::SeqCst);
+            drop(socket);
+        }
+    });
+    Server { port, connections, log: Arc::default(), most: Arc::default(), task }
+}
+
 pub async fn tls_server(certs: &Certs, versions: &[&'static SupportedProtocolVersion], answer: Answer) -> Server {
     let config = ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
         .with_protocol_versions(versions)

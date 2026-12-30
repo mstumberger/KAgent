@@ -130,7 +130,7 @@ pub struct Redirect {
 }
 
 /// What is kept of an answer (R4). There is no body here.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Page {
     pub status: u16,
     pub values: Vec<(&'static str, String)>,
@@ -241,6 +241,10 @@ impl Session {
         };
         tokio::time::sleep_until(at).await;
         Ok(slot)
+    }
+
+    pub fn host(&self) -> &str {
+        &self.host
     }
 
     pub async fn send(&self, request: Request<'_>) -> Result<Page, Fail> {
