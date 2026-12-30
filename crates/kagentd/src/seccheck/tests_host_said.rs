@@ -50,7 +50,7 @@ async fn switched_off_the_page_gets_no_counts_of_an_earlier_look() {
 /// H9: the table of the spec's section 19.7 says what the code does.
 #[test]
 fn the_rules_of_this_pc_are_those_of_the_spec_table() {
-    let spec = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/specs/security-checks.md")).unwrap();
+    let spec = include_str!("../../../../docs/specs/security-checks.md");
     let section = spec.split("### 19.7").nth(1).unwrap().split("\n## ").next().unwrap();
     let rows: Vec<Vec<&str>> = section.lines().filter(|l| l.starts_with("| `host-") || l.starts_with("| `tool-")).map(|l| l.trim_matches('|').split('|').map(str::trim).collect()).collect();
     let word = |s: Severity| match s {
