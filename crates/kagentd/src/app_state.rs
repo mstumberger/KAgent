@@ -10,7 +10,7 @@ use kagent_core::protocol::AgentEvent;
 use crate::remote;
 use crate::{agent_api, allow_list, appwin, audio, bots, browser, calendar, capture, code_graph, coders, footprint_growth, home, hooks, import};
 use crate::decider;
-use crate::{listen_start, live, local_models, markets, mcp_client, media, memory, net, notify, ocr, projects, readiness, review, routes};
+use crate::{listen_start, live, local_models, markets, mcp_client, media, memory, net, notify, ocr, projects, readiness, research, review, routes};
 use crate::{runs, screen_watch, self_queue, sentinel, settings, skills, skills_sources, socket_ticket, speech, subagents, tasks, tickets};
 use crate::{diagrams, tracker, training, triggers, ui, usage, voice_levels, watch, web, widgets};
 
@@ -105,6 +105,8 @@ pub struct AppState {
     pub browser: Arc<browser::Browser>,
     /// The `web_fetch` and `web_search` tools: also the Brave key behind its route (web.md).
     pub web: Arc<web::Web>,
+    /// Deep research (research.md): the jobs behind `/api/sessions/:id/research` and the `research` tool.
+    pub research: Arc<research::Research>,
     /// The subagent profiles behind `/api/agents` (agents.md).
     pub subagents: Arc<subagents::Subagents>,
     /// The coding agents (coders.md): the launcher of `coder_run` and the routes of Settings -> Coding agents.

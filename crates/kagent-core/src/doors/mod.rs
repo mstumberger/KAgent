@@ -51,6 +51,7 @@ pub fn door_of(name: &str, input: &Value) -> Option<Door> {
         | "security_check" => Own,
         "web_search" => Outside("the search query to the search engine"),
         "web_fetch" => Outside("the address to the site"),
+        "research" => Outside("the question, as search queries, to the search engines and the addresses to the sites"),
         "browser" => Outside("addresses and typed text to the pages of your browser"),
         "message" => Outside("the message to a person in a chat app"),
         "calendar_events" | "calendar_change" | "calendar_report" | "place_search" => Outside("the event's words or the query to Google"),

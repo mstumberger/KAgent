@@ -42,6 +42,7 @@ mod context_api;
 mod context_off_api;
 mod credentials_api;
 mod rounded;
+mod research;
 mod root_api;
 mod routes;
 mod tasks;

@@ -1,7 +1,7 @@
 # Deep research (v0.0.4, security work)
 
 The owner asks a question that one page does not answer. KAgent searches, reads several sources and writes a report: each finding with its source and
-the exact words of that source, and a list of what could not be verified. Status: R1 is built, R2 and R3 are not.
+the exact words of that source, and a list of what could not be verified. Status: R1 and R2 are built, R3 is not.
 
 Why not a skill or a subagent with `web_search` and `web_fetch`: the same model would read outside text and hold tools, its quotes would be
 its own word, and nothing would count pages or money. Here the program runs the steps; the model only plans, reads and writes.
@@ -40,7 +40,7 @@ again once, then the step fails: without a plan the question itself is searched,
 - Pages come only from search results and from addresses in the owner's question. **A link on a page is never followed.**
 - A fifth of the time and of the money (also of what a cap leaves) is kept for step 7, so a run that reaches a limit still ends with a report on what it has.
 - The first round leaves a quarter of the searches and pages to the second.
-- **Models**: steps 1, 6 and 7 use the conversation's model; step 4 uses `agents.workerModel` when it is set, else the conversation's.
+- **Models**: steps 1, 6 and 7 use the conversation's model; step 4 uses `agents.workerModel` when it is set and the project's rule allows it, else the conversation's.
 
 ## 3. What the code checks
 
@@ -74,7 +74,7 @@ What this does not prove: that a page is right, that a claim follows from its qu
 - Cost is in `spend.currency`. A site is the registrable name as far as KAgent knows it: the last two labels of the host; three when
   the last has two letters and the one before it at most three (`example.co.uk`). It is a guess for the limit, never for the guard.
 - `sites` (only these and their subdomains) and `without` (never these): at most 20 host names each. They are checked on the address that is asked and on each
-  redirect.
+  redirect. With the reader (`web.md`) its browser follows redirects itself: there the first and the last address are checked. The egress guard stands on every one.
 - One research per conversation and two in the daemon. Three pages are fetched at a time, never two of one site; one page request at a time on a local model,
   three on a cloud one.
 
@@ -107,16 +107,18 @@ limits hold.
 - It asks with a card in every mode (`full` too), never remembered: question, depth, sites, models, the most it may cost. A model that is free on this machine
   has the card as well: the queries leave the machine.
 - **Unattended** (`spend.md` section 4: a task, an alert, Telegram, a workflow, and their subagents): refused before any card, with the reason, unless the owner set
-  `research.unattendedCost` above 0. Then it runs `quick`, with that amount as its limit, and only in a conversation whose project has no
-  provider rule. A subagent never starts one; its parent does.
+  `research.unattendedCost` above 0. Then it runs `quick`, with that amount as its limit, only with a model whose price is known, and only in a conversation
+  whose project has no provider rule. A subagent never starts one; its parent does.
 - The agent has no tool that reads the job, stops it or raises a limit.
 
 ## 7. The job
 
 - States: `running` (with its step), `done`, `partial` (ended by a limit or Stop, with a report), `failed`, `interrupted` (a restart). Stop begins step 7 with
   what there is; a second Stop ends it with no report. **Stop all** ends it at once.
-- Kept in `<data>/research/<session>/<id>.json` (0600, atomic) and written after every page, so a restart keeps the claims found so far. An interrupted one is not
-  resumed: the card offers **Write the report from what was found**. Deleting the conversation stops it and deletes the folder.
+- Kept in `<data>/deep-research/<session>/<id>.json` (0600, atomic; not `<data>/research`, which the coding agents' research runs empty at every start;
+  a protected folder: no file tool writes there) and written after every page, so a restart keeps the claims found so far. An interrupted one is not
+  resumed: the card offers **Write the report from what was found**, inside what is left of its amount. A finished report that had not reached the conversation goes there at the
+  next start; the message holds at most 24,000 characters, the file the whole report. Deleting the conversation stops it and deletes the folder.
 - `POST /api/sessions/:id/research {question, depth?, sites?, without?, maxCost?}`: 202 `{id}`; 400 a bad value; 404; 409 one runs already, a subagent's, a run's or a
   coder's session, or web search is off. `GET .../research` lists them, `GET .../research/:rid` gives one with its report, `POST .../:rid/stop`,
   `POST .../:rid/write`. A paired phone may use them as it may use `/messages`.
@@ -149,6 +151,7 @@ limits hold.
 
 - Not built: PDFs, pages behind a login, the owner's own files as sources, links found on pages, follow-up questions to a report, a resumed run, other
   languages chosen by hand.
-- Not verified: how often a small local model copies a quote exactly, which decides whether local research is of use. R2 begins with it: saved pages, a gated
-  test on a real model, before there is a tool. Under half found, the tool waits for the owner's decision.
-- The costs in section 4 are estimates, not measured. R2 writes what one `normal` run used.
+- Not verified: how often a small local model copies a quote exactly, which decides whether local research is of use. The gated
+  test for it (`research_quotes_gated`: three saved pages on the local Ollama) is written and has **not been run**: the owner keeps the local model server off. Run it before
+  relying on a local model. Under half found, the owner decides whether local models may be used for this.
+- The costs in section 4 are estimates, not measured: no run on a paid model has been made. Each job keeps what it used (`cost`).

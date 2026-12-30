@@ -30,6 +30,10 @@
 /sessions/{id}/compact | POST |
 /sessions/{id}/side | POST |
 /sessions/{id}/side/{side_id} | DELETE |
+/sessions/{id}/research | GET POST |
+/sessions/{id}/research/{rid} | GET |
+/sessions/{id}/research/{rid}/stop | POST |
+/sessions/{id}/research/{rid}/write | POST |
 /sessions/{id}/todo | PUT |
 /sessions/{id}/task | GET |
 /sessions/{id}/context | GET |

@@ -14,14 +14,15 @@ mod steps;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 pub use limits::{Depth, Limits, Why};
-pub use steps::run;
+pub use steps::{run, write_found};
 
 use crate::agent::spend::Spend;
 use crate::model::ModelClient;
-use report::Report;
+use report::{Gathered, Report};
 use sites::SiteRules;
 
 /// One result of a search.
@@ -87,6 +88,8 @@ pub struct Tools {
     pub redact: Arc<dyn Fn(&str) -> String + Send + Sync>,
     /// Told after every change.
     pub progress: Arc<dyn Fn(&Progress) + Send + Sync>,
+    /// Told what was found so far, after every page: the caller keeps it.
+    pub found: Arc<dyn Fn(&Gathered) + Send + Sync>,
 }
 
 /// Stop has two steps: `gather` ends the search and writes the report from what there is, `all` ends everything.
@@ -96,7 +99,21 @@ pub struct Stops {
     pub all: CancellationToken,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Where a research stands (research.md section 7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum State {
+    Running,
+    Done,
+    /// Ended by a limit or Stop, with a report.
+    Partial,
+    Failed,
+    /// The daemon stopped while it ran.
+    Interrupted,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Step {
     #[default]
     Plan,

@@ -1370,3 +1370,15 @@ Owner's UI token only (an agent token gets 403); every route answers 403 to a pa
 | GET `/api/seccheck/findings/:id/export?format=` | | a download, `md`, `json`, `csv` or `zip`; 400 `bad_format`; 404; 409 `too_large`; 500 `evidence_mismatch`, `audit_failed` (20.4) |
 | GET `/api/seccheck/targets/:id/export?format=` | | the same for the report of a target |
 | GET `/api/seccheck/guide` | | `{points: [{id, point, why, coveredBy, check?, howToCheckByHand, results: [{target, said}]}]}` (20.5) |
+
+## 37. Deep research (v0.0.4, `research.md` section 7)
+
+| Route | Body | Answer |
+|---|---|---|
+| POST `/api/sessions/:id/research` | `{question, depth?: quick \| normal \| thorough, sites?: [host], without?: [host], maxCost?: "0.50"}` | 202 `{id}`; 400 a bad or unknown field; 404; 409 with the reason: one runs already, two run in the daemon, not a conversation of the owner, web search is off, no usable model, a project's rule |
+| GET `/api/sessions/:id/research` | | `{research: [job], new}`, newest first. A job: `{id, by: owner \| agent \| unattended, question, depth, sites, without, model, reader, state, step, searches, pages, claims, maxPages, cost, maxCost, currency, startedAt, endedAt, error, hasReport}`; `cost` as in `spend.md` (`micro` null when the price is unknown), `maxCost` null then too. `new`, for the sheet: `{depth, depths: [{depth, pages, searches, minutes, maxCost}], model, reader, refusal, priced, currency}` |
+| GET `/api/sessions/:id/research/:rid` | | the job with `report` (null while there is none) and `markdown`, the text of **Save** |
+| POST `/api/sessions/:id/research/:rid/stop` | | 204; the first writes the report from what there is, the second ends it with none; 404 when it does not run |
+| POST `/api/sessions/:id/research/:rid/write` | | 202 `{id}`: the report of an `interrupted` one from what it had found; 409 in any other state |
+
+Event: `{"type":"researchUpdated","sessionId","id","state":"running|done|partial|failed|interrupted","step":"plan|search|read|write","pages","cost"}`.

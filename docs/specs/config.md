@@ -1136,3 +1136,9 @@ The owner's saves are sealed (a SHA-256 of the section in `seccheck.sqlite`); a 
   with their target by the owner.
 
 No file tool reads or writes the folder and a shell command that names it is refused.
+
+## 39. `settings.research` and `<data>/deep-research/` (v0.0.4, `research.md`)
+
+`{"depth": "normal", "unattendedCost": "0"}`. `depth` (`quick`, `normal`, `thorough`): of a research that names none. `unattendedCost`: the most one unattended research
+may cost, in `spend.currency`; `"0"`: unattended work starts none. A protected key: the agent cannot change it.
+The jobs are `<data>/deep-research/<session>/<id>.json` (0600), deleted with their conversation. The folder is on the protected list of the file tools.

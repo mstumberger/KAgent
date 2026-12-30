@@ -854,13 +854,14 @@ decision that is the owner's to make.
 
 ## 20. Web (group `web`; S30)
 
-Guards, extraction and engines: `web.md`. Both are read-only with side effect
+Guards, extraction and engines: `web.md`. `web_fetch` and `web_search` are read-only with side effect
 `Network`; their output is labelled untrusted.
 
 | Tool | Assess | Input | What |
 |---|---|---|---|
 | `web_fetch` | RO | `{url: http(s) URL, max_chars?: 1000..20000 (default 6000), render?: boolean}` | GET with the egress guard on every redirect (max 5), 15 s timeout (45 s with the reader), 2 MiB body cap, User-Agent `KAgent/<version>`. HTML -> title, main text, up to 30 links; `text/*`, JSON and XML -> raw text. Other types -> error naming the type and size. Cached 15 min (50 entries). `render: true`, a host of `web.readerSites`, a challenge page, an empty shell that needs JavaScript or a 403, 429 or 503 read the page with the reader (`web.md` section 8) instead; no browser: the plain answer and one line saying so; a human check that does not clear: `not_done` "this site asks for a human check" and a notice with "Open it" |
 | `web_search` | RO | `{query: string (<= 400), limit?: 1..10 (default 5)}` | results of the chain in `settings.search.engines` as `[n] title - url` + snippet, under a line naming the engine that answered (`(from the cache)` for a cached answer; 15 min). An empty chain -> error "web search is off (Settings -> Web)". Every engine failed -> `not_done` with what each said and what to do. A fourth search of a session within 10 s -> `not_done`, not run (`web.md` section 3.1) |
+| `research` | MUT, risk medium, asks in every mode, never remembered | `{question: string (1 to 1000), depth?: quick \| normal \| thorough, sites?: string[], without?: string[]}` | starts a deep research in the background and returns at once; the report comes into the conversation later and starts no turn. Refused for a subagent, an outside agent, and unattended work unless `research.unattendedCost` is set (`research.md` section 6) |
 
 Outside their range, `max_chars` and `limit` are read as the nearest end; a query over
 400 characters is an error. An answer is at most 23 500 bytes: the links go first, then

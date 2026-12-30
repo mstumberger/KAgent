@@ -11,7 +11,7 @@ use kagent_core::tools::builtin_registry;
 use super::stores::Stores;
 use crate::{allow_list, api, appwin, browser, calendar, code_graph, home, hooks, kube, local_models, markets, mcp_client, media, memory, net};
 use crate::{ocr, paths, project_rules, routes, screen, screen_watch, seams, secrets, settings, settings_tool, speech, tasks, tickets};
-use crate::{diagrams, tracker, ui, usage, watch, web, widgets};
+use crate::{diagrams, research, tracker, ui, usage, watch, web, widgets};
 
 /// What the tools phase made; it is held by `run()` to its end, as the locals of `run()` were.
 pub(super) struct Tools {
@@ -29,6 +29,7 @@ pub(super) struct Tools {
     pub(super) settings_cell: Arc<std::sync::OnceLock<Arc<std::sync::RwLock<settings::Settings>>>>,
     pub(super) read_text_cell: ocr::tool::ReadTextCell,
     pub(super) web: Arc<web::Web>,
+    pub(super) research_cell: research::ResearchCell,
     pub(super) calendar_cell: calendar::tools::CalendarCell,
     pub(super) local_models_cell: local_models::tool::LocalModelsCell,
     pub(super) time_cell: tracker::tool::TimeCell,
@@ -135,6 +136,9 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
     web::reader::sweep::at_start(&paths.data).await;
     registry.register(web.fetch_tool());
     registry.register(web.search_tool());
+    // Deep research (research.md): the tool finds the jobs once the agent exists.
+    let research_cell: research::ResearchCell = Default::default();
+    registry.register(Arc::new(research::tool::ResearchTool::new(research_cell.clone())));
     // Google Calendar (calendar.md): the tools are registered now and find the module once it exists.
     let calendar_cell: calendar::tools::CalendarCell = Default::default();
     for tool in calendar::tools::all(&calendar_cell) {
@@ -373,6 +377,7 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
         settings_cell,
         read_text_cell,
         web,
+        research_cell,
         calendar_cell,
         local_models_cell,
         time_cell,
