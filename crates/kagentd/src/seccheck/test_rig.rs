@@ -1,0 +1,115 @@
+//! The module on a temporary folder: a fake resolver and fetcher (no network), a clock the test moves.
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+
+use async_trait::async_trait;
+use reqwest::Url;
+
+use super::proof::{Answer, Fetcher};
+use super::settings::{Kind, Target};
+use super::{Deps, SecCheck};
+use crate::settings::Settings;
+use crate::web::guard::Resolver;
+
+pub const DAY: i64 = 86_400;
+pub const START: i64 = 1_800_000_000;
+
+#[derive(Default)]
+pub struct Net {
+    /// What every name resolves to; empty: the public address of the fixtures.
+    pub addresses: Mutex<Vec<String>>,
+    pub answer: Mutex<Option<Result<Answer, String>>>,
+    /// Every URL fetched.
+    pub fetched: Mutex<Vec<String>>,
+    /// Run when a fetch starts.
+    pub on_fetch: Mutex<Option<Box<dyn Fn() + Send>>>,
+}
+
+impl Net {
+    pub fn answer(&self, status: u16, body: &str) {
+        *self.answer.lock().unwrap() = Some(Ok(Answer { status, body: body.as_bytes().to_vec(), ..Default::default() }));
+    }
+
+    pub fn resolves_to(&self, addresses: &[&str]) {
+        *self.addresses.lock().unwrap() = addresses.iter().map(|a| a.to_string()).collect();
+    }
+
+    pub fn fetches(&self) -> usize {
+        self.fetched.lock().unwrap().len()
+    }
+}
+
+#[async_trait]
+impl Resolver for Net {
+    async fn resolve(&self, _host: &str, port: u16) -> std::io::Result<Vec<SocketAddr>> {
+        let set = self.addresses.lock().unwrap().clone();
+        let set = if set.is_empty() { vec!["93.184.216.34".to_string()] } else { set };
+        Ok(set.iter().map(|a| SocketAddr::new(a.parse().unwrap(), port)).collect())
+    }
+}
+
+#[async_trait]
+impl Fetcher for Net {
+    async fn get(&self, url: &Url, pinned: &[SocketAddr]) -> Result<Answer, String> {
+        assert!(!pinned.is_empty(), "a request goes to a pinned address only");
+        self.fetched.lock().unwrap().push(url.to_string());
+        if let Some(f) = self.on_fetch.lock().unwrap().as_ref() {
+            f();
+        }
+        self.answer.lock().unwrap().clone().unwrap_or_else(|| Ok(Answer { status: 404, ..Default::default() }))
+    }
+}
+
+pub struct Rig {
+    pub dir: tempfile::TempDir,
+    pub home: PathBuf,
+    pub net: Arc<Net>,
+    pub clock: Arc<AtomicI64>,
+    pub settings: Arc<RwLock<Settings>>,
+    pub sec: Arc<SecCheck>,
+}
+
+pub fn deps(dir: &std::path::Path, net: &Arc<Net>, clock: &Arc<AtomicI64>, settings: &Arc<RwLock<Settings>>) -> Deps {
+    let c = clock.clone();
+    Deps {
+        settings: settings.clone(),
+        settings_path: dir.join("settings.json"),
+        data: dir.join("data/seccheck"),
+        home: dir.join("home"),
+        resolver: net.clone(),
+        fetcher: net.clone(),
+        clock: Arc::new(move || c.load(Ordering::SeqCst)),
+    }
+}
+
+pub fn rig() -> Rig {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let (net, clock, settings) = (Arc::new(Net::default()), Arc::new(AtomicI64::new(START)), Arc::new(RwLock::new(Settings::defaults())));
+    settings.write().unwrap().patch(serde_json::json!({"seccheck": {"enabled": true}})).unwrap();
+    let sec = SecCheck::new(deps(dir.path(), &net, &clock, &settings)).unwrap();
+    Rig { dir, home, net, clock, settings, sec }
+}
+
+impl Rig {
+    pub fn pass(&self, seconds: i64) {
+        self.clock.fetch_add(seconds, Ordering::SeqCst);
+    }
+
+    /// A folder in the home with an empty `.git` folder: enough for the registration rules.
+    pub fn folder_with_git(&self, name: &str) -> PathBuf {
+        let p = self.home.join(name);
+        std::fs::create_dir_all(p.join(".git")).unwrap();
+        p
+    }
+
+    pub fn site(&self, host: &str) -> (Target, String) {
+        let t = self.sec.add_target(Kind::Site, host, None).unwrap();
+        let token = self.sec.store.proof(&t).unwrap().token;
+        (t, token)
+    }
+}

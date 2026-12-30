@@ -31,6 +31,12 @@ pub fn patch_and_save(
     if patch.get("remote").is_some() {
         return Err(bad_request("remote access is changed in Settings -> Remote access"));
     }
+    // security-checks.md section 4: the switch and `cloudReports` only; the targets have routes of their own, with their rules.
+    if let Some(section) = patch.get(crate::seccheck::settings::KEY) {
+        if !section.as_object().is_some_and(|o| o.keys().all(|k| k == "enabled" || k == "cloudReports")) {
+            return Err(bad_request("settings.seccheck: only enabled and cloudReports are changed here; targets are added and removed in Settings -> Security checks"));
+        }
+    }
     // A model must have the role of the job it is given (models.md section 4).
     crate::api::check_model_roles(providers, &patch)?;
     // Routes (routes.md section 1): every entry's model exists and can do the job.

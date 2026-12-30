@@ -68,6 +68,10 @@ impl Agent {
         let contract = tool.contract().clone();
         let input = normalize_input(&contract.input_schema, call.input.clone());
         let call = ToolCall { input, ..call.clone() };
+        // The store of the security checks is no tool's to read or write (security-checks.md section 2).
+        if let Some(why) = crate::agent::hooks::protect::seccheck_refusal(&call.name, &call.input) {
+            return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, "the store of the security checks".into(), origin);
+        }
         // A root action from a place nobody watches is refused before anything else (priv-ops.md section 8).
         if let Some(why) = self.root_refusal(session_id, &call, &tool.assess(&call.input), origin).await {
             return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, tool.assess(&call.input).summary, origin);

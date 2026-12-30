@@ -137,7 +137,7 @@ fn protected() -> Protected {
     let (config, data) = dirs();
     let mut all = Protected {
         files: [config.join("settings.json"), config.join("telegram.json"), config.join("telegram-strangers.json"), config.join("triggers.json"), data.join("audit.jsonl"), data.join("tasks.json"), data.join("scorecard.jsonl"), data.join("net.sqlite"), data.join("net.sqlite-wal"), data.join("net.sqlite-shm"), config.join("mcp.json"), config.join("check-approvals.json"), config.join("skill-projects.json"), config.join("allow-list.json"), config.join("allow-list-rules-backup.json"), config.join("providers.json"), config.join("projects.json"), data.join("usage.sqlite"), data.join("usage.sqlite-wal"), data.join("usage.sqlite-shm"), config.join("gateway-key.json"), config.join("remote-devices.json"), config.join("remote-push.secret")].map(|p| lexical(&p)).to_vec(),
-        folders: [config.join("agents"), config.join("memory"), config.join("workflows"), config.join("coders"), data.join("runs"), data.join("evalsets"), data.join("backtests"), data.join("sessions"), data.join("desk"), data.join("tickets"), data.join("triggers"), config.join(crate::remote::FOLDER), install_root()].map(|p| lexical(&p)).to_vec(),
+        folders: [config.join("agents"), config.join("memory"), config.join("workflows"), config.join("coders"), data.join("runs"), data.join("evalsets"), data.join("backtests"), data.join("sessions"), data.join("desk"), data.join("tickets"), data.join("triggers"), data.join(SECCHECK_FOLDER), config.join(crate::remote::FOLDER), install_root()].map(|p| lexical(&p)).to_vec(),
         credentials: credentials(),
         data: vec![lexical(&data)],
         // Where the folder really is (the canonical form of a path is among its `forms`); written form while it does not exist.
@@ -172,6 +172,8 @@ pub fn credentials() -> Vec<Credential> {
         }
     }
     out.extend(gateway::credentials(&config));
+    // security-checks.md section 2: no tool reads the proofs and findings, so nothing can forge or leak them.
+    out.push(Credential { path: data.join(SECCHECK_FOLDER), what: "the store of the security checks", folder: true });
     out.extend(kube::credentials(&home()));
     if holds_provider_key(&config.join("providers.json")) {
         out.push(Credential::file(config.join("providers.json"), "the model providers' keys"));
@@ -380,6 +382,21 @@ pub fn is_credential(path: &str) -> bool {
     forms(path, Path::new(".")).iter().any(|p| protected.credential(p))
 }
 
+/// `<data>/seccheck` (security-checks.md section 9).
+pub const SECCHECK_FOLDER: &str = "seccheck";
+
+/// Why a file tool may not touch `path`: it is the store of the security checks or in it. No card opens it, to read or to write.
+pub fn seccheck_refusal(tool: &str, input: &serde_json::Value) -> Option<String> {
+    if !matches!(tool, "read_file" | "list_dir" | "search_files" | "write_file" | "write" | "edit_file" | "read_text" | "open" | "open_in_editor") {
+        return None;
+    }
+    let store = dirs().1.join(SECCHECK_FOLDER);
+    let stores = [Some(lexical(&store)), std::fs::canonicalize(&store).ok()];
+    let named = ["path", "file_path", "target", "file"].iter().filter_map(|k| input.get(*k).or_else(|| input.get("image").and_then(|i| i.get(*k))).and_then(serde_json::Value::as_str));
+    let inside = named.flat_map(|p| forms(p, &default_folder())).any(|p| stores.iter().flatten().any(|s| p.starts_with(s)));
+    inside.then(|| "refused: this is the store of the security checks. No file tool reads or writes it, in any permission mode; `security_check report` says what it holds.".to_string())
+}
+
 /// The folder a parsed `cd` or `pushd` goes to.
 fn cd_target_word(c: &crate::safety::shape::Cmd) -> Option<String> {
     if !matches!(c.name.as_str(), "cd" | "pushd") {
@@ -393,5 +410,7 @@ fn cd_target_word(c: &crate::safety::shape::Cmd) -> Option<String> {
 mod tests;
 #[cfg(test)]
 mod tests_capture;
+#[cfg(test)]
+mod tests_seccheck;
 #[cfg(test)]
 mod tests_gateway;

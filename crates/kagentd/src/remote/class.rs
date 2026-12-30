@@ -41,6 +41,8 @@ pub(super) const BY_BODY: &[(&str, &str)] = &[("/settings", "PUT"), ("/skills/{n
 pub(super) const BY_HANDLER: &[(&str, &str)] = &[("/sessions", "POST"), ("/sessions/{id}/project", "PUT"), ("/runs", "POST"), ("/compare", "POST"), ("/memory/{name}", "PUT"), ("/alerts/{id}/ack", "POST")];
 
 const REMOTE_ITSELF: &str = "remote access is changed in Settings -> Remote access";
+/// security-checks.md section 11: every route of it, and its settings, are the machine's.
+const SECCHECK: &str = "security checks are used at the machine only";
 /// Why a route that is in no table is refused.
 const UNDECIDED: &str = "this route is not open to a phone";
 
@@ -138,6 +140,10 @@ fn of_settings(body: &[u8]) -> Class {
     let Value::Object(keys) = &patch else { return Class::StepUp };
     if keys.contains_key("remote") {
         return Class::Refused(REMOTE_ITSELF);
+    }
+    // security-checks.md section 4: not even a Step-up opens it.
+    if keys.contains_key("seccheck") {
+        return Class::Refused(SECCHECK);
     }
     use crate::settings_tool::keys::{leaves, lets_pictures_out, path_get, touches_protected, widens};
     let protected = leaves(&patch).iter().any(|leaf| touches_protected(leaf) || widens(leaf) || lets_pictures_out(leaf, path_get(&patch, leaf)));
