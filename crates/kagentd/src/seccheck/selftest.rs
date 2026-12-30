@@ -179,9 +179,12 @@ fn server_found(id: &str, given: &[(&str, &str)]) -> usize {
     server_check::judge(id, &server_rows::parse(&answer, "t"), NOW).map_or(0, |j| j.hits.len())
 }
 
+/// Rows of an answer: their names and what they printed.
+type Given = &'static [(&'static str, &'static str)];
+
 /// The rows each server check must find something in, and those it must not.
 fn server_fixture(id: &str) -> Option<String> {
-    let (bad, good): (&[(&str, &str)], &[(&str, &str)]) = match id {
+    let (bad, good): (Given, Given) = match id {
         checks::SERVER_LISTEN => (&[("listen", "tcp LISTEN 0 1 0.0.0.0:6379 0.0.0.0:*")], &[("listen", "tcp LISTEN 0 1 127.0.0.1:6379 0.0.0.0:*")]),
         checks::SERVER_SSH => (&[("sshd-t", "passwordauthentication yes")], &[("sshd-t", "passwordauthentication no")]),
         checks::SERVER_UPDATES => (&[("apt", "Inst a [1] (2 Ubuntu:24.04/noble-security [amd64])")], &[("apt", ""), ("lists", "1800000000")]),

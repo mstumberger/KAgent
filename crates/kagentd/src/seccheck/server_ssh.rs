@@ -185,7 +185,11 @@ impl Ssh {
                 Ok::<_, Gone>(kept)
             };
             // An answer that is too long ends the connection at once.
-            let (_, out, error) = tokio::try_join!(async { Ok::<_, Gone>(send.await) }, answer, error)?;
+            let sent = async {
+                send.await;
+                Ok::<_, Gone>(())
+            };
+            let ((), out, error) = tokio::try_join!(sent, answer, error)?;
             let status = child.wait().await.map_err(|_| Gone::Failed("ssh could not be waited for"))?;
             group.0 = None;
             match status.code() {
