@@ -276,6 +276,8 @@ a code and one plain sentence.
 | GET `/seccheck/findings` | `?target=&state=` | `{findings, assets, notChecked}`; a finding has `evidence: [{sha256, role, size}]` | |
 | POST `/seccheck/findings/:id/state` | `{state: "accepted", reason, until}` or `{state: "open"}` | the finding | 400 `bad_state`; 404 |
 | GET `/seccheck/findings/:id/evidence/:sha` | | `{sha256, role, size, text}` | 404; 500 `evidence_mismatch` |
+| POST `/seccheck/targets/:id/decoys` | | the target, with its decoys (section 19.8): made, or replaced by new ones | 404; 400 `wrong_kind`; 409 `off` (the signs of this server are not switched on) |
+| DELETE `/seccheck/targets/:id/decoys` | | 204 | 404 |
 
 `verify` is a run of the check `proof` (site), so it has the audit record first; for a repo it checks the folder again. With the switch off, targets
 can be added, verified and removed and findings read and accepted; only `run` and the tool are refused.
@@ -782,7 +784,7 @@ The samples of Debian and Ubuntu, Fedora and Arch are written from documentation
 ## 19. Attack signs from a server's logs (S6, first part; security work)
 
 For a server target the owner switched on, KAgent reads the new lines of its login log and its web access log about every 5 minutes, turns
-each line into a few fixed fields, judges them with six rules and raises a KAgent alert (`alerts.md` section 7). It never blocks, never
+each line into a few fixed fields, judges them with six rules (and a seventh for decoy paths, section 19.8) and raises a KAgent alert (`alerts.md` section 7). It never blocks, never
 changes the server and keeps no log line. This is the one unattended use of the owner's ssh identity. Four dangers decide the rules: only
 constant reads may travel; log lines are written by the attacker and are hostile data; a wrong alert blames a person; memory and load.
 
@@ -880,6 +882,7 @@ Thresholds are constants of one table in code. The ATT&CK ids are our mapping, n
 | `srv-object-walk` | asks for numbered paths under one path, numbers within 200 of each other, more than half answered 401, 403 or 404 | 5 min | 20 paths | high | T1190 |
 | `srv-multi-stage` | shows 3 of 4 stages, probing one of them: looking (5 `other` GETs answered 200), listing (3 `listing`), probing (5 `sensitive`), logging in (3 refused `login` POSTs, 401, 403 or 429, or 3 failed ssh logins) | 10 min | 3 stages | high | T1595, T1110 |
 | `srv-persists-after-refusal` | goes on after 20 answers of 401, 403 or 429 | 10 min | 20 more requests | review | T1595 |
+| `srv-decoy-touch` | asks for a decoy path of this server (section 19.8) | 10 min | 1 request | high | T1595 |
 
 The table of ATT&CK names: T1595 Active Scanning, T1595.003 Wordlist Scanning, T1110 Brute Force, T1110.003 Password Spraying, T1078 Valid
 Accounts, T1190 Exploit Public-Facing Application.
@@ -897,6 +900,13 @@ Accounts, T1190 Exploit Public-Facing Application.
 - Paths are not decoded (`%2e`). A folder listing that is answered 200 without a sort query is not told from a page. A login form that
   answers 200 to a wrong password does not count as a refused login. `srv-multi-stage` is raised only with probing among its stages.
 - A server that is already taken over writes what it likes into its logs, or nothing. No finding is not proof of safety.
+- Decoy paths (section 19.8) are found only as written: a percent-encoded, upper-case or doubled-slash variant does not match. No false alert
+  is worth more than a clever miss. Whoever reads `robots.txt` and stays away from what it lists is not seen, and whoever reads it can ask for
+  a decoy from many addresses to make alerts. There is no decoy account, login name or API key: those need the application's own login log,
+  which KAgent does not read.
+- The nginx and `robots.txt` lines are from documentation, not tried on a server. That nginx logs a request answered by `return` like any
+  other is inferred, not read.
+- A decoy is on the owner's page, so a picture of the screen (screen watch, "look at my screen") taken while it is shown holds it.
 - Not verified: any real server, real nginx or journal output, real ssh.
 
 ### 19.6 Tests
@@ -982,6 +992,47 @@ so which programs are trusted (19.1 G1). A stream of new finds of a higher sever
 variables. A path is looked at on this PC: a process in a container may mean another file. A certificate inside a large bundle, or installed
 in the system store, is not seen. A program that lives shorter than the 5 minutes between passes is not seen. After a restart of the daemon,
 an acknowledged find that is still there is raised once more. Not verified: any real attack tool.
+
+### 19.8 Decoy paths (S9; security work)
+
+For a server whose attack signs are switched on, the owner can let KAgent make 4 decoy paths: addresses that nothing links to and no honest
+visitor asks for. A request for one in the server's access log is a High alert at once. KAgent changes nothing on the server and blocks
+nobody: the owner gets the lines to put there himself. The decoy list is the owner's secret: whoever knows it can avoid it or make false
+alerts.
+
+- **Y1, who and where.** Decoys belong to a target of kind `server` whose signs are switched on. They are made, replaced and removed only by
+  the owner's click on the page (the two routes of section 11; the list comes with the target in `GET /seccheck`). A paired phone is refused,
+  an agent token gets 403, and no tool has an action for them.
+- **Y2, making.** 4 paths, no two equal, each `/` + one of the 8 words of a list in code (`backup`, `old`, `export`, `private`, `staging`,
+  `internal`, `archive`, `dump`) + `-` + 12 random characters of `[a-z0-9]` + one of `/`, `.zip`, `.sql`, `.bak`. Only `[a-z0-9./-]`, at most
+  48 bytes. Nothing anybody types goes into a path.
+- **Y3, storing.** A table of their own in `seccheck.sqlite` (0600). Removed with the target, and when the server's signs are switched off
+  (the owner's own change: a section changed outside KAgent removes nothing). With `seccheck.enabled = false` they are kept. They are not in
+  `settings.json`, the signs record, an export, a ticket, a report, an alert, an audit record, a log line or a model request. The page's
+  snapshot that the `ui` tool can ask for leaves the decoy block out.
+- **Y4, matching.** While a web line is parsed: the request target before `?`, compared byte for byte (no decoding, no change of case) with
+  the server's decoy paths; a decoy that ends in `/` also matches without that last `/`. A match is the path class `decoy`; the text is dropped
+  as every path is. A request line that is not `METHOD target HTTP/x` matches nothing. Status and method do not matter.
+- **Y5, the rule `srv-decoy-touch`, High, ATT&CK T1595** (our mapping). One sign per source with one or more such requests in the window, a
+  new one among them; the count is the number of requests. No threshold.
+  - A trusted source is not judged, so the owner can try his decoys from a trusted address without an alert.
+  - Behind a proxy the other web rules are off, but decoy requests are kept without their source: one alert that says the server is behind a
+    proxy and the source is not known, and shows no address. The trusted list cannot apply there (the log holds the proxy's address).
+  - Decoy signs come before every other sign of a pass and the cap of 5 (G7a) never cuts one: they take its places first. More than 20
+    addresses in one pass: 20 are told one by one and one further alert of this rule says how many more there are (every visitor can read
+    `robots.txt`, and an alert per address without an end would push out every other alert).
+  - Decoy requests are also held apart from the caps of G8, so a flood of other requests cannot push one out of the window.
+  - Cooldown 1 hour per source, as for every rule.
+  - Title and cause are fixed words. Evidence: the time span, the count, the source when known, and for a known address one fixed line to
+    refuse it in nginx, `deny <address>;` (an IPv6 source: its /64), made from the parsed address, never from log text. Nothing is proposed
+    and KAgent offers no action; acknowledging through the agent asks every time.
+- **Y6, what the page gives the owner**, all of it fixed text and the generated paths:
+  - `robots.txt` lines: `User-agent: *` and `Disallow: <path>` for each decoy. The file is public: a crawler that keeps its rules never asks
+    for these, and someone who reads it to find hidden things does.
+  - optional nginx lines for each path: `location = <path> { default_type text/plain; return 403 "Automated testing of this site is not
+    authorised. Stop.\n"; }` (one line in the page). The notice is free, harmless and never counted as a protection.
+  - how to try it: ask for one decoy path from an address that is not trusted; the next look (5 minutes) raises the alert.
+- **Y7, off means off.** Without decoys the pass judges as before. With the feature off decoys are kept and nothing is read.
 
 ## 20. Tickets, retests, export and the hardening guide (S8; security work)
 
