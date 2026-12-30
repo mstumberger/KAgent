@@ -75,7 +75,8 @@ Session    $0.42 reported                    ("12 requests" when no answer repor
 Cost       ≈ 0.56 USD this request · ≈ 3.10 USD conversation   ("unknown: no price"; "free" for a local model; spend.md section 6)
 Tokens     ↑ 84.9K (84.9K cached)  ↓ 1.0K (581 reasoning)      (the conversation's totals; a bracket only when not 0)
 Context
-[ segmented bar: one segment per part, its width the part's share of the window ]
+[ segmented bar, 8 px: one segment per part; its width the part's share of the window, or of what is used ]
+(of the window) (of what is used)     (two-way switch; only with a known window)
 41 %                                    200K
 ● System prompt   13 %    25.6K
 ● Tools           28 %    55.3K
@@ -87,6 +88,10 @@ Compact conversation                   (POST /api/sessions/:id/compact, then the
 View usage...                          (Settings -> Usage)
 ```
 
+- The bar's widths are each part's tokens over the window, or over `used` (the bar is then full). Under 15 % of the window the
+  switch starts on "of what is used" (on a large window the share of the window is a sliver that reads as a grey line), from
+  15 % on "of the window". The owner's click holds while the card is open. With an unknown window the bar is the share of
+  `used` and there is no switch. The percentages of the legend do not change with it.
 - A part's percentage is its tokens over the window (Copilot's way: the legend adds up to the total), rounded; above 0 and under 1
   it is "<1 %". With an unknown window the percentages are of `used`.
 - Numbers: under 1,000 as they are; under 100,000 with one decimal and K ("84.9K", "1.0K"); under a million whole K ("200K"); then M
