@@ -81,14 +81,14 @@ impl Agent {
 
     /// The history the next request would carry, as far as it is known without a turn (context.md section 2): the summary there
     /// is, the stored messages after it, old payloads shortened; never summarized or trimmed. With how many are the summary.
-    pub(crate) async fn next_history(&self, state: &SessionState) -> (Vec<Message>, usize, Origin) {
+    /// `model_ref` and `window` are those of the model that would answer this conversation.
+    pub(crate) async fn next_history(&self, state: &SessionState, model_ref: &str, window: usize) -> (Vec<Message>, usize, Origin) {
         let (stored, old) = history_of(state).await;
-        let window = self.config().context_tokens;
         let message = old.as_ref().map(|(text, upto)| (Message::user(summary_message(text, *upto, window)), *upto));
         let summary = message.as_ref().map(|(message, upto)| HistorySummary { message, upto: *upto });
         let head = usize::from(summary.is_some());
         let (mut messages, _) = context::request_history(&stored, summary, usize::MAX);
-        let cut = if self.model.history_rules(&self.config().model_ref).append_only { Vec::new() } else { context::shorten::shorten_reporting(&mut messages, head) };
+        let cut = if self.model.history_rules(model_ref).append_only { Vec::new() } else { context::shorten::shorten_reporting(&mut messages, head) };
         let origin = Origin::of(&stored, summary.map(|s| s.upto), messages.len(), cut);
         (messages, head, origin)
     }

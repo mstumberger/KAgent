@@ -120,7 +120,7 @@ fn a_turns_scope_is_its_project_and_every_model_its_text_may_reach() {
     s.chat_model = LOCAL.into();
     s.fallback_model = REMOTE.into();
     s.fast_model = LOCAL.into();
-    let turn = TurnContext { session_id: "s".into(), user_text: "hi".into(), project: Some("/w/acme".into()), model_ref: "route::main".into() };
+    let turn = TurnContext { session_id: "s".into(), user_text: "hi".into(), project: Some("/w/acme".into()), model_ref: "route::main".into(), ..Default::default() };
     let got = crate::turn_config::recall_scope(&turn, &s);
     assert_eq!(got, scope(Some("/w/acme"), &["route::main", LOCAL, REMOTE]), "the conversation's model first, each once");
 }

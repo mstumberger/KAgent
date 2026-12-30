@@ -40,9 +40,13 @@ impl TurnConfig {
         // turn's message, with only those the project rules let into this turn (its scope is every model its text may reach, memory.md
         // section 12.3, kept for its tools), go to the loop for a stored note after the message, so the system text stays the same.
         let scope = recall_scope(&turn, &s);
-        self.memory.set_scope(&turn.session_id, scope.clone());
+        if !turn.estimate {
+            self.memory.set_scope(&turn.session_id, scope.clone());
+        }
         let (memory_block, memory_rule, recalled) = self.memory.prompt_split_in(&s.memory_config(), &turn.user_text, context_tokens, memory_tools, Some(&scope));
-        self.memory.set_recalled(&turn.session_id, recalled);
+        if !turn.estimate {
+            self.memory.set_recalled(&turn.session_id, recalled);
+        }
         let machine = self.machine.current();
         // The Brain as Settings > Models names it (prompt.rs, identity).
         let brain = match resolved.as_ref() {

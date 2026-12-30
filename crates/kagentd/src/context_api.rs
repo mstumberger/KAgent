@@ -59,7 +59,7 @@ mod tests {
         assert_eq!((view.session_id.as_str(), view.messages, view.model.as_str()), (session.as_str(), 4, "fake::m"));
         assert!(view.tools > 0, "the core tools a request would declare");
         let ids: Vec<&str> = view.parts.iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids, ["tools", "messages", "toolIo"], "no system text in this rig, and no summary, reasoning or notes");
+        assert_eq!(ids, ["system", "tools", "messages", "toolIo"], "no system text in this rig but the mark's sentence, and no summary, reasoning or notes");
         assert_eq!(view.parts.iter().map(|p| p.tokens).sum::<u64>(), view.used);
         let v = serde_json::to_value(&view).unwrap();
         assert!(v["total"]["requests"] == 0 && v["last"].is_null() && v["compactAt"] == 0, "{v}");

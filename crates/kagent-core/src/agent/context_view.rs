@@ -141,7 +141,12 @@ fn split(parts: &mut [ContextPart], used: u64) {
 impl ContextUsage {
     /// The view of a request before its answer: estimated.
     pub fn of_request(session_id: &str, request: &ModelRequest, head: usize, window: usize, compact_at: usize) -> Self {
-        let chars = part_chars(&request.system, &request.tools, &request.messages, head);
+        Self::counted(session_id, &request.system, request, head, window, compact_at)
+    }
+
+    /// `of_request` with `system` counted as the system text: what is sent may hold more than the request does yet (the mark).
+    fn counted(session_id: &str, system: &str, request: &ModelRequest, head: usize, window: usize, compact_at: usize) -> Self {
+        let chars = part_chars(system, &request.tools, &request.messages, head);
         let used = estimate(&chars);
         Self {
             session_id: session_id.into(),
@@ -175,9 +180,12 @@ impl ContextUsage {
 impl Agent {
     /// The view of a request of a turn that is about to go, and its detail (`head`: the summary messages it starts with).
     pub(super) fn context_of(&self, session_id: &str, request: &ModelRequest, (system, origin): (&SystemText, &Origin), head: usize, window: usize) -> (ContextUsage, ContextDetail) {
-        let view = ContextUsage::of_request(session_id, request, head, window, self.compaction_for(&request.model_ref).compact_at(window));
+        // The sentence that names the mark goes into the system text when the request is sent (`marked`): counted here.
+        let mut system = system.clone();
+        system.push("mark", &super::note_mark::system_line_stand_in());
+        let view = ContextUsage::counted(session_id, &system, request, head, window, self.compaction_for(&request.model_ref).compact_at(window));
         let available = self.tools_for(session_id);
-        let input = context_detail::Input { system, tools: &request.tools, messages: &request.messages, head, origin, available: &available, clean: &|text| self.redacted(text) };
+        let input = context_detail::Input { system: &system, tools: &request.tools, messages: &request.messages, head, origin, available: &available, clean: &|text| self.redacted(text) };
         (view, context_detail::build(&input))
     }
 
@@ -215,7 +223,7 @@ impl Agent {
             return Ok((kept, detail));
         }
         // The system text of the session's model and folder, with no user message (no memory recall for a view).
-        let turn = self.turn_context(session_id, &state, "").await;
+        let turn = super::TurnContext { estimate: true, ..self.turn_context(session_id, &state, "").await };
         let mut config = (self.config)(turn);
         self.apply_job(session_id, &mut config);
         self.chosen_model(&state, &mut config).await;
@@ -224,7 +232,7 @@ impl Agent {
         let system = super::system_text::system_of(&config, planning, approved.as_ref());
         let hint = super::declare::hint_of(&state.messages.lock().await);
         let tools = self.request_tools(session_id, &hint, config.context_tokens);
-        let (messages, head, origin) = self.next_history(&state).await;
+        let (messages, head, origin) = self.next_history(&state, &config.model_ref, config.context_tokens).await;
         let request = ModelRequest { model_ref: config.model_ref, system: system.to_string(), messages, tools, options: Default::default(), layout: Default::default() };
         let (mut view, detail) = self.context_of(session_id, &request, (&system, &origin), head, config.context_tokens);
         view.total = total;

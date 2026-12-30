@@ -55,6 +55,26 @@ async fn every_answered_request_sends_the_view_and_the_totals_are_kept() {
 }
 
 #[tokio::test]
+async fn the_view_counts_the_sentence_that_names_the_sessions_mark() {
+    // The sentence is inserted after the view is built (agent-loop.md I.6): it was not counted.
+    let mut cfg = config();
+    cfg.system_prompt = "You are KAgent.".into();
+    let script = vec![ModelResponse { text: "ok".into(), ..Default::default() }];
+    let r = rig_with(ScriptedModel::new(script), Arc::new(Mutex::new(Spans::default())), cfg).await;
+    r.agent.send(&r.session, "hello".into(), Via::Text).await.unwrap();
+    r.agent.wait_idle(&r.session).await;
+    let sent = r.model.systems.lock().unwrap()[0].len() as u64;
+    let (view, detail) = r.agent.context_with_detail(&r.session).await.unwrap();
+    assert_eq!(view.parts[0].chars, sent, "the system part is what was sent");
+    let system: Vec<&str> = detail.groups[0].items.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(system, ["rules", "mark"]);
+
+    // A session that never ran: the estimate counts it too.
+    let fresh = r.store.create("fresh").await.unwrap().id;
+    assert_eq!(r.agent.context_usage(&fresh).await.unwrap().parts[0].chars, sent);
+}
+
+#[tokio::test]
 async fn a_compaction_drops_the_kept_view_and_the_next_one_is_an_estimate() {
     let script = vec![
         ModelResponse { text: "one".into(), usage: usage(900, 0, 5, 0), ..Default::default() },

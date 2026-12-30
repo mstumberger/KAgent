@@ -63,6 +63,8 @@ pub struct TurnContext {
     /// The model the session answers with when it is not the chat model: a conversation's own choice or a subagent's job model; empty:
     /// the chat model. With the project, the daemon decides which memories a project's rule lets into this turn (memory.md 12.3).
     pub model_ref: String,
+    /// No turn starts: the config is read to estimate the next request (context.md section 7). The source writes nothing for it.
+    pub estimate: bool,
 }
 
 /// Read at the start of every turn. It gets the turn's context, so a source can look at

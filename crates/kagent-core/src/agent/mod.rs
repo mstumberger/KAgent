@@ -44,6 +44,8 @@ mod paused;
 #[cfg(test)]
 mod tests_clock;
 #[cfg(test)]
+mod tests_context_estimate;
+#[cfg(test)]
 mod tests_last_turn;
 #[cfg(test)]
 mod tests_voice_work;
