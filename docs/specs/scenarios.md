@@ -2908,4 +2908,3 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 4. **[auto]** A planted password in a command line, a log line or a file is in no store file, evidence, audit record or answer.
 5. **[auto]** The switch off, an unproven target, a turn the owner did not start: refused, ssh is not started.
 6. **[owner]** Put the shown line into `~/.kagent-check` on a server of your own, press Verify, run the six checks and compare what they say.
-
