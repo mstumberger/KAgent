@@ -38,7 +38,7 @@ impl SecCheck {
     fn view(&self, t: &Target) -> Result<Value, Refusal> {
         let proof = self.store.proof(t).map_err(internal)?;
         let mut state = json!({"state": proof.state(self.now()).word()});
-        let server = (t.kind == Kind::Server).then(|| "proof comes with the server check (S4)".to_string());
+        let server = (t.kind == Kind::Server).then(|| "proving a server is yours is not built yet".to_string());
         for (key, value) in [("at", proof.last_success.map(Value::from)), ("how", proof.how.map(Value::from)), ("problem", proof.problem.or(server).map(Value::from))] {
             if let Some(value) = value {
                 state[key] = value;
@@ -60,7 +60,7 @@ async fn overview(State(s): Sec) -> Answer {
     let config = s.config();
     let targets: Vec<Value> = config.targets.iter().map(|t| s.view(t)).collect::<Result<_, _>>()?;
     let checks: Vec<Value> = CHECKS.iter().map(|c| json!({"id": c.id, "kinds": c.kinds, "title": c.title, "version": c.version})).collect();
-    ok(json!({"enabled": config.enabled, "cloudReports": config.cloud_reports, "targets": targets, "checks": checks, "notChecked": s.not_checked(|_| true)?}))
+    ok(json!({"enabled": config.enabled, "cloudReports": config.cloud_reports, "changedOutside": s.changed_outside(), "targets": targets, "checks": checks, "notChecked": s.not_checked(|_| true)?}))
 }
 
 async fn add(State(s): Sec, Json(body): Json<Value>) -> Answer {
@@ -114,9 +114,15 @@ async fn evidence(State(s): Sec, Path((id, sha)): Path<(String, String)>) -> Ans
     ok(json!({"sha256": row.sha256, "role": row.role, "size": row.size, "text": text}))
 }
 
+async fn confirm(State(s): Sec) -> Answer {
+    s.confirm_settings()?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
 pub fn routes<S: Clone + Send + Sync + 'static>(sec: Arc<SecCheck>) -> Router<S> {
     Router::new()
         .route("/seccheck", get(overview))
+        .route("/seccheck/settings/confirm", post(confirm))
         .route("/seccheck/targets", post(add))
         .route("/seccheck/targets/{id}", delete(remove))
         .route("/seccheck/targets/{id}/verify", post(verify))

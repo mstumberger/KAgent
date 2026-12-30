@@ -41,12 +41,13 @@ impl Store {
 
     /// Writes the piece, reads it back, and only then stores the row. `Err` is what makes the check `failed`.
     pub fn put_evidence(&self, finding: &str, role: &str, content: &str) -> Result<(), String> {
+        let _files = self.files();
         let c = self.conn();
         let mut total = evidence_total(&c).map_err(|_| "the evidence store cannot be read")?;
         self.write_evidence(&c, &mut total, finding, role, content)
     }
 
-    /// `put_evidence` on the caller's connection; `total` is what the store holds, read once per run and kept up here.
+    /// `put_evidence` on the caller's connection, with `files()` held; `total` is what the store holds, read once per run and kept up here.
     pub fn write_evidence(&self, c: &Connection, total: &mut u64, finding: &str, role: &str, content: &str) -> Result<(), String> {
         let content = crate::import::redact::secrets(content);
         let bytes = content.as_bytes();
@@ -110,6 +111,7 @@ impl Store {
 
     /// Removes the rows `what` selects, and the files no row names any more.
     fn drop_evidence(&self, what: &str, arg: rusqlite::types::Value) -> rusqlite::Result<()> {
+        let _files = self.files();
         let gone: Vec<String> = {
             let c = self.conn();
             let mut st = c.prepare(&format!("SELECT DISTINCT sha256 FROM evidence WHERE {what}"))?;

@@ -82,6 +82,16 @@ Module `crates/kagentd/src/seccheck/`, settings section `settings.seccheck`, too
 - `PUT /api/settings` changes `enabled` and `cloudReports` only. A body with `seccheck.targets` is refused: targets are added and removed by the
   routes of section 11, which apply the rules of section 5.
 
+**The seal.** A card on `settings.json` can be allowed by mistake, and a program that runs as the owner can write the file. So whenever the
+owner's routes save the section (a target added or removed, the two switches), its seal (SHA-256 of the section's JSON) is stored in
+`seccheck.sqlite`. A section whose hash differs from the seal was changed outside KAgent: the feature counts as off, `cloudReports` as false, no
+run and no Verify starts, and `GET /seccheck` says `changedOutside: true`. An owner's change made while it differs is saved and does not seal it.
+Only `POST /seccheck/settings/confirm` does: it reads and validates the section again, drops every target without a proof row of its id, kind and
+value, saves and seals. A first start with no seal and the default section is sealed silently; no seal and another section is changed outside.
+
+A section is validated before it is saved, and nothing is saved when that fails: a default label is one cleaned, trimmed line of the value,
+and a host name is measured as stored (punycode).
+
 ## 5. Targets and proof
 
 Two targets with the same kind and normalised value are one: the second is refused. Proof state per target: `unproven`, `proven` (at, how) or
@@ -114,10 +124,12 @@ The proof request (T-04):
 
 - The host is resolved once and the connection goes to that address (pinned), with the normal certificate check of the host name. No proxy of the
   environment.
-- Refused when any resolved address is loopback, link-local, private, unique-local, carrier-grade NAT, unspecified, multicast or a cloud metadata
-  address. An IPv4-mapped IPv6 address is judged as its IPv4 address.
+- Refused when any resolved address is loopback, link-local, site-local (`fec0::/10`), private, unique-local, carrier-grade NAT, unspecified,
+  multicast, Teredo (`2001::/32`), local NAT64 (`64:ff9b:1::/48`) or a cloud metadata address. An IPv4-mapped IPv6 address is judged as its IPv4 address.
 - No redirect is followed; that there was one, and to which host (cleaned), is recorded and said.
 - 10 s in all, at most 4 KiB read. A longer body is a failure, not a cut.
+
+The result of a look is written to the proof row of that very id, kind and value; when no row changes, the answer is `not_proven`.
 
 A proof older than 24 hours is checked again before a run. When that fails, the run is refused (the state keeps the last success and shows why).
 The state is `lapsed` 30 days after the last success, until a new success.
@@ -156,7 +168,7 @@ A run is one or more checks on one target (S1: one check).
 - One run per target at a time; a second one is refused.
 - A check has 120 s. Then it is `failed (took too long)`, its child process is killed and the target is free again.
 - A call of the tool that is given up (its time limit, a stopped turn) stops its run.
-- Before anything starts, one audit record of kind `seccheck` (target, check, check version, at, who) is written. When it cannot be written,
+- Before anything starts, one audit record of kind `seccheck` (target, check, check version, at, who) is written and on the disk (`fsync`). When it cannot be written,
   nothing runs (T-13). The result (outcomes and the count of findings) is a second record at the end.
 - Refused when the switch is off, the target is unknown, the check is unknown or not for the target's kind, or the target is `unproven` or
   `lapsed` (but for `proof`).
@@ -187,6 +199,7 @@ Evidence is content kept as it was:
 - A file `<data>/seccheck/evidence/<first 2 hex>/<sha256>`, mode 0600. It is written, read back and its hash compared, and only then is the row
   stored. A mismatch on any later read is an error shown as such, never "no evidence".
 - Roles: `baseline`, `proof`, `verification`, `supporting`. S1 writes `proof` (the path line of `inventory`).
+- Writing a piece with its row, and removing rows and files, happen under one lock: a sweep never takes a file a row is about to name.
 - At most 64 KiB a piece and 200 MB in all. When the store is full, or the write fails, the check is `failed` and says so.
 - Secrets are replaced by KAgent's redaction patterns before storing (T-09).
 - The sweep removes only evidence of findings that have been `fixed` for 90 days. Evidence of an `open` or `accepted` finding is never swept. The
@@ -233,10 +246,11 @@ a code and one plain sentence.
 
 | Route | Body | Answer | Refusals |
 |---|---|---|---|
-| GET `/seccheck` | | `{enabled, cloudReports, targets, checks, notChecked}`; a target has `proof {state, at?, how?, problem?}`, `token?` (site), `lastRun?` | |
+| POST `/seccheck/settings/confirm` | | 204 (section 4) | 409 `unreadable` |
+| GET `/seccheck` | | `{enabled, cloudReports, changedOutside, targets, checks, notChecked}`; a target has `proof {state, at?, how?, problem?}`, `token?` (site), `lastRun?` | |
 | POST `/seccheck/targets` | `{kind, value, label?}` | 201, the target | 400 `bad_target`; 409 `duplicate`, `too_many` |
 | DELETE `/seccheck/targets/:id` | | 204 | 404 `not_found`; 409 `busy` |
-| POST `/seccheck/targets/:id/verify` | | the target | 404; 409 `not_proven`, `address_refused`, `not_built` (server); 500 `audit_failed` |
+| POST `/seccheck/targets/:id/verify` | | the target | 404; 409 `not_proven`, `address_refused`, `not_built` (server), `changed_outside`; 500 `audit_failed` |
 | POST `/seccheck/targets/:id/run` | `{check}` | 202 `{runId}` | 404; 400 `unknown_check`, `wrong_kind`; 409 `off`, `not_proven`, `lapsed`, `busy`; 500 `audit_failed` |
 | POST `/seccheck/runs/:id/stop` | | `{state}` | 404; 409 `not_running` |
 | GET `/seccheck/runs/:id` | | `{id, target, at, endedAt?, state, checks: [{check, version, outcome, why?, note?}]}` | 404 |

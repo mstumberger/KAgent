@@ -25,6 +25,10 @@ pub fn site(raw: &str) -> Result<String, String> {
     if host.starts_with('[') || host.parse::<IpAddr>().is_ok() {
         return not("an address is not a host name");
     }
+    // As stored (punycode) it can be longer than as typed.
+    if host.len() > 253 {
+        return not("it is too long");
+    }
     let label_ok = |l: &str| !l.is_empty() && l.len() <= 63 && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
     if !host.contains('.') || !host.split('.').all(label_ok) {
         return not("it has one label, or a character no host name has");

@@ -21,7 +21,7 @@ async fn the_right_line_proves_it_and_only_the_well_known_file_is_read() {
 async fn a_private_loopback_link_local_or_metadata_address_is_refused_and_nothing_is_fetched() {
     let r = rig();
     r.net.answer(200, "kagent-check=abc");
-    for address in ["10.0.0.7", "192.168.1.9", "127.0.0.1", "0.0.0.0", "0.1.2.3", "169.254.169.254", "100.64.0.1", "100.100.100.200", "168.63.129.16", "192.0.0.192", "224.0.0.1", "240.0.0.1", "::1", "fe80::1", "fd00:ec2::254", "::ffff:10.0.0.1", "64:ff9b::a00:1", "2002:a9fe:a9fe::1"] {
+    for address in ["10.0.0.7", "192.168.1.9", "127.0.0.1", "0.0.0.0", "0.1.2.3", "169.254.169.254", "100.64.0.1", "100.100.100.200", "168.63.129.16", "192.0.0.192", "224.0.0.1", "240.0.0.1", "::1", "fe80::1", "fd00:ec2::254", "::ffff:10.0.0.1", "64:ff9b::a00:1", "2002:a9fe:a9fe::1", "64:ff9b:1::5db8:d822", "fec0::1", "feff::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2"] {
         // One bad address among good ones refuses the name.
         r.net.resolves_to(&["93.184.216.34", address]);
         let l = looked(&r, "abc").await;
@@ -59,13 +59,13 @@ fn after_30_days_the_proof_is_lapsed_until_a_new_success() {
     let (t, _) = r.site("example.org");
     let state = || r.sec.store.proof(&t).unwrap().state(r.sec.now());
     assert_eq!(state(), ProofState::Unproven);
-    r.sec.store.proof_result(&t.id, Ok(("file", r.sec.now()))).unwrap();
+    r.sec.store.proof_result(&t, Ok(("file", r.sec.now()))).unwrap();
     r.pass(30 * DAY);
     assert_eq!(state(), ProofState::Proven);
-    r.sec.store.proof_result(&t.id, Err("no")).unwrap();
+    r.sec.store.proof_result(&t, Err("no")).unwrap();
     assert_eq!((state(), r.sec.store.proof(&t).unwrap().problem.as_deref()), (ProofState::Proven, Some("no")), "a failure keeps the last success and says why");
     r.pass(1);
     assert_eq!(state(), ProofState::Lapsed);
-    r.sec.store.proof_result(&t.id, Ok(("file", r.sec.now()))).unwrap();
+    r.sec.store.proof_result(&t, Ok(("file", r.sec.now()))).unwrap();
     assert_eq!(state(), ProofState::Proven);
 }

@@ -108,13 +108,20 @@ pub fn rig() -> Rig {
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let (net, clock, settings) = (Arc::new(Net::default()), Arc::new(AtomicI64::new(START)), Arc::new(RwLock::new(Settings::defaults())));
-    settings.write().unwrap().patch(serde_json::json!({"seccheck": {"enabled": true}})).unwrap();
     let records = Arc::new(Records::default());
     let sec = SecCheck::new(deps(dir.path(), &net, &clock, &settings, &records)).unwrap();
-    Rig { records, dir, home, net, clock, settings, sec }
+    let rig = Rig { records, dir, home, net, clock, settings, sec };
+    rig.owner_sets(serde_json::json!({"enabled": true}));
+    rig
 }
 
 impl Rig {
+    /// The owner's own change of the section (`PUT /api/settings`): saved and sealed.
+    pub fn owner_sets(&self, section: serde_json::Value) {
+        self.settings.write().unwrap().patch(serde_json::json!({ "seccheck": section })).unwrap();
+        self.sec.seal_current();
+    }
+
     pub fn pass(&self, seconds: i64) {
         self.clock.fetch_add(seconds, Ordering::SeqCst);
     }

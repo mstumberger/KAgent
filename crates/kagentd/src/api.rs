@@ -65,7 +65,13 @@ pub async fn get_state(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
 }
 
 pub async fn put_settings(State(st): State<Arc<AppState>>, Json(patch): Json<Value>) -> ApiResult<Response> {
-    Ok(ok_json(crate::seccheck::settings::answer(crate::settings_apply::apply(&st, patch).await?)))
+    // security-checks.md section 4: the owner's change of the section is sealed, unless it had been changed outside before.
+    let seals = patch.get(crate::seccheck::settings::KEY).is_some() && !st.seccheck.changed_outside();
+    let after = crate::settings_apply::apply(&st, patch).await?;
+    if seals {
+        st.seccheck.seal_current();
+    }
+    Ok(ok_json(crate::seccheck::settings::answer(after)))
 }
 
 pub(crate) fn internal(e: anyhow::Error) -> HttpError {

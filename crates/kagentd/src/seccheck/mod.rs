@@ -11,6 +11,7 @@ pub mod http;
 pub mod proof;
 pub mod report;
 pub mod runs;
+pub mod seal;
 pub mod selftest;
 pub mod settings;
 pub mod store;
@@ -93,7 +94,12 @@ impl SecCheck {
         let store = Store::open(&deps.data)?;
         // Nothing runs when the daemon starts: what was open has failed. Then what is old goes.
         store.close_open_runs((deps.clock)())?;
+        // A first start with the default section has nothing to confirm (section 4).
+        let fresh = store.seal()?.is_none();
         let sec = Arc::new(Self { deps, store, running: Mutex::default(), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
+        if fresh && sec.deps.settings.read().unwrap().seccheck_section().is_ok_and(|s| s == SeccheckSection::default()) {
+            sec.seal_current();
+        }
         sec.sweep();
         Ok(sec)
     }
@@ -106,9 +112,14 @@ impl SecCheck {
         (self.deps.clock)()
     }
 
-    /// The section as it is now; one that cannot be read counts as off.
+    /// The section as it counts now: one that cannot be read is off, and one changed outside KAgent has the switch and
+    /// `cloudReports` off.
     pub fn config(&self) -> SeccheckSection {
-        self.deps.settings.read().unwrap().seccheck_config()
+        let mut section = self.deps.settings.read().unwrap().seccheck_config();
+        if !self.matches_seal(&section) {
+            (section.enabled, section.cloud_reports) = (false, false);
+        }
+        section
     }
 }
 
@@ -122,6 +133,8 @@ mod tests_proof;
 mod tests_runs;
 #[cfg(test)]
 mod tests_sec_access;
+#[cfg(test)]
+mod tests_sec_settings;
 #[cfg(test)]
 mod tests_sec_runs;
 #[cfg(test)]

@@ -71,16 +71,16 @@ async fn a_failed_check_fixes_nothing_and_does_not_read_as_clean() {
     assert_eq!(r.sec.store.findings(Some(&t.id), Some("open"), r.sec.now()).unwrap().len(), 1);
     let report = r.sec.report_text(Some(&t.id), |_| true).unwrap();
     assert!(report.contains("inventory failed") && report.ends_with("No findings is not proof of safety."), "{report}");
-    assert!(r.sec.not_checked(|_| true).unwrap().iter().any(|l| l.contains("inventory failed")));
+    assert!(r.sec.not_checked(|_| true).unwrap().iter().any(|l| l.ends_with("the check \"List tracked files\" failed")));
 }
 
 #[tokio::test]
 async fn switched_off_unproven_lapsed_and_a_second_run_are_refused() {
     let r = rig();
     let t = repo(&r, "work", &[".env"]);
-    r.settings.write().unwrap().patch(serde_json::json!({"seccheck": {"enabled": false}})).unwrap();
+    r.owner_sets(serde_json::json!({"enabled": false}));
     assert_eq!(run(&r, &t.id, "inventory").await.unwrap_err().code, "off");
-    r.settings.write().unwrap().patch(serde_json::json!({"seccheck": {"enabled": true}})).unwrap();
+    r.owner_sets(serde_json::json!({"enabled": true}));
     assert_eq!(run(&r, &t.id, "nmap").await.unwrap_err().code, "unknown_check");
     assert_eq!(run(&r, &t.id, "proof").await.unwrap_err().code, "wrong_kind");
     assert_eq!(run(&r, "t_00000000", "inventory").await.unwrap_err().code, "not_found");
@@ -121,7 +121,7 @@ async fn a_failed_second_look_refuses_the_run() {
     let proof = r.sec.store.proof(&t).unwrap();
     assert!(proof.problem.is_some() && proof.last_success.is_some(), "the last success is kept and why is shown");
     let fetched = r.net.fetches();
-    r.sec.store.proof_result(&t.id, Ok(("file", r.sec.now()))).unwrap();
+    r.sec.store.proof_result(&t, Ok(("file", r.sec.now()))).unwrap();
     r.sec.ready(&t, inventory).await.unwrap();
     assert_eq!(r.net.fetches(), fetched, "a proof younger than a day is not looked at again");
 }

@@ -5,10 +5,10 @@ by the suite in the daemon's temporary home, and the website is a name under `.i
 
 It covers: the empty state (off), add and check a repository (finding with its caveat, accept, evidence, a changed evidence file,
 a failed check, "Not checked"), a website with its proof instruction and a refused Verify, a server without Run, hostile names as
-plain text, removing with a question, keyboard and labels, no sideways scroll at 360 px, no page error.
+plain text, Stop on a check that waits, the question after the settings were changed outside, removing with a question, keyboard and labels, no sideways scroll at 360 px, no page error.
 Screenshots (360 and 1280 px, dark and light) go to KAGENT_SC_SHOTS, else a temporary folder that a clean run removes.
 Run from the repo root after `cargo build -p kagentd` and `pnpm build` in web/."""
-import asyncio, glob, json, os, shutil, subprocess, sys, tempfile, time, urllib.request
+import asyncio, glob, json, os, shutil, sqlite3, subprocess, sys, tempfile, time, urllib.request
 
 import daemon_lib
 from picker_page_web_lib import dd_set
@@ -172,6 +172,30 @@ async def run(page, home, results):
     results["a failed check fixes no finding"] = await page.js("document.querySelectorAll('.sc-finding').length === 2 && !document.querySelector('.settings-detail').innerText.includes('Fixed')")
     await wait_text(page, 'the check "List tracked files" failed')
     results["Not checked lists the failed check by name"] = await has(page, 'My <b>shop</b>: the check "List tracked files" failed')
+
+    # A check that waits: git reads an index that is a pipe nobody writes, until Stop.
+    os.remove(f"{repo}/.git/index")
+    os.mkfifo(f"{repo}/.git/index")
+    await press(page, mine, "Run: List tracked files")
+    await press(page, mine, "Stop")
+    await page.until(f"({mine}).innerText.includes('Skipped')", "the stopped run", 30)
+    results["Stop ends a check that waits and it reads as skipped"] = await page.js(f"({mine}).innerText.includes('stopped') && !({mine}).innerText.includes('Ran to the end')")
+    await wait_text(page, 'the check "List tracked files" was skipped')
+
+    # The seal no longer matches, as after an edit of the settings file.
+    results["no question while the list is the owner's own"] = not await has(page, "changed outside KAgent")
+    db = sqlite3.connect(f"{home}/data/seccheck/seccheck.sqlite", timeout=10)
+    with db:
+        db.execute("UPDATE seal SET sha256 = 'not the seal'")
+    db.close()
+    await page.send("Page.navigate", url=f"{BASE}/settings/security-checks")
+    await wait_text(page, "The settings file was changed outside KAgent. Look at the list, then confirm.")
+    switch = "document.querySelector('input[aria-label=\"Use security checks\"]')"
+    results["changed outside: the switch counts as off"] = not await page.js(f"{switch}.checked")
+    wide += await shots(page, "changed")
+    await press(page, CARD % json.dumps("Confirm your list"), "Confirm")
+    await page.until(f"!({CARD % json.dumps('Confirm your list')}) && {switch}.checked", "confirmed")
+    results["Confirm takes the question away and the switch is on again"] = True
 
     await add(page, "site", "kagent-check.invalid", "My site")
     site = TARGET % json.dumps("My site")

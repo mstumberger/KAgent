@@ -26,7 +26,7 @@ pub trait Auditor: Send + Sync {
 
 impl Auditor for kagent_core::audit::AuditLog {
     fn record(&self, data: serde_json::Value) -> anyhow::Result<()> {
-        self.append(kagent_core::audit::AuditKind::Seccheck, "", data).map(|_| ())
+        self.append_synced(kagent_core::audit::AuditKind::Seccheck, "", data).map(|_| ())
     }
 }
 
@@ -74,6 +74,22 @@ impl SecCheck {
         self.deps.audit.record(data).map_err(|_| Refusal::new("audit_failed", "the audit record could not be written, so nothing was started"))
     }
 
+    /// A success of this very target; no row of its id, kind and value proves nothing.
+    fn proven(&self, target: &Target, how: &str) -> Result<(), Refusal> {
+        match self.store.proof_result(target, Ok((how, self.now()))).map_err(internal)? {
+            0 => Err(Refusal::new("not_proven", "no proof is kept for this target: remove it and add it again")),
+            _ => Ok(()),
+        }
+    }
+
+    /// Nothing starts on a section that was changed outside KAgent (section 4).
+    fn confirmed(&self) -> Result<(), Refusal> {
+        if self.changed_outside() {
+            return Err(Refusal::new("changed_outside", "the settings file was changed outside KAgent: confirm the list first"));
+        }
+        Ok(())
+    }
+
     /// The target of the list that a check of the table may run on (T-01, T-16).
     fn admitted(&self, target: &str, check: &str) -> Result<(Target, &'static Check), Refusal> {
         let target = self.target(target)?;
@@ -107,9 +123,9 @@ impl SecCheck {
                 if check.id != checks::PROOF && proof.last_success.is_none_or(|at| self.now() - at > PROOF_FRESH_SECS) {
                     let look = proof::look(self.deps.resolver.clone(), self.deps.fetcher.as_ref(), &target.value, &proof.token).await;
                     match &look.problem {
-                        None => self.store.proof_result(&target.id, Ok(("file", self.now()))).map_err(internal)?,
+                        None => self.proven(target, "file")?,
                         Some(why) => {
-                            self.store.proof_result(&target.id, Err(why)).map_err(internal)?;
+                            self.store.proof_result(target, Err(why)).map_err(internal)?;
                             return Err(Refusal::new("not_proven", why.clone()));
                         }
                     }
@@ -130,6 +146,7 @@ impl SecCheck {
     }
 
     async fn launch(self: &Arc<Self>, target: Target, check: &'static Check, who: &str) -> Result<Started, Refusal> {
+        self.confirmed()?;
         let run_id = format!("r_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
         let slot = self.claim(&target.id, &run_id)?;
         self.audit(json!({"phase": "start", "run": run_id, "target": target.id, "check": check.id, "version": check.version, "at": self.now(), "who": who}))?;
@@ -158,8 +175,12 @@ impl SecCheck {
         let now = self.now();
         if let Some(look) = &report.look {
             let result = look.problem.as_deref().map_or(Ok(("file", now)), Err);
-            if let Err(e) = self.store.proof_result(&target.id, result) {
+            let kept = self.store.proof_result(&target, result).unwrap_or_else(|e| {
                 tracing::warn!("security check: the proof could not be stored: {e}");
+                0
+            });
+            if kept == 0 && report.outcome == Outcome::Ran {
+                report.outcome = Outcome::Failed("the proof could not be kept".into());
             }
         }
         let (look, note) = (report.look.take(), report.note.take());
@@ -201,6 +222,7 @@ impl SecCheck {
     /// The owner's Verify: the check `proof` for a site (also with the switch off), the folder again for a repository.
     pub async fn verify(self: &Arc<Self>, target: &str, who: &str) -> Result<Target, Refusal> {
         let target = self.target(target)?;
+        self.confirmed()?;
         match target.kind {
             Kind::Server => Err(Refusal::new("not_built", "the proof of a server comes with the server check")),
             Kind::Repo => {
@@ -209,10 +231,10 @@ impl SecCheck {
                 let ok = repo_folder(&target.value, &self.deps.home).is_ok_and(|p| p.to_str() == Some(target.value.as_str()));
                 if !ok {
                     let why = "the folder is no longer the one that was registered";
-                    self.store.proof_result(&target.id, Err(why)).map_err(internal)?;
+                    self.store.proof_result(&target, Err(why)).map_err(internal)?;
                     return Err(Refusal::new("not_proven", why));
                 }
-                self.store.proof_result(&target.id, Ok(("registered", self.now()))).map_err(internal)?;
+                self.proven(&target, "registered")?;
                 Ok(target)
             }
             Kind::Site => {

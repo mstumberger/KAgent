@@ -57,6 +57,7 @@ pub(super) const REFUSED: &[(&str, &str, &str)] = &[
     ("/ui/ticket", "POST", "a ticket that opens a window"),
     ("/ui/snapshot/{id}", "POST", "the window's own answers"),
     ("/seccheck", "GET", SECCHECK),
+    ("/seccheck/settings/confirm", "POST", SECCHECK),
     ("/seccheck/targets", "POST", SECCHECK),
     ("/seccheck/targets/{id}", "DELETE", SECCHECK),
     ("/seccheck/targets/{id}/verify", "POST", SECCHECK),

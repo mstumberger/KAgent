@@ -49,6 +49,8 @@ impl Proof {
 
 pub struct Store {
     conn: Mutex<Connection>,
+    /// Held over writing a piece of evidence with its row, and over removing rows and files. Taken before `conn`.
+    files: Mutex<()>,
     pub dir: PathBuf,
     /// The most the evidence may hold; a test makes it small.
     pub total_max: u64,
@@ -72,13 +74,32 @@ impl Store {
              CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, target TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, parent TEXT,
                 first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, in_scope INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS evidence(finding TEXT NOT NULL, sha256 TEXT NOT NULL, role TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY(finding, sha256, role));
-             CREATE INDEX IF NOT EXISTS evidence_sha ON evidence(sha256);",
+             CREATE INDEX IF NOT EXISTS evidence_sha ON evidence(sha256);
+             CREATE TABLE IF NOT EXISTS seal(id INTEGER PRIMARY KEY CHECK(id = 1), sha256 TEXT NOT NULL);",
         )?;
-        Ok(Self { conn: Mutex::new(conn), dir: dir.to_path_buf(), total_max: super::evidence::TOTAL_MAX })
+        Ok(Self { conn: Mutex::new(conn), files: Mutex::new(()), dir: dir.to_path_buf(), total_max: super::evidence::TOTAL_MAX })
     }
 
     pub fn conn(&self) -> MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn files(&self) -> MutexGuard<'_, ()> {
+        self.files.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn seal(&self) -> rusqlite::Result<Option<String>> {
+        self.conn().query_row("SELECT sha256 FROM seal WHERE id=1", [], |r| r.get(0)).optional()
+    }
+
+    pub fn set_seal(&self, sha256: &str) -> rusqlite::Result<()> {
+        self.conn().execute("INSERT OR REPLACE INTO seal(id, sha256) VALUES(1, ?1)", [sha256])?;
+        Ok(())
+    }
+
+    /// Whether this id, kind and value were ever registered.
+    pub fn has_proof_row(&self, t: &Target) -> rusqlite::Result<bool> {
+        self.conn().query_row("SELECT EXISTS(SELECT 1 FROM proofs WHERE target=?1 AND kind=?2 AND value=?3)", params![t.id, t.kind.word(), t.value], |r| r.get(0))
     }
 
     /// A new target's proof row; `proven_at` for a repository, which its registration proves.
@@ -103,13 +124,14 @@ impl Store {
         Ok(row.unwrap_or(Proof { token: String::new(), last_success: None, how: None, problem: None }))
     }
 
-    /// The end of a look: a success moves `last_success`; a failure keeps it and says why.
-    pub fn proof_result(&self, target: &str, outcome: Result<(&str, i64), &str>) -> rusqlite::Result<()> {
+    /// The end of a look: a success moves `last_success`; a failure keeps it and says why. Only the row of this id, kind and value;
+    /// returns how many changed (0: it proves nothing).
+    pub fn proof_result(&self, t: &Target, outcome: Result<(&str, i64), &str>) -> rusqlite::Result<usize> {
+        let of = (&t.id, t.kind.word(), &t.value);
         match outcome {
-            Ok((how, at)) => self.conn().execute("UPDATE proofs SET last_success=?2, how=?3, problem=NULL WHERE target=?1", params![target, at, how])?,
-            Err(why) => self.conn().execute("UPDATE proofs SET problem=?2 WHERE target=?1", params![target, why])?,
-        };
-        Ok(())
+            Ok((how, at)) => self.conn().execute("UPDATE proofs SET last_success=?4, how=?5, problem=NULL WHERE target=?1 AND kind=?2 AND value=?3", params![of.0, of.1, of.2, at, how]),
+            Err(why) => self.conn().execute("UPDATE proofs SET problem=?4 WHERE target=?1 AND kind=?2 AND value=?3", params![of.0, of.1, of.2, why]),
+        }
     }
 
     /// Everything kept about a removed target.

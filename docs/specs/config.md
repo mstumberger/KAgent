@@ -1117,6 +1117,8 @@ context of it; nothing under `/etc/rancher` is accepted. It holds no credential.
 50 targets, unknown keys refused; a section that cannot be read counts as off. A protected key: only the owner's window changes it, never the agent's file
 tools, the `settings` tool, a task, a hook, an outside agent or a paired phone. `PUT /api/settings` changes `enabled` and `cloudReports` only; `targets`
 are written by the routes of `api.md` section 36.
+The owner's saves are sealed (a SHA-256 of the section in `seccheck.sqlite`); a section with another hash counts as off until it is confirmed
+(`security-checks.md` section 4).
 
 - `<data>/seccheck/seccheck.sqlite` (0600): proof states and site tokens, runs (kept 180 days), checks of a run, findings, assets, evidence rows.
 - `<data>/seccheck/evidence/<first 2 hex>/<sha256>` (0600): at most 64 KiB a file and 200 MB in all; removed only for findings `fixed` for 90 days, or

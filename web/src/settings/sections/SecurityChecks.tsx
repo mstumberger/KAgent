@@ -6,10 +6,10 @@ import CardState from "../form/CardState";
 import type { SectionProps } from "../registry";
 import { secApi, why, type Kind, type Target } from "../seccheck/api";
 import AddTarget from "../seccheck/AddTarget";
+import ChangedOutside from "../seccheck/ChangedOutside";
 import FindingItem from "../seccheck/FindingItem";
 import SwitchCard from "../seccheck/SwitchCard";
 import TargetItem from "../seccheck/TargetItem";
-import { notCheckedLine } from "../seccheck/words";
 import { Confirm, EmptyState, GroupCard, SectionPage } from "../ui";
 import { useLoad } from "../useLoad";
 import "../seccheck/seccheck.css";
@@ -68,6 +68,7 @@ export default function SecurityChecks({ title, description }: SectionProps) {
       <CardState load={view}>
         {view.data && (
           <>
+            {view.data.changedOutside && <ChangedOutside onDone={refresh} />}
             <SwitchCard enabled={view.data.enabled} cloudReports={view.data.cloudReports} onSaved={refresh} />
             <GroupCard title="Your list">
               {targets.length === 0 && (
@@ -103,7 +104,7 @@ export default function SecurityChecks({ title, description }: SectionProps) {
             <GroupCard title="Not checked">
               <ul className="sc-notchecked">
                 {view.data.notChecked.map((line) => (
-                  <li key={line}>{notCheckedLine(line, targets, checks)}</li>
+                  <li key={line}>{line}</li>
                 ))}
               </ul>
               <p>

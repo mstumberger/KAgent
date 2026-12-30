@@ -101,6 +101,7 @@ impl Store {
     /// Stores what a check saw and returns its outcome: `failed` when its evidence could not be kept. Only a check that `ran` makes
     /// what it did not see `fixed`. One transaction: all of a run or nothing of it. It blocks: an async caller uses `spawn_blocking`.
     pub fn apply(&self, target: &str, check: &str, report: &Report, now: i64) -> rusqlite::Result<Outcome> {
+        let _files = self.files();
         let conn = self.conn();
         let c = conn.unchecked_transaction()?;
         for a in &report.assets {

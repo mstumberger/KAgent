@@ -222,6 +222,14 @@ impl AuditLog {
         Ok(hash)
     }
 
+    /// `append`, and the record is on the disk when this returns: for a record that must precede what it names. It blocks for one
+    /// `fsync`.
+    pub fn append_synced(&self, kind: AuditKind, session_id: &str, data: Value) -> anyhow::Result<String> {
+        let hash = self.append(kind, session_id, data)?;
+        self.synced.lock().unwrap().sync_data()?;
+        Ok(hash)
+    }
+
     /// Convenience for daemon start records.
     pub fn append_start(&self, version: &str) -> anyhow::Result<String> {
         self.append(AuditKind::Start, "", json!({"version": version}))

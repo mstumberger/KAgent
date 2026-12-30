@@ -155,7 +155,7 @@ async fn switched_off_an_extra_parameter_and_a_free_address_are_refused_without_
         let (cards, status, text) = d.chat(input.clone()).await;
         assert!(cards.is_empty() && status != ToolCallStatus::Ok, "{input}: {text}");
     }
-    d.r.settings.write().unwrap().patch(json!({"seccheck": {"enabled": false}})).unwrap();
+    d.r.owner_sets(json!({"enabled": false}));
     let (cards, status, text) = d.chat(json!({"action": "list"})).await;
     assert!(cards.is_empty() && status == ToolCallStatus::Denied, "{text}");
     assert_eq!(d.started(), 0);
@@ -170,7 +170,7 @@ async fn a_model_that_is_not_local_gets_counts_and_no_path_unless_the_owner_allo
     for text in [&ran, &report] {
         assert!(!text.contains(".env") && !text.contains(&t.value) && text.contains("1 medium") && text.contains("on the page"), "{text}");
     }
-    d.r.settings.write().unwrap().patch(json!({"seccheck": {"cloudReports": true}})).unwrap();
+    d.r.owner_sets(json!({"cloudReports": true}));
     let (_, _, report) = d.chat(json!({"action": "report", "target": t.id})).await;
     assert!(report.contains(".env"), "{report}");
 }

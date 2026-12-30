@@ -29,18 +29,3 @@ export const day = (at: number) => new Date(at * 1000).toLocaleDateString(undefi
 export const moment = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export const checkTitle = (checks: Check[], id: string) => checks.find((c) => c.id === id)?.title ?? id;
-
-/** The daemon's last line of "Not checked" names build stages; this is the same fact for the owner. */
-const NOT_BUILT = "no stage has built a check of the contents and history of files, of packages, of sites or of servers yet";
-
-/** A line of `notChecked` with the target's name in place of its id and the check's title in place of its id. */
-export function notCheckedLine(line: string, targets: Target[], checks: Check[]): string {
-  if (line === NOT_BUILT) return "Not built yet: checks of what is inside files and their history, of packages, of websites and of servers.";
-  const t = targets.find((x) => line.startsWith(`${x.id} `));
-  if (!t) return line;
-  let rest = line.slice(line.indexOf("): ") + 3);
-  const word = /^([a-z]+) (skipped|failed)$/.exec(rest);
-  if (word) rest = `the check "${checkTitle(checks, word[1])}" ${word[2] === "failed" ? "failed" : "was skipped"}`;
-  if (rest === "no complete run") rest = "no check has run to the end";
-  return `${t.label}: ${rest}`;
-}

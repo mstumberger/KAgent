@@ -897,11 +897,12 @@ its own routes. A refusal stands, word for word, on the card it belongs to.
 
 | Card | What is there |
 |---|---|
+| Changed outside | only when `changedOutside`: "The settings file was changed outside KAgent. Look at the list, then confirm." with a Confirm button |
 | Security checks | the switch `enabled`; "Cloud models may read findings" (`cloudReports`, off; turning it on asks `Confirm danger`, naming that paths and findings go to the provider) |
-| Targets | per target: label, kind, value, proof state (`unproven`, `proven` with when and how, `lapsed`, and why a last look failed); for a site the two places the line `kagent-check=<token>` can stand, with Copy and Verify (the DNS one only if built); for a server "proof comes with the server check (S4)"; one button per check of its kind (Run, or Stop while it runs); the last run with each check's outcome and reason; Remove (`Confirm danger`: its findings and evidence go too) |
+| Targets | per target: label, kind, value, proof state (`unproven`, `proven` with when and how, `lapsed`, and why a last look failed); for a site the two places the line `kagent-check=<token>` can stand, with Copy and Verify (the DNS one only if built); for a server "Proof comes with the server check (not built yet)"; one button per check of its kind (Run, or Stop while it runs); the last run with each check's outcome and reason; Remove (`Confirm danger`: its findings and evidence go too) |
 | Add target | kind, value (`Field`), label, one Add button; a refusal under the field |
 | Findings | per finding: severity, state, title, where (as plain text), caveat, fix, the evidence; Accept (reason and end date, at most 180 days), Open again |
-| Not checked | always shown, also with no findings: what `notChecked` lists, then "No findings is not proof of safety." |
+| Not checked | always shown, also with no findings: what `notChecked` lists (the daemon's own plain sentences, naming a target by its label), then "No findings is not proof of safety." |
 
 Severity and outcome are words, not colour alone. A skipped or failed check is never shown with the look of a passed one. Every string from a target is
 shown as plain text.

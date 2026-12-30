@@ -117,6 +117,11 @@ pub fn address_blocked(ip: IpAddr) -> bool {
             if s[0] == 0x2002 {
                 return address_blocked(four(s[1], s[2]));
             }
+            // The local NAT64 (64:ff9b:1::/48, which IPv4 address it holds depends on the network), the old site-local fec0::/10 and
+            // Teredo (2001::/32).
+            if s[..3] == [0x64, 0xff9b, 1] || (s[0] & 0xffc0) == 0xfec0 || s[..2] == [0x2001, 0] {
+                return true;
+            }
             (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80 || (s[0] & 0xff00) == 0xff00
         }
     }
