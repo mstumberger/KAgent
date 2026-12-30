@@ -3,10 +3,11 @@
 use super::checks;
 use super::server_check::{same, NO_MATCH};
 use super::server_script::{PROOF_SCRIPT, SCRIPT};
-use super::server_ssh::{NOT_INSTALLED, UNKNOWN_HOST};
+use super::server_ssh::{NOT_INSTALLED, TOOK_TOO_LONG, UNKNOWN_HOST};
 use super::settings::{Kind, Target};
 use super::test_rig::{rig, Rig, DAY};
-use super::tests_server_rig::Fake;
+use super::tests_server_rig::{proven, Fake};
+use super::tests_server_ssh::ended;
 
 /// A rig with one server target; the fake ssh prints `play`.
 pub fn server(play: &str) -> (Rig, Fake, Target, String) {
@@ -165,4 +166,50 @@ async fn a_run_sends_the_check_script_only_to_a_server_proven_today_or_just_read
     let records = r.records.kept.lock().unwrap();
     let start = records.iter().rev().find(|d| d["phase"] == "start").unwrap();
     assert!(start["script"] == 4 && start["rows"].as_array().unwrap().len() > 10);
+}
+
+/// Stop while the proof is read again: ssh is killed, the check script is never sent and the proof is not judged.
+#[tokio::test]
+async fn stop_during_proof() {
+    let (r, f, t) = proven(&[]).await;
+    r.pass(2 * DAY);
+    f.plays("if [ -z \"$T\" ]; then echo $$ > \"$d/pid\"; exec sleep 30; fi");
+    let before = f.calls().len();
+    let began = std::time::Instant::now();
+    let (sec, id) = (r.sec.clone(), t.id.clone());
+    let start = tokio::spawn(async move { sec.start(&id, checks::SERVER_LISTEN, "owner").await.map(|s| s.run_id).map_err(|e| e.code) });
+    let pid = r.dir.path().join(format!("call{before}/pid"));
+    while std::fs::read_to_string(&pid).map_or(true, |s| !s.ends_with('\n')) {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let run = r.records.kept.lock().unwrap().iter().rev().find(|d| d["phase"] == "start").unwrap()["run"].as_str().unwrap().to_string();
+    assert_eq!(r.sec.stop(&run).unwrap(), "stopped");
+    assert_eq!(start.await.unwrap(), Err("stopped"));
+    assert!(began.elapsed() < std::time::Duration::from_secs(10));
+    assert!(ended(&pid).await);
+    let calls = f.calls();
+    assert_eq!(calls.len(), before + 1);
+    assert_eq!(calls[before].input, PROOF_SCRIPT);
+    assert_eq!(r.sec.store.proof(&t).unwrap().problem, None);
+    assert_eq!(r.records.kept.lock().unwrap().last().unwrap()["refused"], "stopped");
+    // The target is free again.
+    assert_eq!(r.sec.stop(&run).unwrap_err().code, "not_found");
+}
+
+/// The right line and then no end is no proof: the run is refused and no script is sent.
+#[tokio::test]
+async fn proof_times_out() {
+    let mut r = rig();
+    let mut deps = super::test_rig::deps(r.dir.path(), &r.net, &r.clock, &r.settings, &r.records);
+    deps.ssh.time = std::time::Duration::from_secs(2);
+    r.sec = super::SecCheck::new(deps).unwrap();
+    let f = Fake::new(r.dir.path(), "printf ''");
+    let t = r.sec.add_target(Kind::Server, "web1", None).unwrap();
+    let token = r.sec.store.proof(&t).unwrap().token;
+    r.sec.store.proof_result(&t, Ok(("file", r.sec.now() - 2 * DAY))).unwrap();
+    f.plays(&format!("if [ -z \"$T\" ]; then echo 'kagent-check={token}'; exec sleep 30; fi"));
+    let refused = r.sec.start(&t.id, checks::SERVER_LISTEN, "owner").await.err().unwrap();
+    assert_eq!((refused.code, refused.message.as_str()), ("not_proven", TOOK_TOO_LONG));
+    assert_eq!(f.calls().len(), 1);
+    only_proof_reads(&f);
 }

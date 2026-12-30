@@ -37,6 +37,7 @@ pub fn said(r: &Refusal) -> String {
         "busy" => "a run of this target is going on",
         "not_proven" => "the ownership of this target is not proven",
         "lapsed" => "the proof of this target has lapsed",
+        "stopped" => "the run was stopped before it started",
         "not_built" => "this check is not built yet",
         "audit_failed" => "the audit record could not be written, so nothing was started",
         _ => "the security check could not do this",

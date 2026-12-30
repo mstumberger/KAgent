@@ -369,6 +369,8 @@ first three are done first.
 - [ ] Security checks, DNS records of a site (section 17.6): needs a resolver crate that asks CAA, TXT and CNAME; none is in the workspace.
 - [x] Security checks S4, the server check over the owner's ssh (`specs/security-checks.md` section 18): the proof of a server and six read-only checks.
   Built: a fixed ssh command line and script, their tests with a fake ssh, the page and self tests. nginx settings are a later part.
+  Built after review (18 findings): reads that change nothing and reach no other host, fixed ssh options, nothing unread counted as clean,
+  docker port ranges, keyboard-interactive logins, kernel versions, Stop during the proof.
   Not verified: any real server or real ssh, the programs' real output on Debian, Fedora and Arch.
 - [ ] Security checks, vulnerable packages offline (section 16.7): needs `osv-scanner` and its offline database installed by the owner.
 

@@ -719,7 +719,8 @@ hostile data; a check never changes the server and never uses `sudo`.
 Verify (the owner's click) opens one connection with the command line of V1 and a second constant script that only reads at most 200 bytes of
 `~/.kagent-check` (`head -c 200`). The daemon compares it with `kagent-check=<token>` in constant time. The content is hostile: it is never
 shown, stored or logged; the answer is "matches" or "does not match". Before a run, a proof older than 24 hours is read again on its own
-connection; when that fails, the run is refused and the check script is not sent. An alias pointed at another machine in the ssh config is
+connection; when that fails, the run is refused and the check script is not sent. Stop during that read ends it: ssh is killed, the run is
+refused as `stopped` and the proof is not judged. An alias pointed at another machine in the ssh config is
 noticed by the next such read, so within a day.
 
 ### 18.3 The checks

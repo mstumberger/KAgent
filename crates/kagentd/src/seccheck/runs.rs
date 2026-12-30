@@ -177,7 +177,13 @@ impl SecCheck {
             record["rows"] = json!(ROWS.iter().map(|r| r.0).collect::<Vec<_>>());
         }
         self.audit(record)?;
-        let resolved = match self.ready(&target, check).await {
+        // Stop also ends the proof that is read again before a run: the read is dropped, ssh is killed and nothing more is sent.
+        let ready = tokio::select! {
+            biased;
+            _ = slot.cancel.cancelled() => Err(Refusal::new("stopped", "the run was stopped before it started")),
+            ready = self.ready(&target, check) => ready,
+        };
+        let resolved = match ready {
             Ok(r) => r,
             Err(refusal) => {
                 let _ = self.audit(json!({"phase": "end", "run": run_id, "target": target.id, "refused": refusal.code}));
