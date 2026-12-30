@@ -30,17 +30,25 @@ pub mod server_ssh;
 pub mod server_state;
 pub mod settings;
 #[cfg(test)]
+pub mod signs_alert;
+#[cfg(test)]
 pub mod signs_class;
 #[cfg(test)]
 pub mod signs_cursor;
 #[cfg(test)]
 pub mod signs_event;
 #[cfg(test)]
+pub mod signs_judge;
+#[cfg(test)]
 pub mod signs_lines;
 #[cfg(test)]
 pub mod signs_read;
 #[cfg(test)]
+pub mod signs_rules;
+#[cfg(test)]
 pub mod signs_store;
+#[cfg(test)]
+pub mod signs_window;
 pub mod site;
 pub mod site_answer;
 pub mod site_cert;
@@ -235,6 +243,8 @@ mod tests_sec_runs;
 mod tests_signs_lines;
 #[cfg(test)]
 mod tests_signs_read;
+#[cfg(test)]
+mod tests_signs_rules;
 #[cfg(test)]
 mod tests_site_fetch;
 #[cfg(test)]

@@ -1,0 +1,59 @@
+//! The table of the attack signs (security-checks.md section 19.4, alerts.md section 7): one row a rule with its severity, window,
+//! threshold, ATT&CK ids and fixed sentence. Every number a rule counts to stands here.
+
+use crate::watch::Severity;
+
+pub const PROBE_BURST: &str = "srv-probe-burst";
+pub const LOGIN_SPRAY: &str = "srv-login-spray";
+pub const LOGIN_AFTER: &str = "srv-login-after-failures";
+pub const OBJECT_WALK: &str = "srv-object-walk";
+pub const MULTI_STAGE: &str = "srv-multi-stage";
+pub const PERSISTS: &str = "srv-persists-after-refusal";
+
+/// The numbers of one walk lie within this.
+pub const OBJECT_SPAN: u64 = 200;
+/// The stages of `srv-multi-stage`: how much of each makes it one.
+pub const STAGE_LOOKS: usize = 5;
+pub const STAGE_LISTINGS: usize = 3;
+pub const STAGE_PROBES: usize = 5;
+pub const STAGE_LOGINS: usize = 3;
+
+#[derive(Debug)]
+pub struct Rule {
+    pub id: &'static str,
+    pub severity: Severity,
+    /// Seconds.
+    pub window: u64,
+    /// What is counted to; `srv-multi-stage`: stages; `srv-persists-after-refusal`: refusals, and as many requests after them.
+    pub threshold: usize,
+    /// Our mapping, not MITRE's.
+    pub attack: &'static [&'static str],
+    pub says: &'static str,
+}
+
+const fn rule(id: &'static str, severity: Severity, window: u64, threshold: usize, attack: &'static [&'static str], says: &'static str) -> Rule {
+    Rule { id, severity, window, threshold, attack, says }
+}
+
+pub const RULES: [Rule; 6] = [
+    rule(PROBE_BURST, Severity::Review, 300, 30, &["T1595.003"], "One address asked for many paths that are not there or that a site must not serve."),
+    rule(LOGIN_SPRAY, Severity::High, 600, 8, &["T1110.003"], "Logins fail for many accounts from one address, or for one account from many addresses."),
+    rule(LOGIN_AFTER, Severity::High, 600, 10, &["T1110", "T1078"], "A login succeeded from an address that had failed many times just before. A password may have been guessed."),
+    rule(OBJECT_WALK, Severity::High, 300, 20, &["T1190"], "One address asked for one record after the other by its number, mostly refused or missing: it may be looking for records it should not see."),
+    rule(MULTI_STAGE, Severity::High, 600, 3, &["T1595", "T1110"], "One address did several things an attacker does one after the other: looking around, listing folders, probing and trying to log in."),
+    rule(PERSISTS, Severity::Review, 600, 20, &["T1595"], "One address goes on after it was refused many times."),
+];
+
+/// Ids and names as attack.mitre.org had them on 2026-12-30 (content v20.2).
+pub const ATTACK: [(&str, &str); 6] = [
+    ("T1595", "Active Scanning"),
+    ("T1595.003", "Active Scanning: Wordlist Scanning"),
+    ("T1110", "Brute Force"),
+    ("T1110.003", "Brute Force: Password Spraying"),
+    ("T1078", "Valid Accounts"),
+    ("T1190", "Exploit Public-Facing Application"),
+];
+
+pub fn rule_of(id: &str) -> &'static Rule {
+    RULES.iter().find(|r| r.id == id).unwrap_or(&RULES[0])
+}
