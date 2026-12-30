@@ -946,8 +946,10 @@ instructions); and a wrong alert costs trust.
   `signs:host-proxy-ca:this-pc:<first 12 hex of SHA-256 of the path>`, `signs:host-attack-tool:this-pc:<tool>`,
   `signs:tool-artex-marker:this-pc:<tool>`. Title and cause are fixed words. Evidence holds only: up to 3 program names (`comm`, cleaned, at most 15 characters) with the number
   of distinct names and of processes, a process id, variable names of the fixed lists, the certificate path (cleaned, at most 160 characters, quoted and called data), port
-  numbers, the tool's name in the table and counts. Nothing is proposed. Acknowledging through the agent always asks. A pass raises at most 3
-  new alerts, the highest severity first, then one `host-signs-more`; what was only counted stays free to be told by a later pass. An open `host-proxy-ca` that rises to High gets the new cause and evidence.
+  numbers, the tool's name in the table and counts. Nothing is proposed. Acknowledging through the agent always asks. A pass raises or opens again at most 3
+  alerts (also an acknowledged one that would come back as new, as after a restart); an open one is only kept current. The highest severity
+  goes first, within a severity the find that has waited longest (kept in memory), then one `host-signs-more`; what was only counted is told
+  by a later pass. `host-signs-more` stores the largest rest since there was none, so a grown rest is told again. An open `host-proxy-ca` that rises to High gets the new cause and evidence.
 - **H7, schedule.** A cadence of 300 s in the watcher's periodic checks: no new consumer. The first pass after the daemon starts waits one
   full cadence. With the watchers switched off (`watchers.enabled = false`) there is no pass. A pass runs on a thread of its own that neither
   the checks nor the shutdown wait for (a file of a mount that does not answer can hold it for ever), and no second pass starts while one is

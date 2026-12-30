@@ -2,6 +2,7 @@
 //! 5 minutes from the watcher's periodic checks. It alerts and does nothing else: no process is stopped, nothing is changed and nothing
 //! is sent to any port.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -13,15 +14,13 @@ use super::host_tools::{tool_signs, TOOLS};
 use super::signs_rules::{rule_of, HOST_MORE, HOST_MORE_SAYS, HOST_MORE_TITLE, HOST_STUCK, HOST_STUCK_SAYS, HOST_STUCK_TITLE};
 use super::SecCheck;
 use crate::watch::cadence::Cadence;
-use crate::watch::{AlertManager, AlertStatus, Hit, Severity};
+use crate::watch::{AlertManager, Hit, Severity};
 
 pub const PASS_SECS: u64 = 300;
 /// New alerts of one pass; the rest is counted and told by a later one.
 pub const ALERTS_MAX: usize = 3;
 /// What stands is raised again after this long when it was acknowledged, as with the persistence watch.
 const COOLDOWN: Duration = Duration::from_secs(24 * 3600);
-/// More than the alerts that are kept.
-const EVERY_ALERT: usize = 1000;
 /// A look that is still going on after this is said to be stuck.
 pub const STUCK_AFTER: Duration = Duration::from_secs(60);
 
@@ -50,6 +49,17 @@ pub struct ThisPc {
     root: Root,
     /// Since when the look that is going on has run.
     flight: Mutex<Option<Instant>>,
+    waiting: Mutex<Waiting>,
+}
+
+/// The finds that did not fit the cap yet, in memory only.
+#[derive(Default)]
+struct Waiting {
+    pass: u64,
+    /// By key: the pass that found it first.
+    since: HashMap<String, u64>,
+    /// The largest rest told since there was none.
+    further: usize,
 }
 
 /// Ends the flight when the look ends, also by a panic.
@@ -108,7 +118,7 @@ fn more(further: usize) -> Hit {
 
 impl ThisPc {
     pub fn new(sec: Arc<SecCheck>, alerts: Arc<AlertManager>, root: Root) -> Arc<Self> {
-        Arc::new(Self { sec, alerts, root, flight: Mutex::default() })
+        Arc::new(Self { sec, alerts, root, flight: Mutex::default(), waiting: Mutex::default() })
     }
 
     #[cfg(test)]
@@ -172,25 +182,35 @@ impl ThisPc {
         self.sec.keep_host_report(Some(report));
     }
 
-    /// The highest first. An alert that already stands is kept current and takes no place of the cap.
-    fn raise(&self, mut finds: Vec<Find>) {
-        finds.sort_by(|a, b| b.severity.cmp(&a.severity).then_with(|| (a.rule, &a.what).cmp(&(b.rule, &b.what))));
-        let kept = self.alerts.list(false, EVERY_ALERT);
-        let (mut new, mut further) = (0, 0);
-        for find in &finds {
-            let hit = hit(find);
-            let stands = kept.iter().any(|a| a.dedupe_key == hit.key && a.status != AlertStatus::Resolved && a.severity >= hit.severity);
-            if !stands {
-                if new == ALERTS_MAX {
-                    further += 1;
-                    continue;
-                }
-                new += 1;
+    /// Every find whose alert would be new, or would open an acknowledged one again, takes a place of the cap; what only stands is kept
+    /// current. Within a severity the one that waits longest goes first, so that newer finds cannot hold it back.
+    fn raise(&self, finds: Vec<Find>) {
+        let mut waiting = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
+        waiting.pass += 1;
+        let pass = waiting.pass;
+        let (mut new, mut since) = (Vec::new(), HashMap::new());
+        for find in finds {
+            let hit = hit(&find);
+            if self.alerts.would_raise(&hit, &find.state) {
+                let first = waiting.since.get(&hit.key).copied().unwrap_or(pass);
+                since.insert(hit.key.clone(), first);
+                new.push((first, find.state, hit));
+            } else {
+                self.alerts.hit_standing(hit, &find.state);
             }
-            self.alerts.hit_standing(hit, &find.state);
         }
+        new.sort_by(|a, b| b.2.severity.cmp(&a.2.severity).then(a.0.cmp(&b.0)).then_with(|| (a.2.rule, &a.2.key).cmp(&(b.2.rule, &b.2.key))));
+        let further = new.len().saturating_sub(ALERTS_MAX);
+        for (_, state, hit) in new.into_iter().take(ALERTS_MAX) {
+            since.remove(&hit.key);
+            self.alerts.hit_standing(hit, &state);
+        }
+        // What is gone waits no more.
+        waiting.since = since;
+        // The largest rest so far is the state: a grown one is told again, and one that only drains is not.
+        waiting.further = if further == 0 { 0 } else { waiting.further.max(further) };
         if further > 0 {
-            self.alerts.hit_standing(more(further), "");
+            self.alerts.hit_standing(more(further), &waiting.further.to_string());
         }
     }
 }
