@@ -12,8 +12,6 @@ kagent-providers = { path = "../kagent-providers" }
 flate2 = "1"
 # malloc_trim after Free GPU and memory (resources.md section 3); the same libc the other crates use, nothing new is downloaded.
 libc = "0.2"
-# The archive of `kagentd backup` (docs/specs/backup.md section 9): two new packages, this one and filetime.
-tar = { version = "0.4", default-features = false }
 anyhow.workspace = true
 async-trait.workspace = true
 regex.workspace = true
@@ -23,6 +21,8 @@ sha2.workspace = true
 # tungstenite): nothing new is downloaded or compiled.
 sha1 = "0.10"
 rusqlite = { version = "0.43", features = ["bundled"] }
+# The archive of `kagentd backup` (docs/specs/backup.md section 9): two new packages, this one and filetime.
+tar = { version = "0.4", default-features = false }
 axum.workspace = true
 base64.workspace = true
 chrono.workspace = true
