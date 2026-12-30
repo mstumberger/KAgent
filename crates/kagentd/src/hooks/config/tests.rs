@@ -91,14 +91,15 @@ fn an_unknown_event_and_a_record_under_another_event_are_rejected() {
     let err = s.patch(with_hooks(json!({ "Stop": [{ "id": "hook_1a2b3c4d", "event": "onc", "command": "/bin/true" }] }))).unwrap_err();
     assert!(err.starts_with("invalid settings.hooks: unknown variant `onc`"), "{err}");
 
-    // Refused on load as well, like every typed section: the daemon does not start with it.
+    // In the file it does not stop the daemon: nothing of the section is read, and every call asks (config.md section 2.1).
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("settings.json");
     std::fs::write(&path, with_hooks(json!({ "PreToolUse": [record(Event::PreToolUse, "/bin/true")], "OnStop": [] })).to_string()).unwrap();
-    let err = Settings::load(&path).unwrap_err().to_string();
-    assert!(err.contains("unknown event 'OnStop'"), "{err}");
+    let damaged = Settings::load(&path).unwrap();
+    assert!(damaged.hooks_unreadable().is_some_and(|why| why.contains("unknown event 'OnStop'")), "{:?}", damaged.hooks_unreadable());
     std::fs::write(&path, with_hooks(json!({ "PreToolUse": [record(Event::PreToolUse, "/bin/true")] })).to_string()).unwrap();
-    assert_eq!(Settings::load(&path).unwrap().hooks_config().matching(Event::PreToolUse, "shell").len(), 1);
+    let good = Settings::load(&path).unwrap();
+    assert_eq!((good.hooks_unreadable(), good.hooks_config().matching(Event::PreToolUse, "shell").len()), (None, 1));
 }
 
 #[test]

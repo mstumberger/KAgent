@@ -237,7 +237,7 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
     let broker = PermissionBroker::new(events.clone(), std::time::Duration::from_secs(settings.approval_timeout_sec));
     let store = SessionStore::new(paths.sessions())?;
 
-    engine.set_overrides(settings::parse_overrides(&settings.tool_overrides));
+    engine.set_overrides(settings::parse_overrides(&settings.tool_overrides, &[]));
     let settings_arc = Arc::new(std::sync::RwLock::new(settings));
     let _ = settings_cell.set(settings_arc.clone());
     // The listed kubeconfig files are credentials from the first call on (kubernetes.md section 8).

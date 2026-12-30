@@ -49,6 +49,9 @@ spawned and the call path is unchanged.
   = the hook failed: a non-blocking error. The agent continues as if the hook were not
   there (allow, the input unchanged) and a `notice` (warn) is shown: "Hook '<id>'
   (<Event>) failed: <why>. The agent goes on without it."
+- Hooks that cannot be read (an unknown key, an unknown event, a damaged record, or `hooks` itself misspelt in `settings.json`): the daemon
+  starts, and every tool call gets a card, also a read-only one, because one of the hooks may have guarded it; a deny stays a deny. A notice
+  names what is wrong (`config.md` section 2.1). The hooks page changes nothing until the file is corrected: a save would drop what it holds.
 - `decision: allow` never relaxes anything: privileged, always-ask, destructive,
   read-only mode and plan mode keep their rules (the limit `toolOverrides` has).
 - `decision: ask` forces a card (it cannot be remembered). `deny` ends the call with
@@ -117,7 +120,7 @@ payload and returns its output; nothing from a test reaches the agent.
 
 ## 8. Tests (no root)
 
-- Config: parsing; an unknown key is rejected; an invalid event is rejected; a matcher
+- Config: parsing; in a change, an unknown key is rejected; an invalid event is rejected; a matcher
   on another event than the two tool events is rejected; a record without `enabled`
   is on.
 - Runner: the stdin payload; the environment holds only the four variables; exit 0

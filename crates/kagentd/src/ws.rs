@@ -75,6 +75,14 @@ async fn stream_events(st: &AppState, socket: &mut WebSocket) {
     }
 
     let mut rx = st.events.subscribe();
+    // What of the owner's files cannot be read, for every page that connects: nobody was there when the daemon read them (notices.md
+    // section 9).
+    for problem in st.problems() {
+        let Ok(text) = serde_json::to_string(&problem.event()) else { continue };
+        if socket.send(Message::Text(text.into())).await.is_err() {
+            return;
+        }
+    }
     let mut last_seen = Instant::now();
     let mut ping_interval = tokio::time::interval(Duration::from_secs(20));
     ping_interval.tick().await; // first tick fires immediately; skip it

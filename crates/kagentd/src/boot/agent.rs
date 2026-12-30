@@ -76,6 +76,8 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
         },
     });
     agent.set_tool_groups(Some(settings_arc.read().unwrap().tool_groups.clone()));
+    // Again now that the tools have names: an override under a misspelt name restricts the tool it was meant for (config.md section 2.1).
+    agent.permissions().set_overrides(settings::parse_overrides(&settings_arc.read().unwrap().tool_overrides, &crate::app_state::tool_names(&agent)));
     // Off, the tool of Home Assistant is neither offered nor run (home-assistant.md section 1): read at every check.
     home::gate(&agent, home.clone());
     // The same for the clusters: off, or none listed (kubernetes.md section 1).

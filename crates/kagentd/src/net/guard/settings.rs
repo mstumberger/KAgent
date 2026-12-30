@@ -177,7 +177,7 @@ impl Default for Detect {
     }
 }
 
-/// The detection settings. A section that does not validate counts as the defaults (the loader refuses it anyway).
+/// The detection settings. A section that does not validate counts as the defaults.
 pub fn detect(s: &Settings) -> Detect {
     match s.section::<NetguardSection>("netguard") {
         Ok(n) if n.validate().is_ok() => Detect { enabled: n.enabled, cfg: n.detection, names_days: n.retention_days.names, dns: n.dns },
@@ -217,10 +217,10 @@ impl BlockingConfig {
 /// The blocking settings the guard runs with. G5: the old `mikrotik.containment`, read nowhere before, is the default of
 /// `blocking.enabled` when it is true and the new key is absent. A section that does not validate counts as blocking off.
 pub fn blocking(s: &Settings) -> BlockingConfig {
-    let Ok(section) = s.section::<NetguardSection>("netguard") else { return BlockingConfig::default() };
-    if section.validate().is_err() {
+    if s.netguard_unreadable().is_some() {
         return BlockingConfig::default();
     }
+    let Ok(section) = s.section::<NetguardSection>("netguard") else { return BlockingConfig::default() };
     let mut b = section.blocking;
     let set = s.extra.get("netguard").and_then(|n| n.get("blocking")).and_then(|b| b.get("enabled")).is_some();
     if !set && s.extra.get("mikrotik").and_then(|m| m.get("containment")).and_then(Value::as_bool) == Some(true) {
