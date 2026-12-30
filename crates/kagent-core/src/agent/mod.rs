@@ -31,6 +31,7 @@ pub mod conduct;
 pub mod daemon_words;
 pub mod note_mark;
 mod config;
+pub mod context_detail;
 pub mod context_view;
 pub mod declare;
 mod folders;
@@ -240,9 +241,9 @@ impl Agent {
                 tools_chars,
             );
             // Summarized or trimmed first (compaction.md sections 1 and 4), old payloads shortened (context.md section 4.3).
-            let (mut messages, head) = self.request_history(session_id, turn_id, state, &config, budget, cancel).await?;
+            let (mut messages, head, mut origin) = self.request_history(session_id, turn_id, state, &config, budget, cancel).await?;
             // A note of recalled memories goes only with what this turn's project rule allows (memory.md section 12.3).
-            self.recall_rule(session_id, &mut messages);
+            self.recall_rule(session_id, &mut messages, &mut origin.index);
             // The images of the last 6 messages as pixels, the rest as their descriptions (vision.md section 2).
             self.images_for_request(session_id, &mut messages, &config.model_ref, cancel).await;
             // "Record for tests" (agent-loop.md G.2): what the model is shown, kept for the step.
@@ -252,14 +253,14 @@ impl Agent {
             let previous_end = self.previous_end(session_id, &messages);
             let request = ModelRequest {
                 model_ref: config.model_ref.clone(),
-                system: system.into_string(),
+                system: system.to_string(),
                 messages,
                 tools,
                 options: ModelOptions { response_schema: answer_schema, ..config.options.clone() },
                 layout: crate::model::RequestLayout { system_static, previous_end },
             };
             // What the request carries, for the context view (context.md section 2): counted now, completed by the answer.
-            let view = self.context_of(session_id, &request, head, config.context_tokens);
+            let (view, detail) = self.context_of(session_id, &request, (&system, &origin), head, config.context_tokens);
             // The spend guard, enforced here before anything is sent (spend.md section 3): the estimate is the daemon's own count.
             let built = spend::card::Built { session_id, turn_id, state, config: &config, tokens: view.used, last, cancel };
             match self.spend_gate(built, spend_ctx.as_ref(), &mut turn_spend).await {
@@ -345,7 +346,7 @@ impl Agent {
             usage.cache_write_tokens += response.usage.cache_write_tokens;
             usage.reasoning_tokens += response.usage.reasoning_tokens;
             let charge = self.spend_answered(spend_ctx.as_ref(), &config.model_ref, &response.usage);
-            self.context_answered(state, view, &response.usage, charge).await;
+            self.context_answered(state, (view, detail), &response.usage, charge).await;
             // The workflow engine counts a worker's answers against its run and task (workflows.md section 14).
             self.tap_usage(session_id, crate::workflow::usage::Reported::answer(&config.model_ref, response.usage.input_tokens, response.usage.output_tokens, response.usage.cost));
             drop(permit);

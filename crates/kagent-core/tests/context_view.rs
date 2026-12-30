@@ -45,6 +45,13 @@ async fn every_answered_request_sends_the_view_and_the_totals_are_kept() {
     assert_eq!(r.store.meta(&r.session).await.unwrap().tokens.unwrap().requests, 2);
     let view = r.agent.context_usage(&r.session).await.unwrap();
     assert!(view.measured && view.used == 1_300 && view.total.input == 2_500, "{view:?}");
+
+    // context.md section 8: the kept view has its detail, with the measured tokens split over the items.
+    let (view, detail) = r.agent.context_with_detail(&r.session).await.unwrap();
+    assert_eq!(detail.groups.iter().map(|g| g.part.as_str()).collect::<Vec<_>>(), view.parts.iter().map(|p| p.id.as_str()).collect::<Vec<_>>());
+    for (group, part) in detail.groups.iter().zip(&view.parts) {
+        assert_eq!((group.items.iter().map(|i| i.chars).sum::<u64>(), group.items.iter().map(|i| i.tokens).sum::<u64>()), (part.chars, part.tokens), "{}", part.id);
+    }
 }
 
 #[tokio::test]
@@ -67,4 +74,9 @@ async fn a_compaction_drops_the_kept_view_and_the_next_one_is_an_estimate() {
     assert!(!view.measured && view.last.is_none(), "after a compaction: an estimate of the next request");
     assert!(view.parts.iter().any(|p| p.id == "summary" && p.chars > 0), "it carries the summary: {:?}", view.parts);
     assert_eq!(view.total.requests, 2, "the totals are the conversation's, the summary request is not one of its turns");
+    let (_, detail) = r.agent.context_with_detail(&r.session).await.unwrap();
+    let summary = detail.groups.iter().find(|g| g.part == "summary").expect("an estimate has a detail too");
+    assert_eq!(summary.items[0].note.as_deref(), Some("of the first 2 messages"));
+    let owner = &detail.groups.iter().find(|g| g.part == "messages").unwrap().items[0];
+    assert_eq!((owner.id.as_str(), owner.children[0].index, owner.children[0].label.as_str()), ("owner", Some(2), "second"), "the stored index past the summary");
 }

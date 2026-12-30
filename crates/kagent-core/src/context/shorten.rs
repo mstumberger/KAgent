@@ -29,25 +29,33 @@ pub fn old_before(len: usize, head: usize) -> usize {
 /// of the assistant's tool calls. The owner's messages, notes, the assistant's text, reasoning and images are left alone.
 /// Returns the characters left out.
 pub fn shorten_old_payloads(messages: &mut [Message], head: usize) -> usize {
+    shorten_reporting(messages, head).iter().map(|(_, left)| left).sum()
+}
+
+/// `shorten_old_payloads` that says what it cut: for each shortened payload, the message's place and the characters left out.
+pub fn shorten_reporting(messages: &mut [Message], head: usize) -> Vec<(usize, usize)> {
     let end = old_before(messages.len(), head);
-    let mut saved = 0;
-    for m in messages.iter_mut().take(end).skip(head) {
+    let mut cut = Vec::new();
+    for (i, m) in messages.iter_mut().enumerate().take(end).skip(head) {
         match m.role {
             Role::Tool if !m.is_error && m.content.len() > LONG => {
                 let kept = truncate_str(&m.content, KEPT);
                 let left = m.content[kept.len()..].chars().count();
-                saved += left;
+                cut.push((i, left));
                 m.content = format!("{kept}\n[... {left} more characters of this old result are left out: run the tool again if you need them]");
             }
             Role::Assistant => {
                 for call in &mut m.tool_calls {
-                    saved += shorten_strings(&mut call.input);
+                    let left = shorten_strings(&mut call.input);
+                    if left > 0 {
+                        cut.push((i, left));
+                    }
                 }
             }
             _ => {}
         }
     }
-    saved
+    cut
 }
 
 /// Every string over `LONG` in `value`, at any depth, cut to `KEPT` with a line; the characters left out.

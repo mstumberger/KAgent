@@ -5,7 +5,9 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use super::context_detail::{self, ContextDetail, Origin};
 use super::state::SessionState;
+use super::system_text::SystemText;
 use super::Agent;
 use crate::context::{image_chars, reasoning_chars, spec_chars, CHARS_PER_TOKEN};
 use crate::model::ModelRequest;
@@ -171,14 +173,17 @@ impl ContextUsage {
 }
 
 impl Agent {
-    /// The view of a request of a turn that is about to go (`head`: the summary messages it starts with).
-    pub(super) fn context_of(&self, session_id: &str, request: &ModelRequest, head: usize, window: usize) -> ContextUsage {
-        ContextUsage::of_request(session_id, request, head, window, self.compaction_for(&request.model_ref).compact_at(window))
+    /// The view of a request of a turn that is about to go, and its detail (`head`: the summary messages it starts with).
+    pub(super) fn context_of(&self, session_id: &str, request: &ModelRequest, (system, origin): (&SystemText, &Origin), head: usize, window: usize) -> (ContextUsage, ContextDetail) {
+        let view = ContextUsage::of_request(session_id, request, head, window, self.compaction_for(&request.model_ref).compact_at(window));
+        let available = self.tools_for(session_id);
+        let input = context_detail::Input { system, tools: &request.tools, messages: &request.messages, head, origin, available: &available, clean: &|text| self.redacted(text) };
+        (view, context_detail::build(&input))
     }
 
     /// The answer came: the view is completed, the conversation's totals grow (saved with the meta at the end of the turn), the
     /// view is kept and sent.
-    pub(super) async fn context_answered(&self, state: &SessionState, mut view: ContextUsage, usage: &Usage, charge: Option<super::spend::Charge>) {
+    pub(super) async fn context_answered(&self, state: &SessionState, (mut view, detail): (ContextUsage, ContextDetail), usage: &Usage, charge: Option<super::spend::Charge>) {
         view.answered(usage);
         view.total = {
             let mut meta = state.meta.lock().await;
@@ -190,18 +195,24 @@ impl Agent {
             totals.clone()
         };
         view.cost = charge;
-        *state.context.lock().unwrap() = Some(view.clone());
+        *state.context.lock().unwrap() = Some((view.clone(), detail));
         let _ = self.events.send(AgentEvent::ContextUsage { session_id: view.session_id.clone(), usage: Box::new(view) });
     }
 
     /// `GET /api/sessions/:id/context` (context.md section 2): the view of the last request, or an estimate of the next one.
     pub async fn context_usage(&self, session_id: &str) -> anyhow::Result<ContextUsage> {
+        Ok(self.context_with_detail(session_id).await?.0)
+    }
+
+    /// `context_usage` with its detail (context.md section 8).
+    pub async fn context_with_detail(&self, session_id: &str) -> anyhow::Result<(ContextUsage, ContextDetail)> {
         let state = self.state(session_id).await?;
         let total = state.meta.lock().await.tokens.clone().unwrap_or_default();
         let kept = state.context.lock().unwrap().clone();
-        if let Some(mut kept) = kept {
+        if let Some((mut kept, detail)) = kept {
             kept.total = total;
-            return Ok(kept);
+            let detail = detail.with_tokens(&kept.parts);
+            return Ok((kept, detail));
         }
         // The system text of the session's model and folder, with no user message (no memory recall for a view).
         let turn = self.turn_context(session_id, &state, "").await;
@@ -210,14 +221,15 @@ impl Agent {
         self.chosen_model(&state, &mut config).await;
         config.session_prompt.push_folder(&self.project_block(&state).await);
         let (planning, approved) = self.current_plan(&state).await;
-        let system = super::system_text::system_of(&config, planning, approved.as_ref()).into_string();
+        let system = super::system_text::system_of(&config, planning, approved.as_ref());
         let hint = super::declare::hint_of(&state.messages.lock().await);
         let tools = self.request_tools(session_id, &hint, config.context_tokens);
-        let (messages, head) = self.next_history(&state).await;
-        let request = ModelRequest { model_ref: config.model_ref, system, messages, tools, options: Default::default(), layout: Default::default() };
-        let mut view = self.context_of(session_id, &request, head, config.context_tokens);
+        let (messages, head, origin) = self.next_history(&state).await;
+        let request = ModelRequest { model_ref: config.model_ref, system: system.to_string(), messages, tools, options: Default::default(), layout: Default::default() };
+        let (mut view, detail) = self.context_of(session_id, &request, (&system, &origin), head, config.context_tokens);
         view.total = total;
-        Ok(view)
+        let detail = detail.with_tokens(&view.parts);
+        Ok((view, detail))
     }
 
     /// The model and window of the conversation's own choice, without the notices of a turn (`apply_choice`).

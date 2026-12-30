@@ -11,6 +11,8 @@ use super::frontmatter;
 
 /// Heading of the skills index in the system prompt.
 pub const INDEX_HEADING: &str = "Skills (call load_skill with the name before using one)";
+/// The line of the index that names the skills listed without a description.
+pub const INDEX_NAMES_ONLY: &str = "Also available (names only): ";
 /// A skill body larger than this is skipped.
 pub const MAX_BODY_BYTES: usize = 100 * 1024;
 /// Not read: a `SKILL.md` larger than the body limit plus room for frontmatter.
@@ -186,7 +188,7 @@ impl SkillLibrary {
         }
         let mut out = format!("\n{INDEX_HEADING}:\n{lines}");
         if !rest.is_empty() {
-            out.push_str(&format!("Also available (names only): {}\n", rest.join(", ")));
+            out.push_str(&format!("{INDEX_NAMES_ONLY}{}\n", rest.join(", ")));
         }
         out
     }

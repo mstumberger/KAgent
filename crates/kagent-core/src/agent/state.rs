@@ -35,7 +35,7 @@ pub(crate) struct SessionState {
     /// The model the running turn asked last (what `lastTurn.model` says).
     pub asked: Mutex<String>,
     /// What the last answered model request carried (context.md section 2); a compaction drops it.
-    pub context: Mutex<Option<super::context_view::ContextUsage>>,
+    pub context: Mutex<Option<(super::context_view::ContextUsage, super::context_detail::ContextDetail)>>,
     /// Work the owner stopped (agent-loop.md H.2a), for the running turn: set when it begins, decided by the owner's words.
     pub pause: Mutex<super::paused::Pause>,
     /// The owner stopped the running turn (`Agent::stop_by_owner`, stop-all): its end pauses the work (agent-loop.md H.2a).

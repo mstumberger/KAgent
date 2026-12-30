@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::protocol::{Message, Role};
+use crate::protocol::{Message, Role, ToolCall};
 
 pub mod shorten;
 
@@ -14,27 +14,32 @@ pub const CHARS_PER_TOKEN: usize = 3;
 /// Repair history before sending it: drop tool results whose call is missing and add
 /// synthetic results for calls without one (e.g. the daemon died mid-turn).
 pub fn sanitize_history(messages: &[Message]) -> Vec<Message> {
-    let mut out: Vec<Message> = Vec::with_capacity(messages.len());
+    let plan = sanitize_plan(messages);
+    plan.iter().map(|(i, missing)| missing.map_or_else(|| messages[*i].clone(), |call| Message::tool_result(call, "no result recorded (interrupted)", true))).collect()
+}
+
+/// What `sanitize_history` makes of `messages`, without copying any: for each message of the result the stored message it is,
+/// or for a synthetic result the assistant's message and the call that has none.
+fn sanitize_plan(messages: &[Message]) -> Vec<(usize, Option<&ToolCall>)> {
+    let mut out = Vec::with_capacity(messages.len());
     let mut i = 0;
     while i < messages.len() {
         let m = &messages[i];
         match m.role {
             Role::Tool => {} // orphan; results are emitted with their assistant message
-            Role::User => out.push(m.clone()),
+            Role::User => out.push((i, None)),
             Role::Assistant => {
-                out.push(m.clone());
+                out.push((i, None));
                 let mut j = i + 1;
                 let mut seen = HashMap::new();
                 while j < messages.len() && messages[j].role == Role::Tool {
                     if let Some(id) = &messages[j].tool_call_id {
-                        seen.insert(id.clone(), messages[j].clone());
+                        seen.insert(id.as_str(), j);
                     }
                     j += 1;
                 }
                 for call in &m.tool_calls {
-                    out.push(seen.remove(&call.id).unwrap_or_else(|| {
-                        Message::tool_result(call, "no result recorded (interrupted)", true)
-                    }));
+                    out.push(seen.remove(call.id.as_str()).map_or((i, Some(call)), |at| (at, None)));
                 }
                 i = j;
                 continue;
@@ -42,6 +47,17 @@ pub fn sanitize_history(messages: &[Message]) -> Vec<Message> {
         }
         i += 1;
     }
+    out
+}
+
+/// The stored index of each of the `len` messages `request_history` made of `stored`, in their order. `upto` is the summary's, when
+/// there is one: its message stands for no stored message (`usize::MAX`). Trimming drops the oldest messages after it.
+pub(crate) fn request_indices(stored: &[Message], upto: Option<usize>, len: usize) -> Vec<usize> {
+    let from = upto.unwrap_or(0).min(stored.len());
+    let mut out: Vec<usize> = upto.map(|_| usize::MAX).into_iter().collect();
+    let head = out.len();
+    out.extend(sanitize_plan(&stored[from..]).into_iter().map(|(i, _)| from + i));
+    out.drain(head..head + out.len().saturating_sub(len));
     out
 }
 
