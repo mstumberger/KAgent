@@ -191,7 +191,7 @@ impl SecCheck {
     }
 
     async fn work(self: Arc<Self>, slot: Slot, run_id: String, target: Target, check: &'static Check, resolved: Resolved) -> Ended {
-        let tools = checks::Tools { resolver: self.deps.resolver.clone(), fetcher: self.deps.fetcher.clone(), code: self.code_env(), ssh: self.deps.ssh.clone() };
+        let tools = checks::Tools { resolver: self.deps.resolver.clone(), fetcher: self.deps.fetcher.clone(), code: self.code_env(), ssh: self.deps.ssh.clone(), now: self.now() };
         let limit = Duration::from_millis(self.limit_ms.load(Ordering::SeqCst));
         let env = site_fetch::Env { resolver: self.deps.resolver.clone(), net: self.deps.site.clone(), now: self.now() };
         let one = async {

@@ -135,7 +135,7 @@ async fn the_fingerprint_is_the_same_in_two_runs_and_another_for_another_key() {
 pub async fn direct(r: &Rig, t: &Target, check: &str, change: impl FnOnce(&mut CodeEnv)) -> Report {
     let mut code = r.sec.code_env();
     change(&mut code);
-    let tools = Tools { resolver: r.net.clone(), fetcher: r.net.clone(), code, ssh: super::server_ssh::Ssh::none() };
+    let tools = Tools { resolver: r.net.clone(), fetcher: r.net.clone(), code, ssh: super::server_ssh::Ssh::none(), now: 0 };
     checks::run(checks::check(check).unwrap(), &Resolved::Repo(PathBuf::from(&t.value)), &tools).await
 }
 

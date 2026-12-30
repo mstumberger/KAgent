@@ -26,6 +26,7 @@ pub mod server_net;
 pub mod server_rows;
 pub mod server_script;
 pub mod server_ssh;
+pub mod server_state;
 pub mod settings;
 pub mod site;
 pub mod site_answer;
@@ -201,6 +202,8 @@ mod tests_server_proof;
 mod tests_server_rig;
 #[cfg(test)]
 mod tests_server_ssh;
+#[cfg(test)]
+mod tests_server_state;
 #[cfg(test)]
 mod tests_sec_runs;
 #[cfg(test)]

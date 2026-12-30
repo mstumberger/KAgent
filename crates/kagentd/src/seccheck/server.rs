@@ -2,7 +2,7 @@
 
 use super::checks::{self, Outcome, Report};
 use super::server_ssh::{check_input, proof_input, Gone, Ssh, ANSWER_MAX, PROOF_MAX};
-use super::{server_net, server_rows};
+use super::{server_net, server_rows, server_state};
 
 pub const NO_MATCH: &str = "~/.kagent-check on the server does not match this target's line (or is not there)";
 
@@ -27,7 +27,7 @@ pub async fn prove(ssh: &Ssh, alias: &str, token: &str) -> Result<(), Gone> {
 }
 
 /// One check: one connection with the constant script, then the rules of that check over its rows.
-pub async fn check(id: &str, alias: &str, ssh: &Ssh) -> Report {
+pub async fn check(id: &str, alias: &str, ssh: &Ssh, now: i64) -> Report {
     let token = uuid::Uuid::new_v4().simple().to_string();
     let answer = match check_input(&token) {
         Ok(input) => ssh.run(alias, input, ANSWER_MAX).await,
@@ -42,6 +42,8 @@ pub async fn check(id: &str, alias: &str, ssh: &Ssh) -> Report {
     let judged = match id {
         checks::SERVER_LISTEN => server_net::listen(&rows),
         checks::SERVER_SSH => server_net::sshd(&rows),
+        checks::SERVER_UPDATES => server_state::updates(&rows, now),
+        checks::SERVER_SERVICES => server_state::services(&rows),
         _ => return Report::ended(Outcome::Failed("this check does not run on this target".into())),
     };
     judged.report(alias)

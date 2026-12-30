@@ -42,7 +42,10 @@ pub const PUBLIC_FILES: &str = "public-files";
 pub const SERVER_LISTEN: &str = "server-listen";
 pub const SERVER_SSH: &str = "server-ssh";
 
-pub const CHECKS: [Check; 10] = [
+pub const SERVER_UPDATES: &str = "server-updates";
+pub const SERVER_SERVICES: &str = "server-services";
+
+pub const CHECKS: [Check; 12] = [
     Check { id: PROOF, kinds: &[Kind::Site, Kind::Server], title: "Verify ownership", version: 1 },
     Check { id: INVENTORY, kinds: &[Kind::Repo], title: "List tracked files", version: 1 },
     Check { id: SECRETS, kinds: &[Kind::Repo], title: "Leaked secrets in the files", version: 1 },
@@ -53,6 +56,8 @@ pub const CHECKS: [Check; 10] = [
     Check { id: PUBLIC_FILES, kinds: &[Kind::Site], title: "Files that must not be public", version: 1 },
     Check { id: SERVER_LISTEN, kinds: &[Kind::Server], title: "What listens on the server", version: 1 },
     Check { id: SERVER_SSH, kinds: &[Kind::Server], title: "How ssh is set on the server", version: 1 },
+    Check { id: SERVER_UPDATES, kinds: &[Kind::Server], title: "Pending updates", version: 1 },
+    Check { id: SERVER_SERVICES, kinds: &[Kind::Server], title: "Services, firewall and containers", version: 1 },
 ];
 
 pub fn check(id: &str) -> Option<&'static Check> {
@@ -155,13 +160,14 @@ pub struct Tools {
     pub fetcher: Arc<dyn Fetcher>,
     pub code: CodeEnv,
     pub ssh: Ssh,
+    pub now: i64,
 }
 
 pub async fn run(check: &Check, target: &Resolved, tools: &Tools) -> Report {
     match (check.id, target) {
         (PROOF, Resolved::Site { host, token }) => prove(host, token, tools).await,
         (PROOF, Resolved::Server { alias, token }) => prove_server(alias, token, tools).await,
-        (id, Resolved::Server { alias, .. }) => server::check(id, alias, &tools.ssh).await,
+        (id, Resolved::Server { alias, .. }) => server::check(id, alias, &tools.ssh, tools.now).await,
         (INVENTORY, Resolved::Repo(dir)) => inventory(dir).await,
         (SECRETS, Resolved::Repo(dir)) => code_tree::secrets(dir, &tools.code).await,
         (HISTORY, Resolved::Repo(dir)) => code_history::history(dir, &tools.code).await,
