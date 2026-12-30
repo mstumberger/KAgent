@@ -1,0 +1,132 @@
+// Settings -> Security checks (security-checks.md section 13, ui-settings.md section 32): the switches, the owner's list with proof,
+// runs and findings, and what was not checked. Everything from a checked thing is drawn as text.
+import { useEffect, useState } from "react";
+import { events } from "../../events";
+import CardState from "../form/CardState";
+import type { SectionProps } from "../registry";
+import { secApi, why, type Kind, type Target } from "../seccheck/api";
+import AddTarget from "../seccheck/AddTarget";
+import FindingItem from "../seccheck/FindingItem";
+import SwitchCard from "../seccheck/SwitchCard";
+import TargetItem from "../seccheck/TargetItem";
+import { notCheckedLine } from "../seccheck/words";
+import { Confirm, EmptyState, GroupCard, SectionPage } from "../ui";
+import { useLoad } from "../useLoad";
+import "../seccheck/seccheck.css";
+
+export default function SecurityChecks({ title, description }: SectionProps) {
+  const view = useLoad(secApi.overview, []);
+  const targets = view.data?.targets ?? [];
+  // Findings are read again when a run of any target changes.
+  const runs = targets.map((t) => `${t.id}:${t.lastRun?.id}:${t.lastRun?.state}`).join();
+  const found = useLoad(secApi.findings, [runs]);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState("");
+  const [removing, setRemoving] = useState<Target | null>(null);
+  const running = targets.some((t) => t.lastRun?.state === "running");
+  const refresh = () => {
+    view.reload();
+    found.reload();
+  };
+
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => {
+      view.reload();
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [running]);
+  useEffect(() => {
+    return events.on((ev) => {
+      if (ev.type === "settingsChanged") view.reload();
+    });
+  }, []);
+
+  /** One action on one target; a refusal stands on that target, word for word. */
+  const act = (target: string, run: () => Promise<unknown>) => {
+    setBusy(target);
+    setErrors((e) => ({ ...e, [target]: "" }));
+    run()
+      .catch((e: unknown) => setErrors((all) => ({ ...all, [target]: why(e) })))
+      .finally(() => {
+        setBusy("");
+        refresh();
+      });
+  };
+  const add = async (body: { kind: Kind; value: string; label: string }) => {
+    await secApi.add(body);
+    refresh();
+  };
+
+  const findings = found.data?.findings ?? [];
+  const checks = view.data?.checks ?? [];
+  const labelOf = (id: string) => targets.find((t) => t.id === id)?.label ?? id;
+  return (
+    <SectionPage title={title} description={description}>
+      <CardState load={view}>
+        {view.data && (
+          <>
+            <SwitchCard enabled={view.data.enabled} cloudReports={view.data.cloudReports} onSaved={refresh} />
+            <GroupCard title="Your list">
+              {targets.length === 0 && (
+                <EmptyState
+                  title="Nothing to check yet"
+                  hint={`Add a code folder or a website of yours below. KAgent then looks for weak spots in it and tells you what to do.${view.data.enabled ? "" : " Security checks are off until you switch them on above."}`}
+                />
+              )}
+              {targets.map((t) => (
+                <TargetItem
+                  key={t.id}
+                  target={t}
+                  checks={checks}
+                  enabled={view.data?.enabled ?? false}
+                  busy={busy === t.id}
+                  error={errors[t.id] || undefined}
+                  onVerify={() => act(t.id, () => secApi.verify(t.id))}
+                  onRun={(check) => act(t.id, () => secApi.run(t.id, check))}
+                  onStop={(run) => act(t.id, () => secApi.stop(run))}
+                  onRemove={() => setRemoving(t)}
+                />
+              ))}
+            </GroupCard>
+            <AddTarget onAdd={add} />
+            <GroupCard title="Findings">
+              <CardState load={found}>
+                {found.data && findings.length === 0 && <p className="hint">No findings. That is not proof of safety: see Not checked.</p>}
+                {findings.map((f) => (
+                  <FindingItem key={f.id} finding={f} target={labelOf(f.target)} onChanged={refresh} />
+                ))}
+              </CardState>
+            </GroupCard>
+            <GroupCard title="Not checked">
+              <ul className="sc-notchecked">
+                {view.data.notChecked.map((line) => (
+                  <li key={line}>{notCheckedLine(line, targets, checks)}</li>
+                ))}
+              </ul>
+              <p>
+                <b>No findings is not proof of safety.</b>
+              </p>
+            </GroupCard>
+          </>
+        )}
+      </CardState>
+      {removing && (
+        <Confirm
+          danger
+          title={`Remove ${removing.label}?`}
+          body="Its run history, its findings and what was kept as evidence are deleted too. This cannot be undone. The folder or the site itself is not touched."
+          confirmLabel="Remove"
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => {
+            const t = removing;
+            setRemoving(null);
+            act(t.id, () => secApi.remove(t.id));
+          }}
+        />
+      )}
+    </SectionPage>
+  );
+}

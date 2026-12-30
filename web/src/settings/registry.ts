@@ -23,6 +23,7 @@ import ProjectRules from "./sections/ProjectRules";
 import Projects from "./sections/Projects";
 import Watchers from "./sections/Watchers";
 import NetworkSection from "./sections/Network";
+import SecurityChecks from "./sections/SecurityChecks";
 import TimeTracker from "./sections/TimeTracker";
 import TrackerHours from "./sections/TrackerHours";
 import TrackerBreaks from "./sections/TrackerBreaks";
@@ -643,6 +644,15 @@ export const SECTIONS: Section[] = [
     keywords: ["router", "mikrotik", "lan", "routeros", "traffic flow", "ipfix", "honeypot", "security"],
     icon: "shield",
     component: NetworkSection,
+  },
+  {
+    id: "security-checks",
+    title: "Security checks",
+    group: "Watching",
+    description: "Check your own code folders and websites for weak spots. Off until you switch it on.",
+    keywords: ["security", "scan", "vulnerability", "secrets", "leak", "repository", "website", "proof", "findings", "varnost", "pregled"],
+    icon: "shield",
+    component: SecurityChecks,
   },
   {
     id: "markets",

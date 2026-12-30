@@ -1,0 +1,97 @@
+/* Settings -> Security checks (ui-settings.md section 32). Names, paths and error texts wrap anywhere: a narrow window never scrolls sideways. */
+.sc-target,
+.sc-finding {
+  border-top: 1px solid var(--rim);
+  padding: 12px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ui-card-head + .sc-target,
+.ui-card-head + .sc-finding {
+  border-top-color: transparent;
+}
+
+.sc-target p,
+.sc-finding p {
+  margin: 4px 0;
+}
+
+.sc-head,
+.sc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sc-head h4 {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.sc-actions {
+  margin-top: 8px;
+}
+
+.sc-actions button {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.sc-proof {
+  border: 1px solid var(--rim-strong);
+  border-radius: var(--radius-m);
+  padding: 8px 12px;
+  margin: 8px 0;
+}
+
+.sc-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 6px 0;
+}
+
+.sc-copy-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* In a narrow window the button goes under the line, so the line keeps its width. */
+.sc-copy-line code {
+  flex: 1 1 220px;
+  min-width: 0;
+  user-select: all;
+}
+
+.sc-run ul,
+.sc-notchecked {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.sc-run li .hint {
+  display: block;
+}
+
+.sc-notchecked {
+  overflow-wrap: anywhere;
+}
+
+.sc-evidence {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--rim);
+  border-radius: var(--radius-m);
+  white-space: pre-wrap;
+}
+
+.sc-accept {
+  margin-top: 10px;
+}
