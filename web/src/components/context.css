@@ -172,6 +172,9 @@
   border-radius: 6px;
   cursor: pointer;
 }
+.cx-card .cx button.cx-line:not(.mic-btn):focus-visible {
+  outline-offset: -2px;
+}
 .cx-card .cx button.cx-line:not(.mic-btn):hover {
   background: color-mix(in srgb, var(--dim) 15%, transparent);
 }
@@ -224,6 +227,19 @@ button[aria-expanded="true"] > .cx-chev::before {
 }
 .cx-item {
   font-size: 12px;
+}
+.cx-unsent {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 16px;
+}
+.cx-unsent .cx-note {
+  font-size: 11.5px;
+}
+.cx-names {
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 .cx-system {
   background: var(--cx-system);

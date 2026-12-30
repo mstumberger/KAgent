@@ -2,7 +2,7 @@
 // its children, read from `?detail=1` while the card is open. View only.
 import { useEffect, useRef, useState } from "react";
 import { percentText, readContextDetail, tokenText, useContextEventCount } from "../contextUsage";
-import type { ContextDetail, ContextItem, ContextMore, ContextPart } from "../contextUsage";
+import type { ContextDetail, ContextItem, ContextMore, ContextPart, NotSent } from "../contextUsage";
 
 /** Read the detail when the card opens, on each `contextUsage` event of the conversation and when `again` changes. */
 export function useContextDetail(sessionId: string, again: number): ContextDetail | null {
@@ -26,6 +26,8 @@ interface Tree {
   whole: number;
   open: ReadonlySet<string>;
   toggle: (key: string) => void;
+  /** Go to a stored message. */
+  jump: (index: number) => void;
 }
 
 function Chevron() {
@@ -59,6 +61,7 @@ function Item({ item, path, level, tree }: { item: ContextItem; path: string; le
   const open = opens && tree.open.has(path);
   const title = `${item.label} - ${item.chars.toLocaleString()} characters`;
   const style = { paddingLeft: level * 14 };
+  const index = opens ? undefined : item.index;
   const inner = (
     <>
       {opens ? <Chevron /> : <span className="cx-chev" />}
@@ -77,6 +80,21 @@ function Item({ item, path, level, tree }: { item: ContextItem; path: string; le
         <button type="button" className="cx-line cx-item" data-item={path} style={style} title={title} aria-expanded={open} onClick={() => tree.toggle(path)}>
           {inner}
         </button>
+      ) : index !== undefined ? (
+        <button
+          type="button"
+          className="cx-line cx-item cx-jump"
+          data-item={path}
+          style={style}
+          title={`${title} - show the message`}
+          onClick={(e) => {
+            // Not a click that pins the card: the card closes.
+            e.stopPropagation();
+            tree.jump(index);
+          }}
+        >
+          {inner}
+        </button>
       ) : (
         <div className="cx-line cx-item" data-item={path} style={style} title={title}>
           {inner}
@@ -88,8 +106,8 @@ function Item({ item, path, level, tree }: { item: ContextItem; path: string; le
 }
 
 /** The legend: one `li` per part; the part's items are in a sibling element after its row, never `li` of this list. */
-export function PartList({ parts, tools, detail, whole, open, toggle }: { parts: ContextPart[]; tools: number; detail: ContextDetail | null } & Tree) {
-  const tree = { whole, open, toggle };
+export function PartList({ parts, tools, detail, whole, open, toggle, jump }: { parts: ContextPart[]; tools: number; detail: ContextDetail | null } & Tree) {
+  const tree = { whole, open, toggle, jump };
   return (
     <ul className="cx-legend">
       {parts.map((p) => {
@@ -124,5 +142,63 @@ export function PartList({ parts, tools, detail, whole, open, toggle }: { parts:
         );
       })}
     </ul>
+  );
+}
+
+/** A row under the parts that is no part: the room that is left. */
+export function RoomRow({ row, label, tokens, whole }: { row: string; label: string; tokens: number; whole: number }) {
+  return (
+    <div className="cx-line" data-row={row}>
+      <span className="cx-chev" />
+      <i className="cx-dot" aria-hidden="true" />
+      <span className="cx-iname">{label}</span>
+      <span className="cx-inum">{tokenText(tokens)}</span>
+      <span className="cx-ipct">{percentText(tokens, whole)}</span>
+    </div>
+  );
+}
+
+/** What exists but was not sent: collapsed, drawn only when there is something in it; no share of the bar. */
+export function NotSentBlock({ notSent, open, toggle }: { notSent: NotSent; open: boolean; toggle: () => void }) {
+  const { tools, skillsByName, shortened } = notSent;
+  if (tools.length === 0 && skillsByName.length === 0 && shortened.count === 0) return null;
+  return (
+    <div data-not-sent>
+      <button type="button" className="cx-line" aria-expanded={open} onClick={toggle}>
+        <Chevron />
+        <span className="cx-iname">Not sent now</span>
+      </button>
+      {open && (
+        <div className="cx-unsent">
+          {tools.length > 0 && (
+            <section data-unsent="tools">
+              <div className="cx-note">Tools not declared</div>
+              {tools.map((g) => (
+                <div key={g.group} className="cx-line cx-item">
+                  <span className="cx-iname">
+                    {g.group} ({g.count})
+                  </span>
+                  <span className="cx-note">{tokenText(g.chars)} characters</span>
+                </div>
+              ))}
+            </section>
+          )}
+          {skillsByName.length > 0 && (
+            <section data-unsent="skills">
+              <div className="cx-note">Skills listed by name only</div>
+              <div className="cx-names">{skillsByName.join(", ")}</div>
+            </section>
+          )}
+          {shortened.count > 0 && (
+            <section data-unsent="shortened">
+              <div className="cx-note">Old results shortened</div>
+              <div className="cx-names">
+                {shortened.count} {shortened.count === 1 ? "result" : "results"}, {tokenText(shortened.chars)} characters left out
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

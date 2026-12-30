@@ -17,6 +17,7 @@ import { agentCards, placeAgents } from "../components/agents";
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { useStick } from "../components/useStick";
 import { useWindow } from "../components/useWindow";
+import { useMessageJump } from "../components/useMessageJump";
 import { useStreamReasoning, useStreamText } from "../stream";
 import { ApiError, type Message } from "../api";
 import Attachments from "../components/Attachments";
@@ -141,14 +142,7 @@ export default function Chat() {
   };
   // A long conversation draws only what is near the screen (ui-performance.md section 4).
   const win = useWindow(listRef, messages.length, s.activeSession, follow);
-  const { jumpTo } = win;
-  useEffect(() => {
-    const onJump = (e: Event) => jumpTo(Number((e as CustomEvent).detail));
-    window.addEventListener("kagent-jump-message", onJump);
-    return () => {
-      window.removeEventListener("kagent-jump-message", onJump);
-    };
-  }, [jumpTo]);
+  useMessageJump(listRef, win.active, win.jumpTo);
   const item = (m: Message, i: number) => (
     <Fragment key={i}>
       <Bubble m={m} sessionId={s.activeSession} index={subagent ? undefined : i} />
@@ -234,7 +228,11 @@ export default function Chat() {
               <div className="msg-pad" style={{ height: win.after }} aria-hidden="true" />
             </>
           ) : (
-            messages.map(item)
+            messages.map((m, i) => (
+              <div key={i} className="msg-one" data-i={i}>
+                {item(m, i)}
+              </div>
+            ))
           )}
           {placed.loose.map((card) => (
             <AgentsCard key={card.id} child={card} parentId={parentId} />

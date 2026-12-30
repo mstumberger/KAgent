@@ -12,6 +12,8 @@ def item(iid, label, tokens, **kw):
 def detail_of(kind):
     if kind == "old":
         return {}
+    if DETAIL_STATE.get("data"):
+        return DETAIL_STATE["data"]
     k = DETAIL_STATE["scale"]
     memory = [item("user.md", "user.md", 2_000), item("machine.md", "machine.md", 1_000)]
     system = {"part": "system", "items": [
@@ -28,7 +30,93 @@ def detail_of(kind):
                                                        item("m60", "and the second question, far down", 100, index=60)]),
         item("assistant", "Assistant", 1_000, count=41, note="of the first 212 messages"),
     ]}
-    return {"groups": [system, tools, messages], "notSent": {"tools": [], "skillsByName": [], "shortened": {"count": 0, "chars": 0}}}
+    unsent = {"tools": [], "skillsByName": [], "shortened": {"count": 0, "chars": 0}}
+    if kind == "full":
+        unsent = {"tools": [{"group": "network", "count": 9, "chars": 12_300}, {"group": "mcp__browser", "count": 1, "chars": 800}],
+                  "skillsByName": ["pdf", "exploratory-test"], "shortened": {"count": 3, "chars": 41_000}}
+    return {"groups": [system, tools, messages], "notSent": unsent}
+
+
+def conversation(n):
+    """`n` stored messages; message 2 is the owner's long question, message 60 the second one."""
+    out = []
+    for i in range(n):
+        role = "user" if i % 2 == 0 else "assistant"
+        out.append({"role": role, "content": f"message number {i}: " + "a line about the disk and its folders. " * 6})
+    return out
+
+
+NOT_SENT = """(() => { const b = document.querySelector('.cx-card [data-not-sent]'); return b && {open: b.querySelector('button').getAttribute('aria-expanded'),
+  blocks: [...b.querySelectorAll('[data-unsent]')].map(s => [s.dataset.unsent, [...s.children].map(c => c.textContent)])}; })()"""
+ROOM = """['free', 'compact-left'].map(r => { const e = document.querySelector(`.cx-card [data-row=${r}]`); return e && [e.querySelector('.cx-iname').textContent, e.querySelector('.cx-inum').textContent, e.querySelector('.cx-ipct').textContent]; })"""
+
+
+def marked(index):
+    """Whether message `index` is marked, and where it stands below the top of the list."""
+    return ("(() => { const m = document.querySelector('.messages'); const s = m.querySelector('[data-i=\"%d\"]'); if (!s || !s.firstElementChild) return null; "
+            "const r = s.firstElementChild.getBoundingClientRect(), b = m.getBoundingClientRect(); return {mark: s.classList.contains('msg-mark'), in: r.top >= b.top - 40 && r.top < b.bottom}; })()" % index)
+
+
+async def room_and_unsent_checks(env, results, t, state, view, emit):
+    page = env.page
+    await open_card(page)
+    await page.until("!!document.querySelector('.cx-card [data-not-sent]')", "the block of what was not sent")
+    rows = await page.js(ROOM)
+    results[f"{t}: Free and Before it compacts"] = rows == [["Free", "118K", "59 %"], ["Before it compacts", "77.5K", "39 %"]]
+    n = await page.js(NOT_SENT)
+    results[f"{t}: Not sent now starts collapsed"] = n == {"open": "false", "blocks": []}
+    await page.click(".cx-card [data-not-sent] button")
+    n = await page.js(NOT_SENT)
+    results[f"{t}: Not sent now: tools per group, skills by name, shortened results"] = n["blocks"] == [
+        ["tools", ["Tools not declared", "network (9)12.3K characters", "mcp__browser (1)800 characters"]],
+        ["skills", ["Skills listed by name only", "pdf, exploratory-test"]],
+        ["shortened", ["Old results shortened", "3 results, 41.0K characters left out"]]]
+    results[f"{t}: what was not sent has no share of the bar"] = await page.js("document.querySelectorAll('.cx-seg').length") == 4
+    await page.js("document.querySelector('.cx-card [data-not-sent]').scrollIntoView()")
+    await page.shot(f"{t}-not-sent")
+    await emit(page, state["view"])
+    await asyncio.sleep(0.3)
+    results[f"{t}: a re-read keeps Not sent now open"] = (await page.js(NOT_SENT))["open"] == "true"
+    await emit(page, view(used=170_000))
+    await page.until("!document.querySelector('.cx-card [data-row=compact-left]')", "past where it compacts")
+    results[f"{t}: no Before it compacts from there on"] = (await page.js(ROOM))[0] == ["Free", "30.0K", "15 %"]
+    await emit(page, view(used=3_000, window=0, compact_at=0))
+    await page.until("!document.querySelector('.cx-card [data-row=free]')", "an unknown window")
+    results[f"{t}: no Free with an unknown window"] = True
+    await emit(page, state["view"])
+    DETAIL_STATE["kind"] = "nothing"
+    await emit(page, state["view"])
+    await page.until("!document.querySelector('.cx-card [data-not-sent]')", "nothing left out")
+    results[f"{t}: no block when everything was sent"] = True
+    DETAIL_STATE["kind"] = "full"
+    await close_card(page)
+
+
+async def jump_checks(env, results, t, state, view, part):
+    """A row of a stored message scrolls the conversation to it and marks it: a short conversation (drawn whole) and a windowed one."""
+    page = env.page
+    parts = [part("system", "System prompt", 25_600), part("messages", "Messages", 1_600)]
+    for name, count, index in (("a short conversation", 30, 2), ("a windowed conversation", 200, 60)):
+        DETAIL_STATE["kind"] = "full"
+        state["view"] = view(parts=parts)
+        await env.open(t, ready=".cx-ring", messages={"s1": conversation(count)})
+        await page.until("!!document.querySelector('.messages .bubble')", "the conversation")
+        await asyncio.sleep(0.5)
+        await open_card(page)
+        await page.until("!!document.querySelector('.cx-legend button.cx-line')", "the parts with a chevron")
+        await page.click(part_row("messages"))
+        await page.click('.cx-card [data-item="messages/owner"]')
+        await page.click(f'.cx-card [data-item="messages/owner/m{index}"].cx-jump')
+        await page.until("!document.querySelector('.cx-card')", "the card closed")
+        await page.until(f"({marked(index)})?.mark === true", "the mark")
+        results[f"{t}: {name}: a message row closes the card, scrolls to the message and marks it"] = (await page.js(marked(index))) == {"mark": True, "in": True}
+        await page.shot(f"{t}-jump-{count}")
+        await asyncio.sleep(2.3)
+        results[f"{t}: {name}: the mark goes after about two seconds"] = not await page.js("!!document.querySelector('.msg-mark')")
+        await page.click(".cx-ring")
+        await page.until("!!document.querySelector('.cx-card')", "one click opens the card again")
+        results[f"{t}: {name}: one click opens the card again"] = True
+        await close_card(page)
 
 
 ROWS = """[...document.querySelectorAll('.cx-card .cx-item, .cx-card .cx-more')].map(r => [r.querySelector('.cx-iname').textContent, r.querySelector('.cx-inum')?.textContent || null, r.querySelector('.cx-ipct')?.textContent || null])"""
@@ -121,12 +209,14 @@ async def detail_checks(env, results, theme, state, view, part, emit):
     await open_card(page)
     await page.until("!!document.querySelector('.cx-legend button.cx-line')", "the narrow card")
     await page.click(part_row("tools"))
-    narrow = await page.js("(() => { const c = document.querySelector('.cx-card'), r = c.getBoundingClientRect(), l = c.querySelector('.cx-list'); return [r.left >= 0, r.right <= innerWidth, l.scrollWidth <= l.clientWidth, document.documentElement.scrollWidth <= innerWidth]; })()")
-    results[f"{t}: at 400 px: the card inside the window, no horizontal scroll"] = narrow == [True, True, True, True]
+    narrow = await page.js("(() => { const c = document.querySelector('.cx-card'), r = c.getBoundingClientRect(), l = c.querySelector('.cx-list'); const seen = [r.left + 3, r.right - 3].map(x => c.contains(document.elementFromPoint(x, r.top + r.height / 2))); return [r.left >= 0, r.right <= innerWidth, l.scrollWidth <= l.clientWidth, document.documentElement.scrollWidth <= innerWidth, ...seen]; })()")
+    results[f"{t}: at 400 px: the card inside the window, nothing drawn over it, no horizontal scroll"] = narrow == [True] * 6
     await page.shot(f"{t}-detail-narrow")
     await close_card(page)
     await env.size(1200, 820)
     await asyncio.sleep(0.3)
+
+    await room_and_unsent_checks(env, results, t, state, view, emit)
 
     # An older daemon: today's card, no chevrons, no error.
     DETAIL_STATE["kind"] = "old"
@@ -141,3 +231,5 @@ async def detail_checks(env, results, theme, state, view, part, emit):
     results[f"{t}: an older daemon: today's card"] = [r[1] for r in c] == ["DIV"] * 4 and not await page.js("!!document.querySelector('.cx-card [data-estimates], .cx-card [data-not-sent], .cx-card .cx-error')")
     await close_card(page)
     DETAIL_STATE["kind"] = "full"
+
+    await jump_checks(env, results, t, state, view, part)

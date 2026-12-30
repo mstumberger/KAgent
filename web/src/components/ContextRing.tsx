@@ -6,7 +6,7 @@ import { api } from "../api";
 import { chargeText, contextLevel, percentText, readContext, spentText, tokenText, useContextUsage, type ContextUsage } from "../contextUsage";
 import { amount, dollars, percent, providerOfRef, usageOf, useUsage } from "../usage";
 import { showView } from "../store";
-import { PartList, useContextDetail } from "./ContextDetail";
+import { NotSentBlock, PartList, RoomRow, useContextDetail } from "./ContextDetail";
 import "./context.css";
 
 const R = 6.5;
@@ -36,7 +36,7 @@ function PlanRow({ model }: { model: string }) {
 }
 
 /** The card of one view. */
-export function ContextCard({ view, running, onCompacted }: { view: ContextUsage; running: boolean; onCompacted: () => void }) {
+export function ContextCard({ view, running, onCompacted, onClose }: { view: ContextUsage; running: boolean; onCompacted: () => void; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // The owner's choice of what the bar is a share of; null follows the view (context.md section 3).
@@ -52,6 +52,10 @@ export function ContextCard({ view, running, onCompacted }: { view: ContextUsage
       if (!next.delete(key)) next.add(key);
       return next;
     });
+  const jump = (index: number) => {
+    onClose();
+    window.dispatchEvent(new CustomEvent("kagent-jump-message", { detail: index }));
+  };
   const t = view.total;
   const whole = view.window > 0 ? view.window : view.used;
   const barWhole = view.window > 0 && shown === "used" ? view.used : whole;
@@ -121,8 +125,11 @@ export function ContextCard({ view, running, onCompacted }: { view: ContextUsage
         <span className="cx-dim">{view.window > 0 ? tokenText(view.window) : "window not known"}</span>
       </div>
       <div className="cx-list">
-        <PartList parts={view.parts} tools={view.tools} detail={detail} whole={whole} open={open} toggle={toggle} />
+        <PartList parts={view.parts} tools={view.tools} detail={detail} whole={whole} open={open} toggle={toggle} jump={jump} />
+        {view.window > 0 && <RoomRow row="free" label="Free" tokens={Math.max(0, view.window - view.used)} whole={whole} />}
+        {view.compactAt > view.used && <RoomRow row="compact-left" label="Before it compacts" tokens={view.compactAt - view.used} whole={whole} />}
         {(detail?.groups?.length ?? 0) > 0 && <div className="cx-meta" data-estimates>Sizes of items are estimates by characters.</div>}
+        {detail?.notSent && <NotSentBlock notSent={detail.notSent} open={open.has("notSent")} toggle={() => toggle("notSent")} />}
         {view.compactAt > 0 && <div className="cx-meta" data-compact-at>Compacts at {tokenText(view.compactAt)}</div>}
         {!view.measured && <div className="cx-meta" data-estimated>Estimated: no answer measured yet</div>}
       </div>
@@ -151,15 +158,19 @@ export default function ContextRing({ sessionId, running }: { sessionId: string 
   const card = useRef<HTMLDivElement>(null);
   const id = useId();
 
-  // The card hangs from the ring's right edge; in a narrow window it is moved right until it is inside.
+  // The card hangs from the ring's right edge; in a narrow window it is moved and narrowed until it is inside the chat column
+  // (what lies left of the column, the sidebar, is drawn over it).
   useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
       const el = card.current;
       if (!el) return;
+      const area = root.current?.closest(".chat-main")?.getBoundingClientRect();
+      const min = (area?.left ?? 0) + 8;
       el.style.right = "0px";
+      el.style.maxWidth = area ? `${Math.min(area.width - 16, window.innerWidth - 24)}px` : "";
       const left = el.getBoundingClientRect().left;
-      if (left < 12) el.style.right = `${left - 12}px`;
+      if (left < min) el.style.right = `${left - min}px`;
     };
     place();
     window.addEventListener("resize", place);
@@ -195,6 +206,10 @@ export default function ContextRing({ sessionId, running }: { sessionId: string 
     };
   }, [open]);
 
+  const dismiss = () => {
+    setOpen(false);
+    setPinned(false);
+  };
   if (!sessionId) return null;
   const f = view && view.window > 0 ? Math.min(1, view.used / view.window) : 0;
   const level = view ? contextLevel(view) : "fine";
@@ -231,7 +246,7 @@ export default function ContextRing({ sessionId, running }: { sessionId: string 
       </button>
       {open && (
         <div ref={card} id={id} className="cx-card" role="dialog" aria-label="Context usage" onClick={() => setPinned(true)}>
-          {view ? <ContextCard view={view} running={running} onCompacted={() => void readContext(sessionId)} /> : <div className="cx-meta">Reading the context...</div>}
+          {view ? <ContextCard view={view} running={running} onCompacted={() => void readContext(sessionId)} onClose={dismiss} /> : <div className="cx-meta">Reading the context...</div>}
         </div>
       )}
     </span>

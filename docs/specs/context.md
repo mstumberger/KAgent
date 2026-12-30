@@ -94,8 +94,8 @@ Compact conversation                   (POST /api/sessions/:id/compact, then the
 View usage...                          (Settings -> Usage)
 ```
 
-- The card is 380 px wide (`max-width: calc(100vw - 24px)`) and stays inside the window: near the left edge it is moved to the
-  right. It is at most 70 % of the window's height: the list scrolls inside it, the rows above the list and the two actions stay.
+- The card is 380 px wide (`max-width: calc(100vw - 24px)`) and stays inside the chat column: in a narrow window it is moved
+  to the right and made narrower. It is at most 70 % of the window's height: the list scrolls inside it, the rows above the list and the two actions stay.
   A click inside the card pins it, so a card that shrinks under the pointer does not close.
 - A row is a square colour dot, the name, the tokens (right-aligned) and the percentage. A part with a group has a chevron and
   opens in place (a button with `aria-expanded`); an item with `children` opens one level more; what is not listed (`more`) is the
