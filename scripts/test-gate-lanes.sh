@@ -1,5 +1,11 @@
 # Sourced by scripts/test-gate.sh, whose helpers it uses (docs/specs/factory.md section 11.2.4): independent steps at the same time. Every step is a
 # stand-in that writes its start and its end into a log, so an overlap is read from the times and not from how long the run took.
+# Only for sourcing: run alone there is no $work and no mk, a fixture's path comes out empty, and `git -C ""` and `cd ""` act on the repository
+# one stands in (this once moved a real branch). So nothing below runs unless test-gate.sh is the one reading it.
+if [ "${BASH_SOURCE[0]}" = "$0" ] || [[ ${work:-} != */kagent-gate-selftest.?????? ]] || [ ! -d "${work:-}" ] || ! declare -F mk >/dev/null; then
+  echo "${BASH_SOURCE[0]}: only scripts/test-gate.sh reads this file; run scripts/gate.sh instead" >&2
+  exit 2
+fi
 printf 'MemTotal: 64000000 kB\nMemAvailable: 48000000 kB\n' >"$work/mem-plenty"; printf 'MemTotal: 64000000 kB\nMemAvailable: 20000000 kB\n' >"$work/mem-little"
 export KAGENT_GATE_MEMINFO="$work/mem-plenty" KAGENT_GATE_STOP_SECONDS=2 # 10 for real; a step that hears no SIGTERM costs all of them
 cat >"$work/act" <<'EOF'
@@ -21,7 +27,7 @@ act() { printf '%s' "$work/act $*"; }
 export ACT_LOG="$work/act.log"
 lanes() { # lanes DIR ARGS: every step a stand-in, those in the variables of the caller are kept; $out and $rc
   : >"$ACT_LOG"; : >"$ACT_LOG.pids"
-  out=$(cd "$1" && shift && KAGENT_GATE_CMD_CLIPPY=${CLIPPY:-$(act clippy 0.5)} KAGENT_GATE_CMD_TESTS=${TESTS:-$(act tests 1.5)} KAGENT_GATE_CMD_WINDOW=${WINDOW:-$(act window 0.3)} \
+  out=$(cd "${1:?}" && shift && KAGENT_GATE_CMD_CLIPPY=${CLIPPY:-$(act clippy 0.5)} KAGENT_GATE_CMD_TESTS=${TESTS:-$(act tests 1.5)} KAGENT_GATE_CMD_WINDOW=${WINDOW:-$(act window 0.3)} \
     KAGENT_GATE_CMD_WEB_TYPES=${WEB_TYPES:-$(act web-types 0.1)} KAGENT_GATE_CMD_WEB_BUILD=${WEB_BUILD:-$(act web-build 0.1)} KAGENT_GATE_CMD_DAEMON=${DAEMON:-$(act daemon 0.1)} \
     KAGENT_GATE_CMD_SUITES=${SUITES:-$(act suites 0.3)} KAGENT_GATE_CMD_RELEASE=${RELEASE:-$(act release 0.5)} bash scripts/gate.sh "$@" 2>&1); rc=$?
 }
@@ -88,7 +94,7 @@ check "--keep-going: every lane goes to its end; the first failure in the order 
 # The gate itself is ended: by SIGTERM, and by a SIGKILL to its whole group, which only the guard can answer.
 for sig in TERM KILL; do
   : >"$ACT_LOG"; : >"$ACT_LOG.pids"; mkdir -p "$work/tmp-$sig"
-  (cd "$d" && TMPDIR="$work/tmp-$sig" KAGENT_GATE_CMD_TESTS="$work/deaf tests" KAGENT_GATE_CMD_CLIPPY="$work/deaf clippy" exec setsid bash scripts/gate.sh >"$work/killed.out" 2>&1) & bg=$!
+  (cd "${d:?}" && TMPDIR="$work/tmp-$sig" KAGENT_GATE_CMD_TESTS="$work/deaf tests" KAGENT_GATE_CMD_CLIPPY="$work/deaf clippy" exec setsid bash scripts/gate.sh >"$work/killed.out" 2>&1) & bg=$!
   for ((i = 0; i < 100; i++)); do [ "$(wc -l <"$ACT_LOG.pids")" = 4 ] && break; sleep 0.1; done
   g=$(pgrep -f "^bash scripts/gate.sh$" | while read -r p; do [ "$(readlink "/proc/$p/cwd")" = "$d" ] && [ "$(ps -o pgid= -p "$p" | tr -d ' ')" = "$p" ] && [ "$(ps -o sid= -p "$p" | tr -d ' ')" = "$p" ] && echo "$p"; done | head -1)
   if [ "$sig" = KILL ]; then kill -KILL -- "-$g"; else kill -TERM "$g"; fi
@@ -127,7 +133,7 @@ lane_repo() { # with one suite beside the others and one serial suite, that writ
 }
 real() { # real DIR ARGS: tests, daemon and suites are the gate's own commands; the other lane lasts until after the tests
   : >"$ACT_LOG"
-  out=$(cd "$1" && shift && env -u KAGENT_GATE_CMD_TESTS -u KAGENT_GATE_CMD_DAEMON -u KAGENT_GATE_CMD_SUITES KAGENT_GATE_CMD_RELEASE="$(act release "${RELEASE_SECONDS:-3.5}")" PATH="$work/lc:$PATH" bash scripts/gate.sh --without sweep "$@" 2>&1); rc=$?
+  out=$(cd "${1:?}" && shift && env -u KAGENT_GATE_CMD_TESTS -u KAGENT_GATE_CMD_DAEMON -u KAGENT_GATE_CMD_SUITES KAGENT_GATE_CMD_RELEASE="$(act release "${RELEASE_SECONDS:-3.5}")" PATH="$work/lc:$PATH" bash scripts/gate.sh --without sweep "$@" 2>&1); rc=$?
 }
 d=$(lane_repo l-real); real "$d"
 check "lanes: the suites start on the program of this run while its test program still compiles" "$([ $rc = 0 ] && has "$out" "$reused" && [ -z "$(at start build)" ] && before "$(at start a-web)" "$(at end compile)" && echo 0 || echo 1)" "$(cat "$ACT_LOG") $out"
@@ -158,7 +164,7 @@ check "lanes: clippy has its own build folder, no clearing, and the folder is go
 d=$(mk l-term); mkdir -p "$work/term"
 printf '#!/usr/bin/env bash\ntrap '"'"'echo ran >"%s/term/trap"; exit 1'"'"' TERM\nsleep 300 & echo $! >"%s/term/child"\nwait\n' "$work" "$work" >"$d/scripts/test-install.sh"
 printf 'open("%s/term/late", "w").write("x")\n' "$work" >"$d/scripts/test-z-web.py"
-(cd "$d" && exec python3 scripts/gate_suites.py --root "$d" --work "$work/term" --jobs 1 >"$work/term/out" 2>&1) & t=$!
+(cd "${d:?}" && exec python3 scripts/gate_suites.py --root "$d" --work "$work/term" --jobs 1 >"$work/term/out" 2>&1) & t=$!
 for ((i = 0; i < 100; i++)); do [ -s "$work/term/child" ] && break; sleep 0.1; done
 kill -TERM "$t"; wait "$t"; rc=$?
 check "SIGTERM to the suites script ends its suites after their traps, and no other starts" "$([ $rc = 143 ] && [ -s "$work/term/trap" ] && [ ! -e "$work/term/late" ] && ! alive "$(cat "$work/term/child")" && echo 0 || echo 1)" "$rc $(cat "$work/term/out")"
@@ -166,7 +172,7 @@ check "SIGTERM to the suites script ends its suites after their traps, and no ot
 # L6. The two voice suites run beside each other, a third serial suite alone after them, and none of the three beside another suite.
 d=$(mk l-pair)
 for s in live pipeline perf-web a-web; do printf 'import os, time\ndef say(w): open(os.environ["ACT_LOG"], "a").write("%%d %%s %s\\n" %% (time.time_ns(), w))\nsay("start"); time.sleep(0.7); say("end")\n' "$s" >"$d/scripts/test-$s.py"; done
-pair() { : >"$ACT_LOG"; out=$(cd "$d" && mkdir -p "$work/pw" && python3 scripts/gate_suites.py --root "$d" --work "$work/pw" --jobs "$1" --serial test-live.py,test-pipeline.py,test-perf-web.py 2>&1); rc=$?; }
+pair() { : >"$ACT_LOG"; out=$(cd "${d:?}" && mkdir -p "$work/pw" && python3 scripts/gate_suites.py --root "$d" --work "$work/pw" --jobs "$1" --serial test-live.py,test-pipeline.py,test-perf-web.py 2>&1); rc=$?; }
 alone() { local s; for s in live pipeline a-web; do before "$(at end "$s")" "$(at start perf-web)" || before "$(at end perf-web)" "$(at start "$s")" || return 1; done; before "$(at end a-web)" "$(at start live)" && before "$(at end a-web)" "$(at start pipeline)"; }
 pair 4
 check "the two voice suites overlap, and the frame suite runs alone" "$([ $rc = 0 ] && before "$(at start live)" "$(at end pipeline)" && before "$(at start pipeline)" "$(at end live)" && alone && echo 0 || echo 1)" "$(cat "$ACT_LOG") $out"
