@@ -17,6 +17,11 @@ pub mod findings;
 pub mod git;
 pub mod guide;
 pub mod host;
+// Test only until the pass of the signs on this PC is wired (section 19.7).
+#[cfg(test)]
+mod host_env;
+#[cfg(test)]
+mod host_read;
 pub mod http;
 pub mod md;
 pub mod proof;
@@ -188,6 +193,8 @@ impl SecCheck {
 }
 
 #[cfg(test)]
+mod test_host;
+#[cfg(test)]
 pub mod test_rig;
 #[cfg(test)]
 mod tests_access;
@@ -211,6 +218,8 @@ mod tests_code_store;
 mod tests_export;
 #[cfg(test)]
 mod tests_guide;
+#[cfg(test)]
+mod tests_host_read;
 #[cfg(test)]
 mod tests_proof;
 #[cfg(test)]
