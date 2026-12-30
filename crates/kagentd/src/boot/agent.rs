@@ -29,7 +29,7 @@ pub(super) struct Agents {
 
 pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, to_agent: ToAgent, snapshot: Arc<machine::MachineSnapshot>) -> Agents {
     let Stores { providers, events, audit, content_rules, skills, .. } = stores;
-    let Tools { sessions_access, todo_access, plan_access, ask_access, workflow_access, search_access, home, kube, memory, services, settings_arc, usage, route_book, media_svc, tickets, hooks, mcp, code_graph, .. } = tools;
+    let Tools { sessions_access, todo_access, plan_access, ask_access, workflow_access, search_access, home, kube, seccheck, memory, services, settings_arc, usage, route_book, media_svc, tickets, hooks, mcp, code_graph, .. } = tools;
     let ToAgent { registry, agent_access, tool_index, engine, broker, store } = to_agent;
     // Built for every turn (turn_config.rs).
     let turn_config = turn_config::TurnConfig {
@@ -82,6 +82,9 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     home::gate(&agent, home.clone());
     // The same for the clusters: off, or none listed (kubernetes.md section 1).
     kube::gate(&agent, kube.clone());
+    // security-checks.md section 2: off, the tool is not offered and a call is refused.
+    let seccheck = seccheck.clone();
+    agent.set_group_gate(crate::seccheck::tool::GROUP, Arc::new(move || seccheck.config().enabled));
     agent.set_routes(route_book.clone());
     agent.set_project_rules(Arc::new(project_rules::Policy { settings: settings_arc.clone(), providers: providers.clone() }));
     // The spend guard (spend.md): prices, caps and what was spent, all the daemon's own.

@@ -37,13 +37,14 @@ enum Credential {
 use Credential::*;
 
 /// The router files and what their routes take. `server.rs` is split by place (see `credential_of`).
-const FILES: [(&str, Credential); 9] = [
+const FILES: [(&str, Credential); 10] = [
     ("server.rs", Owner),
     ("allow_list/http.rs", Owner),
     ("remote/http.rs", Owner),
     ("remote/gateway.rs", GatewayKey),
     ("net/guard/http.rs", Owner),
     ("net/guard/http_owner.rs", Owner),
+    ("seccheck/http.rs", Owner),
     ("agent_api/routes.rs", Agent),
     ("capture/routes.rs", CaptureKey),
     ("appwin/ticket.rs", WindowTicket),

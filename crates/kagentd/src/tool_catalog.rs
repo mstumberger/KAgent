@@ -38,6 +38,7 @@ pub fn full_registry_with(dir: &std::path::Path, search: &kagent_core::tools::di
     }
     registry.register(Arc::new(tasks::TasksTool::new(tasks::TaskStore::load(&data, events.clone(), settings.tasks_config()))));
     registry.register(Arc::new(settings_tool::SettingsTool::new(Default::default())));
+    registry.register(Arc::new(crate::seccheck::tool::SecurityCheckTool::new(Default::default(), Arc::new(|_: &kagent_core::tool::ToolContext| false))));
     registry.register(Arc::new(ui::UiTool::new(ui::UiHub::new(events.clone()))));
     registry.register(Arc::new(kagent_core::tools::sessions::Sessions::new(dir.join("sessions")).unwrap()));
     let todo = kagent_core::todo::TodoAccess::default();

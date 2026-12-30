@@ -6,13 +6,16 @@ pub mod checks;
 pub mod evidence;
 pub mod findings;
 pub mod host;
+pub mod http;
 pub mod proof;
 pub mod report;
 pub mod runs;
+pub mod selftest;
 pub mod settings;
 pub mod store;
 pub mod store_runs;
 pub mod targets;
+pub mod tool;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -105,8 +108,12 @@ impl SecCheck {
 #[cfg(test)]
 pub mod test_rig;
 #[cfg(test)]
+mod tests_access;
+#[cfg(test)]
 mod tests_proof;
 #[cfg(test)]
 mod tests_runs;
 #[cfg(test)]
 mod tests_targets;
+#[cfg(test)]
+mod tests_tool;

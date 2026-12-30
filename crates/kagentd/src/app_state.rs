@@ -121,6 +121,8 @@ pub struct AppState {
     pub import_jobs: import::http::Jobs,
     /// The allow list of commands of the shell tool (allow-list.md): behind `/api/allow-list`, the owner's only.
     pub allow_list: Arc<allow_list::AllowStore>,
+    /// Security checks of the owner's own targets (security-checks.md).
+    pub seccheck: Arc<crate::seccheck::SecCheck>,
     /// Remote access (remote.md): the Gateway key, the Paired devices, the door for a phone. Off until the owner turns it on.
     pub remote: Arc<remote::Remote>,
     /// The projects the owner added (sidebar.md section 12): behind `/api/projects`.

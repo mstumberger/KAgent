@@ -44,6 +44,7 @@ impl Restriction {
         self.worker_refusal(tool).is_none()
             && !(self.child && ORCHESTRATION.contains(&tool))
             && !(self.child && MEMORY_WRITE.contains(&tool))
+            && !((self.child || self.worker) && CHILD_NEVER.contains(&tool))
             && (self.worker || !WORKER_ONLY.contains(&tool))
             && !(self.planner && tool == "report_progress")
             && self.groups.as_ref().map_or(!crate::tools::is_mcp(tool) || crate::tools::is_code_graph(tool), |groups| groups.iter().any(|g| g == crate::tools::group_of(tool)))

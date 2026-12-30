@@ -17,7 +17,7 @@ pub const LIVE_REFUSAL: &str = "not executed: in voice you do not start workers,
 pub const BRAIN_REFUSAL: &str = "not executed: a spoken request does not start workers or plans directly. File it as a ticket with tickets add (kind, project, done_when and the owner's answers); in a live session the live model's hand_off does the same. The work starts from the ready ticket.";
 
 /// Tools the live speech model is not given (kubernetes.md section 6: a cluster's text would go to its provider); a brain turn from voice has them.
-pub const NOT_LIVE_TOOLS: [&str; 1] = ["kube"];
+pub const NOT_LIVE_TOOLS: [&str; 2] = ["kube", "security_check"];
 
 /// What the live model is told when it calls one of them.
 pub const NOT_LIVE_REFUSAL: &str = "not executed: this tool is not for the live voice. Use think, or tell the owner to ask in the chat.";

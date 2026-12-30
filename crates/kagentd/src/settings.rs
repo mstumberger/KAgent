@@ -21,6 +21,8 @@ pub const DEFAULT_TOOL_GROUPS: &[&str] = &[
     "home",
     // kubernetes.md section 6: the same, behind `kube.enabled` and a listed cluster.
     "kube",
+    // security-checks.md section 10: behind `seccheck.enabled`.
+    "seccheck",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

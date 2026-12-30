@@ -1,0 +1,66 @@
+//! Who may change the list and start a check (security-checks.md sections 4, 11 and 14), and the source rule of section 2.
+
+use serde_json::json;
+
+use super::test_rig::rig;
+use crate::remote::class::{of, of_body, Class};
+
+#[test]
+fn put_settings_changes_the_switch_and_cloud_reports_only() {
+    let r = rig();
+    let providers = std::sync::Arc::new(kagent_providers::ProviderStore::load(r.dir.path().join("providers.json"), kagent_providers::ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
+    let path = r.dir.path().join("settings.json");
+    let put = |v| crate::settings_apply::patch_and_save(&r.settings, &providers, &path, v, |_| {}).map(|_| ()).map_err(|e| e.2);
+    r.site("example.org");
+    for body in [json!({"seccheck": {"targets": []}}), json!({"seccheck": {"enabled": false, "targets": []}}), json!({"seccheck": null}), json!({"seccheck": {"other": 1}})] {
+        assert!(put(body.clone()).is_err(), "{body}");
+    }
+    assert_eq!(r.sec.config().targets.len(), 1);
+    put(json!({"seccheck": {"cloudReports": true}})).unwrap();
+    assert!(r.sec.config().cloud_reports && r.sec.config().enabled && r.sec.config().targets.len() == 1);
+}
+
+#[test]
+fn the_settings_tool_sees_the_switch_only_and_the_section_is_protected() {
+    let r = rig();
+    r.site("example.org");
+    let view = crate::settings_tool::keys::full_view(&r.settings.read().unwrap());
+    assert_eq!(view["seccheck"], json!({"enabled": true}));
+    assert!(crate::settings_tool::keys::PROTECTED_KEYS.contains(&"seccheck"));
+}
+
+#[test]
+fn a_paired_phone_is_refused_every_route_and_the_setting_even_with_a_step_up() {
+    let routes = [("GET", "/seccheck"), ("POST", "/seccheck/targets"), ("DELETE", "/seccheck/targets/{id}"), ("POST", "/seccheck/targets/{id}/verify"), ("POST", "/seccheck/targets/{id}/run"), ("POST", "/seccheck/runs/{id}/stop"), ("GET", "/seccheck/runs/{id}"), ("GET", "/seccheck/findings"), ("POST", "/seccheck/findings/{id}/state"), ("GET", "/seccheck/findings/{id}/evidence/{sha}")];
+    for (method, route) in routes {
+        assert!(matches!(of(method, route), Class::Refused(_)), "{method} {route}");
+    }
+    assert!(matches!(of_body("/api/settings", br#"{"seccheck":{"enabled":true}}"#), Class::Refused(_)));
+}
+
+#[test]
+fn a_new_target_is_off_the_list_of_outside_agents_and_live_voice() {
+    assert!(crate::agent_api::allow::never("security_check"));
+    assert!(kagent_core::permission::voice_work::NOT_LIVE_TOOLS.contains(&"security_check"));
+}
+
+/// Section 2: no program but the hardened git, and no address but the one of a registered host.
+#[test]
+fn the_module_builds_no_command_line_and_no_address_of_its_own() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/seccheck");
+    let mut addresses = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if name.starts_with("test") {
+            continue;
+        }
+        let code = std::fs::read_to_string(&path).unwrap();
+        // `tokio::process::Command::from` takes the command `gitsafe` built.
+        assert!(!code.contains("Command::new") && !code.contains(".arg(") && !code.contains("\"sh\""), "{name}");
+        addresses.extend(code.lines().filter(|l| l.contains("format!(\"https://") || l.contains("format!(\"http://")).map(|_| name.clone()));
+    }
+    addresses.sort();
+    // host.rs parses the name it is about to check; proof.rs asks the registered host.
+    assert_eq!(addresses, ["host.rs", "proof.rs"]);
+}

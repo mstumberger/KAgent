@@ -164,3 +164,4 @@ plain | widget_show | {"title": "t", "html": "<p>x</p>"} | a picture in the conv
 plain | calendar_change | {"action": "add", "title": "t", "start": "2026-03-05T10:00", "id": "x"} | as the calendar routes; delete is destructive
 plain | calendar_change | {"action": "update", "title": "t", "start": "2026-03-05T10:00", "id": "x"} | as the calendar routes; delete is destructive
 plain | home | {"action": "act", "entity_ids": ["light.kitchen"], "command": "turn_on"} | a lamp; what is sensitive is signed
+plain | security_check | {"action": "run"} | refused behind a paired device, so nothing to sign

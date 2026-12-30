@@ -141,7 +141,7 @@ fn zone_name() -> String {
 }
 
 /// What each tool group is about, in words a model searches with (agent-loop.md D.5). A group missing here is named by its id.
-const GROUP_TOPICS: [(&str, &str); 21] = [
+const GROUP_TOPICS: [(&str, &str); 22] = [
     ("system", "processes, disks and the network"),
     ("kernel", "the kernel and its modules"),
     ("services", "services and units, boot and logs"),
@@ -156,6 +156,7 @@ const GROUP_TOPICS: [(&str, &str); 21] = [
     ("calendar", "the calendar, events and places"),
     ("home", "the owner's home through Home Assistant: lights, heating, covers, locks, the alarm"),
     ("kube", "the owner's Kubernetes clusters, read only: what runs, what is unhealthy, events and logs"),
+    ("seccheck", "security checks of the owner's own registered repositories and sites"),
     ("security", "alerts and intrusions"),
     ("change", "packages, undo and changes"),
     ("desktop", "windows, media, volume, bluetooth, wifi, clipboard, screen, browser, notifications, messages, the terminal"),
