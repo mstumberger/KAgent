@@ -339,6 +339,12 @@ Each of these is a card on Settings, What's new, with the same steps.
   **Start**. A file leaves the old place only after the new one is proven the same; **Cancel** stops after the file being moved. Files of
   other programs in the folder are never moved or removed.
 
+- **Security checks of your own things**: Settings, **Security checks**, switch it on, add a code folder of yours and press **Run**. Each
+  finding says how sure it is and what to do; **Accept** one with a reason and an end date if it is fine. A website can be added and proven
+  yours. No findings is not proof of safety: read **Not checked**.
+
+  ![Findings of a code folder](../web/public/whats-new/security-checks-1.png)
+
 ## When something goes wrong
 
 - A voice session says "Voice error": open Settings, Voice, and check that a live model is chosen and its provider has a key.
