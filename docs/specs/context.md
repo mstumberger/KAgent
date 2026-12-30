@@ -111,8 +111,17 @@ View usage...                          (Settings -> Usage)
 - Reading: the card reads `GET /api/sessions/:id/context?detail=1` when it opens, again on a `contextUsage` event of the open
   conversation while it is open, and after a compaction. The ring and the store keep using the plain view (the event carries no
   detail). Open rows stay open across a re-read (by part and item id). An answer without `groups` and `notSent` (an older daemon)
-  draws the card without chevrons and without "Not sent now", never an error. The card only shows: nothing in it removes anything.
-  The fields of the detail are section 8.
+  draws the card without chevrons and without "Not sent now", never an error. The fields of the detail are section 8.
+- Leaving out (section 10). A row whose item carries `leave` has a small button "Leave out", shown on hover and on keyboard focus,
+  always on a touch screen. The click sends nothing: the row becomes the confirm "Leave out of this conversation? The next request
+  is sent without the prompt cache (about 41.2K tokens as new input)." with "Leave out" and "Cancel" (the number is the view's
+  `used`). The confirm sends `PUT /api/sessions/:id/context/off` with the whole new list, read with `GET` just before; the card
+  then reads the view and the detail again and shows "Applies to the next request" until a `contextUsage` event of the
+  conversation arrives. "Not sent now" has the block "Left out by you" (`notSent.leftOut`) with "Put back" per entry (the same
+  confirm and `PUT`), and "3 left out of this conversation" stands above the list while anything is left out. While a turn runs
+  the buttons are disabled with the title "Wait for the turn to end". A refusal (400, 409, a paired phone without a Step-up) is
+  shown in the card with the daemon's words. No other button and no keyboard shortcut leaves anything out; only the owner's press
+  on the confirm sends.
 - The bar's widths are each part's tokens over the window, or over `used` (the bar is then full). Under 15 % of the window the
   switch starts on "of what is used" (on a large window the share of the window is a sliver that reads as a grey line), from
   15 % on "of the window". The owner's click holds while the card is open. With an unknown window the bar is the share of
@@ -474,8 +483,8 @@ kept and dropped with it; without a kept view the estimate makes it too.
 
 ```
 groups:  [{part, items: [Item]}]
-Item:    {id, label, chars, tokens, count?, index?, note?, children?: [Item], more?: {count, chars, tokens}}
-notSent: {tools: [{group, count, chars}], skillsByName: [name], shortened: {count, chars}}
+Item:    {id, label, chars, tokens, count?, index?, note?, leave?: {kind, name}, children?: [Item], more?: {count, chars, tokens}}
+notSent: {tools: [{group, count, chars}], skillsByName: [name], shortened: {count, chars}, leftOut?: [{kind, name, label}]}
 ```
 
 One group per part that the view lists. `index` is the STORED index of a message (the identity of `fork.md` section 3). `note` is a
@@ -509,6 +518,13 @@ calls a tool is "(tool call only)"; a message with nothing is "(no text)".
 **Not sent now** (`notSent`, no share of the parts): `tools`, the tool groups the session may use whose tools this request did not
 declare (`core` declaring, the window budget, the last request at a limit); `skillsByName`, the skills the index names without a
 description; `shortened`, how many payloads section 4.3 cut and how many characters are left out.
+
+**What can be left out** (section 10). An item that can be left out carries `leave`: `kind` is `toolGroup`, `mcpServer`, `tool`,
+`skill` or `memory`, `name` is exactly what the `PUT` takes in the list of that kind. These items have it: the groups and tools of
+`tools` (never a tool the loop needs, nor a group that holds one), the skill lines of `system`/`skills` (not "names only") and the
+entries of `notes`/`recalled`. Nothing else has it. `leftOut` (left out of the JSON when empty) is the conversation's own
+`contextOff`, one entry per name in the order groups, servers, tools, skills, memories: what is left out is not in the request any
+more, so this is where the owner finds it to put it back. What a parent left out is not listed in a child.
 
 The system text is assembled by one function for the turn and for the estimate (`agent/system_text.rs`); it keeps the length of
 every section. The bytes sent to the model are not changed by this.
@@ -544,9 +560,10 @@ and the plain GET have the fields of section 2 only; `?detail=1` answers for a k
 
 ## 10. Leaving things out of one conversation (security work)
 
-The owner can leave a tool group, an MCP server, one tool or a skill out of ONE conversation. The global switches stay in Settings.
+The owner can leave a tool group, an MCP server, one tool, a skill or a recalled memory out of ONE conversation. The global switches
+stay in Settings.
 
-**Stored.** `SessionMeta.contextOff` (`config.md` section 19): `{toolGroups, mcpServers, tools, skills}`, each a list of names. It is
+**Stored.** `SessionMeta.contextOff` (`config.md` section 19): `{toolGroups, mcpServers, tools, skills, memories}`, each a list of names. It is
 saved with the conversation, so it holds after a restart; a fork copies it. `mcpServers` holds server names (the group
 `mcp__<server>`), `tools` any registered tool name (`mcp__<server>__<tool>` or a tool of KAgent), `toolGroups` a group of KAgent's own
 tools.
@@ -570,6 +587,16 @@ the owner that names a skill (`/name`) still loads it: that is the owner's own a
   exists when a tool left out belongs to a group that agent or worker holds (a coding agent holds `files` and `shell`, a research run
   and a profile without `toolGroups` every group). Skills left out do not refuse them.
 - What the owner starts (a run from the board, a schedule, a trigger) and a scheduled task are conversations of their own.
+
+**Recalled memories** (`memory.md` section 2). A memory named in `memories` is taken out of every stored note of recalled
+memories of a request (also the estimate a `GET` makes), as the project rule withholds: the entry goes, a note with none left is
+not sent, the model is told nothing, and the stored note is never changed, so "Put back" brings it back. It is not recalled again in
+this conversation: not into a new note and not into the context of a live voice connection. A subagent's requests leave it out
+like its parent's. The memory store is not changed: this is not "forget".
+
+A memory left out is NOT refused at execution. Leaving it out only stops the daemon from adding it on its own: the memory tools
+still answer when the model asks for it by name or finds it by a search, the memory map still names it, the two core files cannot
+be left out, and a coding agent's job text keeps the project's memories.
 
 **Never left out** (the loop needs them; a request that names one, or a group that holds one, is refused with 400 and the reason):
 
