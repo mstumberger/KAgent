@@ -2,6 +2,8 @@
 //! fields, the retests and the evidence as stored. Nothing is read from the target, nothing is cut to fit, and it goes to the owner's
 //! browser only.
 
+use std::collections::HashSet;
+
 use serde::Serialize;
 use serde_json::json;
 
@@ -10,6 +12,7 @@ use super::report::NO_PROOF_OF_SAFETY;
 use super::retest::Retest;
 use super::settings::{Kind, Target};
 use super::store_runs::Run;
+use super::zip::{self, Part};
 use super::{export_text, internal, Refusal, SecCheck};
 use crate::net::guard::clean;
 
@@ -33,6 +36,7 @@ pub enum Format {
     Md,
     Json,
     Csv,
+    Zip,
 }
 
 impl Format {
@@ -41,6 +45,7 @@ impl Format {
             "md" => Ok(Self::Md),
             "json" => Ok(Self::Json),
             "csv" => Ok(Self::Csv),
+            "zip" => Ok(Self::Zip),
             _ => Err(Refusal::new("bad_format", "the format is md, json, csv or zip")),
         }
     }
@@ -50,6 +55,7 @@ impl Format {
             Self::Md => "md",
             Self::Json => "json",
             Self::Csv => "csv",
+            Self::Zip => "zip",
         }
     }
 
@@ -58,6 +64,7 @@ impl Format {
             Self::Md => "text/markdown; charset=utf-8",
             Self::Json => "application/json",
             Self::Csv => "text/csv; charset=utf-8",
+            Self::Zip => "application/zip",
         }
     }
 }
@@ -204,10 +211,12 @@ impl SecCheck {
     pub fn export(&self, of: &Of, format: &str, who: &str) -> Result<Download, Refusal> {
         let format = Format::of(format)?;
         let bundle = self.bundle(of, format != Format::Csv)?;
+        let one = matches!(of, Of::Finding(_));
         let bytes = match format {
-            Format::Md => export_text::markdown(&bundle, matches!(of, Of::Finding(_))).into_bytes(),
+            Format::Md => export_text::markdown(&bundle, one).into_bytes(),
             Format::Json => serde_json::to_vec_pretty(&bundle).map_err(internal)?,
             Format::Csv => export_text::csv(&bundle).into_bytes(),
+            Format::Zip => archived(&bundle, one)?,
         };
         if bytes.len() > BYTES_MAX {
             return Err(too_large("the export would be larger than 20 MiB: export single findings instead"));
@@ -219,6 +228,23 @@ impl SecCheck {
         self.audit(record)?;
         Ok(Download { name: file_name(&bundle.target.id, bundle.made_at, format.ext()), content_type: format.content_type(), bytes })
     }
+}
+
+/// The three files, one file per snapshot named by its hash, and the manifest (E6).
+fn archived(b: &Bundle, one: bool) -> Result<Vec<u8>, Refusal> {
+    let part = |name: &str, role: &str, bytes: Vec<u8>| Part { name: name.into(), role: role.into(), bytes };
+    let mut parts = vec![
+        part("report.md", "report", export_text::markdown(b, one).into_bytes()),
+        part("findings.json", "findings", serde_json::to_vec_pretty(b).map_err(internal)?),
+        part("findings.csv", "findings", export_text::csv(b).into_bytes()),
+    ];
+    let mut seen = HashSet::new();
+    for piece in b.findings.iter().flat_map(|f| &f.evidence) {
+        if seen.insert(piece.sha256.as_str()) {
+            parts.push(part(&piece.sha256, &piece.role, piece.text.clone().into_bytes()));
+        }
+    }
+    zip::archive(&parts, b.made_at, b.tool_version).map_err(|why| Refusal::new("internal", format!("the archive could not be made: {why}")))
 }
 
 fn target_out(t: &Target) -> TargetOut {

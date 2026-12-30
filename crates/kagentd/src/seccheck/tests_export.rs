@@ -196,3 +196,20 @@ async fn the_route_sends_a_file_with_fixed_headers_and_one_audit_line_without_a_
 fn the_file_name_takes_no_word_of_the_target_but_its_id() {
     assert_eq!(file_name("t_8f/../\"\r\n", START, "md"), "kagent-security-t_8f-2027-01-15.md");
 }
+
+#[tokio::test]
+async fn the_archive_holds_the_three_files_the_evidence_and_the_manifest() {
+    let r = rig();
+    let (_, f) = leaked(&r).await;
+    let made = r.sec.export(&Of::Target(f.target.clone()), "zip", "owner").unwrap();
+    assert_eq!((made.content_type, made.name.ends_with(".zip")), ("application/zip", true));
+    assert_eq!(crate::seccheck::zip::check(&made.bytes), Ok(()));
+    let holds = |name: &str| made.bytes.windows(name.len()).any(|w| w == name.as_bytes());
+    for name in ["report.md", "findings.json", "findings.csv", "manifest.json", f.evidence[0].sha256.as_str()] {
+        assert!(holds(name), "{name}");
+    }
+    assert!(!holds(&token()));
+    let sha = &f.evidence[0].sha256;
+    std::fs::write(r.dir.path().join("data/seccheck/evidence").join(&sha[..2]).join(sha), "changed").unwrap();
+    assert_eq!(r.sec.export(&Of::Target(f.target), "zip", "owner").err().unwrap().code, "evidence_mismatch");
+}

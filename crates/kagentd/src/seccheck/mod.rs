@@ -59,6 +59,7 @@ pub mod store_runs;
 pub mod targets;
 pub mod ticket;
 pub mod tool;
+pub mod zip;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
