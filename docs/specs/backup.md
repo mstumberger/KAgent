@@ -1,0 +1,192 @@
+# Backup (v0.0.4)
+
+`kagentd backup` writes one file with everything KAgent stores that cannot be made or fetched again, reads it back to check it, and then
+removes old backups by a fixed rule. Status: spec, nothing is built. It is security work: the file holds the owner's private data.
+
+Stages, one pull request each: **B1** make, list, verify, tidy, and the protection of the folder. **B2** restore into an empty folder.
+**B3** the keys, encrypted. **B4**, only if the owner wants it: a Settings page and a daily time.
+
+## 1. Commands
+
+```
+kagentd backup [--to DIR] [--with-keys] [--dry-run]     make one, check it, tidy
+kagentd backup list [--to DIR]                          the backups of a folder: time, size, commit, with keys or not
+kagentd backup verify FILE                              read all of it and compare
+kagentd backup restore FILE --into DIR                  unpack into an empty or new folder (B2)
+```
+
+- They read the files themselves and never call the daemon, so they work while KAgent runs and when it does not start.
+- `--dry-run` prints what would go in, by store and size, and what would be left out. It writes nothing, not even a folder.
+- Until B3, `--with-keys` is refused with "not built yet".
+- Exit codes: 0 good; 1 failed, no backup was made; 2 wrong use; 3 a backup was made and checked, but a file could not be read (named).
+- The last lines say where the file is, its size, what was left out, and, when the folder is on the same disk as `<data>`: "This backup
+  is on the same disk as KAgent. It does not help when the disk fails: use --to with another disk."
+
+## 2. The folder and the file
+
+- Default folder: `$XDG_DATA_HOME/kagent-backups` (`~/.local/share/kagent-backups`), under `KAGENT_HOME`: `$KAGENT_HOME/backups`. It is beside
+  `<data>`, so a backup never holds a backup. A `--to` inside `<config>` or `<data>` is refused.
+- KAgent makes the folder with mode 0700. An existing one that others can write is refused. Files are 0600; a file system that does not keep
+  that mode (FAT, some network shares) is refused for a file that is not encrypted.
+- Name: `kagent-<UTC yyyymmddThhmmssZ>.tar.gz`; with keys `kagent-keys-<time>.tar.gz.gpg`. While it is written: the same name with `.partial`.
+- Inside, `manifest.json` first, then `config/...` and `data/...`: the layout of a `KAGENT_HOME`. It opens with `tar` when KAgent is gone.
+
+`manifest.json`: `{format: 1, commit, version, createdAt, withKeys, files: [{path, kind: file|link, size, mode, sha256, target?}],
+leftOut: [{path, why}], unknown: [path], unreadable: [{path, why}], blanked: [path], fetchAgain: [name]}`. It never holds a key or a file's content.
+The sums find damage, not an attacker: who can write the file can write new sums.
+
+## 3. What goes in
+
+One table in the code (`backup/stores.rs`) gives every entry of `<config>` and `<data>` a class. The first match wins, from the most exact name.
+
+| Class | In the file | Why |
+|---|---|---|
+| `keep` | yes | the owner's data, or KAgent's memory of what it did |
+| `db` | a clean copy (section 4) | SQLite in WAL mode |
+| `key` | only with `--with-keys` | a secret, or a list of who may use KAgent |
+| `fetch` | no, named in `fetchAgain` | can be downloaded again |
+| `drop` | no | made again by itself, or of use only to the process that wrote it |
+
+**A name the table does not know is kept**, listed in `unknown` and printed: a new feature's data is never lost silently. Two exceptions, whatever
+the folder: `*.secret` is a `key`, and `*.tmp`, `*-wal`, `*-shm`, `*.partial` are `drop`.
+
+### 3.1 `<config>`
+
+| Class | Entries |
+|---|---|
+| `keep` | `settings.json`, `providers.json` (section 5), `projects.json`, `allow-list.json`, `allow-list-rules-backup.json`, `check-approvals.json`, `mcp.json`, `triggers.json`, `markets.json`, `market-rules.json`, `skill-projects.json`, `skill-sources.json`, `telegram.json`, `telegram-strangers.json`, `telegram-pins.json`, `telegram-unanswered.json`, `agents/`, `coders/`, `workflows/`, `memory/`, `memory.bak-*/`, `models/`, `skills/`, `skills-imported/` |
+| `key` | `token`, every `*.secret`, `calendar.json` (the fallback of the Google sign-in), `providers.json.v2.bak` (can hold provider keys), `agent-tokens.json`, `capture-keys.json`, `gateway/`, `gateway-key.json`, `remote-devices.json` |
+| `drop` | `skills-imported.staging/` |
+
+### 3.2 `<data>`
+
+| Class | Entries |
+|---|---|
+| `keep` | `sessions/` (text, images, artifacts), `audit.jsonl` and the sealed `audit.*.jsonl`, `changes/`, `alerts.json`, `tasks.json`, `tickets/`, `ticket-signals.json`, `desk/`, `triggers/`, `runs/`, `outcomes.json`, `scorecard.jsonl`, `review/`, `self/`, `comparisons/`, `evalsets/`, `backtests/`, `recordings/`, `answers/`, `<data>/plans/`, `widgets/`, `coders/`, `readiness/`, `sentinel/`, `migrations/` without each run's `backup/`, `skill-usage.json`, `code-graph.json`, `capture-items.json`, `push-addresses.json`, `reader-sites.json`, `calendar-state.json`, `calls.json`, `health-weekly-history.json`, `training/` without its `env/`, `cache/` and `work/`, `models/*.json`, `models/root.json.previous`, `models/modelfiles/` |
+| `db` | `tracker.sqlite`, `usage.sqlite`, `net.sqlite`, `markets.sqlite` |
+| `key` | `models/router.key`, `migrations/*/backup/` (copies of `providers.json`) |
+| `fetch` | `llama/`, `speech/`, `ocr/`, `skill-sources/`, a model file (`*.gguf`, `*.safetensors`, `*.bin` over 50 MB) anywhere |
+| `drop` | `logs/`, `mcp-logs/`, `task-out/`, `screenshots/`, `prompt-cache/`, `research/` (tokens of runs in progress), `training/{env,cache,work}/`, `models/router-xdg/`, `models/router-no-cache/`, `models/presets.ini`, `models/router.json`, `memory-vectors.json`, `footprint-sweep.json`, `heartbeat`, `last-kernel`, `listen-start.stamp`, `window.json`, `screen-watch.json`, `netguard-sniffer.json`, `app-profile/`, `widget-profile/`, `window-profile/`, `reader-profile/`, `browser-profile/` |
+
+What the owner loses by the `drop` rows, said in the report: sign-ins in KAgent's own browser, the full text of old large tool results (the
+conversation keeps the short form), and screenshots.
+
+### 3.3 Outside the two folders
+
+Not in a backup: the models folder (`models-folder.md`), the installed programs (`install.md`), the root helper and its undo copies, the systemd
+units, `~/.config/kagent-agent/token`, and work folders of runs and coders. Those lie in the project (`<project>/.kagent/worktrees/`) and
+belong to its git repository. The report names the models folder and says that uncommitted work of a run is not in the backup.
+
+### 3.4 Links and odd files
+
+A symbolic link is stored as a link and never followed. A link that leaves the two folders (a skill of another tool, `skills.md`) is printed: its
+content is not in the backup. Sockets, pipes and devices are left out. A file name that is not UTF-8 is `unreadable`.
+
+## 4. How one is made
+
+1. **Lock.** `flock` on `.lock` in the backup folder; a second run ends with 1 and says so. A `.partial` older than the lock's holder is removed.
+2. **Room.** The kept sizes are added up. Less free space than that plus 10 % or 200 MB, whichever is more: refused before anything is written.
+3. **Files.** Opened with `O_NOFOLLOW`, folder by folder from the opened root. KAgent replaces its JSON files whole (`config.md` section 1), so
+   a copy is the old or the new one, never half. What goes into the sum is what was read: size and sum are taken from the same bytes.
+4. **Growing files.** `*.jsonl` is read up to its size at the start and cut after the last line break.
+5. **Databases.** Opened read-only, 5 s busy timeout, `VACUUM INTO` a file in a private 0700 folder inside the backup folder, then
+   `PRAGMA integrity_check` on the copy. The live database is never written, checkpointed or copied as a file.
+6. **Write** the archive to `.partial` (0600, exclusive create), then `fsync`.
+7. **Check.** The file is opened again and read in full; every entry must match the manifest, with none missing and none extra. The audit log's
+   chain is checked with `audit::verify`; a chain that is broken in the live file too is a warning, not a failure.
+8. **Rename** without replacing, `fsync` of the folder. Only now it is a backup. Then tidy (section 6).
+
+An error, Ctrl+C or a TERM removes the `.partial` and the private folder. After a kill the next run does it.
+
+**Why not a plain copy of the folders:** in WAL mode the newest content is in the `-wal` file. On 2026-12-30 a copy of a database's main file alone,
+with a write open, had no table; `VACUUM INTO` from a read-only connection had all 5,000 committed rows.
+
+**Accepted:** files are read one after another. A session and the usage counter can be seconds apart. A file that vanishes while the run reads
+is left out and named, exit 0: it was deleted, not unreadable.
+
+## 5. Keys
+
+- **Without `--with-keys`** no entry of class `key` goes in, and in the copy of `providers.json` every non-empty `apiKey` is set to `""` (also under
+  `credentials`), named in `blanked`. If the file cannot be parsed it is left out and named, never copied as it is.
+- **The backup is private anyway.** A key typed into a conversation or a memory is in it. The output says: "It contains your conversations.
+  Keep it as private as your home folder."
+- Most keys are not in the two folders at all but in the desktop keyring. The report lists by name what must be entered again after a restore.
+- `runs.secret` is a key. Without it the waiting starts of the queue and the triggers do not verify in a restored copy and start nothing
+  (`factory.md` 12.4, `triggers.md` section 2). That is the safe side and is said in the restore report.
+
+### 5.1 `--with-keys` (B3)
+
+- The keyring entries of KAgent go in as `keys.json` (`[{kind, id, value}]`): every id of the kinds `provider` and `voice`, and `telegram`, `search`,
+  `calendar`, `jira`, `maps`, `market-data`, `hub`, `mcp-oauth`, `home-assistant`, `remote-push`. The access token `token` is never put in: a
+  restored KAgent makes a new one.
+- The whole file is encrypted with a passphrase by the system's `gpg --symmetric` (AES-256), found through `platform::trusted`. The archive goes to it
+  through a pipe: nothing with a key is on the disk unencrypted, `providers.json` and the private folder of section 4 included.
+- The passphrase is typed twice at a terminal without echo, at least 12 characters, and reaches `gpg` through a file descriptor. It is never an
+  argument, an environment variable, a setting or a log line. No terminal, no `gpg`, or a locked keyring: refused with the reason.
+- Lost passphrase, lost backup: said before it is typed.
+
+**Why `gpg` and not a package:** the `age` crate would add 77 packages to `Cargo.lock` (checked 2026-12-30, version 0.13.0). A format of our own on the
+`ring` we already have would be home-made and open only with KAgent. `gpg` adds nothing and its files open without KAgent. Tried with gpg 2.2.27: the passphrase through a
+file descriptor works, and a wrong one gives nothing.
+
+## 6. Tidying
+
+- Kept: the newest 7, and besides them the newest of each of the last 4 ISO weeks and of the last 6 months that have one (UTC).
+- It runs only after a new backup passed its check, in that backup's folder, and counts files with and without keys apart.
+- Removed is only a regular file, owned by the user, with exactly KAgent's name pattern, whose first entry is a manifest of a known format. An
+  encrypted one is judged by its name and `gpg`'s file type. Everything else in the folder is left alone. The new backup is never removed.
+- Each removed file is printed. A failure to remove is a warning.
+
+## 7. Restore (B2)
+
+- `--into` must be empty or not there; it is made 0700. `<config>`, `<data>`, and any folder inside them are refused. There is no `--force`.
+- The file is untrusted input. Refused before the first write: another `format`, an absolute path, `..`, a path not under `config/` or `data/`, a
+  path twice, a kind other than file, folder and link, an entry the manifest does not name, over 1,000,000 entries, or more bytes than the
+  manifest says. Links are made last, and nothing is written through one. Modes are limited to 0700 and 0600.
+- Each file is compared with its sum while it is written. A difference stops the restore, and what it made is removed.
+- `keys.json` is not unpacked: B3 offers each key for the keyring by name, and only on the owner's yes at the terminal.
+- The report says how to look at it (`KAGENT_HOME=DIR kagentd serve` with another `KAGENT_PORT`) and warns: **a restored copy has the same tasks,
+  triggers and Telegram pairing. Do not let two KAgents work at once.**
+- Moving it into place is by hand in this version, with KAgent stopped. The commands are printed: the old folders are renamed, never deleted.
+- Undo records name their copies by full path (`<data>/changes/...`), so old changes can be undone only when the data lies at its old place again.
+
+## 8. What the agent may do
+
+- The backup folder joins the credentials of `hooks/protect.rs` as a folder (`token-guard.md` section 1), as does any `kagent-*.tar.gz`, `.gpg` or
+  `.partial` file wherever it lies: refused to every tool that reads, in every mode. A backup holds what the agent is refused elsewhere: the time
+  records and captures that wait for review.
+- Shell and terminal: `kagentd backup restore` and `--with-keys` are refused like a credential read (`token-guard.md` section 2). `kagentd backup`
+  asks in every mode, never through the allow list or an Always rule, and `--to` is shown on the card. `list` and `verify` ask as any command does.
+- No tool, no `/api/agent/*` route and no MCP tool is added.
+
+## 9. Packages
+
+`tar` 0.4 (MIT or Apache-2.0) without its default features: with `filetime` 2 packages new in `Cargo.lock`. Its own unpacking is not used; section 7
+reads entry by entry. `flate2`, `sha2` and `rusqlite` are there already.
+
+## 10. Code
+
+`crates/kagentd/src/backup/`: `mod.rs` (the commands), `stores.rs` (the table), `collect.rs` (the walk), `db.rs`, `write.rs`, `check.rs`, `tidy.rs`,
+`restore.rs` (B2), `keys.rs` (B3). `cli.rs` gets one line. `hooks/protect.rs` and `protect/boundary.rs` get section 8. `config.md` section 1 gets the folder.
+
+## 11. Tests
+
+Temporary folders, made-up keys and a made-up keyring only. A test that finds itself outside `KAGENT_HOME` stops.
+
+- **The table is complete:** the test reads the names in `docs/specs` (`<config>/x`, `<data>/x`) and in the code and fails on one without a class.
+- **A full home:** one file of every class. The archive holds exactly the `keep` and `db` rows; each made-up key is searched for in the unpacked bytes.
+- **While writing:** threads append to a session, replace settings and insert into a database during a backup; the result verifies, every JSON
+  parses, and every row committed before the start is there.
+- **Damage:** one changed byte, a cut file, a missing and an extra entry each fail `verify`.
+- **Stopped at each step** (error, TERM, kill): no file with a backup's name, the next run cleans up, older backups untouched.
+- **Tidying:** a table of dates; foreign files, links and a wrong manifest stay.
+- **Restore:** every refusal of section 7 with a hostile archive; a daemon on the restored folder shows the same sessions, memory, tickets and time.
+- **The agent:** each command of section 8 and each read of a backup in every permission mode.
+- **Keys:** a wrong passphrase gives nothing; no key or passphrase in the output, the log, `/proc/<pid>/cmdline`, the environment or a file.
+
+## 12. Not verified
+
+- The two tables were made from the specs and a search of the code for names. The first test of section 11 is what proves them.
+- Time and size with a large `<data>`, and how long `VACUUM INTO` holds a large `net.sqlite` while the daemon writes.
+- Whether the keyring answers without a desktop session (`ssh`).
+- `gpg` on Fedora and Arch (2.4), and with an agent already running.
