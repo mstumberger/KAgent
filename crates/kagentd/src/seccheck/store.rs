@@ -75,7 +75,8 @@ impl Store {
                 first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, in_scope INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS evidence(finding TEXT NOT NULL, sha256 TEXT NOT NULL, role TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY(finding, sha256, role));
              CREATE INDEX IF NOT EXISTS evidence_sha ON evidence(sha256);
-             CREATE TABLE IF NOT EXISTS seal(id INTEGER PRIMARY KEY CHECK(id = 1), sha256 TEXT NOT NULL);",
+             CREATE TABLE IF NOT EXISTS seal(id INTEGER PRIMARY KEY CHECK(id = 1), sha256 TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS keys(id INTEGER PRIMARY KEY CHECK(id = 1), key BLOB NOT NULL);",
         )?;
         Ok(Self { conn: Mutex::new(conn), files: Mutex::new(()), dir: dir.to_path_buf(), total_max: super::evidence::TOTAL_MAX })
     }
@@ -86,6 +87,13 @@ impl Store {
 
     pub fn files(&self) -> MutexGuard<'_, ()> {
         self.files.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The key of the secret fingerprints (section 16.2): random, made once, kept in this file of 0600.
+    pub fn fingerprint_key(&self) -> rusqlite::Result<[u8; 32]> {
+        let c = self.conn();
+        c.execute("INSERT OR IGNORE INTO keys(id, key) VALUES(1, ?1)", [rand::random::<[u8; 32]>().to_vec()])?;
+        c.query_row("SELECT key FROM keys WHERE id=1", [], |r| r.get::<_, [u8; 32]>(0))
     }
 
     pub fn seal(&self) -> rusqlite::Result<Option<String>> {

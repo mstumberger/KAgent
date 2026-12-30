@@ -47,7 +47,8 @@ fn a_new_target_is_off_the_list_of_outside_agents_and_live_voice() {
 }
 
 /// The lines of the module that may give a program an argument or parse an address: each takes a constant or the target's own value.
-const ALLOWED: [(&str, &str, &str); 2] = [
+const ALLOWED: [(&str, &str, &str); 3] = [
+    ("git.rs", "gitread::command(probe, dir, sub, args)", "git in the sandbox: the folder of the target, a subcommand and flags that are constants of the module"),
     ("host.rs", "Url::parse(&format!(\"https://{name}/\"))", "the name the owner is registering, to normalise it; nothing is sent"),
     ("proof.rs", "Url::parse(&address)", "the fixed well-known path on the registered target's host"),
 ];
@@ -67,7 +68,7 @@ fn the_module_builds_no_command_line_and_no_address_of_its_own() {
         let code = std::fs::read_to_string(&path).unwrap();
         // `tokio::process::Command::from` takes the command `gitsafe` built.
         assert!(!code.contains("Command::new") && !code.contains("\"sh\""), "{name}");
-        for line in code.lines().filter(|l| [".arg(", ".args(", "Url::parse("].iter().any(|w| l.contains(w))) {
+        for line in code.lines().filter(|l| [".arg(", ".args(", "Url::parse(", "gitread::command("].iter().any(|w| l.contains(w))) {
             let allowed = ALLOWED.iter().position(|(file, part, _)| *file == name && line.contains(part));
             used.push(allowed.unwrap_or_else(|| panic!("{name}: not an allowed line: {line}")));
         }

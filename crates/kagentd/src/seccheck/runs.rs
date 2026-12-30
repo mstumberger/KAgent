@@ -164,7 +164,7 @@ impl SecCheck {
     }
 
     async fn work(self: Arc<Self>, slot: Slot, run_id: String, target: Target, check: &'static Check, resolved: Resolved) -> Ended {
-        let tools = checks::Tools { resolver: self.deps.resolver.clone(), fetcher: self.deps.fetcher.clone() };
+        let tools = checks::Tools { resolver: self.deps.resolver.clone(), fetcher: self.deps.fetcher.clone(), code: self.code_env() };
         let limit = Duration::from_millis(self.limit_ms.load(Ordering::SeqCst));
         let (mut report, stopped) = tokio::select! {
             biased;

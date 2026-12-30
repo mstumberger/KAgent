@@ -32,6 +32,13 @@ fn patterns() -> &'static (Vec<Regex>, Regex, Regex, Regex) {
     })
 }
 
+/// The patterns by themselves, for the code check (security-checks.md section 16.2): a private key block, the known prefixes, a JWT, a
+/// Telegram token; then `Authorization:` (group 1 is what stands before the value) and the password of an address (group 2).
+pub fn shapes() -> (&'static [Regex], &'static Regex, &'static Regex) {
+    let (fixed, bearer, _, userinfo) = patterns();
+    (fixed, bearer, userinfo)
+}
+
 /// Whether `value` holds a token of a known shape: a fixed pattern above (a prefix, a JWT, a Telegram token, a key block) or what the
 /// memory guard's own rules find. Judged before any exemption, also inside brackets (`{{ASIA...}}`): a known prefix always wins.
 pub fn known_secret(value: &str) -> bool {
@@ -86,6 +93,8 @@ pub fn secrets(text: &str) -> String {
             let value = &c[4];
             // A quoted value is judged as before (no exempt shape): the memory guard never takes one out either.
             let exempt = if c[3].is_empty() { value.starts_with("<redacted") || secret_shape::not_a_secret(value) } else { value.starts_with('<') };
+            // What the code check writes in place of a value it took out (security-checks.md section 16.2).
+            let exempt = exempt || value == "[secret:";
             if value.chars().any(char::is_alphabetic) && !exempt {
                 format!("{}{}{}<redacted>", &c[1], &c[2], &c[3])
             } else {

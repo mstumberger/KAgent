@@ -5,14 +5,16 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::git;
+use super::code::CodeEnv;
+use super::code_tree;
+use super::git::Runner;
 use super::proof::{self, Fetcher, Look};
 use super::settings::Kind;
 use crate::net::guard::clean;
 use crate::web::guard::Resolver;
 
-/// More files of secret names than this in one run fails it.
-const FLAGGED_MAX: usize = 1000;
+/// More findings than this in one run fails it.
+pub const FINDINGS_MAX: usize = 1000;
 const TITLE: &str = "a key or secrets file is tracked in git";
 const CAVEAT: &str = "Found by the file name. The file was not opened, so it may hold nothing secret.";
 const FIX: &str = "Take it out of git, keep it out with .gitignore, and change the key or password it holds: the history keeps the old one.";
@@ -27,10 +29,12 @@ pub struct Check {
 
 pub const PROOF: &str = "proof";
 pub const INVENTORY: &str = "inventory";
+pub const SECRETS: &str = "secrets";
 
-pub const CHECKS: [Check; 2] = [
+pub const CHECKS: [Check; 3] = [
     Check { id: PROOF, kinds: &[Kind::Site], title: "Verify ownership", version: 1 },
     Check { id: INVENTORY, kinds: &[Kind::Repo], title: "List tracked files", version: 1 },
+    Check { id: SECRETS, kinds: &[Kind::Repo], title: "Leaked secrets in the files", version: 1 },
 ];
 
 pub fn check(id: &str) -> Option<&'static Check> {
@@ -118,12 +122,14 @@ impl Report {
 pub struct Tools {
     pub resolver: Arc<dyn Resolver>,
     pub fetcher: Arc<dyn Fetcher>,
+    pub code: CodeEnv,
 }
 
 pub async fn run(check: &Check, target: &Resolved, tools: &Tools) -> Report {
     match (check.id, target) {
         (PROOF, Resolved::Site { host, token }) => prove(host, token, tools).await,
         (INVENTORY, Resolved::Repo(dir)) => inventory(dir).await,
+        (SECRETS, Resolved::Repo(dir)) => code_tree::secrets(dir, &tools.code).await,
         // Fail closed (T-16).
         _ => Report::ended(Outcome::Failed("this check does not run on this target".into())),
     }
@@ -147,35 +153,6 @@ pub fn secret_name(path: &str) -> bool {
     [".env", "id_rsa", "id_ed25519", "serviceAccountKey.json"].contains(&name) || [".pem", ".jks", ".p12"].iter().any(|e| lower.ends_with(e))
 }
 
-/// The names `git ls-files -z` gives, as bytes. No file is opened.
-async fn tracked(dir: &Path) -> Result<Vec<Vec<u8>>, &'static str> {
-    let (ok, bytes) = git::output(dir, "ls-files", &["-z"]).await?;
-    if bytes.len() as u64 > git::LIST_MAX {
-        return Err("the list of tracked files is too long to judge");
-    }
-    if !ok {
-        return Err("git could not list the tracked files");
-    }
-    let files: Vec<Vec<u8>> = bytes.split(|b| *b == 0).filter(|p| !p.is_empty()).map(<[u8]>::to_vec).collect();
-    // An index that is gone lists nothing and ends well: nothing seen is not nothing there.
-    if files.is_empty() && !nothing_committed(dir).await? {
-        return Err("the index is missing or empty");
-    }
-    Ok(files)
-}
-
-/// Whether the repository has no commit, or its last commit holds no file.
-async fn nothing_committed(dir: &Path) -> Result<bool, &'static str> {
-    let (ok, files) = git::output(dir, "ls-tree", &["-r", "--name-only", "-z", "HEAD"]).await?;
-    if ok || !files.is_empty() {
-        return Ok(files.is_empty());
-    }
-    // No commit at all: HEAD names a branch, and there is no ref.
-    let (named, _) = git::output(dir, "symbolic-ref", &["-q", "HEAD"]).await?;
-    let (listed, refs) = git::output(dir, "for-each-ref", &["--count=1"]).await?;
-    Ok(named && listed && refs.is_empty())
-}
-
 /// "3 tracked files: rs 2, (none) 1": the ten most frequent extensions.
 fn counted<'a>(files: impl Iterator<Item = &'a str>) -> String {
     let mut by: BTreeMap<String, usize> = BTreeMap::new();
@@ -194,13 +171,13 @@ fn counted<'a>(files: impl Iterator<Item = &'a str>) -> String {
 }
 
 async fn inventory(dir: &Path) -> Report {
-    let listed = match tracked(dir).await {
+    let listed = match Runner::Plain.tracked(dir).await {
         Ok(f) => f,
         Err(why) => return Report::ended(Outcome::Failed(why.into())),
     };
     let files: Vec<(String, &Vec<u8>)> = listed.iter().map(|raw| (String::from_utf8_lossy(raw).into_owned(), raw)).collect();
     let flagged: Vec<&(String, &Vec<u8>)> = files.iter().filter(|(p, _)| secret_name(p)).collect();
-    if flagged.len() > FLAGGED_MAX {
+    if flagged.len() > FINDINGS_MAX {
         return Report::ended(Outcome::Failed(format!("too many flagged files: {}", flagged.len())));
     }
     let repo = dir.to_string_lossy().to_string();

@@ -142,7 +142,7 @@ impl SecurityCheckTool {
             json!({"type": "object", "required": ["action"], "additionalProperties": false, "properties": {
                 "action": {"type": "string", "enum": ["list", "report", "run", "selftest"]},
                 "target": {"type": "string", "description": "a target id from list"},
-                "check": {"type": "string", "enum": [checks::PROOF, checks::INVENTORY]}
+                "check": {"type": "string", "enum": checks::CHECKS.iter().map(|c| c.id).collect::<Vec<_>>()}
             }}),
         )
         .mutating(SideEffect::Network, Risk::Low)
@@ -284,7 +284,7 @@ impl Tool for SecurityCheckTool {
         let out = match call {
             Call::List => sec.list_text(details).map(ToolOutput::ok).map_err(|r| said(&r)),
             Call::Report(t) => sec.report_text(t.as_deref(), details).map(ToolOutput::ok).map_err(|r| said(&r)),
-            Call::Selftest(c) => selftest::run(c.as_deref()).await.map(ToolOutput::ok),
+            Call::Selftest(c) => selftest::run(c.as_deref(), sec.deps.sandbox.clone()).await.map(ToolOutput::ok),
             Call::Run { target, check } => {
                 // No card was made for this very call, or another than the owner at the machine started the turn: refused.
                 if matches!(channel, None | Some(SessionOrigin::Telegram)) || !Seen::may_run(seen) {

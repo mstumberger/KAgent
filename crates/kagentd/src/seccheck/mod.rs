@@ -3,6 +3,10 @@
 //! is data, never instructions; a check that did not run never reads as clean.
 
 pub mod checks;
+pub mod code;
+pub mod code_findings;
+pub mod code_patterns;
+pub mod code_tree;
 pub mod evidence;
 pub mod findings;
 pub mod git;
@@ -78,11 +82,15 @@ pub struct Deps {
     pub fetcher: Arc<dyn Fetcher>,
     pub clock: Clock,
     pub audit: Arc<dyn runs::Auditor>,
+    /// Where the code checks ask whether there is a sandbox.
+    pub sandbox: Arc<dyn code::SandboxProbe>,
 }
 
 pub struct SecCheck {
     pub deps: Deps,
     pub store: Store,
+    /// The key of the secret fingerprints.
+    key: [u8; 32],
     /// The one run of a target: target -> (run id, its Stop).
     running: Mutex<HashMap<String, (String, CancellationToken)>>,
     /// The most a check may take, in ms (section 7); a test makes it small.
@@ -96,7 +104,8 @@ impl SecCheck {
         store.close_open_runs((deps.clock)())?;
         // A first start with the default section has nothing to confirm (section 4).
         let fresh = store.seal()?.is_none();
-        let sec = Arc::new(Self { deps, store, running: Mutex::default(), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
+        let key = store.fingerprint_key()?;
+        let sec = Arc::new(Self { deps, store, key, running: Mutex::default(), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
         if fresh && sec.deps.settings.read().unwrap().seccheck_section().is_ok_and(|s| s == SeccheckSection::default()) {
             sec.seal_current();
         }
@@ -106,6 +115,11 @@ impl SecCheck {
 
     fn running(&self) -> MutexGuard<'_, HashMap<String, (String, CancellationToken)>> {
         self.running.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// What the code checks are given.
+    pub fn code_env(&self) -> code::CodeEnv {
+        code::CodeEnv { sandbox: self.deps.sandbox.clone(), key: self.key, limits: code::Limits::default() }
     }
 
     pub fn now(&self) -> i64 {
@@ -127,6 +141,10 @@ impl SecCheck {
 pub mod test_rig;
 #[cfg(test)]
 mod tests_access;
+#[cfg(test)]
+mod tests_code;
+#[cfg(test)]
+mod tests_code_runs;
 #[cfg(test)]
 mod tests_proof;
 #[cfg(test)]

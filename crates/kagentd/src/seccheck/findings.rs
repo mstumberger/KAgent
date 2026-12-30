@@ -65,6 +65,11 @@ fn hashed(prefix: &str, parts: [&[u8]; 3]) -> String {
     format!("{prefix}_{}", h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect::<String>())
 }
 
+/// The raw bytes of a finding are its path, then what tells it apart behind a NUL (no path holds one).
+fn path_of(raw: &[u8]) -> &[u8] {
+    raw.split(|b| *b == 0).next().unwrap_or(raw)
+}
+
 fn asset_id(target: &str, kind: &str, value: &[u8]) -> String {
     hashed("a", [target.as_bytes(), kind.as_bytes(), value])
 }
@@ -115,10 +120,10 @@ impl Store {
             c.prepare_cached(
                 "INSERT INTO findings(id,target,check_id,severity,title,place,asset,caveat,fix,state,first_seen,last_seen)
                  VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'open',?10,?10)
-                 ON CONFLICT(id) DO UPDATE SET severity=?4, title=?5, caveat=?8, fix=?9, last_seen=?10, fixed_at=NULL,
+                 ON CONFLICT(id) DO UPDATE SET severity=?4, title=?5, place=?6, caveat=?8, fix=?9, last_seen=?10, fixed_at=NULL,
                  state=CASE state WHEN 'fixed' THEN 'open' ELSE state END",
             )?
-            .execute(params![id, target, check, f.severity, f.title, shown(&f.place), asset_id(target, f.asset, &f.raw), f.caveat, f.fix, now])?;
+            .execute(params![id, target, check, f.severity, f.title, shown(&f.place), asset_id(target, f.asset, path_of(&f.raw)), f.caveat, f.fix, now])?;
             if let Err(why) = self.write_evidence(&c, &mut total, &id, ROLE_PROOF, &f.evidence) {
                 outcome = Outcome::Failed(why);
             }
