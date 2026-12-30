@@ -63,13 +63,15 @@ pub fn home() -> Arc<Home> {
     }
     let dir = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(dir.path()).unwrap();
-    for (k, v) in [("KAGENT_HOME", root.join("user/kagent")), ("HOME", root.join("user")), ("XDG_CONFIG_HOME", root.join("user/.config")), ("XDG_DATA_HOME", root.join("user/.local/share")), ("CODEX_HOME", root.join("user/.codex"))] {
+    for (k, v) in [("KAGENT_HOME", root.join("user/kagent-link")), ("HOME", root.join("user")), ("XDG_CONFIG_HOME", root.join("user/.config")), ("XDG_DATA_HOME", root.join("user/.local/share")), ("CODEX_HOME", root.join("user/.codex"))] {
         std::env::set_var(k, v);
     }
     std::env::set_var("KAGENT_PORT", "8893");
     for folder in ["user/kagent/config", "user/kagent/data"] {
         std::fs::create_dir_all(root.join(folder)).unwrap();
     }
+    // As with a folder of dotfiles: the daemon knows its folder by a link, and the tests name the files by where they really are.
+    std::os::unix::fs::symlink(root.join("user/kagent"), root.join("user/kagent-link")).unwrap();
     // Built from pieces: no secret-shaped literal.
     let token = ["7a1c", "90bd", "c27a", "8846", "03fe", "d9b1", "7c65", "a2e8"].concat();
     let config = root.join("user/kagent/config");
@@ -101,7 +103,7 @@ pub struct Rig {
     pub broker: Arc<PermissionBroker>,
     events: broadcast::Sender<AgentEvent>,
     pub session: String,
-    store: SessionStore,
+    pub store: SessionStore,
     pub home: Arc<Home>,
     _dir: tempfile::TempDir,
 }

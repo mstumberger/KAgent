@@ -18,6 +18,17 @@ fn hit(text: &str, bases: &[PathBuf], protected: &Protected) -> Option<PathBuf> 
     })
 }
 
+/// Whether `text` names one of KAgent's own files or credentials, a folder above one, or (with a wildcard) covers one: no folder of a
+/// conversation makes such a name the conversation's own (full-control.md section 2.1).
+pub(crate) fn own_or_above(text: &str, base: &Path) -> bool {
+    let protected = protected();
+    if hit(text, &[base.to_path_buf()], &protected).is_some() {
+        return true;
+    }
+    let above = |p: &Path| protected.folders.iter().any(|d| d.starts_with(p)) || protected.credentials.iter().any(|c| c.path.starts_with(p));
+    !text.contains(['*', '?', '[']) && braces(text).iter().flat_map(|t| forms(t, base)).any(|p| protected.credential(&p) || above(&p))
+}
+
 /// The file of KAgent's own that a command line changes: a part of it redirects into such a file, edits it in place (`tee`, `sed -i`),
 /// removes it or links to it, moves it or something into its place, or copies into it. A `cd` in the line is followed, from `cwd`;
 /// every folder the line was in counts. Redirects are read as bash reads them: a `>` in quotes, in an argument of an interpreter or in

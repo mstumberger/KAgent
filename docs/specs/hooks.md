@@ -88,7 +88,9 @@ spawned and the call path is unchanged.
   `destructive` in every mode (the gate that asks in `full` too, the finding of S27:
   `always_ask` is let through by `full`) and never rememberable; the card says
   "changes KAgent's own files" and names the file. The paths are read from the environment at each
-  assessment (`KAGENT_HOME`, else XDG).
+  assessment (`KAGENT_HOME`, else XDG), and count by where they really are too when `<config>` or `<data>` is a link. A path with `..`
+  after a link is read as the text says and as the kernel follows it. Full control never takes such a call for work of the conversation's
+  folder (`full-control.md` section 2.1).
 - `shell`: a command that names one of those paths where it is changed (as bash reads the line: a `>` in quotes, in the text of an
   interpreter or in a here-document that is only data is no redirect): a redirect or
   an in-place edit (`>`, `>>`, `tee`, `truncate`, `shred`, `sed -i`, `rm`, `ln`, `mv`, or `cp` into the
