@@ -353,6 +353,12 @@ first three are done first.
   Not defended (spec section 6.7): a spoken yes from a device's own audio; a `.local` name answered by another device on the network; the
   count of actions starts again on any heard speech in voice, a capture from the extension and a diff comment.
 
+- [x] Security checks of the owner's own things, stages S0 to S3 (`specs/security-checks.md`): targets and proof, the file list check, findings,
+  the page Settings -> Security checks and the tool.
+  Built (security review): a check that saw nothing is not clean; paired devices, Telegram, voice and cloud models get less; the settings
+  section is sealed and a change from outside switches it off until confirmed.
+  Not verified: a real site with its certificate, a paired phone, Telegram, a voice session, the confirmation after a real edit of the file.
+
 ## Hybrid harness
 
 What is worth taking from a design document for a multi-model coding harness (a strong model

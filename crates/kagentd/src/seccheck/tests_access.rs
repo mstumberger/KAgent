@@ -46,11 +46,18 @@ fn a_new_target_is_off_the_list_of_outside_agents_and_live_voice() {
     assert!(kagent_core::permission::voice_work::NOT_LIVE_TOOLS.contains(&"security_check"));
 }
 
+/// The lines of the module that may give a program an argument or parse an address: each takes a constant or the target's own value.
+const ALLOWED: [(&str, &str, &str); 2] = [
+    ("host.rs", "Url::parse(&format!(\"https://{name}/\"))", "the name the owner is registering, to normalise it; nothing is sent"),
+    ("proof.rs", "Url::parse(&address)", "the fixed well-known path on the registered target's host"),
+];
+
 /// Section 2: no program but the hardened git, and no address but the one of a registered host.
 #[test]
 fn the_module_builds_no_command_line_and_no_address_of_its_own() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/seccheck");
     let mut addresses = Vec::new();
+    let mut used = Vec::new();
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_string_lossy().to_string();
@@ -59,9 +66,15 @@ fn the_module_builds_no_command_line_and_no_address_of_its_own() {
         }
         let code = std::fs::read_to_string(&path).unwrap();
         // `tokio::process::Command::from` takes the command `gitsafe` built.
-        assert!(!code.contains("Command::new") && !code.contains(".arg(") && !code.contains("\"sh\""), "{name}");
+        assert!(!code.contains("Command::new") && !code.contains("\"sh\""), "{name}");
+        for line in code.lines().filter(|l| [".arg(", ".args(", "Url::parse("].iter().any(|w| l.contains(w))) {
+            let allowed = ALLOWED.iter().position(|(file, part, _)| *file == name && line.contains(part));
+            used.push(allowed.unwrap_or_else(|| panic!("{name}: not an allowed line: {line}")));
+        }
         addresses.extend(code.lines().filter(|l| l.contains("format!(\"https://") || l.contains("format!(\"http://")).map(|_| name.clone()));
     }
+    used.sort();
+    assert_eq!(used, (0..ALLOWED.len()).collect::<Vec<_>>(), "a line of the list that is gone leaves the list");
     addresses.sort();
     // host.rs parses the name it is about to check; proof.rs asks the registered host.
     assert_eq!(addresses, ["host.rs", "proof.rs"]);

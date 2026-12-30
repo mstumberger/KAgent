@@ -11,7 +11,7 @@ use futures::StreamExt;
 use reqwest::Url;
 
 use crate::net::guard::clean;
-use crate::web::guard::{Guard, Refusal as Egress, Resolver};
+use crate::web::guard::{address_blocked, Guard, Refusal as Egress, Resolver};
 
 pub const PROOF_TIME: Duration = Duration::from_secs(10);
 pub const BODY_MAX: usize = 4096;
@@ -33,7 +33,24 @@ pub trait Fetcher: Send + Sync {
     async fn get(&self, url: &Url, pinned: &[SocketAddr]) -> Result<Answer, String>;
 }
 
-pub struct PinnedFetcher;
+pub struct PinnedFetcher {
+    /// The last word on an address before it is connected to: the web tools' guard.
+    blocked: fn(IpAddr) -> bool,
+    time: Duration,
+    https_only: bool,
+}
+
+impl PinnedFetcher {
+    pub fn new() -> Self {
+        Self { blocked: address_blocked, time: PROOF_TIME, https_only: true }
+    }
+
+    /// A test's: its own judge and time, and plain http for a listener on this machine.
+    #[cfg(test)]
+    pub fn plain(blocked: fn(IpAddr) -> bool, time: Duration) -> Self {
+        Self { blocked, time, https_only: false }
+    }
+}
 
 #[async_trait]
 impl Fetcher for PinnedFetcher {
@@ -42,10 +59,14 @@ impl Fetcher for PinnedFetcher {
         if pinned.is_empty() {
             return Err("no address to connect to".into());
         }
+        if pinned.iter().any(|a| (self.blocked)(a.ip())) {
+            return Err("an address that is not public: nothing was sent".into());
+        }
         let client = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(PROOF_TIME)
+            .timeout(self.time)
+            .https_only(self.https_only)
             .user_agent("kagent-security-check")
             .resolve_to_addrs(host, pinned)
             .build()

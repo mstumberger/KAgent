@@ -306,6 +306,15 @@ temporary folder.
   accepted findings; a made-up secret is not in the stored bytes.
 - A hostile file name and redirect host are cleaned, fenced and inert.
 - A source scan: the module has no call that builds a command line or a URL from a string that does not come from the target table or the check table.
+  Every `.arg(`, `.args(` and `Url::parse(` of the module is a line of a list in the test, each with its reason.
+- The real fetcher, against listeners on 127.0.0.1 (its address judge a parameter; plain http only in a test build): the connection goes to the judged
+  address and a refused address gets none; a redirect is recorded and not followed; a body over 4 KiB fails; a body that never ends fails within the
+  limit; a proxy of the environment is not used.
+- One case each for a turn of a hook, of the screen watch, of a captured page, an MCP caller and a voice turn; Stop while git waits on a pipe; a target
+  written into `settings.json` by hand, before and after Confirm.
+- Nothing seen is not clean: a missing index, an empty `.git` inside a parent repository, names that are not UTF-8, more than 1,000 flagged files, the
+  time limit and a given-up tool call. Who may read: a paired device (the routes, the settings answers and events, the card), Telegram, voice, a cloud
+  model, a secret in a file name. The seal, the confirmation and the first start; the evidence lock.
 
 ## 15. Not verified, and known limits
 
@@ -317,5 +326,8 @@ temporary folder.
   (`token-guard.md` section 5); the protections of section 2 close the easy ways.
 - With `cloudReports` false, a conversation that got details from a local model and later moves to a cloud model carries them in its history.
 - A checked repository can change between the check of the folder and the read.
+- Only the owner can still try: a real site with its certificate (the tests speak plain http to this machine), a paired phone, Telegram and a voice
+  session against the running daemon, and the confirmation after a real edit of `settings.json`.
+- The seal is in the store, which a program running as the owner can write too.
 
 Sources of ideas: the ARTEX repository (github.com/jiwoochris/artex-global, pages read 2026-12-30): ideas only, nothing copied, never run.

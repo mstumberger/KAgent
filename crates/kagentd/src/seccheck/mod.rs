@@ -132,6 +132,10 @@ mod tests_proof;
 #[cfg(test)]
 mod tests_runs;
 #[cfg(test)]
+mod tests_sec_fetch;
+#[cfg(test)]
+mod tests_sec_places;
+#[cfg(test)]
 mod tests_sec_access;
 #[cfg(test)]
 mod tests_sec_settings;

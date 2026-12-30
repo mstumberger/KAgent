@@ -259,7 +259,7 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
         data: paths.data.join(kagent_core::agent::hooks::protect::SECCHECK_FOLDER),
         home: std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default(),
         resolver: Arc::new(crate::web::guard::SystemResolver),
-        fetcher: Arc::new(crate::seccheck::proof::PinnedFetcher),
+        fetcher: Arc::new(crate::seccheck::proof::PinnedFetcher::new()),
         clock: Arc::new(|| chrono::Utc::now().timestamp()),
         audit: audit.clone(),
     })?;
