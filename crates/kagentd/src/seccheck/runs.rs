@@ -13,9 +13,10 @@ use super::checks::{self, Check, Outcome, Report, Resolved};
 use super::proof::{self, Look};
 use super::server_check;
 use super::server_script::{ROWS, SCRIPT_VERSION};
+use super::signs_run;
 use super::settings::{Kind, Target};
 use super::{site, site_fetch};
-use super::store::ProofState;
+use super::store::{Proof, ProofState};
 use super::targets::repo_folder;
 use super::{internal, Refusal, SecCheck};
 
@@ -46,7 +47,7 @@ pub struct Started {
 }
 
 /// Holds the one run slot of a target until it is dropped.
-struct Slot {
+pub(super) struct Slot {
     sec: Arc<SecCheck>,
     target: String,
     cancel: CancellationToken,
@@ -103,17 +104,18 @@ impl SecCheck {
         self.running().contains_key(target)
     }
 
-    fn claim(self: &Arc<Self>, target: &str, run_id: &str) -> Result<Slot, Refusal> {
+    pub(super) fn claim(self: &Arc<Self>, target: &str, run_id: &str) -> Result<Slot, Refusal> {
         let mut running = self.running();
-        if running.contains_key(target) {
-            return Err(Refusal::new("busy", "a run of this target is going on"));
+        if let Some((holder, _)) = running.get(target) {
+            let why = if holder == signs_run::SLOT { "KAgent is reading this server's logs just now: try again in a minute" } else { "a run of this target is going on" };
+            return Err(Refusal::new("busy", why));
         }
         let cancel = CancellationToken::new();
         running.insert(target.to_string(), (run_id.to_string(), cancel.clone()));
         Ok(Slot { sec: self.clone(), target: target.to_string(), cancel })
     }
 
-    fn audit(&self, data: serde_json::Value) -> Result<(), Refusal> {
+    pub(super) fn audit(&self, data: serde_json::Value) -> Result<(), Refusal> {
         self.deps.audit.record(data).map_err(|_| Refusal::new("audit_failed", "the audit record could not be written, so nothing was started"))
     }
 
@@ -173,14 +175,8 @@ impl SecCheck {
                 Ok(Resolved::Site { host: target.value.clone(), token: proof.token })
             }
             Kind::Server => {
-                if self.server_proof_due(check, proof.last_success) {
-                    match server_check::prove(&self.deps.ssh, &target.value, &proof.token).await {
-                        Ok(()) => self.proven(target, "file")?,
-                        Err(gone) => {
-                            self.store.proof_result(target, Err(gone.why())).map_err(internal)?;
-                            return Err(Refusal::new("not_proven", gone.why()));
-                        }
-                    }
+                if check.id != checks::PROOF {
+                    self.server_reproved(target, &proof).await?;
                 }
                 Ok(Resolved::Server { alias: target.value.clone(), token: proof.token })
             }
@@ -190,12 +186,26 @@ impl SecCheck {
     /// Whether this run begins with a read of the server's proof.
     fn proves_first(&self, target: &Target, check: &Check) -> Result<bool, Refusal> {
         let proof = self.store.proof(target).map_err(internal)?;
-        Ok(target.kind == Kind::Server && proof.state(self.now()) == ProofState::Proven && self.server_proof_due(check, proof.last_success))
+        Ok(target.kind == Kind::Server && check.id != checks::PROOF && proof.state(self.now()) == ProofState::Proven && self.server_proof_due(proof.last_success))
     }
 
     /// A server proof older than a day is read again. Without ssh nothing can be read, and the check says so itself.
-    fn server_proof_due(&self, check: &Check, proven_at: Option<i64>) -> bool {
-        check.id != checks::PROOF && proven_at.is_none_or(|at| self.now() - at > PROOF_FRESH_SECS) && self.deps.ssh.program().is_some()
+    fn server_proof_due(&self, proven_at: Option<i64>) -> bool {
+        proven_at.is_none_or(|at| self.now() - at > PROOF_FRESH_SECS) && self.deps.ssh.program().is_some()
+    }
+
+    /// Before anything else goes to a server: a proof older than a day is read again (runs, and the passes of the attack signs).
+    pub(super) async fn server_reproved(&self, target: &Target, proof: &Proof) -> Result<(), Refusal> {
+        if !self.server_proof_due(proof.last_success) {
+            return Ok(());
+        }
+        match server_check::prove(&self.deps.ssh, &target.value, &proof.token).await {
+            Ok(()) => self.proven(target, "file"),
+            Err(gone) => {
+                self.store.proof_result(target, Err(gone.why())).map_err(internal)?;
+                Err(Refusal::new("not_proven", gone.why()))
+            }
+        }
     }
 
     /// Starts one check on one target. `who` is for the audit record. Refused while the switch is off.
@@ -303,7 +313,7 @@ impl SecCheck {
 
     /// Ends a run at once; its check is `skipped (stopped)`.
     pub fn stop(&self, run_id: &str) -> Result<&'static str, Refusal> {
-        if let Some((_, cancel)) = self.running().values().find(|(id, _)| id == run_id) {
+        if let Some((_, cancel)) = self.running().values().find(|(id, _)| id == run_id && id != signs_run::SLOT) {
             cancel.cancel();
             return Ok("stopped");
         }

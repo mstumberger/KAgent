@@ -71,6 +71,8 @@ pub async fn put_settings(State(st): State<Arc<AppState>>, Json(patch): Json<Val
     if seals {
         st.seccheck.seal_current();
     }
+    // A server that was switched off loses where its logs were read up to, at once.
+    st.seccheck.signs_prune();
     Ok(ok_json(crate::seccheck::settings::answer(after)))
 }
 

@@ -97,7 +97,6 @@ pub fn check_input(token: &str) -> Result<Vec<u8>, Gone> {
 }
 
 /// The two numbers a pass of the attack signs sends (section 19.2).
-#[cfg(test)]
 #[derive(Debug, Clone, Copy)]
 pub enum Number {
     /// `S`: the moment the login lines are read from, in seconds since 1970.
@@ -107,7 +106,6 @@ pub enum Number {
 }
 
 /// The one way such a line is made: a fixed name and decimal digits. No text reaches it.
-#[cfg(test)]
 pub fn assignment(name: Number, value: u64) -> String {
     let name = match name {
         Number::Since => "S",
@@ -117,7 +115,6 @@ pub fn assignment(name: Number, value: u64) -> String {
 }
 
 /// What a pass of the attack signs sends: the token, the two numbers, then the constant script.
-#[cfg(test)]
 pub fn signs_input(token: &str, since: u64, from: u64) -> Result<Vec<u8>, Gone> {
     token_ok(token)?;
     Ok(["T=", token, "\n", &assignment(Number::Since, since), &assignment(Number::From, from), super::server_script::SIGNS_SCRIPT].concat().into_bytes())

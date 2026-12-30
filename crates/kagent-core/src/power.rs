@@ -26,10 +26,11 @@ pub enum Consumer {
     WeeklyCheck,
     Sweep,
     LocalModels,
+    ServerSigns,
 }
 
 /// Every consumer, with what it does on battery (the System page and the tests read this list).
-pub const CONSUMERS: [(Consumer, &str, &str); 8] = [
+pub const CONSUMERS: [(Consumer, &str, &str); 9] = [
     (Consumer::Periodic, "temperatures, failed units, disk", "every 4 times as long, at most 10 minutes"),
     (Consumer::Quota, "the providers' quota poll", "every 4 times as long, at most 10 minutes"),
     (Consumer::Markets, "market feeds and prices", "every 4 times as long, at most 10 minutes"),
@@ -38,6 +39,7 @@ pub const CONSUMERS: [(Consumer, &str, &str); 8] = [
     (Consumer::WeeklyCheck, "the weekly health check", "postponed until mains"),
     (Consumer::Sweep, "the growth sweep", "postponed until mains, at most 3 days"),
     (Consumer::LocalModels, "local models kept loaded", "kept 30 seconds, a llama-server stops after 1 minute idle"),
+    (Consumer::ServerSigns, "attack signs in your servers' logs", "every 4 times as long, at most 10 minutes"),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]

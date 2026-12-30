@@ -29,6 +29,7 @@ impl Window {
         self.logins.len() + self.web.len()
     }
 
+    #[cfg(test)]
     pub fn sources(&self) -> usize {
         self.newest_of_sources().len()
     }

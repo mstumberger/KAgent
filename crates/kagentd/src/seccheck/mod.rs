@@ -29,25 +29,17 @@ pub mod server_script;
 pub mod server_ssh;
 pub mod server_state;
 pub mod settings;
-#[cfg(test)]
 pub mod signs_alert;
-#[cfg(test)]
 pub mod signs_class;
-#[cfg(test)]
 pub mod signs_cursor;
-#[cfg(test)]
 pub mod signs_event;
-#[cfg(test)]
 pub mod signs_judge;
-#[cfg(test)]
 pub mod signs_lines;
-#[cfg(test)]
 pub mod signs_read;
-#[cfg(test)]
 pub mod signs_rules;
-#[cfg(test)]
+pub mod signs_run;
+pub mod signs_settings;
 pub mod signs_store;
-#[cfg(test)]
 pub mod signs_window;
 pub mod site;
 pub mod site_answer;
@@ -136,6 +128,8 @@ pub struct SecCheck {
     key: Option<[u8; 32]>,
     /// The one run of a target: target -> (run id, its Stop).
     running: Mutex<HashMap<String, (String, CancellationToken)>>,
+    /// Raised when the positions of a server's logs are dropped, so a pass that runs meanwhile counts for nothing.
+    signs_epoch: AtomicU64,
     /// The most a check may take, in ms (section 7); a test makes it small.
     pub limit_ms: AtomicU64,
 }
@@ -151,7 +145,7 @@ impl SecCheck {
         if let Err(e) = &key {
             tracing::warn!("security check: the fingerprint key cannot be read, so no secret is looked for: {e}");
         }
-        let sec = Arc::new(Self { deps, store, key: key.ok(), running: Mutex::default(), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
+        let sec = Arc::new(Self { deps, store, key: key.ok(), running: Mutex::default(), signs_epoch: AtomicU64::new(0), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
         if fresh && sec.deps.settings.read().unwrap().seccheck_section().is_ok_and(|s| s == SeccheckSection::default()) {
             sec.seal_current();
         }
@@ -245,6 +239,8 @@ mod tests_signs_lines;
 mod tests_signs_read;
 #[cfg(test)]
 mod tests_signs_rules;
+#[cfg(test)]
+mod tests_signs_run;
 #[cfg(test)]
 mod tests_site_fetch;
 #[cfg(test)]

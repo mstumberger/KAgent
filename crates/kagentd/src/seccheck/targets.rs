@@ -115,6 +115,7 @@ impl SecCheck {
             let at = section.targets.iter().position(|t| t.id == id).ok_or_else(no_target)?;
             self.store.forget(id).map_err(internal)?;
             section.targets.remove(at);
+            section.signs.servers.retain(|s| s.target != id);
             Ok(())
         })
     }

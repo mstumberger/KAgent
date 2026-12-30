@@ -7,11 +7,9 @@
 pub const SCRIPT_VERSION: u32 = 6;
 
 macro_rules! script {
-    ($(#[$only:meta])* $rows:ident, $script:ident; $($id:literal => $command:literal),* $(,)?) => {
-        $(#[$only])*
+    ($rows:ident, $script:ident; $($id:literal => $command:literal),* $(,)?) => {
         pub const $rows: &[(&str, &str)] = &[$(($id, $command)),*];
         /// `L` is `timeout 5` where the server has `timeout`.
-        $(#[$only])*
         pub const $script: &str = concat!(
             "LC_ALL=C\nexport LC_ALL\nPATH=\"$PATH:/usr/sbin:/sbin\"\nL=''\nif command -v timeout >/dev/null 2>&1; then L='timeout 5'; fi\n",
             $("echo \"@$T b ", $id, "\"\n(\n", $command, "\n) 2>/dev/null </dev/null\ns=$?\necho\necho \"@$T e ", $id, " $s\"\n",)*
@@ -49,13 +47,11 @@ script! {
 pub const PROOF_SCRIPT: &str = "head -c 200 -- \"$HOME/.kagent-check\"\n";
 
 /// Raised when a row of the signs script changes; it is in the audit record of a pass.
-#[cfg(test)]
 pub const SIGNS_VERSION: u32 = 1;
 
 // The two reads of the attack signs (section 19.2). `S` and `O` are numbers, sent like the token. A login without journal rights gets
 // no error from journalctl, only nothing, so its groups are asked first.
 script! {
-    #[cfg(test)]
     SIGNS_ROWS, SIGNS_SCRIPT;
     "auth" => "command -v journalctl >/dev/null || exit 78\ncase \" $(id -u) $(id -nG) \" in \" 0 \"*|*\" adm \"*|*\" systemd-journal \"*|*\" wheel \"*) ;; *) exit 77;; esac\n$L journalctl -q --no-pager -o short-iso -t sshd --since \"@$S\" | head -c 262144",
     "access" => "[ -d /var/log/nginx ] && [ ! -x /var/log/nginx ] && exit 77\n[ -e /var/log/nginx/access.log ] || exit 78\n[ -r /var/log/nginx/access.log ] || exit 77\n$L stat -c '%i %s' -- /var/log/nginx/access.log || exit\n$L tail -c \"+$O\" -- /var/log/nginx/access.log | head -c 524288",
