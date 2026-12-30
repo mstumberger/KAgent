@@ -37,6 +37,8 @@ const READ: [&str; 10] = [
     "x-powered-by", "access-control-allow-origin", "access-control-allow-credentials", "cf-mitigated",
 ];
 const VALUE_MAX: usize = 2000;
+/// A policy is long, and what stands at its end counts.
+const POLICY_MAX: usize = 16_000;
 const COOKIES_MAX: usize = 30;
 const PUSH_SLOW: usize = 5;
 const PUSH_STOP: usize = 20;
@@ -241,9 +243,10 @@ impl Wire for Real {
         let text = |bytes: &[u8], max: usize| clean::line(&String::from_utf8_lossy(bytes), max);
         let mut page = Page { status: response.status().as_u16(), ..Default::default() };
         for name in READ {
-            let all: Vec<String> = headers.get_all(name).iter().map(|v| text(v.as_bytes(), VALUE_MAX)).collect();
+            let max = if name == "content-security-policy" { POLICY_MAX } else { VALUE_MAX };
+            let all: Vec<String> = headers.get_all(name).iter().map(|v| text(v.as_bytes(), max)).collect();
             if !all.is_empty() {
-                page.values.push((name, clean::line(&all.join(", "), VALUE_MAX)));
+                page.values.push((name, clean::line(&all.join(", "), max)));
             }
         }
         page.cookies = headers.get_all("set-cookie").iter().take(COOKIES_MAX).map(|v| cookie(v.as_bytes())).collect();

@@ -202,6 +202,8 @@ mod tests_site_rig;
 #[cfg(test)]
 mod tests_site_unjudged;
 #[cfg(test)]
+mod tests_site_verdicts;
+#[cfg(test)]
 mod tests_targets;
 #[cfg(test)]
 mod tests_tool;

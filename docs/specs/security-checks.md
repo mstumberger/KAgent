@@ -525,7 +525,7 @@ source and fails when another file of the site checks opens one.
 
 The header values that are read: `strict-transport-security`, `content-security-policy`, `x-frame-options`, `x-content-type-options`,
 `referrer-policy`, `server`, `x-powered-by`, `location`, `access-control-allow-origin`, `access-control-allow-credentials`,
-`cf-mitigated`. Each is cut at 2,000 characters for judging and at 200 where it is written into a finding's evidence. At most 100 header
+`cf-mitigated`. Each is cut at 2,000 characters for judging (`content-security-policy` at 16,000) and at 200 where it is written into a finding's evidence. At most 100 header
 names and 30 cookies of an answer.
 
 ### 17.3 `tls`: the certificate and TLS
@@ -560,18 +560,20 @@ No body is read.
 | no `Strict-Transport-Security` | medium |
 | its `max-age` is under 180 days (15,552,000 s) | low |
 | no `Content-Security-Policy` | medium |
-| the policy has `'unsafe-inline'`, `'unsafe-eval'` or a bare `*` in `default-src`, `script-src` or `object-src` | low |
-| neither `X-Frame-Options` nor `frame-ancestors` | medium |
+| the policy has `'unsafe-inline'`, `'unsafe-eval'` or a bare `*` in `default-src`, `script-src` or `object-src`; `'unsafe-inline'` does not count when the same directive has a nonce, a hash or `'strict-dynamic'` | low |
+| framing is not kept out: there is no `frame-ancestors` without `*`, and, where the policy has no `frame-ancestors`, no `X-Frame-Options` of `DENY` or `SAMEORIGIN` (a browser that reads `frame-ancestors` does not read `X-Frame-Options`) | medium |
 | `X-Content-Type-Options` is not `nosniff` | low |
 | no `Referrer-Policy`, or `unsafe-url` | low |
 | `Server` or `X-Powered-By` names a version | low |
 | a cookie without `Secure` | medium |
 | a cookie without `HttpOnly`, or without `SameSite` | low |
-| the foreign origin, or `*`, is allowed together with `Access-Control-Allow-Credentials: true` | high |
+| the foreign origin is allowed (reflected) together with `Access-Control-Allow-Credentials: true` | high |
+| `*` together with credentials: browsers refuse the pair, and the finding says so | low |
 | the foreign origin is allowed without credentials | low |
 | plain http answers without a redirect to https | medium |
 | plain http redirects to https on another host | info |
 
+- The finding of a missing HSTS says that a parent domain's `includeSubDomains` is not seen.
 - A port 80 that refuses the connection is no finding (the note says so). A port 80 that does not answer in time, or fails in any
   other way, ends the check `failed`.
 - An answer with status 403, 429 or 500 and higher, or with `cf-mitigated: challenge`, is not the page: this holds for each of the

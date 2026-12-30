@@ -12,6 +12,8 @@ const HSTS_MIN: u64 = 15_552_000;
 /// How much of a header value stands in the evidence.
 const SHOWN: usize = 200;
 const ONE_PAGE: &str = "Judged on the answer of / only.";
+const NO_HSTS: &str = "Judged on the answer of / only. A parent domain's includeSubDomains is not seen.";
+const REFUSED_PAIR: &str = "Browsers refuse this pair, so no answer is read with a login. It shows that the rule is not the one that was meant.";
 const HOW: &str = "Set the header in the web server or the application, for every answer.";
 const COOKIE: &str = "Set the flag where the cookie is made.";
 const ORIGINS: &str = "Allow only the origins of your own list, and never together with credentials for any other.";
@@ -42,6 +44,21 @@ fn directives(policy: &str) -> Vec<(String, Vec<String>)> {
     .collect()
 }
 
+/// Whether a directive lets through what it should not. A browser skips `'unsafe-inline'` beside a nonce, a hash or `'strict-dynamic'`.
+fn weak(sources: &[String]) -> bool {
+    let named = sources.iter().any(|s| s == "'strict-dynamic'" || ["'nonce-", "'sha256-", "'sha384-", "'sha512-"].iter().any(|p| s.starts_with(p)));
+    sources.iter().any(|s| matches!(s.as_str(), "'unsafe-eval'" | "*") || (s == "'unsafe-inline'" && !named))
+}
+
+/// Whether another site is kept from showing the page in a frame. A browser that finds `frame-ancestors` reads no `X-Frame-Options`.
+fn framing_protected(policy: &[(String, Vec<String>)], options: Option<&str>) -> bool {
+    let mut ancestors = policy.iter().filter(|d| d.0 == "frame-ancestors").peekable();
+    if ancestors.peek().is_some() {
+        return ancestors.any(|d| !d.1.iter().any(|s| s == "*"));
+    }
+    options.is_some_and(|v| v.split(',').all(|o| ["deny", "sameorigin"].iter().any(|k| o.trim().eq_ignore_ascii_case(k))))
+}
+
 struct Judge<'a> {
     seen: &'a mut Seen,
     page: &'a Page,
@@ -49,9 +66,10 @@ struct Judge<'a> {
 
 impl Judge<'_> {
     fn add(&mut self, severity: &'static str, title: &'static str, fix: &'static str, rule: &str, header: &str) {
+        let caveat = if rule == "hsts-missing" { NO_HSTS } else { ONE_PAGE };
         let value: String = self.page.header(header).map_or_else(|| "(not set)".into(), |v| v.chars().take(SHOWN).collect());
         let evidence = format!("GET https://{}/ answered {}\n{header}: {value}", self.seen.host, self.page.status);
-        self.seen.add(Words(severity, title, ONE_PAGE, fix), rule, header, evidence);
+        self.seen.add(Words(severity, title, caveat, fix), rule, header, evidence);
     }
 
     /// What every answer of the site should carry.
@@ -92,14 +110,12 @@ impl Judge<'_> {
         match &policy {
             None => self.add("medium", "No Content-Security-Policy", HOW, "csp-missing", "content-security-policy"),
             Some(all) => {
-                let weak = |s: &String| matches!(s.as_str(), "'unsafe-inline'" | "'unsafe-eval'" | "*");
-                if all.iter().any(|(name, sources)| matches!(name.as_str(), "default-src" | "script-src" | "object-src") && sources.iter().any(weak)) {
+                if all.iter().any(|(name, sources)| matches!(name.as_str(), "default-src" | "script-src" | "object-src") && weak(sources)) {
                     self.add("low", "The Content-Security-Policy allows unsafe-inline, unsafe-eval or any source", "Name the sources, and use nonces or hashes for inline scripts.", "csp-weak", "content-security-policy");
                 }
             }
         }
-        let framing = policy.is_some_and(|all| all.iter().any(|d| d.0 == "frame-ancestors"));
-        if !framing && self.page.header("x-frame-options").is_none() {
+        if !framing_protected(policy.as_deref().unwrap_or_default(), self.page.header("x-frame-options")) {
             self.add("medium", "Other sites may show this page in a frame", "Set frame-ancestors in the policy, or X-Frame-Options.", "framing", "x-frame-options");
         }
         if !self.page.header("x-content-type-options").is_some_and(|v| v.trim().eq_ignore_ascii_case("nosniff")) {
@@ -116,13 +132,14 @@ fn cross_origin(page: &Page, seen: &mut Seen) {
     let allowed = page.header("access-control-allow-origin").unwrap_or("");
     let credentials = page.header("access-control-allow-credentials").is_some_and(|v| v.trim().eq_ignore_ascii_case("true"));
     let reflected = allowed == FOREIGN_ORIGIN;
-    let (severity, title) = match () {
-        _ if credentials && (reflected || allowed == "*") => ("high", "Any website may read answers with the visitor's login"),
-        _ if reflected => ("low", "Any website may read answers (the origin is reflected)"),
+    let (severity, title, caveat, rule) = match () {
+        _ if credentials && reflected => ("high", "Any website may read answers with the visitor's login", ONE_PAGE, "cors"),
+        _ if credentials && allowed == "*" => ("low", "Any origin and the visitor's login are both allowed (browsers refuse this)", REFUSED_PAIR, "cors-any"),
+        _ if reflected => ("low", "Any website may read answers (the origin is reflected)", ONE_PAGE, "cors"),
         _ => return,
     };
     let evidence = format!("GET https://{}/ with Origin: {FOREIGN_ORIGIN}\naccess-control-allow-origin: {allowed}\ncredentials: {credentials}", seen.host);
-    seen.add(Words(severity, title, ONE_PAGE, ORIGINS), "cors", "cross-origin answer", evidence);
+    seen.add(Words(severity, title, caveat, ORIGINS), rule, "cross-origin answer", evidence);
 }
 
 /// Plain http: no answer is fine; an answer must send the browser to https.
