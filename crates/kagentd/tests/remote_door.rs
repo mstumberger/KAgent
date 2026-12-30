@@ -21,7 +21,7 @@ const PHONE: &str = "d_1a2b3c4d";
 const OTHER: &str = "d_5e6f7a8b";
 const OLD: &str = "d_00000001";
 /// Ten refusals in a row unpair a device (section 8.4), so the rows that count are asked by several.
-const ASKERS: [&str; 4] = ["d_000000a1", "d_000000a2", "d_000000a3", "d_000000a4"];
+const ASKERS: [&str; 5] = ["d_000000a1", "d_000000a2", "d_000000a3", "d_000000a4", "d_000000a5"];
 
 struct Daemon {
     child: Child,
