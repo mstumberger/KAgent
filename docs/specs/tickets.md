@@ -282,6 +282,9 @@ From voice (factory flow part 3, `factory.md` section 4.1): the live model's `ti
 ticket whose kind is not `note` are refused with a result that names `hand_off`; the daemon's interview makes those tickets. A brain turn
 from voice keeps `tickets` (the check of this section is its interview).
 
+A ticket can also come from a finding of the security checks, by the owner's click only (`security-checks.md` section 20.2): label `seccheck`,
+`outsideText: true`, a fixed description with the finding id and no evidence text, and one open ticket per finding.
+
 ## 14. The desk: a plan on the ticket and the owner's go (factory flow part 4, `factory.md` section 5)
 
 A ready ticket of kind `project` or `self` is planned by Claude Code (`claude-plan`) with the ticket as its brief; the plan comes back to the

@@ -901,7 +901,9 @@ its own routes. A refusal stands, word for word, on the card it belongs to.
 | Security checks | the switch `enabled`; "Cloud models may read findings" (`cloudReports`, off; turning it on asks `Confirm danger`, naming that paths and findings go to the provider) |
 | Targets | per target: label, kind, value, proof state (`unproven`, `proven` with when and how, `lapsed`, and why a last look failed); for a site the two places the line `kagent-check=<token>` can stand, with Copy and Verify (the DNS one only if built); for a server, while it is not proven, the file `~/.kagent-check` and its line with Copy, and Verify; one button per check of its kind (Run, or Stop while it runs); the last run with each check's outcome and reason; Remove (`Confirm danger`: its findings and evidence go too) |
 | Add target | kind, value (`Field`), label, one Add button; a refusal under the field |
-| Findings | per finding: severity, state, title, where (as plain text), caveat, fix, the evidence; Accept (reason and end date, at most 180 days), Open again |
+| Findings | per finding: severity, state, title, where (as plain text), caveat, fix, the evidence; Accept (reason and end date, at most 180 days), Open again; Retest, the list of retests newest first; a project select with Make a ticket; Download as Markdown, JSON, CSV or zip (`security-checks.md` section 20) |
+| Report download | per target in the list: Download the report as Markdown, JSON, CSV or zip |
+| Hardening guide | a button opens it in place of the other cards: each point with why, the check that covers it or "by hand", how to check by hand, and per target the last result |
 | Not checked | always shown, also with no findings: what `notChecked` lists (the daemon's own plain sentences, naming a target by its label), then "No findings is not proof of safety." |
 
 Severity and outcome are words, not colour alone. A skipped or failed check is never shown with the look of a passed one. Every string from a target is

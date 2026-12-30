@@ -2909,6 +2909,16 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 5. **[auto]** The switch off, an unproven target, a turn the owner did not start: refused, ssh is not started.
 6. **[owner]** Put the shown line into `~/.kagent-check` on a server of your own, press Verify, run the six checks and compare what they say.
 
+## S-seccheck-S8 Tickets, retests, export and the guide (security-checks.md section 20; security work)
+
+1. **[auto]** A retest of a finding: gone, still there, not checked (skipped, failed, the place not read), Stop; only `gone` changes it to `fixed`.
+2. **[auto]** Make a ticket twice: one ticket, with the finding id and no evidence text; the tool `security_check` has no new action and a paired
+   phone is refused every new route.
+3. **[auto]** Planted `=HYPERLINK(...)`, `<script>`, an image link, a pipe and a newline in every text field stay inert in Markdown, CSV and JSON.
+4. **[auto]** The zip opens with Python's `zipfile`, its manifest matches every entry; a flipped byte fails the read-back.
+5. **[auto]** The guide names every check, and each `coveredBy` names one.
+6. **[owner]** Download a report of a repository of your own, open the CSV in your spreadsheet program and read the guide.
+
 ## S-seccheck-S6 Attack signs from a server's logs (security-checks.md section 19; security work)
 
 1. **[auto]** Nothing is switched on: no pass, no ssh. The switch off, an unproven target or the whole feature off: no ssh either.
