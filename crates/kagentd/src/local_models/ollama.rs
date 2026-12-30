@@ -100,6 +100,14 @@ pub async fn loaded_mb(base: &str, name: &str) -> Option<u64> {
     v["models"].as_array()?.iter().find(|m| m["name"].as_str().is_some_and(|n| same_id(name, n)) || m["model"].as_str().is_some_and(|n| same_id(name, n)))?["size"].as_u64().map(|b| b / (1024 * 1024))
 }
 
+/// `GET /api/ps` with what each model holds: `(name, MB in all, MB of it on the graphics cards)`; a number it does not say is
+/// `None`. `None` when Ollama does not answer.
+pub async fn loaded_memory(base: &str) -> Option<Vec<(String, Option<u64>, Option<u64>)>> {
+    let v: serde_json::Value = client(Duration::from_secs(4)).get(format!("{base}/api/ps")).send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
+    let mb = |m: &serde_json::Value, key: &str| m[key].as_u64().map(|b| b / (1024 * 1024));
+    Some(v["models"].as_array()?.iter().filter_map(|m| Some((m["name"].as_str().or(m["model"].as_str())?.to_string(), mb(m, "size"), mb(m, "size_vram")))).collect())
+}
+
 /// `GET /api/ps`: the names of the models loaded now (none when Ollama does not answer).
 pub async fn loaded_names(base: &str) -> Vec<String> {
     let Ok(r) = client(Duration::from_secs(4)).get(format!("{base}/api/ps")).send().await else { return Vec::new() };

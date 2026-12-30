@@ -10,6 +10,8 @@ kagent-core = { path = "../kagent-core" }
 kagent-providers = { path = "../kagent-providers" }
 # Inflates the parts of a docx or an odt (ocr/office_zip.rs); already in the lock through other crates, no new package.
 flate2 = "1"
+# malloc_trim after Free GPU and memory (resources.md section 3); the same libc the other crates use, nothing new is downloaded.
+libc = "0.2"
 anyhow.workspace = true
 async-trait.workspace = true
 regex.workspace = true

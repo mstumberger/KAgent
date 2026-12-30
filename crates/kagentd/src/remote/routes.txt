@@ -75,6 +75,8 @@
 /footprint/unit | GET | POST
 /footprint/growth | GET |
 /footprint/sweep | POST |
+/resources | GET |
+/resources/free |  | POST
 /health | GET |
 /health/scan | POST |
 /health/weekly | GET | PUT

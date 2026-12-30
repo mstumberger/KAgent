@@ -1308,6 +1308,7 @@ dependencies = [
  "kagent-gateway",
  "kagent-providers",
  "ksni",
+ "libc",
  "qrcode",
  "rand 0.9.5",
  "rcgen",

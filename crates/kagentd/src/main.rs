@@ -79,6 +79,7 @@ mod fork_api;
 mod project_api;
 mod projects;
 mod readiness;
+mod resources;
 mod project_rules;
 mod prompt;
 mod seams;
