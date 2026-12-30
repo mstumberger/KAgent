@@ -140,6 +140,11 @@ impl Agent {
         let messages = self.store.load_messages(session_id).await?;
         let planning = meta.planning;
         self.folders.set(session_id, meta.project.clone());
+        // What is left out, its parents' too, is known before anybody can find the session loaded (nothing of it is declared or run
+        // without). A parent that cannot be read stops no reading of the conversation: every call of it is refused (`left_out.rs`).
+        if let Err(why) = self.load_left_out(session_id).await {
+            tracing::warn!(session = %session_id, "{why}");
+        }
         let state = Arc::new(SessionState::new(meta, messages));
         let state = self
             .sessions
@@ -148,8 +153,6 @@ impl Agent {
             .entry(session_id.to_string())
             .or_insert(state)
             .clone();
-        // What is left out, its parents' too, is known before anything of the session is declared or run.
-        self.load_left_out(session_id).await;
         // Plan mode is in the meta, so it outlives a daemon restart: the engine follows it.
         self.permissions.set_planning(session_id, planning);
         Ok(state)

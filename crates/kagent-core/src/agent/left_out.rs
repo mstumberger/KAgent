@@ -16,6 +16,9 @@ use crate::util::normalize_input;
 /// What a call of something left out is answered with.
 pub const LEFT_OUT: &str = "This tool is left out of this conversation by the owner. Do not call it again: use another tool or tell the owner.";
 
+/// What every call is answered with while the list of the conversation, or of a parent of it, cannot be read.
+pub const UNREADABLE: &str = "not executed: what this conversation leaves out could not be read (the file of the conversation, or of the one that started it, is damaged), so no tool runs. Tell the owner.";
+
 tokio::task_local! {
     /// What the conversation of the running tool call leaves out, its parents' too: for a tool that starts or stores work which no longer
     /// belongs to that conversation (`tasks`, `tickets`).
@@ -69,8 +72,9 @@ impl Agent {
         self.left_out.0.lock().unwrap().get(session_id).map(|(_, off)| off.clone()).unwrap_or_default()
     }
 
-    /// Read `session_id` and its parents that are not known yet. A session that has no meta leaves nothing out.
-    pub(crate) async fn load_left_out(&self, session_id: &str) {
+    /// Read `session_id` and its parents that are not known yet. A session that has no meta leaves nothing out; one whose meta is there
+    /// and cannot be read is an error (`UNREADABLE`), kept nowhere: it is read again at the next call.
+    pub(crate) async fn load_left_out(&self, session_id: &str) -> Result<(), &'static str> {
         let mut next = Some(session_id.to_string());
         for _ in 0..MAX_CHAIN {
             let Some(id) = next.take() else { break };
@@ -78,7 +82,14 @@ impl Agent {
             next = match known {
                 Some(parent) => parent,
                 None => {
-                    let Ok(meta) = self.store.meta(&id).await else { break };
+                    let meta = match self.store.meta(&id).await {
+                        Ok(meta) => meta,
+                        Err(e) if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) => break,
+                        Err(e) => {
+                            tracing::warn!(session = %id, "what the conversation leaves out cannot be read: {e:#}");
+                            return Err(UNREADABLE);
+                        }
+                    };
                     let parent = meta.parent.clone();
                     // A change made meanwhile is newer than this read.
                     self.left_out.0.lock().unwrap().entry(id).or_insert((meta.parent, meta.context_off.unwrap_or_default()));
@@ -86,6 +97,7 @@ impl Agent {
                 }
             };
         }
+        Ok(())
     }
 
     pub(crate) fn forget_left_out(&self, session_id: &str) {
@@ -102,14 +114,19 @@ impl Agent {
     /// Why this call is not run, before anything is looked up or asked for it: the one check every way to a tool makes first (the loop,
     /// live voice before its questions, a lookup). It reads the list when it is not known yet.
     pub async fn left_out_check(&self, session_id: &str, call: &ToolCall) -> Option<&'static str> {
-        self.load_left_out(session_id).await;
+        if let Err(why) = self.load_left_out(session_id).await {
+            return Some(why);
+        }
         let input = self.tools.get(&call.name).map(|t| normalize_input(&t.contract().input_schema, call.input.clone()));
         self.left_out_refusal(session_id, &call.name, input.as_ref().unwrap_or(&call.input))
     }
 
-    /// The tools live voice may declare in `session_id` (voice.md section 3): none that is left out.
+    /// The tools live voice may declare in `session_id` (voice.md section 3): none that is left out, and none at all while the list
+    /// cannot be read, as every call is refused then.
     pub async fn voice_specs(&self, session_id: &str) -> Vec<ToolSpec> {
-        self.load_left_out(session_id).await;
+        if self.load_left_out(session_id).await.is_err() {
+            return Vec::new();
+        }
         let off = self.left_out(session_id);
         self.advertised_specs().into_iter().filter(|t| !off.hides_tool(&t.name)).collect()
     }
@@ -132,7 +149,7 @@ impl Agent {
             return Err(LeftOutError::Protected(why));
         }
         let off = off.normalized();
-        self.load_left_out(id).await;
+        self.load_left_out(id).await.map_err(anyhow::Error::msg)?;
         let state = self.state(id).await?;
         let mut meta = state.meta.lock().await;
         if state.running.lock().unwrap().is_some() {
@@ -159,3 +176,5 @@ impl Agent {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_read;

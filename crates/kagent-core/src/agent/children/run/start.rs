@@ -34,7 +34,7 @@ impl Agent {
         }
         // Never more than its parent holds (agents.md section 2c). A workflow worker's parent is the run's own session, which is not
         // restricted; the workers were tested against the session that started the run (`Engine::start_run_from`).
-        self.load_left_out(&req.parent).await;
+        self.load_left_out(&req.parent).await.map_err(anyhow::Error::msg)?;
         self.check_subagent(&req.parent, &req.profile.name, &req.profile.authority())?;
         // The model of the child (agents.md section 2a): the one the call named, else the profile's, else the worker model, else
         // the conversation's; empty = the chat model. One that is not a ref, or that the providers do not know (where they can be

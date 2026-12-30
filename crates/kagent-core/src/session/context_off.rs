@@ -11,8 +11,10 @@ use crate::tools::{group_of, is_mcp, MCP_PREFIX};
 /// The tools the loop needs: they are never left out, whatever a meta file says.
 pub const PROTECTED_TOOLS: [&str; 5] = ["todo_write", "todo_read", "plan_exit", "ask_owner", "tool_search"];
 
+/// As it is stored. A key this build does not know is skipped, so a file of a newer build neither hides the conversation nor loses the
+/// lists it has; what the owner sends is read strictly (`ContextOffBody`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct ContextOff {
     /// Groups of KAgent's own tools (`group_of`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -28,6 +30,23 @@ pub struct ContextOff {
     /// Memories by name, kept out of the automatic recall; the store and the memory tools are not touched.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub memories: Vec<String>,
+}
+
+/// The body of the owner's change: the same lists, and an unknown key is refused, so a typo is not taken for "nothing left out".
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct ContextOffBody {
+    tool_groups: Vec<String>,
+    mcp_servers: Vec<String>,
+    tools: Vec<String>,
+    skills: Vec<String>,
+    memories: Vec<String>,
+}
+
+impl From<ContextOffBody> for ContextOff {
+    fn from(b: ContextOffBody) -> Self {
+        Self { tool_groups: b.tool_groups, mcp_servers: b.mcp_servers, tools: b.tools, skills: b.skills, memories: b.memories }
+    }
 }
 
 fn add(to: &mut Vec<String>, more: &[String]) {
@@ -138,12 +157,15 @@ mod tests {
     }
 
     #[test]
-    fn the_names_are_camel_case_and_an_unknown_key_is_refused() {
+    fn the_names_are_camel_case_and_only_a_body_refuses_an_unknown_key() {
         assert_eq!(serde_json::to_string(&ContextOff::default()).unwrap(), "{}");
         let text = serde_json::to_string(&some()).unwrap();
         assert!(text.contains("\"toolGroups\"") && text.contains("\"mcpServers\""), "{text}");
         assert_eq!(serde_json::from_str::<ContextOff>(&text).unwrap(), some());
-        assert!(serde_json::from_str::<ContextOff>(r#"{"toolGroup":["web"]}"#).is_err());
+        assert_eq!(ContextOff::from(serde_json::from_str::<ContextOffBody>(&text).unwrap()), some());
+        let newer = r#"{"tools":["shell"],"pictures":["cat"]}"#;
+        assert!(serde_json::from_str::<ContextOffBody>(newer).is_err());
+        assert_eq!(serde_json::from_str::<ContextOff>(newer).unwrap(), ContextOff { tools: vec!["shell".into()], ..Default::default() });
     }
 
     #[tokio::test]

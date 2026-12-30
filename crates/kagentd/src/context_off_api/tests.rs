@@ -50,9 +50,9 @@ fn files_with(dir: &Path, what: &str, out: &mut Vec<String>) {
     for entry in std::fs::read_dir(dir).unwrap().flatten() {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().to_string();
-        if path.is_dir() {
+        if path.is_dir() && name != "tests" {
             files_with(&path, what, out);
-        } else if name.ends_with(".rs") && !name.contains("test") && std::fs::read_to_string(&path).unwrap().contains(what) {
+        } else if path.is_file() && name.ends_with(".rs") && !name.contains("test") && std::fs::read_to_string(&path).unwrap().contains(what) {
             out.push(name);
         }
     }
@@ -67,8 +67,19 @@ fn no_tool_writes_the_field() {
         assert!(!schema.contains("contextOff") && !schema.contains("context_off"), "{}", contract.name);
     }
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    let mut callers = Vec::new();
-    files_with(crates, "set_context_off(", &mut callers);
-    callers.sort();
-    assert_eq!(callers, ["context_off_api.rs", "left_out.rs"]);
+    let found = |what: &str| {
+        let mut files = Vec::new();
+        files_with(crates, what, &mut files);
+        files.sort();
+        files
+    };
+    assert_eq!(found("set_context_off("), ["context_off_api.rs", "left_out.rs"]);
+    // Only a run of a scheduled task adds to the list of its own session (automations.md section 1).
+    assert_eq!(found("add_context_off("), ["agent.rs", "left_out.rs"]);
+    // Nor is the field written past the one setter: by assignment, through a borrow, or in a literal (`None` is a new conversation).
+    assert_eq!(found("context_off = "), ["context_off.rs", "fork.rs", "left_out.rs"], "its own test, the copy of a fork, the setter's way back");
+    assert_eq!(found("&mut meta.context_off"), ["left_out.rs"], "the setter");
+    assert_eq!(found("context_off.insert("), Vec::<String>::new());
+    assert_eq!(found("context_off.get_or_insert"), Vec::<String>::new());
+    assert_eq!(found("context_off: Some("), Vec::<String>::new());
 }

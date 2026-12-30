@@ -1,5 +1,5 @@
 //! `GET` and `PUT /api/sessions/:id/context/off` (context.md section 10, api.md section 6): what the owner leaves out of one
-//! conversation. This route is the only writer of `SessionMeta.contextOff`; no tool and no agent route reaches it.
+//! conversation. This route is the owner's one way to change `SessionMeta.contextOff`; no tool and no agent route reaches it.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use kagent_core::agent::left_out::LeftOutError;
 use kagent_core::agent::Agent;
-use kagent_core::session::context_off::ContextOff;
+use kagent_core::session::context_off::{ContextOff, ContextOffBody};
 use kagent_core::tools::{group_of, is_mcp, MCP_PREFIX};
 use serde_json::{json, Value};
 
@@ -28,7 +28,7 @@ pub struct Known {
 
 /// The body as a `ContextOff`, every name of it either known or already saved: a removed server does not block the next change.
 pub fn checked(body: Value, saved: &ContextOff, known: &Known) -> Result<ContextOff, String> {
-    let off: ContextOff = serde_json::from_value(body).map_err(|e| format!("expected {{toolGroups, mcpServers, tools, skills, memories}} as lists of names: {e}"))?;
+    let off: ContextOff = serde_json::from_value::<ContextOffBody>(body).map_err(|e| format!("expected {{toolGroups, mcpServers, tools, skills, memories}} as lists of names: {e}"))?.into();
     let groups: BTreeSet<&str> = known.tools.iter().filter(|t| !is_mcp(t)).map(|t| group_of(t)).collect();
     let server_of = |name: &String| known.servers.contains(name) || known.tools.iter().any(|t| is_mcp(t) && group_of(t).strip_prefix(MCP_PREFIX) == Some(name.as_str()));
     let unknown = |what: &str, name: &String| Err(format!("unknown {what} '{name}'"));

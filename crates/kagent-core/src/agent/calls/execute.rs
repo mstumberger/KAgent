@@ -43,7 +43,9 @@ impl Agent {
     ) -> (Message, ToolCallStatus) {
         let started = Instant::now();
         // A session that is not loaded (a voice call after a restart) is read first.
-        self.load_left_out(session_id).await;
+        if let Err(why) = self.load_left_out(session_id).await {
+            return self.finish(session_id, turn_id, call, ToolCallStatus::Denied, why.into(), started, "what is left out cannot be read".into(), origin);
+        }
         let Some(tool) = self.tools.get(&call.name) else {
             let msg = format!("unknown tool '{}': no tool of that exact name exists in this daemon (looked up by its exact name). Available: {}", call.name, self.tool_names_for(session_id));
             return self.finish(session_id, turn_id, call, ToolCallStatus::Error, msg, started, "unknown tool".into(), origin);

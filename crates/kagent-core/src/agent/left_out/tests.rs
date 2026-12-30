@@ -75,15 +75,15 @@ impl ModelClient for Model {
 const NAMES: [&str; 7] = ["web_fetch", "read_file", "shell", "load_skill", "todo_write", "ask_owner", "agent_run"];
 const MCP: &str = "mcp__docs__search";
 
-struct Rig {
-    agent: Arc<Agent>,
-    session: String,
-    ran: Ran,
-    requests: Requests,
-    dir: tempfile::TempDir,
+pub(super) struct Rig {
+    pub(super) agent: Arc<Agent>,
+    pub(super) session: String,
+    pub(super) ran: Ran,
+    pub(super) requests: Requests,
+    pub(super) dir: tempfile::TempDir,
 }
 
-fn agent_over(dir: &std::path::Path, ran: &Ran, requests: &Requests) -> Arc<Agent> {
+pub(super) fn agent_over(dir: &std::path::Path, ran: &Ran, requests: &Requests) -> Arc<Agent> {
     let mut registry = ToolRegistry::new();
     for name in NAMES {
         registry.register(tool(name, ran));
@@ -106,7 +106,7 @@ fn agent_over(dir: &std::path::Path, ran: &Ran, requests: &Requests) -> Arc<Agen
     })
 }
 
-async fn rig() -> Rig {
+pub(super) async fn rig() -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let (ran, requests) = (Ran::default(), Requests::default());
     let agent = agent_over(dir.path(), &ran, &requests);
@@ -114,17 +114,17 @@ async fn rig() -> Rig {
     Rig { agent, session, ran, requests, dir }
 }
 
-fn off() -> ContextOff {
+pub(super) fn off() -> ContextOff {
     ContextOff { tool_groups: vec!["web".into()], mcp_servers: vec!["docs".into()], tools: vec!["shell".into()], skills: vec!["alpha".into()], ..Default::default() }
 }
 
-fn declared(agent: &Agent, session: &str) -> Vec<String> {
+pub(super) fn declared(agent: &Agent, session: &str) -> Vec<String> {
     let mut names: Vec<String> = agent.request_tools(session, "", 200_000).into_iter().map(|s| s.name).collect();
     names.sort();
     names
 }
 
-async fn call(agent: &Arc<Agent>, session: &str, turn: &str, name: &str, input: Value) -> (String, ToolCallStatus) {
+pub(super) async fn call(agent: &Arc<Agent>, session: &str, turn: &str, name: &str, input: Value) -> (String, ToolCallStatus) {
     let call = ToolCall { id: format!("c-{name}-{turn}"), name: name.into(), input };
     let (msg, status) = agent.execute_call(session, turn, &call, &CancellationToken::new(), PrivilegeMethod::None).await;
     (msg.content, status)
