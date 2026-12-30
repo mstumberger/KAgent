@@ -24,6 +24,7 @@ pub mod settings;
 pub mod site;
 pub mod site_cert;
 pub mod site_fetch;
+pub mod site_files;
 pub mod site_headers;
 pub mod site_tls;
 pub mod store;
@@ -186,6 +187,8 @@ mod tests_sec_settings;
 mod tests_sec_runs;
 #[cfg(test)]
 mod tests_site_fetch;
+#[cfg(test)]
+mod tests_site_files;
 #[cfg(test)]
 mod tests_site_runs;
 #[cfg(test)]

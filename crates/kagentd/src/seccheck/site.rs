@@ -3,7 +3,7 @@
 
 use super::checks::{self, Found, NewAsset, Outcome, Report};
 use super::site_fetch::{Env, Session};
-use super::{site_headers, site_tls};
+use super::{site_files, site_headers, site_tls};
 
 /// One site check on a registered, proven host. A name that may not be asked is a failure, never a clean result.
 pub async fn run(check: &str, host: &str, env: &Env) -> Report {
@@ -17,6 +17,7 @@ pub async fn on(check: &str, session: &Session, now: i64) -> Report {
     match check {
         checks::TLS => site_tls::check(session, now).await,
         checks::HEADERS => site_headers::check(session).await,
+        checks::PUBLIC_FILES => site_files::check(session).await,
         // Fail closed (T-16).
         _ => Report::ended(Outcome::Failed("this check does not run on this target".into())),
     }
