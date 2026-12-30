@@ -11,7 +11,7 @@ use super::settings::{Kind, Target};
 use super::signs_cursor::WEB_RIGHTS;
 use super::signs_run::*;
 use super::signs_settings::{Network, SERVERS_MAX, TRUSTED_MAX};
-use super::test_rig::{rig, Rig, DAY, START};
+use super::test_rig::{rig, Rig, DAY};
 use super::tests_server_rig::{ran, Fake};
 use crate::watch::{Alert, AlertManager};
 
@@ -346,7 +346,6 @@ fn the_loop_waits_with_the_power_state_and_starts_late() {
     let _battery = kagent_core::power::fake(true);
     assert_eq!(signs_wait(), std::time::Duration::from_secs(600));
     assert!(crate::startup_order::delay("periodic").as_secs() >= 45);
-    assert!(START > 0);
 }
 
 #[test]

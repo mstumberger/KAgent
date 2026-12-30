@@ -38,6 +38,7 @@ pub mod signs_lines;
 pub mod signs_read;
 pub mod signs_rules;
 pub mod signs_run;
+pub mod signs_selftest;
 pub mod signs_settings;
 pub mod signs_store;
 pub mod signs_window;

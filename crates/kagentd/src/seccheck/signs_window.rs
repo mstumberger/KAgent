@@ -14,6 +14,9 @@ pub const KEEP_SECS: u64 = 600;
 /// One alert per rule and source (and account) in this time.
 pub const COOLDOWN_SECS: i64 = 3600;
 
+/// The logins and the web requests of one source.
+type OfOne = (Vec<Timed<LoginEvent>>, Vec<Timed<WebEvent>>);
+
 #[derive(Default)]
 pub struct Window {
     logins: Vec<Timed<LoginEvent>>,
@@ -84,7 +87,7 @@ impl Window {
     /// What the rules find in the window. A trusted source takes no part; behind a proxy the web log takes none. Afterwards the events
     /// are old ones and those past the window go.
     pub fn judge(&mut self, behind_proxy: bool, trusted: &dyn Fn(IpAddr) -> bool, now: i64) -> Vec<Sign> {
-        let mut per: BTreeMap<IpAddr, (Vec<Timed<LoginEvent>>, Vec<Timed<WebEvent>>)> = BTreeMap::new();
+        let mut per: BTreeMap<IpAddr, OfOne> = BTreeMap::new();
         for e in self.logins.iter().filter(|e| !trusted(e.event.source)) {
             per.entry(e.event.source).or_default().0.push(*e);
         }

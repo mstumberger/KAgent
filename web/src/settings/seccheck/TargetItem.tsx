@@ -1,13 +1,16 @@
 // One target of the list: what it is, whether it is proven yours, its checks and the last run. A check that was skipped or failed
 // is said so, with why.
 import { Badge } from "../ui";
-import type { Check, Target } from "./api";
+import type { Check, Target, WatchedServer } from "./api";
 import CopyLine from "./CopyLine";
+import SignsBox from "./SignsBox";
 import { checkTitle, day, KIND, moment, OUTCOME, PROOF } from "./words";
 
 interface Props {
   target: Target;
   checks: Check[];
+  watched: WatchedServer[];
+  onSaved: () => void;
   enabled: boolean;
   busy: boolean;
   error?: string;
@@ -20,7 +23,7 @@ interface Props {
 /** The check that proves a site has its own button, "Verify". */
 const PROOF_CHECK = "proof";
 
-export default function TargetItem({ target, checks, enabled, busy, error, onVerify, onRun, onStop, onRemove }: Props) {
+export default function TargetItem({ target, checks, watched, onSaved, enabled, busy, error, onVerify, onRun, onStop, onRemove }: Props) {
   const { proof, lastRun, kind } = target;
   const proven = proof.state === "proven";
   const open = lastRun?.state === "running" ? lastRun : undefined;
@@ -107,6 +110,7 @@ export default function TargetItem({ target, checks, enabled, busy, error, onVer
           </ul>
         </div>
       )}
+      {kind === "server" && (proven || target.signs?.on) && <SignsBox target={target} watched={watched} enabled={enabled} onSaved={onSaved} />}
     </article>
   );
 }

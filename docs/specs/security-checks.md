@@ -879,4 +879,5 @@ Accounts, T1190 Exploit Public-Facing Application.
 No network, no real ssh, no real log: every line is built by the test from fields. Each rule has a sample that must raise it and one that
 must not; each threshold has the timelines one under, outside the window, split over two sources and one leg missing. A source scan holds
 that the parser's result has no text field; a planted marker in every text position of the lines reaches no alert, stored state, audit
-record, trace or API answer.
+record, trace or API answer. The self test of section 10 (all checks) holds one built sample that must raise `srv-probe-burst` and one that
+must not.

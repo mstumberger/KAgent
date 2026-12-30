@@ -10,6 +10,7 @@ import ChangedOutside from "../seccheck/ChangedOutside";
 import FindingItem from "../seccheck/FindingItem";
 import SwitchCard from "../seccheck/SwitchCard";
 import TargetItem from "../seccheck/TargetItem";
+import TrustedCard from "../seccheck/TrustedCard";
 import { Confirm, EmptyState, GroupCard, SectionPage } from "../ui";
 import { useLoad } from "../useLoad";
 import "../seccheck/seccheck.css";
@@ -28,6 +29,19 @@ export default function SecurityChecks({ title, description }: SectionProps) {
     view.reload();
     found.reload();
   };
+
+  // The passes over a watched server happen on their own: the page looks again now and then.
+  const watched = (view.data?.targets ?? []).filter((t) => t.signs?.on).map((t) => ({ target: t.id, behindProxy: !!t.signs?.behindProxy }));
+  const watching = watched.length > 0;
+  useEffect(() => {
+    if (!watching) return;
+    const timer = setInterval(() => {
+      view.reload();
+    }, 30000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [watching]);
 
   // A request that is pending is watched too: a server's run is listed while it is being proved, before the request answers.
   useEffect(() => {
@@ -83,6 +97,8 @@ export default function SecurityChecks({ title, description }: SectionProps) {
                   key={t.id}
                   target={t}
                   checks={checks}
+                  watched={watched}
+                  onSaved={refresh}
                   enabled={view.data?.enabled ?? false}
                   busy={busy === t.id}
                   error={errors[t.id] || undefined}
@@ -93,6 +109,7 @@ export default function SecurityChecks({ title, description }: SectionProps) {
                 />
               ))}
             </GroupCard>
+            {targets.some((t) => t.kind === "server") && <TrustedCard key={view.data.trusted.join(" ")} trusted={view.data.trusted} onSaved={refresh} />}
             <AddTarget onAdd={add} />
             <GroupCard title="Findings">
               <CardState load={found}>
