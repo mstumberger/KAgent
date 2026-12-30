@@ -441,7 +441,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::remote::http::routes(state.remote.clone()))
         .merge(crate::net::guard::http::routes(state.net.clone()))
         .merge(crate::net::guard::http_owner::routes(state.net.clone()))
-        .merge(crate::seccheck::http::routes(state.seccheck.clone()))
+        .merge(crate::seccheck::http::routes(state.seccheck.clone()).layer(axum::Extension(state.tickets.clone())))
         // A path under /api that matches no route is a 404 of the API, never the page (shell.md section 7).
         .fallback(api_not_found);
     let api_routes = guard_api(api_routes, (Arc::new(state.token.clone()), state.remote.clone()));

@@ -1351,7 +1351,7 @@ Owner's UI token only (an agent token gets 403); every route answers 403 to a pa
 | POST `/api/seccheck/findings/:id/state` | `{state: "accepted", reason, until}` or `{state: "open"}` | the finding; 400 `bad_state`; 404 |
 | GET `/api/seccheck/findings/:id/evidence/:sha` | | `{sha256, role, size, text}`; 404; 500 `evidence_mismatch` |
 | POST `/api/seccheck/findings/:id/retest` | | 202 `{runId}`; 404; 409 `off`, `not_proven`, `lapsed`, `busy`, `changed_outside`; 500 `audit_failed` (`security-checks.md` section 20.3) |
-| POST `/api/seccheck/findings/:id/ticket` | `{project}` (a folder or `inbox`) | `{ticket, created}`; 400 `bad_project`; 404; 500 `audit_failed` (20.2) |
+| POST `/api/seccheck/findings/:id/ticket` | `{project}` (a folder or `inbox`) | `{ticket, created}`; 400 `bad_project`; 404; 409 `ticket_refused`; 500 `audit_failed` (20.2) |
 | GET `/api/seccheck/findings/:id/export?format=` | | a download, `md`, `json`, `csv` or `zip`; 400 `bad_format`; 404; 409 `too_large`; 500 `evidence_mismatch`, `audit_failed` (20.4) |
 | GET `/api/seccheck/targets/:id/export?format=` | | the same for the report of a target |
 | GET `/api/seccheck/guide` | | `{points: [{id, point, why, coveredBy, check?, howToCheckByHand, results: [{target, said}]}]}` (20.5) |

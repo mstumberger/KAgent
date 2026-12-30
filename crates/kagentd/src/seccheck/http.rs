@@ -8,12 +8,13 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use serde_json::{json, Value};
 
 use super::checks::CHECKS;
 use super::settings::{Kind, Target};
 use super::{internal, Refusal, SecCheck};
+use crate::tickets::Tickets;
 
 const WHO: &str = "owner";
 type Sec = State<Arc<SecCheck>>;
@@ -134,6 +135,11 @@ async fn retest(State(s): Sec, Path(id): Path<String>) -> Answer {
     Ok((StatusCode::ACCEPTED, Json(json!({"runId": started.run_id}))).into_response())
 }
 
+async fn ticket(State(s): Sec, Extension(tickets): Extension<Arc<Tickets>>, Path(id): Path<String>, Json(body): Json<Value>) -> Answer {
+    let (key, created) = s.make_ticket(&tickets, &id, text(&body, "project"), WHO).await?;
+    ok(json!({"ticket": key, "created": created}))
+}
+
 async fn confirm(State(s): Sec) -> Answer {
     s.confirm_settings()?;
     Ok(StatusCode::NO_CONTENT.into_response())
@@ -153,5 +159,6 @@ pub fn routes<S: Clone + Send + Sync + 'static>(sec: Arc<SecCheck>) -> Router<S>
         .route("/seccheck/findings/{id}/state", post(set_state))
         .route("/seccheck/findings/{id}/evidence/{sha}", get(evidence))
         .route("/seccheck/findings/{id}/retest", post(retest))
+        .route("/seccheck/findings/{id}/ticket", post(ticket))
         .with_state(sec)
 }
