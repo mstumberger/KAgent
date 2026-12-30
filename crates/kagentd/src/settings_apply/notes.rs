@@ -95,9 +95,9 @@ mod tests {
     #[test]
     fn what_the_attack_signs_trust_is_never_named() {
         let before = json!({"seccheck": {"enabled": true}});
-        let after = json!({"seccheck": {"enabled": true, "signs": {"trusted": ["198.51.100.7"], "servers": []}}});
+        let after = json!({"seccheck": {"enabled": true, "signs": {"trusted": ["198.51.100.7"], "servers": [], "thisPc": true, "trustedPrograms": ["planted-prog"]}}});
         let text = note_text(&before, &after).unwrap();
-        assert!(!text.contains("198.51.100.7") && text.contains("`seccheck.signs` (value not shown)"), "{text}");
+        assert!(!text.contains("198.51.100.7") && !text.contains("planted-prog") && text.contains("`seccheck.signs` (value not shown)"), "{text}");
     }
 
     #[test]

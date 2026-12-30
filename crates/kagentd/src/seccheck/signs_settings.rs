@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 
 pub const SERVERS_MAX: usize = 20;
 pub const TRUSTED_MAX: usize = 50;
+/// Programs of this PC that `host-proxy-ca` does not judge, and the longest name of one.
+pub const PROGRAMS_MAX: usize = 50;
+pub const PROGRAM_LEN: usize = 15;
 /// The widest networks that may be trusted: more would silence attacks from anyone.
 pub const WIDEST_V4: u32 = 8;
 pub const WIDEST_V6: u32 = 16;
@@ -28,6 +31,12 @@ pub struct SignsSection {
     pub servers: Vec<SignServer>,
     /// Addresses and networks that never alert.
     pub trusted: Vec<String>,
+    /// Look at this PC (section 19.7). Left out while off, so that an older section keeps its seal.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub this_pc: bool,
+    /// Process names that may trust a certificate of their own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub trusted_programs: Vec<String>,
 }
 
 /// One address, or all that begin with the same bits.
@@ -81,7 +90,7 @@ impl Network {
 impl SignsSection {
     /// Left out of the settings file, so that a section sealed before this field existed keeps its seal.
     pub fn is_empty(&self) -> bool {
-        self.servers.is_empty() && self.trusted.is_empty()
+        self.servers.is_empty() && self.trusted.is_empty() && !self.this_pc && self.trusted_programs.is_empty()
     }
 
     pub fn server(&self, target: &str) -> Option<&SignServer> {
@@ -99,6 +108,13 @@ impl SignsSection {
         }
         if self.trusted.len() > TRUSTED_MAX {
             return Err(format!("signs: at most {TRUSTED_MAX} trusted addresses"));
+        }
+        if self.trusted_programs.len() > PROGRAMS_MAX {
+            return Err(format!("signs: at most {PROGRAMS_MAX} trusted programs"));
+        }
+        let name = |p: &String| (1..=PROGRAM_LEN).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+        if let Some(i) = self.trusted_programs.iter().position(|p| !name(p)) {
+            return Err(format!("signs: trusted program {} is not a process name of 1 to {PROGRAM_LEN} letters, digits, dots, hyphens or underscores", i + 1));
         }
         let mut targets = HashSet::new();
         for (i, s) in self.servers.iter().enumerate() {

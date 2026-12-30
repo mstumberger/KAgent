@@ -13,6 +13,7 @@ use super::cadence::Cadence;
 use super::rules::{self, Entry, Hit, Severity};
 use super::{hwmon, units};
 use super::AlertManager;
+use crate::seccheck::host_pass::{self, ThisPc};
 
 async fn sh(argv: &[&str]) -> Option<String> {
     let out = kagent_core::footprint::tokio_command(argv[0]).args(&argv[1..]).env("LC_ALL", "C.UTF-8").output().await.ok()?;
@@ -78,7 +79,7 @@ async fn journal(alerts: Arc<AlertManager>, cancel: CancellationToken) -> anyhow
     }
 }
 
-async fn periodic(alerts: Arc<AlertManager>, cancel: CancellationToken, priv_ok: bool, data_dir: std::path::PathBuf) -> anyhow::Result<()> {
+async fn periodic(alerts: Arc<AlertManager>, cancel: CancellationToken, priv_ok: bool, data_dir: std::path::PathBuf, this_pc: Arc<ThisPc>) -> anyhow::Result<()> {
     let mut hot: HashMap<String, u32> = HashMap::new();
     let mut seen_failed: HashSet<String> = HashSet::new();
     let mut units = units::FailedUnits::default();
@@ -93,6 +94,8 @@ async fn periodic(alerts: Arc<AlertManager>, cancel: CancellationToken, priv_ok:
         Cadence::new(Duration::from_secs(300), t0 + Duration::from_secs(150)),
         Cadence::new(Duration::from_secs(24 * 3600), t0 + Duration::from_secs(150)),
     );
+    // The signs on this PC (security-checks.md section 19.7): the first look waits one full period, and reads nothing while switched off.
+    let mut signs = host_pass::cadence(t0);
     loop {
         let now = Instant::now();
         for (label, t, high) in hwmon::read(Path::new("/sys/class/hwmon")) {
@@ -131,6 +134,11 @@ async fn periodic(alerts: Arc<AlertManager>, cancel: CancellationToken, priv_ok:
                     alerts.hit_standing(h, "");
                 }
             }
+        }
+        if signs.due(now) {
+            // Files are read, so not on the threads that serve.
+            let look = this_pc.clone();
+            tokio::task::spawn_blocking(move || look.pass()).await?;
         }
         if daily.due(now) {
             daily_checks(&alerts, priv_ok).await;
@@ -217,14 +225,14 @@ async fn daily_checks(alerts: &AlertManager, priv_ok: bool) {
     let _ = priv_ok; // SMART needs a root call per disk: done by the agent on demand (disk_health).
 }
 
-pub fn start(alerts: Arc<AlertManager>, cancel: CancellationToken, priv_ok: bool, data_dir: std::path::PathBuf) {
+pub fn start(alerts: Arc<AlertManager>, cancel: CancellationToken, priv_ok: bool, data_dir: std::path::PathBuf, this_pc: Arc<ThisPc>) {
     supervise("journal", alerts.clone(), cancel.clone(), journal);
     // The periodic checks read the machine: they start after the desktop has settled (startup_order.rs).
     supervise("periodic", alerts, cancel, move |a, c| {
-        let data_dir = data_dir.clone();
+        let (data_dir, this_pc) = (data_dir.clone(), this_pc.clone());
         async move {
             tokio::select! { _ = tokio::time::sleep(crate::startup_order::delay("periodic")) => {}, _ = c.cancelled() => return Ok(()) }
-            periodic(a, c, priv_ok, data_dir).await
+            periodic(a, c, priv_ok, data_dir, this_pc).await
         }
     });
 }

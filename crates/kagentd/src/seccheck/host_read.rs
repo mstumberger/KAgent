@@ -2,6 +2,7 @@
 //! user's processes (through `host_env` only), the folder of a marked program and the loopback listeners. All below one folder, `/proc`,
 //! which a test replaces. No program is started and no socket is opened. Every name and path read here is hostile data.
 
+#[cfg(test)]
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
@@ -9,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::host_env::{signs_of, EnvSigns};
+#[cfg(test)]
 use crate::local_models::runtime::detect::listening;
 
 /// Processes of one pass; the rest is counted.
@@ -17,6 +19,7 @@ pub const PROCS_MAX: usize = 4096;
 pub const ENVIRON_MAX: usize = 128 * 1024;
 /// A process name is at most 15 bytes; a kernel thread's can be longer.
 const COMM_MAX: u64 = 64;
+#[cfg(test)]
 const TABLE_MAX: u64 = 4 * 1024 * 1024;
 
 pub struct Root {
@@ -46,6 +49,12 @@ pub struct Seen {
 impl Root {
     pub fn new(dir: PathBuf, uid: u32) -> Self {
         Self { dir, uid, opened: AtomicUsize::new(0) }
+    }
+
+    /// `/proc` and the daemon's own user.
+    pub fn system() -> Self {
+        // SAFETY: getuid cannot fail and touches no memory.
+        Self::new(PathBuf::from("/proc"), unsafe { libc::getuid() })
     }
 
     /// How many files and folders were opened: nothing, while the switch is off.
@@ -95,6 +104,7 @@ impl Root {
         Some(signs_of(bytes, cut, prefixes))
     }
 
+    #[cfg(test)]
     /// The folder of a process's program: the parent of where `exe` points.
     pub fn program_folder(&self, pid: u32) -> Option<PathBuf> {
         self.note();
@@ -102,6 +112,7 @@ impl Root {
         exe.is_absolute().then(|| exe.parent().map(PathBuf::from)).flatten()
     }
 
+    #[cfg(test)]
     /// The ports that listen on a loopback address.
     pub fn loopback_ports(&self) -> BTreeSet<u16> {
         ["net/tcp", "net/tcp6"]

@@ -36,7 +36,9 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     // Watchers: journal stream + periodic checks (S13).
     let watch_cancel = tokio_util::sync::CancellationToken::new();
     if settings_arc.read().unwrap().extra.get("watchers").and_then(|w| w.get("enabled")).and_then(serde_json::Value::as_bool) != Some(false) {
-        watch::sources::start(alerts.clone(), watch_cancel.clone(), priv_client.status() == "installed", paths.data.clone());
+        // Attack signs on this PC (security-checks.md section 19.7): nothing is read until the owner switches it on.
+        let this_pc = crate::seccheck::host_pass::ThisPc::new(seccheck.clone(), alerts.clone(), crate::seccheck::host_read::Root::system());
+        watch::sources::start(alerts.clone(), watch_cancel.clone(), priv_client.status() == "installed", paths.data.clone(), this_pc);
     }
 
     // Attack signs of the owner's servers (security-checks.md section 19): nothing is read until the owner switches a server on.

@@ -29,11 +29,29 @@ pub struct Rule {
     /// Our mapping, not MITRE's.
     pub attack: &'static [&'static str],
     pub says: &'static str,
+    /// A fixed title, for the rules of this PC; a server's title holds its label and counts.
+    pub title: &'static str,
 }
 
 const fn rule(id: &'static str, severity: Severity, window: u64, threshold: usize, attack: &'static [&'static str], says: &'static str) -> Rule {
-    Rule { id, severity, window, threshold, attack, says }
+    Rule { id, severity, window, threshold, attack, says, title: "" }
 }
+
+pub const HOST_PROXY_CA: &str = "host-proxy-ca";
+pub const HOST_MORE: &str = "host-signs-more";
+pub const HOST_MORE_TITLE: &str = "This PC: more finds than are told one by one";
+pub const HOST_MORE_SAYS: &str = "More things of this kind were found than are told one by one.";
+
+/// The rules of this PC (section 19.7): the window is the time between two looks.
+pub const HOST_RULES: [Rule; 1] = [Rule {
+    id: HOST_PROXY_CA,
+    severity: Severity::Review,
+    window: 300,
+    threshold: 1,
+    attack: &["T1557", "T1553.004"],
+    says: "A program on this computer trusts a certificate that is not one of the system's. Whoever holds its key can read and change the program's encrypted traffic.",
+    title: "This PC: a program trusts an interception certificate",
+}];
 
 pub const RULES: [Rule; 6] = [
     rule(PROBE_BURST, Severity::Review, 300, 30, &["T1595.003"], "One address asked for many paths that are not there or that a site must not serve."),
@@ -45,15 +63,17 @@ pub const RULES: [Rule; 6] = [
 ];
 
 /// Ids and names as attack.mitre.org had them on 2026-12-30 (content v20.2).
-pub const ATTACK: [(&str, &str); 6] = [
+pub const ATTACK: [(&str, &str); 8] = [
     ("T1595", "Active Scanning"),
     ("T1595.003", "Active Scanning: Wordlist Scanning"),
     ("T1110", "Brute Force"),
     ("T1110.003", "Brute Force: Password Spraying"),
     ("T1078", "Valid Accounts"),
     ("T1190", "Exploit Public-Facing Application"),
+    ("T1557", "Adversary-in-the-Middle"),
+    ("T1553.004", "Subvert Trust Controls: Install Root Certificate"),
 ];
 
 pub fn rule_of(id: &str) -> &'static Rule {
-    RULES.iter().find(|r| r.id == id).unwrap_or(&RULES[0])
+    RULES.iter().chain(&HOST_RULES).find(|r| r.id == id).unwrap_or(&RULES[0])
 }
