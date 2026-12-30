@@ -148,6 +148,9 @@ impl crate::settings_tool::SettingsHost for Host {
     fn providers(&self) -> &ProviderStore {
         &self.0.providers
     }
+    fn seccheck_changed_outside(&self) -> bool {
+        self.0.seccheck.changed_outside()
+    }
     async fn apply(&self, patch: Value) -> Result<(), String> {
         apply_quiet(&self.0, patch).await.map(|_| ()).map_err(|e| e.2)
     }

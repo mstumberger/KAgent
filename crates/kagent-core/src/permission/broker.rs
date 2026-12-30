@@ -160,7 +160,7 @@ pub fn needs_step_up(request: &ApprovalRequest, decision: &ApprovalDecision) -> 
     }
 }
 
-/// The tools whose cards are allowed at the machine only.
+/// The tools whose cards are allowed at the machine only, by a click: no spoken yes, no phone, not Telegram.
 const AT_THE_MACHINE_ONLY: [&str; 1] = ["security_check"];
 
 /// Holds pending approvals. The UI answers through `resolve`; a cancelled turn or a
@@ -199,7 +199,11 @@ impl PermissionBroker {
     }
 
     /// `request_via`, and the Paired device that answered (for the audit record).
-    pub async fn request_answered(&self, request: ApprovalRequest, cancel: &CancellationToken) -> Answered {
+    pub async fn request_answered(&self, mut request: ApprovalRequest, cancel: &CancellationToken) -> Answered {
+        // Marked on the card itself, so that voice says it is answered on the screen (security-checks.md section 10).
+        if AT_THE_MACHINE_ONLY.contains(&request.tool.as_str()) {
+            (request.click_only, request.voice_ok) = (true, false);
+        }
         let (tx, rx) = oneshot::channel();
         let id = request.request_id.clone();
         self.pending.lock().unwrap().insert(id.clone(), (request.clone(), tx, std::time::Instant::now()));

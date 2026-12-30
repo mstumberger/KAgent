@@ -74,7 +74,7 @@ Module `crates/kagentd/src/seccheck/`, settings section `settings.seccheck`, too
 | `targets` | [] | at most 50; `id` made by the daemon; `kind` `repo`, `site` or `server`; `value` as section 5; `label` 1 to 60 characters, one line; `addedAt` |
 
 - Unknown keys are refused (`deny_unknown_fields`). A section that cannot be read counts as off and is not overwritten.
-- The whole section is a protected key. The `settings` tool (`set` refused, `get` shows `enabled` only), tasks, hooks, outside agents and a paired
+- The whole section is a protected key. The `settings` tool (`set` refused, `get` shows `enabled` only, as it is in force: below), tasks, hooks, outside agents and a paired
   phone cannot change it: only the owner's window can. A paired device reads `{enabled}` of the section and nothing else: in `GET /api/state`, in
   the answer of `PUT /api/settings` and in the `settingsChanged` event of its socket. A file tool that writes `settings.json` itself asks on a card in every permission mode, as for
   every protected key (hooks.md section 5); a target written there by hand has no proof in the store and is unproven. A paired phone is refused even with a Step-up (`remote.md`
@@ -88,6 +88,9 @@ owner's routes save the section (a target added or removed, the two switches), i
 run and no Verify starts, and `GET /seccheck` says `changedOutside: true`. An owner's change made while it differs is saved and does not seal it.
 Only `POST /seccheck/settings/confirm` does: it reads and validates the section again, drops every target without a proof row of its id, kind and
 value, saves and seals. A first start with no seal and the default section is sealed silently; no seal and another section is changed outside.
+
+While it differs, the `settings` tool's `get` shows the switch as it is in force, not as the file holds it: `enabled: false` with one
+sentence that the section was changed outside KAgent and waits for the owner's confirmation on the page.
 
 A section is validated before it is saved, and nothing is saved when that fails: a default label is one cleaned, trimmed line of the value,
 and a host name is measured as stored (punycode).
@@ -222,10 +225,14 @@ The store is `<data>/seccheck/seccheck.sqlite` (0600): proof states, runs, the c
 - `run` asks every time, in every mode, with no Always and no This session. Before any card it is refused in a turn the owner's own message did not
   start: the rule and the mark (`TurnOpts.by_owner`) of `alerts.md` section 1.1 rule 3, so tasks, workflows, subagents, outside agents, hooks,
   the screen watch and captured pages.
-- The card of `run` is allowed at the machine only: a yes from a paired device, with a Step-up too, and from Telegram is refused. A no is taken.
+- The card of `run` is allowed by a click at the machine only: a spoken yes (in `full` too), a yes from a paired device, with a Step-up
+  too, and from Telegram is refused and the card stays. A no is taken.
 - A paired device behind the call: all four actions are refused.
 - Voice: the tool has no voice turn at all (live voice, `think`, pipeline voice); every action is refused at execution.
 - Telegram is not on this machine: `run` is refused there, and `list` and `report` give what a model that may not have the details gets.
+  The conversation's channel decides, not the kind of the turn: every turn of a Telegram conversation (also one typed in the window, and an
+  agent or auto turn inside it) and every turn that came from Telegram. A conversation whose channel cannot be told counts as not at this
+  machine: no run, no details.
 - The tool is not offered to subagents, workers, the agent API or MCP; it is refused at execution there too.
 - Cloud models (T-11): while `cloudReports` is false and the conversation's model is not on a local provider (the local mark of `routes.md` section
   12: every model the turn may reach; when that cannot be told, it is not local), `report` and `run` answer only the outcome of each check and the

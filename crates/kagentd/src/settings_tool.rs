@@ -17,11 +17,15 @@ use keys::{full_view, is_protected, is_secret, leaves, lets_pictures_out, neares
 
 const DESCRIPTION: &str = "Read or change KAgent's own settings, models and speaking voice. get: all settings (or one `key`, a dotted path such as voice.brain); secrets are masked. models: the providers, their enabled models with the job each holds (chatModel = the Brain, fastModel, fallbackModel, visionModel, liveModel) and the voices of the live model. set: {changes: {<dotted key>: <value>, ...}} changes 1 to 8 settings at once, all or none; the owner is asked first. Examples: {\"action\":\"set\",\"changes\":{\"chatModel\":\"nvidia::meta/llama-3.3-70b-instruct\"}}, {\"changes\":{\"liveVoice\":\"Puck\"}}, {\"changes\":{\"voice.volume\":60}}. Safety settings (permission mode, rules, tool groups, privilege, hooks, Telegram, secrets) are changed on the screen only. Say a setting changed only after the result says so.";
 
+const SECCHECK_OUTSIDE: &str = "The security check settings were changed outside KAgent and wait for the owner's confirmation on the page Settings -> Security checks.";
+
 /// What the tool needs of the daemon: the settings, the providers and the one change path.
 #[async_trait]
 pub trait SettingsHost: Send + Sync {
     fn settings(&self) -> Settings;
     fn providers(&self) -> &ProviderStore;
+    /// Whether `settings.seccheck` was changed outside KAgent and waits for the owner's confirmation (security-checks.md section 4).
+    fn seccheck_changed_outside(&self) -> bool;
     /// Apply a patch (all or nothing), as `PUT /api/settings` does.
     async fn apply(&self, patch: Value) -> Result<(), String>;
 }
@@ -183,9 +187,19 @@ impl Tool for SettingsTool {
                     // remote.md section 3.3: the mode and nothing else of remote access.
                     m.insert("remote".into(), json!({"mode": crate::remote::mode(&settings)}));
                 }
-                let Some(key) = input.get("key").and_then(Value::as_str).map(str::trim).filter(|k| !k.is_empty()) else {
+                let mut key = input.get("key").and_then(Value::as_str).map(str::trim).unwrap_or("");
+                // security-checks.md section 4: the switch as it is in force, not as the file holds it.
+                if host.seccheck_changed_outside() {
+                    if let Value::Object(m) = &mut view {
+                        m.insert("seccheck".into(), json!({"enabled": false, "note": SECCHECK_OUTSIDE}));
+                    }
+                    if key == "seccheck.enabled" {
+                        key = "seccheck";
+                    }
+                }
+                if key.is_empty() {
                     return Ok(ToolOutput::json(&mask(&view, "")));
-                };
+                }
                 if key == "tracker" || key.starts_with("tracker.") {
                     return Ok(ToolOutput::error("tracker: this setting is read on the screen only"));
                 }

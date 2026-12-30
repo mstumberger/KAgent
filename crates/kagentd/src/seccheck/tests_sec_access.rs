@@ -7,6 +7,7 @@ use kagent_core::audit::remote::{scope, RemoteOrigin};
 use kagent_core::model::CallSource;
 use kagent_core::permission::{ApprovalDecision, ApprovalVia};
 use kagent_core::protocol::{AgentEvent, Role, Via};
+use kagent_core::session::SessionOrigin;
 use kagent_core::tool::PrivilegeMethod;
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
@@ -71,6 +72,28 @@ async fn the_card_of_a_run_is_not_allowed_from_a_phone_or_telegram() {
     running.await.unwrap();
 }
 
+/// security-checks.md section 10: one click each time. A spoken yes, also in `full`, leaves the card waiting.
+#[tokio::test]
+async fn the_card_of_a_run_takes_a_click_and_no_spoken_yes() {
+    let d = desk(true).await;
+    let t = repo(&d.r, "work", &[".env"]);
+    let (agent, session, input) = (d.agent.clone(), d.session.clone(), call(json!({"action": "run", "target": t.id, "check": "inventory"})));
+    let mut rx = d.events.subscribe();
+    let running = tokio::spawn(kagent_core::model::CALL_SOURCE.scope(CallSource::Chat, async move { agent.execute_call(&session, "turn", &input, &CancellationToken::new(), PrivilegeMethod::None).await }));
+    let card = loop {
+        if let Ok(AgentEvent::ApprovalRequested(q)) = rx.recv().await {
+            break q;
+        }
+    };
+    let broker = d.agent.broker();
+    assert!(!broker.resolve(&card.request_id, ApprovalDecision::AllowOnce, ApprovalVia::Voice), "a spoken yes");
+    assert!(!broker.resolve_spoken(&card.request_id, ApprovalDecision::AllowOnce, true), "a spoken yes in full");
+    assert!(card.click_only && !card.voice_ok, "voice says it is answered on the screen");
+    assert_eq!(broker.pending().len(), 1, "it still waits");
+    assert!(broker.resolve(&card.request_id, ApprovalDecision::AllowOnce, ApprovalVia::Click), "the click");
+    running.await.unwrap();
+}
+
 /// Point 2 (c).
 #[tokio::test]
 async fn telegram_starts_no_run_and_gets_counts_only() {
@@ -85,6 +108,30 @@ async fn telegram_starts_no_run_and_gets_counts_only() {
     }
     let (_, text) = d.turn(Via::Telegram, json!({"action": "report"})).await;
     assert!(text.contains("1 medium"), "{text}");
+}
+
+/// The conversation's channel decides, not the kind of the turn: also a turn typed in the window or an agent turn inside a Telegram
+/// conversation; and a conversation that cannot be told is not at this machine.
+#[tokio::test]
+async fn any_turn_of_a_telegram_conversation_gets_counts_and_starts_no_run() {
+    let d = desk(true).await;
+    let t = repo(&d.r, "work", &[".env"]);
+    let telegram = d.agent.store().create_with("s", SessionOrigin::Telegram, None).await.unwrap().id;
+    for via in [Via::Telegram, Via::Text] {
+        let SendOutcome::Started { handle, .. } = d.agent.send_with(&telegram, "hello".into(), via, TurnOpts { by_owner: true, ..Default::default() }).await.unwrap() else { panic!() };
+        handle.wait().await;
+        let (cards, _, text) = d.run(&telegram, "turn", CallSource::Chat, json!({"action": "run", "target": t.id, "check": "inventory"})).await;
+        assert!(cards.is_empty() && text.contains("not executed") && text.contains("Telegram"), "{via:?}: {text}");
+        for action in ["list", "report"] {
+            let (_, _, text) = d.run(&telegram, "turn", CallSource::Chat, json!({"action": action})).await;
+            assert!(text.contains(&t.id) && !text.contains(".env") && !text.contains(&t.value), "{via:?} {action}: {text}");
+        }
+    }
+    for action in ["list", "report"] {
+        let (_, _, text) = d.run("no-such-conversation", "turn", CallSource::Chat, json!({"action": action})).await;
+        assert!(text.contains(&t.id) && !text.contains(&t.value), "unknown, {action}: {text}");
+    }
+    assert!(d.r.records.kept.lock().unwrap().is_empty(), "nothing ran");
 }
 
 /// Point 7: a `think` or pipeline voice turn.

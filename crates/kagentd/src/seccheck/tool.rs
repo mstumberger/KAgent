@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use async_trait::async_trait;
 use kagent_core::content_rule::TurnScope;
 use kagent_core::permission::Origin;
+use kagent_core::session::{SessionOrigin, SessionStore};
 use kagent_core::tool::{CallAssessment, CallSite, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 use kagent_providers::ProviderStore;
 use serde_json::{json, Value};
@@ -23,6 +24,7 @@ const ASKS: &str = "a security check is started only by the owner, one click eac
 const NOT_OWNER: &str = "a security check is started only when the owner himself asks for it; no setting changes that";
 const NOT_FROM_PHONE: &str = "security checks are not used from a paired device; do it at the machine";
 const NOT_FROM_TELEGRAM: &str = "a security check is not started from Telegram; do it at the machine";
+const CHANNEL_UNKNOWN: &str = "where this conversation comes from cannot be told, so no security check is started here";
 
 /// What a model is told of a refusal: the code and a fixed sentence. The message may hold an address or a path; it is the page's.
 pub fn said(r: &Refusal) -> String {
@@ -131,6 +133,8 @@ pub struct SecurityCheckTool {
     contract: ToolContract,
     sec: SecCell,
     local: LocalModel,
+    /// Where the channel of a conversation is read; without it no conversation is at this machine.
+    sessions: Option<SessionStore>,
     /// The turn of each call that was assessed; a call with no entry was shown to nobody.
     started: Mutex<HashMap<(String, String), Seen>>,
 }
@@ -148,7 +152,18 @@ impl SecurityCheckTool {
         )
         .mutating(SideEffect::Network, Risk::Low)
         .timeout(120_000, 120_000);
-        Self { contract, sec, local, started: Mutex::default() }
+        Self { contract, sec, local, sessions: None, started: Mutex::default() }
+    }
+
+    pub fn with_sessions(self, sessions: SessionStore) -> Self {
+        Self { sessions: Some(sessions), ..self }
+    }
+
+    /// Whether the conversation is one of this machine, whatever kind of turn runs in it: false for a Telegram conversation, `None`
+    /// when it cannot be told.
+    async fn conversation_here(&self, session_id: &str) -> Option<bool> {
+        let meta = self.sessions.as_ref()?.meta(session_id).await.ok()?;
+        Some(meta.origin != SessionOrigin::Telegram)
     }
 
     fn sec(&self) -> Result<&Arc<SecCheck>, String> {
@@ -246,6 +261,11 @@ impl Tool for SecurityCheckTool {
         if !matches!(call, Call::Run { .. }) {
             return None;
         }
+        match self.conversation_here(&ctx.session_id).await {
+            Some(true) => {}
+            Some(false) => return refused(NOT_FROM_TELEGRAM.into()),
+            None => return refused(CHANNEL_UNKNOWN.into()),
+        }
         match self.started.lock().unwrap().get(&(ctx.session_id.clone(), ctx.call_id.clone())).copied() {
             Some(Seen { origin: Origin::Telegram, .. }) => refused(NOT_FROM_TELEGRAM.into()),
             Some(Seen { started_by: Some(what), .. }) => refused(format!("this is never done from {what}: {NOT_OWNER}")),
@@ -263,14 +283,15 @@ impl Tool for SecurityCheckTool {
             Err(why) => return Ok(ToolOutput::error(why)),
         };
         // A turn whose answer leaves the machine gets outcomes and counts, whatever the model and the settings say.
-        let details = |x: &Target| Seen::at_machine(seen) && self.details(sec, &ctx, x);
+        let here = self.conversation_here(&ctx.session_id).await == Some(true);
+        let details = |x: &Target| here && Seen::at_machine(seen) && self.details(sec, &ctx, x);
         let out = match call {
             Call::List => sec.list_text(details).map(ToolOutput::ok).map_err(|r| said(&r)),
             Call::Report(t) => sec.report_text(t.as_deref(), details).map(ToolOutput::ok).map_err(|r| said(&r)),
             Call::Selftest(c) => selftest::run(c.as_deref()).await.map(ToolOutput::ok),
             Call::Run { target, check } => {
                 // No card was made for this very call, or another than the owner at the machine started the turn: refused.
-                if !Seen::may_run(seen) {
+                if !here || !Seen::may_run(seen) {
                     return Ok(ToolOutput::error(format!("not executed: {NOT_OWNER}.")));
                 }
                 self.run(sec, &target, &check, &ctx).await

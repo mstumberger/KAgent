@@ -1,6 +1,12 @@
 //! Settings that cannot be changed behind the owner's back (security review of the core, commit 3).
 
+use std::sync::Arc;
+
+use kagent_core::tool::{Tool, ToolContext};
 use serde_json::json;
+
+use crate::settings::Settings;
+use crate::settings_tool::{HostCell, SettingsHost, SettingsTool};
 
 use super::settings::{Kind, Target};
 use super::test_rig::{rig, Rig};
@@ -114,4 +120,52 @@ fn not_checked_is_said_in_plain_words() {
     r.sec.add_target(Kind::Server, "web1", Some("Mail box")).unwrap();
     let lines = r.sec.not_checked(|_| true).unwrap().join("\n");
     assert!(lines.contains("Mail box: ") && !lines.contains("t_") && !lines.contains("stage") && lines.contains("not built yet"), "{lines}");
+}
+
+/// The `settings` tool's host on the rig.
+struct ToolHost(Rig, kagent_providers::ProviderStore);
+
+#[async_trait::async_trait]
+impl SettingsHost for ToolHost {
+    fn settings(&self) -> Settings {
+        self.0.settings.read().unwrap().clone()
+    }
+    fn providers(&self) -> &kagent_providers::ProviderStore {
+        &self.1
+    }
+    fn seccheck_changed_outside(&self) -> bool {
+        self.0.sec.changed_outside()
+    }
+    async fn apply(&self, _patch: serde_json::Value) -> Result<(), String> {
+        Err("not in this test".into())
+    }
+}
+
+async fn get(tool: &SettingsTool, input: serde_json::Value) -> String {
+    tool.call(input, ToolContext::standalone(std::time::Duration::from_secs(5), 24_000)).await.unwrap().content
+}
+
+/// Section 4: what the `settings` tool shows is what is in force.
+#[tokio::test]
+async fn the_settings_tool_shows_a_section_changed_outside_as_off() {
+    let r = rig();
+    let providers = kagent_providers::ProviderStore::load(r.dir.path().join("providers.json"), kagent_providers::ProviderStore::builtin_catalog().unwrap(), &[]).unwrap();
+    let host = Arc::new(ToolHost(r, providers));
+    let cell: HostCell = Default::default();
+    let _ = cell.set(host.clone());
+    let tool = SettingsTool::new(cell);
+    for input in [json!({"action": "get"}), json!({"action": "get", "key": "seccheck"}), json!({"action": "get", "key": "seccheck.enabled"})] {
+        let text = get(&tool, input.clone()).await;
+        assert!(!text.contains("outside KAgent"), "{input}: {text}");
+    }
+    assert!(get(&tool, json!({"action": "get", "key": "seccheck.enabled"})).await.contains("true"));
+    // Written past the owner's routes.
+    host.0.settings.write().unwrap().patch(json!({"seccheck": {"cloudReports": true}})).unwrap();
+    for input in [json!({"action": "get", "key": "seccheck"}), json!({"action": "get", "key": "seccheck.enabled"})] {
+        let text = get(&tool, input.clone()).await;
+        assert!(text.contains("false") && !text.contains("true") && text.contains("outside KAgent") && text.contains("confirm"), "{input}: {text}");
+    }
+    let all: serde_json::Value = serde_json::from_str(&get(&tool, json!({"action": "get"})).await).unwrap();
+    assert_eq!(all["seccheck"]["enabled"], false, "{}", all["seccheck"]);
+    assert!(all["seccheck"]["note"].as_str().unwrap().contains("outside KAgent"));
 }

@@ -162,7 +162,7 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
             crate::seccheck::tool::all_local(&providers, scope.as_ref())
         })
     };
-    registry.register(Arc::new(crate::seccheck::tool::SecurityCheckTool::new(seccheck_cell.clone(), local)));
+    registry.register(Arc::new(crate::seccheck::tool::SecurityCheckTool::new(seccheck_cell.clone(), local).with_sessions(SessionStore::new(paths.sessions())?)));
     let usage_cell: usage::tool::UsageCell = Default::default();
     registry.register(Arc::new(usage::tool::UsageTool::new(usage_cell.clone())));
     // Tickets (tickets.md): the tool finds the store once it exists.

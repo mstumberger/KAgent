@@ -48,8 +48,8 @@ pub(super) async fn desk(local: bool) -> Desk {
     let cell: SecCell = Default::default();
     let _ = cell.set(r.sec.clone());
     let mut registry = ToolRegistry::new();
-    registry.register(Arc::new(SecurityCheckTool::new(cell, Arc::new(move |_| local))));
     let store = SessionStore::new(r.dir.path().join("sessions")).unwrap();
+    registry.register(Arc::new(SecurityCheckTool::new(cell, Arc::new(move |_| local)).with_sessions(store.clone())));
     let session = store.create("checks").await.unwrap().id;
     let (events, _) = broadcast::channel(1024);
     let model = Arc::new(Script(Mutex::default()));

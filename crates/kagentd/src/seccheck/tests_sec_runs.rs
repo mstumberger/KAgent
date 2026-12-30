@@ -149,10 +149,12 @@ async fn a_tool_call_that_times_out_stops_its_run() {
     let t = stuck(&r);
     let cell: SecCell = Default::default();
     let _ = cell.set(r.sec.clone());
-    let tool = SecurityCheckTool::new(cell, Arc::new(|_| true));
+    let sessions = kagent_core::session::SessionStore::new(r.dir.path().join("sessions")).unwrap();
+    let session = sessions.create("checks").await.unwrap().id;
+    let tool = SecurityCheckTool::new(cell, Arc::new(|_| true)).with_sessions(sessions);
     let input = json!({"action": "run", "target": t.id, "check": "inventory"});
-    tool.assess_for(&input, &CallSite { session_id: "s", call_id: "c", origin: kagent_core::permission::Origin::Chat, started_by: None });
-    let ctx = ToolContext { cancel: Default::default(), timeout: Duration::from_secs(1), privilege: kagent_core::tool::PrivilegeMethod::None, max_output_bytes: 100_000, session_id: "s".into(), call_id: "c".into(), services: None };
+    tool.assess_for(&input, &CallSite { session_id: &session, call_id: "c", origin: kagent_core::permission::Origin::Chat, started_by: None });
+    let ctx = ToolContext { cancel: Default::default(), timeout: Duration::from_secs(1), privilege: kagent_core::tool::PrivilegeMethod::None, max_output_bytes: 100_000, session_id: session.clone(), call_id: "c".into(), services: None };
     assert!(tokio::time::timeout(Duration::from_millis(500), tool.call(input, ctx)).await.is_err(), "still running when given up");
     assert!(freed(&r, &t.id).await, "the run went on");
 }
