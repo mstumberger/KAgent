@@ -45,7 +45,10 @@ pub const SERVER_SSH: &str = "server-ssh";
 pub const SERVER_UPDATES: &str = "server-updates";
 pub const SERVER_SERVICES: &str = "server-services";
 
-pub const CHECKS: [Check; 12] = [
+pub const SERVER_FILES: &str = "server-files";
+pub const SERVER_LOGS: &str = "server-logs";
+
+pub const CHECKS: [Check; 14] = [
     Check { id: PROOF, kinds: &[Kind::Site, Kind::Server], title: "Verify ownership", version: 1 },
     Check { id: INVENTORY, kinds: &[Kind::Repo], title: "List tracked files", version: 1 },
     Check { id: SECRETS, kinds: &[Kind::Repo], title: "Leaked secrets in the files", version: 1 },
@@ -58,6 +61,8 @@ pub const CHECKS: [Check; 12] = [
     Check { id: SERVER_SSH, kinds: &[Kind::Server], title: "How ssh is set on the server", version: 1 },
     Check { id: SERVER_UPDATES, kinds: &[Kind::Server], title: "Pending updates", version: 1 },
     Check { id: SERVER_SERVICES, kinds: &[Kind::Server], title: "Services, firewall and containers", version: 1 },
+    Check { id: SERVER_FILES, kinds: &[Kind::Server], title: "Secret files and disk", version: 1 },
+    Check { id: SERVER_LOGS, kinds: &[Kind::Server], title: "Do the logs reach back", version: 1 },
 ];
 
 pub fn check(id: &str) -> Option<&'static Check> {

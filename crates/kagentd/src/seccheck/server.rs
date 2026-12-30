@@ -2,7 +2,7 @@
 
 use super::checks::{self, Outcome, Report};
 use super::server_ssh::{check_input, proof_input, Gone, Ssh, ANSWER_MAX, PROOF_MAX};
-use super::{server_net, server_rows, server_state};
+use super::{server_files, server_net, server_rows, server_state};
 
 pub const NO_MATCH: &str = "~/.kagent-check on the server does not match this target's line (or is not there)";
 
@@ -44,6 +44,8 @@ pub async fn check(id: &str, alias: &str, ssh: &Ssh, now: i64) -> Report {
         checks::SERVER_SSH => server_net::sshd(&rows),
         checks::SERVER_UPDATES => server_state::updates(&rows, now),
         checks::SERVER_SERVICES => server_state::services(&rows),
+        checks::SERVER_FILES => server_files::files(&rows),
+        checks::SERVER_LOGS => server_files::logs(&rows, now),
         _ => return Report::ended(Outcome::Failed("this check does not run on this target".into())),
     };
     judged.report(alias)
