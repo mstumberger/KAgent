@@ -18,11 +18,14 @@ const SYSTEM_TRUST: [&str; 6] = ["/etc/ssl", "/etc/pki", "/etc/ca-certificates",
 /// A larger file is a bundle.
 const CERT_MAX: u64 = 256 * 1024;
 const BEGIN: &[u8] = b"-----BEGIN CERTIFICATE-----";
+const END: &[u8] = b"-----END CERTIFICATE-----";
 /// A bundle holds many more.
 const CERTS_MAX: usize = 3;
 /// A process name in an alert.
 pub const COMM_SHOWN: usize = 15;
 const PATH_SHOWN: usize = 160;
+/// Program names in one find.
+const PROGRAMS_SHOWN: usize = 3;
 
 /// One thing found: what an alert is made of. `what` is the end of its key and holds no process id.
 pub struct Find {
@@ -44,8 +47,14 @@ pub fn system_trust(path: &Path) -> bool {
         && (SYSTEM_TRUST.iter().any(|folder| path.starts_with(folder)) || path.components().any(|c| c.as_os_str() == "certifi"))
 }
 
-/// The hash of the file's content when it holds 1 to 3 certificates. The last component is not followed and only a regular file is
-/// read; `O_NONBLOCK` keeps a pipe of that name from holding the pass.
+/// Where `needle` first stands in `bytes`.
+fn position(bytes: &[u8], needle: &[u8]) -> Option<usize> {
+    bytes.windows(needle.len()).position(|w| w == needle)
+}
+
+/// The hash of the certificate blocks of a file that holds 1 to 3 of them: what stands around them may be anything, also a secret, and
+/// is not hashed. The last component is not followed and only a regular file is read; `O_NONBLOCK` keeps a pipe of that name from
+/// holding the pass.
 fn certificate(path: &Path) -> Option<String> {
     let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).ok()?;
     if !file.metadata().ok()?.is_file() {
@@ -56,8 +65,16 @@ fn certificate(path: &Path) -> Option<String> {
     if bytes.len() as u64 > CERT_MAX {
         return None;
     }
-    let held = bytes.windows(BEGIN.len()).filter(|w| *w == BEGIN).count();
-    (1..=CERTS_MAX).contains(&held).then(|| hex(&Sha256::digest(&bytes)))
+    let (mut rest, mut held, mut blocks) = (bytes.as_slice(), 0, Sha256::new());
+    while let Some(at) = position(rest, BEGIN) {
+        held += 1;
+        rest = &rest[at + BEGIN.len()..];
+        if let Some(end) = position(rest, END) {
+            blocks.update(&rest[..end]);
+            rest = &rest[end..];
+        }
+    }
+    (1..=CERTS_MAX).contains(&held).then(|| hex(&blocks.finalize()))
 }
 
 /// The ATT&CK line of a rule.
@@ -66,21 +83,22 @@ pub fn attack_line(rule: &str) -> String {
     format!("ATT&CK (our mapping): {}", names.join(", "))
 }
 
-/// The processes of one program name that trust one certificate file.
+/// The processes that trust one certificate file.
 #[derive(Default)]
 struct Trusting {
     /// Of a process with a proxy variable, when there is one.
     pid: u32,
     content: String,
-    processes: usize,
+    pids: BTreeSet<u32>,
+    programs: BTreeSet<String>,
     variables: BTreeSet<&'static str>,
     proxies: BTreeSet<&'static str>,
 }
 
-/// `host-proxy-ca`: one find per program name and certificate file.
+/// `host-proxy-ca`: one find per certificate file, whatever the programs that use it are called.
 pub fn proxy_ca(seen: &Seen, trusted: &[String]) -> Vec<Find> {
     let mut read: HashMap<PathBuf, Option<String>> = HashMap::new();
-    let mut by: BTreeMap<(String, PathBuf), Trusting> = BTreeMap::new();
+    let mut by: BTreeMap<PathBuf, Trusting> = BTreeMap::new();
     for process in &seen.processes {
         let Some(env) = &process.env else { continue };
         if trusted.contains(&process.comm) {
@@ -91,25 +109,28 @@ pub fn proxy_ca(seen: &Seen, trusted: &[String]) -> Vec<Find> {
                 continue;
             }
             let Some(content) = read.entry(path.clone()).or_insert_with(|| certificate(path)).clone() else { continue };
-            let group = by.entry((clean::line(&process.comm, COMM_SHOWN), path.clone())).or_default();
-            if group.processes == 0 || (group.proxies.is_empty() && !env.proxies.is_empty()) {
+            let group = by.entry(path.clone()).or_default();
+            if group.pids.is_empty() || (group.proxies.is_empty() && !env.proxies.is_empty()) {
                 group.pid = process.pid;
             }
             group.content = content;
-            group.processes += 1;
+            group.pids.insert(process.pid);
+            group.programs.insert(clean::line(&process.comm, COMM_SHOWN));
             group.variables.insert(variable);
             group.proxies.extend(env.proxies.iter().copied());
         }
     }
-    by.into_iter().map(|((comm, path), group)| found(&comm, &path, &group)).collect()
+    by.into_iter().map(|(path, group)| found(&path, group)).collect()
 }
 
-fn found(comm: &str, path: &Path, group: &Trusting) -> Find {
+fn found(path: &Path, group: Trusting) -> Find {
     let list = |names: &BTreeSet<&str>| names.iter().copied().collect::<Vec<_>>().join(", ");
+    let programs: Vec<String> = group.programs.iter().take(PROGRAMS_SHOWN).map(|p| format!("'{p}'")).collect();
     let mut evidence = vec![
-        format!("program: '{comm}'"),
-        format!("process id: {}", group.pid),
-        format!("processes: {}", group.processes),
+        format!("programs: {}", programs.join(", ")),
+        format!("distinct program names: {}", group.programs.len()),
+        format!("processes: {}", group.pids.len()),
+        format!("example process id: {}", group.pid),
         format!("certificate variables: {}", list(&group.variables)),
     ];
     if !group.proxies.is_empty() {
@@ -121,8 +142,8 @@ fn found(comm: &str, path: &Path, group: &Trusting) -> Find {
     Find {
         rule: HOST_PROXY_CA,
         severity: if group.proxies.is_empty() { rule_of(HOST_PROXY_CA).severity } else { Severity::High },
-        what: format!("{comm}:{}", &hash[..12]),
-        state: group.content.clone(),
+        what: hash[..12].to_string(),
+        state: group.content,
         evidence,
     }
 }

@@ -110,7 +110,8 @@ fn a_trusted_program_is_not_judged_and_the_list_takes_only_process_names() {
     d.pc.pass();
     let raised = d.raised();
     assert_eq!(raised.len(), 1);
-    assert!(raised[0].dedupe_key.starts_with("signs:host-proxy-ca:this-pc:node:"), "{}", raised[0].dedupe_key);
+    let said = raised[0].evidence[0]["text"].as_str().unwrap();
+    assert!(said.starts_with("programs: 'node'\n") && !said.contains("mitmproxy"), "{said}");
     let set = |v: Value| d.r.settings.write().unwrap().patch(json!({"seccheck": {"signs": {"trustedPrograms": v}}}));
     assert!(set(json!(["a.b_c-9", "x".repeat(15)])).is_ok());
     for bad in [json!([""]), json!(["x".repeat(16)]), json!(["a b"]), json!(["a/b"]), json!(["é"]), json!(vec!["a"; PROGRAMS_MAX + 1])] {
@@ -162,7 +163,7 @@ fn a_restarted_process_raises_no_second_alert_and_opens_no_acknowledged_one() {
     assert!(!key.contains(":10") && first.proposal.is_empty(), "{key}");
     assert_eq!(first.title, "This PC: a program trusts an interception certificate");
     let text = first.evidence[0]["text"].as_str().unwrap();
-    assert!(text.contains("program: 'node'\nprocess id: 10\n") && text.contains(&one) && text.contains("T1553.004"), "{text}");
+    assert!(text.contains("programs: 'node'\n") && text.contains("example process id: 10\n") && text.contains(&one) && text.contains("T1553.004"), "{text}");
     d.alerts.ack(&first.id, None, AckedBy::new("owner")).unwrap();
     std::fs::remove_dir_all(d.fake.proc().join("10")).unwrap();
     d.fake.process(999, "node", &[("SSL_CERT_FILE", &one)]);
@@ -179,11 +180,11 @@ fn a_restarted_process_raises_no_second_alert_and_opens_no_acknowledged_one() {
 #[test]
 fn three_new_alerts_a_pass_the_highest_first_and_the_rest_counted_and_told_later() {
     let d = desk();
-    let one = file(&d.fake, "ca.pem", &certificates(1));
+    let cert = |pid: u32| file(&d.fake, &format!("ca{pid}.pem"), &certificates(1));
     for pid in 1..=5 {
-        d.fake.process(pid, &format!("p{pid}"), &[("SSL_CERT_FILE", &one)]);
+        d.fake.process(pid, "p", &[("SSL_CERT_FILE", &cert(pid))]);
     }
-    d.fake.process(6, "z", &[("SSL_CERT_FILE", &one), ("HTTP_PROXY", "x")]);
+    d.fake.process(6, "z", &[("SSL_CERT_FILE", &cert(6)), ("HTTP_PROXY", "x")]);
     d.pc.pass();
     let first = d.raised();
     assert_eq!(first.len(), ALERTS_MAX + 1);
@@ -270,7 +271,7 @@ fn a_hostile_name_and_path_are_one_cleaned_capped_line() {
     assert!(!text.contains('\u{202e}') && !text.contains('"') && !text.contains('`') && !text.contains("\nSYSTEM"), "{text:?}");
     let line = text.lines().find(|l| l.starts_with("certificate file (")).unwrap();
     assert!(line.split(": '").nth(1).unwrap().chars().count() <= 161, "{line}");
-    assert!(text.starts_with("program: 'a b''"), "{text:?}");
+    assert!(text.starts_with("programs: 'a b''"), "{text:?}");
 }
 
 /// H1: neither the `settings` tool nor the tool of the checks shows or changes the two fields.

@@ -239,6 +239,8 @@ mod tests_export;
 #[cfg(test)]
 mod tests_guide;
 #[cfg(test)]
+mod tests_host_certs;
+#[cfg(test)]
 mod tests_host_pass;
 #[cfg(test)]
 mod tests_host_read;

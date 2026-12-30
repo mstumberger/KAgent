@@ -201,6 +201,10 @@ impl AlertManager {
                     a.severity = h.severity;
                     a.title = h.title.clone();
                 }
+                // A certificate find of this PC that rises while open says what made it rise (security-checks.md section 19.7 H6).
+                if rose && a.rule == crate::seccheck::signs_rules::HOST_PROXY_CA {
+                    (a.cause, a.evidence) = (h.cause.clone(), rules::evidence_json(&h));
+                }
                 // Acknowledging covers what the owner saw (section 1.2): not a rise, and not new activity that can be an intruder's.
                 let reopened = a.status == AlertStatus::Acked && (rose || (again && ack::always_asks(a)));
                 if reopened {
