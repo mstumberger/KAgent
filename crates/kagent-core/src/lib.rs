@@ -30,6 +30,7 @@ pub mod release;
 pub mod remote;
 pub mod replay;
 pub mod safety;
+pub mod research;
 pub mod sandbox;
 pub mod scheduler;
 pub mod secrets;
