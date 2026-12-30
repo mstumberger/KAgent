@@ -11,8 +11,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::server_script::{SIGNS_ROWS, SIGNS_VERSION};
 use super::settings::{Kind, Target};
-use super::signs_alert::{hit, more};
+use super::signs_alert::{hit, more, more_decoys};
 use super::signs_class::Keys;
+use super::signs_decoys::Decoys;
+use super::signs_event::PathClass;
 use super::signs_cursor::{Cursor, LOGINS_BEHIND, WEB_BEHIND, WEB_SHORT};
 use super::signs_lines::{self, Parsed, LINE_MAX};
 use super::signs_read::{read, Read, Row};
@@ -37,7 +39,7 @@ pub const PARTLY: &str = "not everything could be read";
 pub const AHEAD_SECS: u64 = 120;
 pub const BEHIND: &str = "behind";
 pub const NOT_COMBINED: &str = "most lines of the web log are not in the combined format: those were not judged";
-pub const PROXY: &str = "behind a proxy the log holds the proxy's address: web rules are off";
+pub const PROXY: &str = "behind a proxy the log holds the proxy's address: web rules are off, but for decoy paths";
 
 /// The wait between two looks for a due server: stretched while idle and on battery (footprint.md sections 4 and 7.3).
 pub fn signs_wait() -> Duration {
@@ -151,7 +153,8 @@ impl Signs {
             return;
         }
         let now = self.sec.now();
-        let (Ok(record), Ok(proof)) = (self.sec.store.signs_record(id), self.sec.store.proof(target)) else {
+        // Without the decoys nothing is read: the position would move past a request for one.
+        let (Ok(record), Ok(proof), Ok(decoys)) = (self.sec.store.signs_record(id), self.sec.store.proof(target), self.sec.store.decoys(id)) else {
             tracing::warn!("attack signs: the store could not be read");
             return;
         };
@@ -194,7 +197,7 @@ impl Signs {
                     self.alerts.hit(unread(target, &why));
                 }
             }
-            Ok(answer) => self.judge(target, &answer, now, &mut record, windows),
+            Ok(answer) => self.judge(target, &answer, now, &decoys, &mut record, windows),
         }
         if let Err(e) = self.sec.store.signs_keep(id, &record) {
             tracing::warn!("attack signs: the position could not be kept: {e}");
@@ -202,7 +205,7 @@ impl Signs {
     }
 
     /// The answer into fields, the fields into the window, the window through the rules.
-    fn judge(&self, target: &Target, answer: &Read, now: i64, record: &mut Record, windows: &mut HashMap<String, Window>) {
+    fn judge(&self, target: &Target, answer: &Read, now: i64, decoys: &Decoys, record: &mut Record, windows: &mut HashMap<String, Window>) {
         let config = self.sec.config();
         let Some(server) = config.signs.server(&target.id) else { return };
         // A first pass starts with an empty window too.
@@ -213,7 +216,7 @@ impl Signs {
         let logins = record.cursor.take_logins(&answer.logins, answer.clock, &mut notes);
         let web = record.cursor.take_web(&answer.web, &mut notes);
         let logins = parsed(&logins, |l| signs_lines::login(l, &self.keys));
-        let web = parsed(&web, |l| signs_lines::web(l, &self.keys));
+        let web = parsed(&web, |l| signs_lines::web(l, &self.keys, decoys));
         let unparsed = logins.unparsed + web.unparsed;
         let (mut logins, foreign, mut web) = (logins.events, web.foreign, web.events);
         let read = logins.len() + web.len();
@@ -233,7 +236,7 @@ impl Signs {
             state = BEHIND;
         }
         if server.behind_proxy {
-            web.clear();
+            web.retain(|e| e.class == PathClass::Decoy);
             notes.push(PROXY.to_string());
         } else if foreign {
             // What did parse is judged all the same.
@@ -263,6 +266,9 @@ impl Signs {
         let trusted = config.signs.networks();
         for sign in window.judge(server.behind_proxy, &|a| trusted.iter().any(|n| n.holds(a)), now) {
             self.alerts.hit(hit(&sign, target));
+        }
+        if window.further_decoys > 0 {
+            self.alerts.hit(more_decoys(window.further_decoys, target));
         }
         if window.further > 0 {
             self.alerts.hit(more(window.further, target));

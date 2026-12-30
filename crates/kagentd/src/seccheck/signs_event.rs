@@ -42,6 +42,8 @@ pub enum PathClass {
     /// The last segment is digits: the number, and a keyed hash of what stands before it.
     Numbered { number: u64, under: u64 },
     Listing,
+    /// One of the server's decoy paths (section 19.8).
+    Decoy,
     Other,
 }
 

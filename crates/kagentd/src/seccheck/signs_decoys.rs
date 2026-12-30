@@ -2,9 +2,15 @@
 //! visitor asks for. The list is the owner's secret. It lives in a table of its own in `seccheck.sqlite` and is shown on the owner's
 //! page only: never in the settings, an export, a ticket, a report, an alert, the audit file, a log or a model request.
 
+use std::collections::BTreeMap;
+use std::net::IpAddr;
+
 use rusqlite::params;
 
 use super::settings::{Kind, Target};
+use super::signs_event::WebEvent;
+use super::signs_judge::{Sign, Timed};
+use super::signs_rules::DECOY;
 use super::store::Store;
 use super::{internal, Refusal, SecCheck};
 
@@ -59,6 +65,12 @@ impl Decoys {
         self.0.is_empty()
     }
 
+    /// Whether this is a decoy path, byte for byte as it was asked for: nothing is decoded and the case counts. A decoy that ends in
+    /// `/` is also found without that last `/`.
+    pub fn matches(&self, path: &str) -> bool {
+        self.0.iter().any(|d| d == path || d.strip_suffix('/').is_some_and(|short| short == path))
+    }
+
     /// The lines for `robots.txt`: fixed words and the paths.
     pub fn robots(&self) -> Vec<String> {
         std::iter::once("User-agent: *".to_string()).chain(self.0.iter().map(|p| format!("Disallow: {p}"))).collect()
@@ -68,6 +80,22 @@ impl Decoys {
     pub fn nginx(&self) -> Vec<String> {
         self.0.iter().map(|p| format!("location = {p} {{ default_type text/plain; return 403 \"{NOTICE}\"; }}")).collect()
     }
+}
+
+/// The rule `srv-decoy-touch`: one sign per source with a new request for a decoy. Behind a proxy the source of the log is the proxy, so
+/// there is one sign without a source, and the trusted list cannot apply.
+pub fn signs(events: &[Timed<WebEvent>], behind_proxy: bool, trusted: &dyn Fn(IpAddr) -> bool) -> Vec<Sign> {
+    let mut per: BTreeMap<Option<IpAddr>, Vec<&Timed<WebEvent>>> = BTreeMap::new();
+    for e in events {
+        let source = (!behind_proxy).then_some(e.event.source);
+        if !source.is_some_and(trusted) {
+            per.entry(source).or_default().push(e);
+        }
+    }
+    per.into_iter()
+        .filter(|(_, of)| of.iter().any(|e| e.fresh))
+        .filter_map(|(source, of)| Some(Sign::new(DECOY, source, of.len(), of.first()?.at, of.last()?.at)))
+        .collect()
 }
 
 impl Store {

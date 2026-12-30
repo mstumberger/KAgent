@@ -7,6 +7,7 @@ use chrono::DateTime;
 
 use super::signs_class::{class, Keys};
 use super::signs_cursor::stamp;
+use super::signs_decoys::Decoys;
 use super::signs_event::{Login, LoginEvent, Method, PathClass, WebEvent};
 
 pub const LINE_MAX: usize = 8 * 1024;
@@ -123,7 +124,7 @@ fn method(word: &str) -> Method {
 /// `addr - user [time] "request" status bytes "referer" "agent"`. nginx writes a quote inside a value as `\x22`, so the quotes of the
 /// line are its own; the user name stands before the time and may hold anything else. Of a line over `LINE_MAX` (nginx writes each byte
 /// that is not ASCII as `\xNN`) the address, the time, the request and the status are read and what follows them is not looked at.
-fn combined(text: &str, long: bool, keys: &Keys) -> Option<WebEvent> {
+fn combined(text: &str, long: bool, keys: &Keys, decoys: &Decoys) -> Option<WebEvent> {
     let (head, rest) = text.split_once('"')?;
     let head = head.strip_suffix("] ")?;
     let time = &head[head.rfind('[')? + 1..];
@@ -141,14 +142,14 @@ fn combined(text: &str, long: bool, keys: &Keys) -> Option<WebEvent> {
     let status = status.parse().ok()?;
     let mut parts = request.split(' ');
     let (method, class) = match (parts.next(), parts.next(), parts.next(), parts.next()) {
-        (Some(m), Some(target), Some(protocol), None) if protocol.starts_with("HTTP/") => (method(m), class(target, status, keys)),
+        (Some(m), Some(target), Some(protocol), None) if protocol.starts_with("HTTP/") => (method(m), class(target, status, keys, decoys)),
         _ => (Method::Other, PathClass::Other),
     };
     Some(WebEvent { at, source, method, status, bytes: bytes.parse().unwrap_or(0), class })
 }
 
-pub fn web(line: &[u8], keys: &Keys) -> Parsed<WebEvent> {
+pub fn web(line: &[u8], keys: &Keys, decoys: &Decoys) -> Parsed<WebEvent> {
     let line = line.strip_suffix(b"\n").unwrap_or(line);
     let line = line.strip_suffix(b"\r").unwrap_or(line);
-    combined(&String::from_utf8_lossy(line), line.len() > LINE_MAX, keys).map_or(Parsed::Unparsed, Parsed::Event)
+    combined(&String::from_utf8_lossy(line), line.len() > LINE_MAX, keys, decoys).map_or(Parsed::Unparsed, Parsed::Event)
 }

@@ -9,6 +9,7 @@ pub const LOGIN_AFTER: &str = "srv-login-after-failures";
 pub const OBJECT_WALK: &str = "srv-object-walk";
 pub const MULTI_STAGE: &str = "srv-multi-stage";
 pub const PERSISTS: &str = "srv-persists-after-refusal";
+pub const DECOY: &str = "srv-decoy-touch";
 
 /// The numbers of one walk lie within this.
 pub const OBJECT_SPAN: u64 = 200;
@@ -78,13 +79,14 @@ pub const HOST_RULES: [Rule; 3] = [Rule {
     title: "This PC: one default sign of a known attack tool",
 }];
 
-pub const RULES: [Rule; 6] = [
+pub const RULES: [Rule; 7] = [
     rule(PROBE_BURST, Severity::Review, 300, 30, &["T1595.003"], "One address asked for many paths that are not there or that a site must not serve."),
     rule(LOGIN_SPRAY, Severity::High, 600, 8, &["T1110.003"], "Logins fail for many accounts from one address, or for one account from many addresses."),
     rule(LOGIN_AFTER, Severity::High, 600, 10, &["T1110", "T1078"], "A login succeeded from an address that had failed many times just before. A password may have been guessed."),
     rule(OBJECT_WALK, Severity::High, 300, 20, &["T1190"], "One address asked for one record after the other by its number, mostly refused or missing: it may be looking for records it should not see."),
     rule(MULTI_STAGE, Severity::High, 600, 3, &["T1595", "T1110"], "One address probed for paths a site must not serve and did other things an attacker does: looking around, listing folders, being refused at the login."),
     rule(PERSISTS, Severity::Review, 600, 20, &["T1595"], "One address goes on after it was refused many times."),
+    rule(DECOY, Severity::High, 600, 1, &["T1595"], "A decoy path of this server was asked for. Nothing links to it and no honest visitor asks for it: someone is looking for hidden things."),
 ];
 
 /// Ids and names as attack.mitre.org had them on 2026-12-30 (content v20.2).

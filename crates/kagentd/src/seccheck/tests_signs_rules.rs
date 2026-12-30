@@ -192,6 +192,7 @@ fn an_alert_says_the_rule_in_fixed_words_and_proposes_nothing() {
     all.extend(judged(vec![], stages([5, 3, 5, 0], 1, |_| ip(1))));
     all.extend(judged(vec![], refused_then_on(20, 20, 1, |_| ip(1))));
     all.extend(judged((0..8).map(|i| login(u64::from(i), ip(i), Login::Failed, 7)).collect(), vec![]));
+    all.extend(judged(vec![], vec![web(0, ip(1), Method::Get, 404, PathClass::Decoy)]));
     let seen: HashSet<&str> = all.iter().map(|s| s.rule).collect();
     assert_eq!(seen.len(), RULES.len());
     for sign in &all {

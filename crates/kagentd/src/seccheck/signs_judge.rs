@@ -39,7 +39,7 @@ pub struct Sign {
 }
 
 impl Sign {
-    fn new(rule: &'static str, source: Option<IpAddr>, count: usize, from: u64, to: u64) -> Self {
+    pub(super) fn new(rule: &'static str, source: Option<IpAddr>, count: usize, from: u64, to: u64) -> Self {
         Self { rule, source, sources: Vec::new(), account: 0, ordinal: 0, count: count as u64, other: 0, from, to, statuses: BTreeSet::new(), classes: BTreeSet::new(), bytes: 0 }
     }
 
@@ -68,6 +68,7 @@ pub fn class_name(class: PathClass) -> &'static str {
         PathClass::Login => "login",
         PathClass::Numbered { .. } => "numbered",
         PathClass::Listing => "listing",
+        PathClass::Decoy => "decoy",
         PathClass::Other => "other",
     }
 }

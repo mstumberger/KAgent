@@ -10,7 +10,7 @@ fn raises(requests: usize) -> bool {
     let keys = Keys::default();
     let events = (0..requests).filter_map(|i| {
         let line = format!("203.0.113.9 - - [02/Jan/2026:10:00:00 +0000] \"GET /fixture-{i}x HTTP/1.1\" 404 10 \"-\" \"fixture\"");
-        match signs_lines::web(line.as_bytes(), &keys) {
+        match signs_lines::web(line.as_bytes(), &keys, &Default::default()) {
             Parsed::Event(e) => Some(e),
             _ => None,
         }

@@ -238,6 +238,8 @@ mod tests_code_store;
 #[cfg(test)]
 mod tests_decoys;
 #[cfg(test)]
+mod tests_decoys_drill;
+#[cfg(test)]
 mod tests_export;
 #[cfg(test)]
 mod tests_guide;
