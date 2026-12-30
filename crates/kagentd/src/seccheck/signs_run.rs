@@ -15,7 +15,7 @@ use super::settings::{Kind, Target};
 use super::signs_alert::hit;
 use super::signs_class::Keys;
 use super::signs_cursor::{Cursor, LOGINS_BEHIND, WEB_BEHIND};
-use super::signs_lines::{self, Parsed};
+use super::signs_lines::{self, Parsed, LINE_MAX};
 use super::signs_read::{read, Read, Row};
 use super::signs_store::{Record, Report};
 use super::signs_window::Window;
@@ -34,7 +34,7 @@ pub const UNREAD_RULE: &str = "srv-signs-unread";
 pub const READ: &str = "the logs were read";
 pub const PARTLY: &str = "not everything could be read";
 pub const BEHIND: &str = "behind";
-pub const NOT_COMBINED: &str = "this log is not in the combined format: not judged";
+pub const NOT_COMBINED: &str = "most lines of the web log are not in the combined format: those were not judged";
 pub const PROXY: &str = "behind a proxy the log holds the proxy's address: web rules are off";
 
 /// The wait between two looks for a due server: stretched while idle and on battery (footprint.md sections 4 and 7.3).
@@ -71,18 +71,30 @@ pub struct Signs {
     windows: tokio::sync::Mutex<HashMap<String, Window>>,
 }
 
-/// The parsed events of one pass and what could not be understood.
-fn parsed<T>(bytes: &[u8], parse: impl Fn(&[u8]) -> Parsed<T>) -> (Vec<T>, u64, u64) {
-    let (mut events, mut lines, mut unparsed) = (Vec::new(), 0, 0);
+/// The parsed events of one pass, and the counts of the lines.
+struct Lines<T> {
+    events: Vec<T>,
+    unparsed: u64,
+    /// Whether most lines that say what format the log has could not be read. A line over `LINE_MAX` says nothing about that: its sender
+    /// chooses its length.
+    foreign: bool,
+}
+
+fn parsed<T>(bytes: &[u8], parse: impl Fn(&[u8]) -> Parsed<T>) -> Lines<T> {
+    let (mut events, mut unparsed, mut short, mut bad) = (Vec::new(), 0, 0u64, 0u64);
     for line in bytes.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
-        lines += 1;
+        let says = line.len() <= LINE_MAX;
+        short += u64::from(says);
         match parse(line) {
             Parsed::Event(e) => events.push(e),
-            Parsed::Unparsed => unparsed += 1,
+            Parsed::Unparsed => {
+                unparsed += 1;
+                bad += u64::from(says);
+            }
             Parsed::Other => {}
         }
     }
-    (events, lines, unparsed)
+    Lines { events, unparsed, foreign: bad * 2 > short }
 }
 
 fn unread(target: &Target, why: &str) -> Hit {
@@ -178,8 +190,10 @@ impl Signs {
         let seconds = u64::try_from(now).unwrap_or(0);
         let logins = record.cursor.take_logins(&answer.logins, seconds, &mut notes);
         let web = record.cursor.take_web(&answer.web, &mut notes);
-        let (logins, _, bad_logins) = parsed(&logins, |l| signs_lines::login(l, &self.keys));
-        let (mut web, web_lines, bad_web) = parsed(&web, |l| signs_lines::web(l, &self.keys));
+        let logins = parsed(&logins, |l| signs_lines::login(l, &self.keys));
+        let web = parsed(&web, |l| signs_lines::web(l, &self.keys));
+        let unparsed = logins.unparsed + web.unparsed;
+        let (logins, foreign, mut web) = (logins.events, web.foreign, web.events);
         let mut state = READ;
         if [&answer.logins, &answer.web].iter().any(|r| !matches!(r, Row::Said(_))) {
             state = PARTLY;
@@ -190,8 +204,8 @@ impl Signs {
         if server.behind_proxy {
             web.clear();
             notes.push(PROXY.to_string());
-        } else if bad_web * 2 > web_lines {
-            web.clear();
+        } else if foreign {
+            // What did parse is judged all the same.
             state = NOT_COMBINED;
         }
         let judged = (logins.len() + web.len()) as u64;
@@ -204,7 +218,7 @@ impl Signs {
         if window.dropped > 0 {
             notes.push(format!("{} events were dropped for the limits: this is not a clean look", window.dropped));
         }
-        record.last = Some(Report { at: now, state: state.to_string(), notes, judged, unparsed: bad_logins + bad_web, dropped: window.dropped });
+        record.last = Some(Report { at: now, state: state.to_string(), notes, judged, unparsed, dropped: window.dropped });
     }
 }
 

@@ -9,6 +9,8 @@ pub enum Login {
     Accepted,
     /// An account the server does not have was asked for.
     Invalid,
+    /// The connection ended before the login did: all a key-only server writes of a refused key.
+    Closed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

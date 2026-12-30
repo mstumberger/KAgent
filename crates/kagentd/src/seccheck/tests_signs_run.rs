@@ -15,12 +15,12 @@ use super::test_rig::{rig, Rig, DAY};
 use super::tests_server_rig::{ran, Fake};
 use crate::watch::{Alert, AlertManager};
 
-struct Watch {
-    r: Rig,
-    fake: Fake,
-    t: Target,
-    alerts: Arc<AlertManager>,
-    signs: Arc<Signs>,
+pub(super) struct Watch {
+    pub(super) r: Rig,
+    pub(super) fake: Fake,
+    pub(super) t: Target,
+    pub(super) alerts: Arc<AlertManager>,
+    pub(super) signs: Arc<Signs>,
     /// Bytes of the web log that the fake server has handed out.
     size: Mutex<u64>,
 }
@@ -36,7 +36,7 @@ fn play(dir: &std::path::Path, token: &str) -> String {
     )
 }
 
-async fn watch() -> Watch {
+pub(super) async fn watch() -> Watch {
     let r = rig();
     let fake = Fake::new(r.dir.path(), "printf ''");
     let t = r.sec.add_target(Kind::Server, "web1", Some("My server")).unwrap();
@@ -55,61 +55,61 @@ async fn watch() -> Watch {
 }
 
 impl Watch {
-    fn file(&self, name: &str) -> PathBuf {
+    pub(super) fn file(&self, name: &str) -> PathBuf {
         self.r.dir.path().join(name)
     }
 
-    fn says(&self, row: &str, text: &str) {
+    pub(super) fn says(&self, row: &str, text: &str) {
         std::fs::write(self.file(row), text).unwrap();
     }
 
-    fn status(&self, row: &str, status: i32) {
+    pub(super) fn status(&self, row: &str, status: i32) {
         std::fs::write(self.file(&format!("{row}.status")), status.to_string()).unwrap();
     }
 
     /// These lines are what the web log grew by since the last pass.
-    fn web_log(&self, new: &str) {
+    pub(super) fn web_log(&self, new: &str) {
         let mut size = self.size.lock().unwrap();
         *size += new.len() as u64;
         self.says("access", &format!("7 {size}\n{new}"));
     }
 
-    fn switch(&self, behind_proxy: bool, trusted: &[&str]) {
+    pub(super) fn switch(&self, behind_proxy: bool, trusted: &[&str]) {
         self.r.owner_sets(json!({"signs": {"servers": [{"target": self.t.id, "behindProxy": behind_proxy}], "trusted": trusted}}));
     }
 
     /// Connections for the logs: the proof reads have no token.
-    fn reads(&self) -> usize {
+    pub(super) fn reads(&self) -> usize {
         self.fake.calls().iter().filter(|c| c.input.starts_with("T=")).count()
     }
 
     /// A pass that is due.
-    async fn tick(&self) {
+    pub(super) async fn tick(&self) {
         self.r.pass(PASS_SECS as i64);
         self.signs.tick().await;
     }
 
-    fn raised(&self) -> Vec<Alert> {
+    pub(super) fn raised(&self) -> Vec<Alert> {
         self.alerts.list(false, 100)
     }
 
-    fn state(&self) -> Option<String> {
+    pub(super) fn state(&self) -> Option<String> {
         self.r.sec.store.signs_record(&self.t.id).unwrap().and_then(|r| r.last).map(|l| l.state)
     }
 
     /// What the fake server says it is now.
-    fn now(&self) -> chrono::DateTime<chrono::Utc> {
+    pub(super) fn now(&self) -> chrono::DateTime<chrono::Utc> {
         chrono::DateTime::from_timestamp(self.r.sec.now(), 0).unwrap()
     }
 }
 
 /// `n` requests for pages that are not there, as nginx writes them.
-fn missing(w: &Watch, source: &str, n: usize, path: &str, agent: &str) -> String {
+pub(super) fn missing(w: &Watch, source: &str, n: usize, path: &str, agent: &str) -> String {
     let at = w.now().format("%d/%b/%Y:%H:%M:%S +0000");
     (0..n).map(|i| format!("{source} - - [{at}] \"GET {path}{i}x HTTP/1.1\" 404 10 \"-\" \"{agent}\"\n")).collect()
 }
 
-fn failed(w: &Watch, source: &str, account: &str) -> String {
+pub(super) fn failed(w: &Watch, source: &str, account: &str) -> String {
     let at = w.now().format("%Y-%m-%dT%H:%M:%S+0000");
     format!("{at} web1 sshd[5]: Failed password for invalid user {account} from {source} port 22 ssh2\n")
 }

@@ -148,18 +148,23 @@ pub fn spread_accounts(logins: &[Timed<LoginEvent>]) -> Vec<Sign> {
         .collect()
 }
 
-/// sshd writes both "Invalid user" and "Failed password" for an account it does not have: the larger of the two is the count.
-fn count_failures(failed: usize, invalid: usize) -> usize {
-    failed.max(invalid)
+/// How many tries the lines of each kind stand for. One try can leave a line of several kinds ("Invalid user" and "Failed password" for
+/// an account sshd does not have, "Connection closed" after either): the kind with the most lines is the count.
+fn count_failures(failed: usize, invalid: usize, closed: usize) -> usize {
+    failed.max(invalid).max(closed)
 }
 
 fn after_failures(source: IpAddr, logins: &[Timed<LoginEvent>]) -> Option<Sign> {
     let rule = rule_of(LOGIN_AFTER);
     let failed = failures(logins);
-    let mut invalid_before = vec![0usize];
-    for e in &failed {
-        invalid_before.push(invalid_before[invalid_before.len() - 1] + usize::from(e.event.outcome == Login::Invalid));
-    }
+    let before = |kind: Login| {
+        let mut sums = vec![0usize];
+        for e in &failed {
+            sums.push(sums[sums.len() - 1] + usize::from(e.event.outcome == kind));
+        }
+        sums
+    };
+    let (wrong_before, invalid_before, closed_before) = (before(Login::Failed), before(Login::Invalid), before(Login::Closed));
     let mut fresh_before = vec![0usize];
     for e in &failed {
         fresh_before.push(fresh_before[fresh_before.len() - 1] + usize::from(e.fresh));
@@ -167,8 +172,8 @@ fn after_failures(source: IpAddr, logins: &[Timed<LoginEvent>]) -> Option<Sign> 
     logins.iter().rev().filter(|e| e.event.outcome == Login::Accepted).find_map(|a| {
         let end = failed.partition_point(|f| f.at <= a.at);
         let start = failed.partition_point(|f| f.at.saturating_add(rule.window) <= a.at).min(end);
-        let invalid = invalid_before[end] - invalid_before[start];
-        let n = count_failures(end - start - invalid, invalid);
+        let of = |sums: &[usize]| sums[end] - sums[start];
+        let n = count_failures(of(&wrong_before), of(&invalid_before), of(&closed_before));
         let fresh = a.fresh || fresh_before[end] > fresh_before[start];
         (fresh && n >= rule.threshold).then(|| Sign::new(LOGIN_AFTER, Some(source), n, failed[start].at, a.at))
     })
@@ -254,6 +259,7 @@ enum Deed {
     Post = 3,
     Failed = 4,
     Invalid = 5,
+    Closed = 6,
 }
 
 fn multi_stage(source: IpAddr, logins: &[Timed<LoginEvent>], web: &[Timed<WebEvent>]) -> Option<Sign> {
@@ -272,20 +278,21 @@ fn multi_stage(source: IpAddr, logins: &[Timed<LoginEvent>], web: &[Timed<WebEve
         let deed = match e.event.outcome {
             Login::Failed => Deed::Failed,
             Login::Invalid => Deed::Invalid,
+            Login::Closed => Deed::Closed,
             Login::Accepted => return None,
         };
         Some(Timed { at: e.at, event: deed, fresh: e.fresh })
     });
     let mut deeds: Vec<Timed<Deed>> = from_web.chain(from_logins).collect();
     deeds.sort_by_key(|d| d.at);
-    let mut n = [0usize; 6];
-    let mut best: Option<(usize, usize, usize, [usize; 6])> = None;
+    let mut n = [0usize; 7];
+    let mut best: Option<(usize, usize, usize, [usize; 7])> = None;
     slide(&deeds, rule.window, |step| match step {
         Step::Entered(d) => n[d.event as usize] += 1,
         Step::Left(d) => n[d.event as usize] -= 1,
         Step::Window(i, j, true) => {
-            let [looks, listings, probes, posts, failed, invalid] = n;
-            let logging_in = posts >= STAGE_LOGINS || count_failures(failed, invalid) >= STAGE_LOGINS;
+            let [looks, listings, probes, posts, failed, invalid, closed] = n;
+            let logging_in = posts >= STAGE_LOGINS || count_failures(failed, invalid, closed) >= STAGE_LOGINS;
             let stages = [looks >= STAGE_LOOKS, listings >= STAGE_LISTINGS, probes >= STAGE_PROBES, logging_in].iter().filter(|s| **s).count();
             if stages >= rule.threshold && best.is_none_or(|b| stages >= b.2) {
                 best = Some((i, j, stages, n));

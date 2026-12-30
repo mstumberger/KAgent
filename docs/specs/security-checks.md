@@ -837,13 +837,18 @@ and the state says what was skipped.
 
 - A login line of sshd (`short-iso`): time, outcome (failed, accepted, invalid user), source address, and a 64-bit keyed hash of the account
   name (the key is made at daemon start and held in memory only). The name is dropped. The address is the one sshd writes after the account;
-  a `publickey` line with more than one ` from ` is not read, as its account or key name could claim an address. Other sshd lines are ignored.
+  a `publickey` line with more than one ` from ` is not read, as its account or key name could claim an address. A link-local address loses
+  its interface (`fe80::1%eth0` is `fe80::1`). "Connection closed by authenticating user" counts as a failed login too (a key-only server
+  writes nothing else of a refused key); where "Failed", "Invalid user" and "Connection closed" lines stand beside each other, the kind
+  with the most lines is the count, so one try is not counted twice. Other sshd lines are ignored.
 - A web line, nginx `combined` only: time, peer address, method (`GET HEAD POST PUT DELETE OPTIONS PATCH`, else `other`), status, bytes and
   a **path class**: `sensitive` (the paths of the site check, section 17.5, and a short list of admin and configuration probes), `login` (a
   short list of path ends), `numbered` (the last segment is digits: the number and a keyed hash of the path before it), `listing` (ends with
   `/`, or an Apache listing sort query), `other`. Path, query, referrer and user agent are dropped.
-- A line that does not fit, or is over 8 KiB, is counted as not understood and dropped; more than half of a pass's web lines not understood
-  is "this log is not in the combined format: not judged".
+- Of a web line over 8 KiB (nginx writes each non-ASCII byte of the referrer and agent as `\xNN`) the address, time, request and status are
+  read and the rest up to the line's end is not looked at: a long line does not hide its sender.
+- A line that does not fit is counted as not understood and dropped. When more than half of a pass's web lines of at most 8 KiB are not
+  understood, the pass says "most lines of the web log are not in the combined format"; the lines that did parse are judged all the same.
 
 ### 19.4 The rules
 
@@ -866,6 +871,9 @@ Accounts, T1190 Exploit Public-Facing Application.
 - Only nginx `combined` at `/var/log/nginx/access.log`, and only sshd lines the journal holds under the identifier `sshd`. OpenSSH 9.8 and
   newer log logins as `sshd-session`: on such a server the login rules see nothing.
 - Behind a proxy no web rules. No client address header is read.
+- The "source" of a web line is what nginx wrote first. A custom log format that begins with a forwarded-for value, or `real_ip` that trusts
+  every address, lets the client choose it: such a server's web alerts may name anyone.
+- An `Accepted publickey` line whose certificate id holds ` from ` is not read, so that login is not seen.
 - A restart empties the windows. Idle or on battery the passes are up to 20 minutes apart, and more than 512 KiB of web log or 256 KiB of
   login log between passes falls behind and in the end is skipped.
 - A log that is rotated, or cut in place and grown past the old position, between two passes loses lines.

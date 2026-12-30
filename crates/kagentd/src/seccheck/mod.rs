@@ -243,6 +243,8 @@ mod tests_signs_rules;
 #[cfg(test)]
 mod tests_signs_run;
 #[cfg(test)]
+mod tests_signs_fix;
+#[cfg(test)]
 mod tests_site_fetch;
 #[cfg(test)]
 mod tests_site_files;

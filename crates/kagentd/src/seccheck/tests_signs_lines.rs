@@ -94,10 +94,13 @@ fn a_web_line_gives_fields_only_and_another_format_is_not_understood() {
         access("203.0.113.9", "-", "GET / HTTP/1.1", "2000"),
         b"203.0.113.9 - - [15/Jan/2027:09:00:00 +0100] \"GET / HTTP/1.1\" 200 5\n".to_vec(),
         b"{\"remote\":\"203.0.113.9\"}\n".to_vec(),
-        access("203.0.113.9", "-", &format!("GET /{} HTTP/1.1", "a".repeat(LINE_MAX)), "200"),
     ] {
         assert!(matches!(web(&bad, &keys), Parsed::Unparsed), "{}", String::from_utf8_lossy(&bad));
     }
+    // A line over the cap is read up to its status: a long one does not hide its sender.
+    let long = access("203.0.113.9", "-", &format!("GET /{} HTTP/1.1", "a".repeat(LINE_MAX)), "404");
+    let Parsed::Event(e) = web(&long, &keys) else { panic!() };
+    assert_eq!((e.source, e.status), (ip("203.0.113.9"), 404));
 }
 
 #[test]

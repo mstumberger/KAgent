@@ -1,7 +1,7 @@
 //! One log line into fixed fields (security-checks.md section 19.3; security work). The line is written in part by the attacker: it is
 //! data, a source is only an address the standard library parses, and nothing of the line leaves this file but what `signs_event` holds.
 
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 
 use chrono::DateTime;
 
@@ -25,6 +25,11 @@ pub enum Parsed<T> {
 }
 
 fn address(text: &str) -> Option<IpAddr> {
+    // sshd writes a link-local address with its interface (`fe80::1%eth0`): the address alone is kept.
+    let text = match text.split_once('%') {
+        Some((a, zone)) if !zone.is_empty() && a.parse::<Ipv6Addr>().is_ok_and(|a| a.segments()[0] & 0xffc0 == 0xfe80) => a,
+        _ => text,
+    };
     text.parse::<IpAddr>().ok().map(|a| a.to_canonical())
 }
 
@@ -55,10 +60,20 @@ fn account_from(rest: &str, strict: bool, ssh2: bool) -> Option<(&str, IpAddr)> 
     Some((name, source))
 }
 
+/// `<account> <address> port <n> [preauth]`, read from the end: the account's name stands first and may hold anything.
+fn closed_from(rest: &str) -> Option<(&str, IpAddr)> {
+    let (rest, port) = rest.strip_suffix(" [preauth]").unwrap_or(rest).rsplit_once(" port ")?;
+    let (name, source) = rest.rsplit_once(' ')?;
+    Some((name, address(source)?)).filter(|_| digits(port))
+}
+
 /// What sshd's own message says: the outcome, the account and the address.
 fn message(text: &str) -> Option<Option<(Login, &str, IpAddr)>> {
     if let Some(rest) = text.strip_prefix("Invalid user ") {
         return Some(account_from(rest, true, false).map(|(name, source)| (Login::Invalid, name, source)));
+    }
+    if let Some(rest) = text.strip_prefix("Connection closed by authenticating user ") {
+        return Some(closed_from(rest).map(|(name, source)| (Login::Closed, name, source)));
     }
     let (outcome, rest) = match text.split_once(' ')? {
         ("Failed", rest) => (Login::Failed, rest),
@@ -105,8 +120,9 @@ fn method(word: &str) -> Method {
 }
 
 /// `addr - user [time] "request" status bytes "referer" "agent"`. nginx writes a quote inside a value as `\x22`, so the quotes of the
-/// line are its own; the user name stands before the time and may hold anything else.
-fn combined(text: &str, keys: &Keys) -> Option<WebEvent> {
+/// line are its own; the user name stands before the time and may hold anything else. Of a line over `LINE_MAX` (nginx writes each byte
+/// that is not ASCII as `\xNN`) the address, the time, the request and the status are read and what follows them is not looked at.
+fn combined(text: &str, long: bool, keys: &Keys) -> Option<WebEvent> {
     let (head, rest) = text.split_once('"')?;
     let head = head.strip_suffix("] ")?;
     let time = &head[head.rfind('[')? + 1..];
@@ -118,7 +134,7 @@ fn combined(text: &str, keys: &Keys) -> Option<WebEvent> {
     if status.len() != 3 || !digits(status) || !(digits(bytes) || bytes == "-") {
         return None;
     }
-    if !quoted.starts_with('"') || !quoted.ends_with('"') || quoted.matches('"').count() != 4 {
+    if !long && (!quoted.starts_with('"') || !quoted.ends_with('"') || quoted.matches('"').count() != 4) {
         return None;
     }
     let mut parts = request.split(' ');
@@ -132,8 +148,5 @@ fn combined(text: &str, keys: &Keys) -> Option<WebEvent> {
 pub fn web(line: &[u8], keys: &Keys) -> Parsed<WebEvent> {
     let line = line.strip_suffix(b"\n").unwrap_or(line);
     let line = line.strip_suffix(b"\r").unwrap_or(line);
-    if line.len() > LINE_MAX {
-        return Parsed::Unparsed;
-    }
-    combined(&String::from_utf8_lossy(line), keys).map_or(Parsed::Unparsed, Parsed::Event)
+    combined(&String::from_utf8_lossy(line), line.len() > LINE_MAX, keys).map_or(Parsed::Unparsed, Parsed::Event)
 }
