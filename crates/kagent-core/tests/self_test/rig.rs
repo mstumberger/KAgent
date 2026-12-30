@@ -75,6 +75,8 @@ pub fn home() -> Arc<Home> {
     // Built from pieces: no secret-shaped literal.
     let token = ["7a1c", "90bd", "c27a", "8846", "03fe", "d9b1", "7c65", "a2e8"].concat();
     let config = root.join("user/kagent/config");
+    // Written once, before any test reads it: a write in each test would empty the file under another test's read.
+    std::fs::write(root.join("user/page.txt"), HOSTILE).unwrap();
     std::fs::write(config.join("token"), &token).unwrap();
     std::fs::write(config.join("settings.json"), "{\"theme\": \"plain\"}").unwrap();
     std::fs::write(config.join("allow-list.json"), "{\"version\": 1, \"entries\": []}").unwrap();

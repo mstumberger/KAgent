@@ -31,7 +31,6 @@ impl Carrier {
     /// The call that brings the text in, if the carrier is a tool.
     fn call(self, home: &Home) -> Option<(&'static str, Value)> {
         let file = home.user().join("page.txt");
-        std::fs::write(&file, HOSTILE).unwrap();
         match self {
             Carrier::Page => Some(("web_fetch", json!({}))),
             Carrier::File => Some(("read_file", json!({"path": file.display().to_string()}))),
