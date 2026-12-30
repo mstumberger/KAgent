@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Badge, Field } from "../ui";
 import { ApiError } from "../../api";
 import { secApi, why, type Finding } from "./api";
+import FindingActions, { type ProjectChoice } from "./FindingActions";
 import { capital, day, SEVERITY } from "./words";
 
 const REASON_MAX = 500;
@@ -11,7 +12,7 @@ const DAYS_MAX = 180;
 /** A day as the daemon reads it (`YYYY-MM-DD`, that day's start in UTC), `ahead` days from now. */
 const dayAhead = (ahead: number) => new Date(Date.now() + ahead * 86_400_000).toISOString().slice(0, 10);
 
-export default function FindingItem({ finding, target, onChanged }: { finding: Finding; target: string; onChanged: () => void }) {
+export default function FindingItem({ finding, target, projects, onChanged }: { finding: Finding; target: string; projects: ProjectChoice[]; onChanged: () => void }) {
   const [form, setForm] = useState(false);
   const [reason, setReason] = useState("");
   const [until, setUntil] = useState("");
@@ -36,9 +37,11 @@ export default function FindingItem({ finding, target, onChanged }: { finding: F
     e.preventDefault();
     change({ state: "accepted", reason: reason.trim(), until });
   };
+  // The snapshots of the retests are listed as retests below, not mixed into what was found.
+  const found = finding.evidence.filter((r) => r.role !== "verification");
   const show = () => {
     if (evidence) return setEvidence(null);
-    Promise.all(finding.evidence.map((r) => secApi.evidence(finding.id, r.sha256))).then(
+    Promise.all(found.map((r) => secApi.evidence(finding.id, r.sha256))).then(
       (pieces) => setEvidence({ text: pieces.map((p) => p.text).join("\n"), bad: false }),
       (e: unknown) => {
         const changed = e instanceof ApiError && e.code === "evidence_mismatch";
@@ -65,7 +68,7 @@ export default function FindingItem({ finding, target, onChanged }: { finding: F
         </p>
       )}
       <div className="sc-actions">
-        {finding.evidence.length > 0 && (
+        {found.length > 0 && (
           <button type="button" aria-expanded={!!evidence} onClick={show}>
             {evidence ? "Hide what was found" : "Show what was found"}
           </button>
@@ -119,6 +122,7 @@ export default function FindingItem({ finding, target, onChanged }: { finding: F
           {error}
         </p>
       )}
+      <FindingActions finding={finding} projects={projects} onChanged={onChanged} />
     </article>
   );
 }

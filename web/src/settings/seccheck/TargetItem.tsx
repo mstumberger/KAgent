@@ -3,6 +3,7 @@
 import { Badge } from "../ui";
 import type { Check, Target, WatchedServer } from "./api";
 import CopyLine from "./CopyLine";
+import Downloads from "./Downloads";
 import SignsBox from "./SignsBox";
 import { checkTitle, day, KIND, moment, OUTCOME, PROOF } from "./words";
 
@@ -111,6 +112,7 @@ export default function TargetItem({ target, checks, watched, saving, onSigns, e
           </ul>
         </div>
       )}
+      <Downloads of="targets" id={target.id} label="Download the report" />
       {kind === "server" && (proven || target.signs?.on) && <SignsBox target={target} watched={watched} enabled={enabled} saving={saving} onSigns={onSigns} />}
     </article>
   );
