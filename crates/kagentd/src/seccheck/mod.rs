@@ -15,6 +15,7 @@ pub mod export;
 pub mod export_text;
 pub mod findings;
 pub mod git;
+pub mod guide;
 pub mod host;
 pub mod http;
 pub mod md;
@@ -206,6 +207,8 @@ mod tests_code_runs;
 mod tests_code_store;
 #[cfg(test)]
 mod tests_export;
+#[cfg(test)]
+mod tests_guide;
 #[cfg(test)]
 mod tests_proof;
 #[cfg(test)]

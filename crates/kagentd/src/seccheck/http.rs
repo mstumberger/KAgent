@@ -167,6 +167,10 @@ async fn export_target(State(s): Sec, Path(id): Path<String>, Query(q): Query<Ha
     export(s, Of::Target(id), q).await
 }
 
+async fn guide(State(s): Sec) -> Answer {
+    ok(s.guide()?)
+}
+
 async fn confirm(State(s): Sec) -> Answer {
     s.confirm_settings()?;
     Ok(StatusCode::NO_CONTENT.into_response())
@@ -183,6 +187,7 @@ pub fn routes<S: Clone + Send + Sync + 'static>(sec: Arc<SecCheck>) -> Router<S>
         .route("/seccheck/runs/{id}/stop", post(stop))
         .route("/seccheck/runs/{id}", get(one_run))
         .route("/seccheck/findings", get(findings))
+        .route("/seccheck/guide", get(guide))
         .route("/seccheck/findings/{id}/state", post(set_state))
         .route("/seccheck/findings/{id}/evidence/{sha}", get(evidence))
         .route("/seccheck/findings/{id}/retest", post(retest))
