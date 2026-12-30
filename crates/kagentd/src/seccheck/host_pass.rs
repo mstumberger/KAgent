@@ -11,7 +11,7 @@ use serde::Serialize;
 use super::host_judge::{proxy_ca, Find};
 use super::host_read::Root;
 use super::host_tools::{tool_signs, TOOLS};
-use super::signs_rules::{rule_of, HOST_MORE, HOST_MORE_SAYS, HOST_MORE_TITLE, HOST_STUCK, HOST_STUCK_SAYS, HOST_STUCK_TITLE};
+use super::signs_rules::{rule_of, HOST_BEYOND_SAYS, HOST_BEYOND_TITLE, HOST_MORE, HOST_MORE_SAYS, HOST_MORE_TITLE, HOST_STUCK, HOST_STUCK_SAYS, HOST_STUCK_TITLE};
 use super::SecCheck;
 use crate::watch::cadence::Cadence;
 use crate::watch::{AlertManager, Hit, Severity};
@@ -41,6 +41,8 @@ pub struct HostReport {
     /// Environments of our own user that could not be read.
     pub unread: usize,
     pub found: usize,
+    /// Certificate files past the cap.
+    pub certs_skipped: usize,
 }
 
 pub struct ThisPc {
@@ -116,6 +118,18 @@ fn more(further: usize) -> Hit {
     }
 }
 
+/// Said apart from the cap: what was not looked at.
+fn left_out(processes: usize) -> Hit {
+    Hit {
+        key: "signs-more:this-pc:processes".into(),
+        severity: Severity::Info,
+        title: HOST_BEYOND_TITLE.into(),
+        cause: HOST_BEYOND_SAYS.into(),
+        evidence: format!("processes left out: {processes}"),
+        ..more(0)
+    }
+}
+
 impl ThisPc {
     pub fn new(sec: Arc<SecCheck>, alerts: Arc<AlertManager>, root: Root) -> Arc<Self> {
         Arc::new(Self { sec, alerts, root, flight: Mutex::default(), waiting: Mutex::default() })
@@ -171,14 +185,17 @@ impl ThisPc {
             return;
         }
         let seen = self.root.processes(&TOOLS.map(|t| t.prefix));
-        let mut finds = proxy_ca(&seen, &self.sec.config().signs.trusted_programs);
+        let (mut finds, certs_skipped) = proxy_ca(&seen, &self.sec.config().signs.trusted_programs, &self.root);
         finds.extend(tool_signs(&seen, &self.root.loopback_ports(), &|pid| self.root.program_folder(pid)));
         // Switched off while it read: nothing of it counts.
         if !self.on() {
             return;
         }
-        let report = HostReport { at: self.sec.now(), processes: seen.processes.len(), beyond: seen.beyond, unread: seen.unread, found: finds.len() };
+        let report = HostReport { at: self.sec.now(), processes: seen.processes.len(), beyond: seen.beyond, unread: seen.unread, found: finds.len(), certs_skipped };
         self.raise(finds);
+        if seen.beyond > 0 {
+            self.alerts.hit_standing(left_out(seen.beyond), "");
+        }
         self.sec.keep_host_report(Some(report));
     }
 

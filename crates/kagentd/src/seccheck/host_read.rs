@@ -4,8 +4,9 @@
 
 use std::collections::BTreeSet;
 use std::io::Read;
-use std::os::unix::fs::MetadataExt;
-use std::path::PathBuf;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::host_env::{signs_of, EnvSigns};
@@ -24,7 +25,17 @@ pub struct Root {
     /// Only the environments of this user's processes are read.
     uid: u32,
     opened: AtomicUsize,
+    #[cfg(test)]
+    others: std::sync::Mutex<BTreeSet<u32>>,
 }
+
+/// Whether a mode is that of a regular file: no device, pipe, socket, link or folder.
+pub fn regular(mode: u32) -> bool {
+    mode & libc::S_IFMT == libc::S_IFREG
+}
+
+/// A regular file that was found and not yet opened.
+pub struct Found(std::fs::File);
 
 pub struct Process {
     pub pid: u32,
@@ -45,7 +56,7 @@ pub struct Seen {
 
 impl Root {
     pub fn new(dir: PathBuf, uid: u32) -> Self {
-        Self { dir, uid, opened: AtomicUsize::new(0) }
+        Self { dir, uid, opened: AtomicUsize::new(0), #[cfg(test)] others: Default::default() }
     }
 
     /// `/proc` and the daemon's own user.
@@ -58,6 +69,20 @@ impl Root {
     #[cfg(test)]
     pub fn opened(&self) -> usize {
         self.opened.load(Ordering::SeqCst)
+    }
+
+    /// These count as another user's: a test cannot make files of one.
+    #[cfg(test)]
+    pub fn as_other(&self, pids: impl IntoIterator<Item = u32>) {
+        self.others.lock().unwrap().extend(pids);
+    }
+
+    fn ours(&self, pid: u32) -> bool {
+        #[cfg(test)]
+        if self.others.lock().unwrap().contains(&pid) {
+            return false;
+        }
+        std::fs::symlink_metadata(self.dir.join(pid.to_string())).is_ok_and(|m| m.uid() == self.uid)
     }
 
     fn note(&self) {
@@ -74,16 +99,17 @@ impl Root {
 
     pub fn processes(&self, prefixes: &[&str]) -> Seen {
         self.note();
-        let mut pids: Vec<u32> = std::fs::read_dir(&self.dir).into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse().ok()).collect();
+        let listed = std::fs::read_dir(&self.dir).into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok());
+        // Our own user's first, so that no number of other processes pushes one of them past the cap.
+        let mut pids: Vec<(bool, u32)> = listed.map(|pid| (!self.ours(pid), pid)).collect();
         pids.sort_unstable();
         let mut seen = Seen { beyond: pids.len().saturating_sub(PROCS_MAX), ..Default::default() };
-        for pid in pids.into_iter().take(PROCS_MAX) {
+        for (other, pid) in pids.into_iter().take(PROCS_MAX) {
             let folder = PathBuf::from(pid.to_string());
             // A process that ended meanwhile is none.
             let Ok(comm) = self.read(folder.join("comm"), COMM_MAX) else { continue };
             let comm = String::from_utf8_lossy(&comm).trim_end_matches('\n').to_string();
-            let ours = std::fs::symlink_metadata(self.dir.join(&folder)).is_ok_and(|m| m.uid() == self.uid);
-            let env = ours.then(|| self.environ(folder.join("environ"), prefixes)).and_then(|env| {
+            let env = (!other).then(|| self.environ(folder.join("environ"), prefixes)).and_then(|env| {
                 seen.unread += usize::from(env.is_none());
                 env
             });
@@ -99,6 +125,24 @@ impl Root {
         let cut = bytes.len() > ENVIRON_MAX;
         bytes.truncate(ENVIRON_MAX);
         Some(signs_of(bytes, cut, prefixes))
+    }
+
+    /// What a certificate variable names, when it is a regular file. `O_PATH` only finds the name: nothing is opened, so no pipe's
+    /// writer goes on and no device is touched. The last component is not followed.
+    pub fn find_file(&self, path: &Path) -> Option<Found> {
+        self.note();
+        let found = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_PATH | libc::O_NOFOLLOW).open(path).ok()?;
+        regular(found.metadata().ok()?.mode()).then_some(Found(found))
+    }
+
+    /// The bytes of a found file of at most `max` bytes, opened through its descriptor: the same file as was looked at.
+    pub fn read_found(&self, found: &Found, max: u64) -> Option<Vec<u8>> {
+        self.note();
+        let at = format!("/proc/self/fd/{}", found.0.as_raw_fd());
+        let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK).open(at).ok()?;
+        let mut bytes = Vec::new();
+        file.take(max + 1).read_to_end(&mut bytes).ok()?;
+        (bytes.len() as u64 <= max).then_some(bytes)
     }
 
     /// The folder of a process's program: the parent of where `exe` points.

@@ -46,6 +46,9 @@ pub const HOST_STUCK_SAYS: &str = "A look at this computer for attack signs did 
 pub const HOST_MORE: &str = "host-signs-more";
 pub const HOST_MORE_TITLE: &str = "This PC: more finds than are told one by one";
 pub const HOST_MORE_SAYS: &str = "More things of this kind were found than are told one by one.";
+/// The second sentence of `host-signs-more`.
+pub const HOST_BEYOND_TITLE: &str = "This PC: not every process was looked at";
+pub const HOST_BEYOND_SAYS: &str = "More programs run than one look takes: some were not looked at. Those of your own user are taken first.";
 
 /// The rules of this PC (section 19.7): the window is the time between two looks.
 pub const HOST_RULES: [Rule; 3] = [Rule {

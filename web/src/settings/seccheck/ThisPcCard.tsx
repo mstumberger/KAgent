@@ -41,7 +41,7 @@ export default function ThisPcCard({ thisPc, enabled, saving, onSigns }: Props) 
             <p className="hint">No look yet. The first one comes within a few minutes. With the background watchers switched off there is none.</p>
           ) : (
             <p className="hint">
-              Last look, {moment(last.at)}. Programs seen: {last.processes}, of your own that could not be read: {last.unread}, past the limit: {last.beyond}. Found: {last.found}.
+              Last look, {moment(last.at)}. Programs seen: {last.processes}, of your own that could not be read: {last.unread}, past the limit: {last.beyond}. Certificate files left unread (over the limit): {last.certsSkipped}. Found: {last.found}.
             </p>
           )}
         </div>

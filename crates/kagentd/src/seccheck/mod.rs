@@ -243,6 +243,8 @@ mod tests_host_cap;
 #[cfg(test)]
 mod tests_host_certs;
 #[cfg(test)]
+mod tests_host_files;
+#[cfg(test)]
 mod tests_host_pass;
 #[cfg(test)]
 mod tests_host_read;

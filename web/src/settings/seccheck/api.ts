@@ -61,7 +61,7 @@ export interface ThisPc {
   trustedPrograms: string[];
   /** The look that is going on has not finished in time. */
   stuck?: boolean;
-  last?: { at: number; processes: number; beyond: number; unread: number; found: number };
+  last?: { at: number; processes: number; beyond: number; unread: number; found: number; certsSkipped: number };
 }
 export interface EvidenceRow {
   sha256: string;

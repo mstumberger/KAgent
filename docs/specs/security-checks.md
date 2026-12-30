@@ -918,8 +918,9 @@ instructions); and a wrong alert costs trust.
   `[A-Za-z0-9._-]`; a bad one fails the save). Both are left out of the settings file while empty. Only the owner's window changes them, as the
   rest of `signs` (G1): no model tool sees or changes them, a paired phone is refused and a running turn's note shows no value. With
   `seccheck.enabled = false` (also: changed outside KAgent) or `thisPc = false` nothing under `/proc` is read by this feature.
-- **H2, what is read**, all below one root folder (`/proc`; a test gives a fake tree): `comm` of every process (at most 4096 a pass, the rest
-  counted and said in the state); `environ` only of processes whose owner is the daemon's own user id (the owner of the process folder), at
+- **H2, what is read**, all below one root folder (`/proc`; a test gives a fake tree): `comm` of every process (at most 4096 a pass, those of the
+  daemon's own user first; the rest counted, said in the state and raised as a `host-signs-more` of its own, Info, with a second fixed
+  sentence); `environ` only of processes whose owner is the daemon's own user id (the owner of the process folder), at
   most 128 KiB each, and a file that cannot be opened is skipped and counted, never an alert; the `exe` link only of a process that already
   carries the process name or variable marker of H5; `net/tcp` and `net/tcp6`, listeners on loopback addresses only. No program is started, no
   socket is opened, nothing is written outside KAgent's own store.
@@ -930,8 +931,9 @@ instructions); and a wrong alert costs trust.
   them. A last entry cut by the 128 KiB cap is not read.
 - **H4, `host-proxy-ca`.** A certificate variable points at an interception certificate when its path is absolute, is not under a system
   trust folder (`/etc/ssl`, `/etc/pki`, `/etc/ca-certificates`, `/usr/share/ca-certificates`, `/usr/lib/ssl`, `/usr/local/share/ca-certificates`,
-  and any path with a component `certifi`; a path with `..` is under none), opens (the last component is no link, a regular file, at most
-  256 KiB and no larger) and holds 1 to 3 `-----BEGIN CERTIFICATE-----` blocks. No certificate is parsed. A proxy variable alone is nothing
+  and any path with a component `certifi`; a path with `..` is under none), is a regular file (looked at with `O_PATH`, the last component not
+  followed, and only then opened through that descriptor, so that no pipe or device is opened), is at most 256 KiB and holds 1 to 3 `-----BEGIN CERTIFICATE-----` blocks. No certificate is parsed. At most 64 distinct files are read in a pass; the rest is counted
+  and said in the state. A proxy variable alone is nothing
   (a company proxy is not flagged); such a certificate without a proxy variable is Review; both in one process are High. A process whose
   `comm` is in `trustedPrograms` is not judged by this rule.
   There is one find per certificate file, whatever the programs that use it are called; its processes are counted once each, and it is High

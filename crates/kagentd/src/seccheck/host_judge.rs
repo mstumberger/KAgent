@@ -2,13 +2,11 @@
 //! variable names, a certificate's path and numbers; nothing of an environment beyond that exists to be held.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use super::host_read::Seen;
+use super::host_read::{Root, Seen};
 use super::signs_rules::*;
 use crate::net::guard::clean;
 use crate::watch::Severity;
@@ -24,6 +22,8 @@ const CERTS_MAX: usize = 3;
 /// A process name in an alert.
 pub const COMM_SHOWN: usize = 15;
 const PATH_SHOWN: usize = 160;
+/// Certificate files read in one pass; the rest is counted.
+pub const CERT_FILES_MAX: usize = 64;
 /// Program names in one find.
 const PROGRAMS_SHOWN: usize = 3;
 
@@ -53,19 +53,9 @@ fn position(bytes: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 /// The hash of the certificate blocks of a file that holds 1 to 3 of them: what stands around them may be anything, also a secret, and
-/// is not hashed. The last component is not followed and only a regular file is read; `O_NONBLOCK` keeps a pipe of that name from
-/// holding the pass.
-fn certificate(path: &Path) -> Option<String> {
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).ok()?;
-    if !file.metadata().ok()?.is_file() {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    file.take(CERT_MAX + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() as u64 > CERT_MAX {
-        return None;
-    }
-    let (mut rest, mut held, mut blocks) = (bytes.as_slice(), 0, Sha256::new());
+/// is not hashed.
+fn certificate(bytes: &[u8]) -> Option<String> {
+    let (mut rest, mut held, mut blocks) = (bytes, 0, Sha256::new());
     while let Some(at) = position(rest, BEGIN) {
         held += 1;
         rest = &rest[at + BEGIN.len()..];
@@ -95,9 +85,10 @@ struct Trusting {
     proxies: BTreeSet<&'static str>,
 }
 
-/// `host-proxy-ca`: one find per certificate file, whatever the programs that use it are called.
-pub fn proxy_ca(seen: &Seen, trusted: &[String]) -> Vec<Find> {
+/// `host-proxy-ca`: one find per certificate file, whatever the programs that use it are called; and how many files were left unread.
+pub fn proxy_ca(seen: &Seen, trusted: &[String], root: &Root) -> (Vec<Find>, usize) {
     let mut read: HashMap<PathBuf, Option<String>> = HashMap::new();
+    let (mut files, mut left) = (0, BTreeSet::new());
     let mut by: BTreeMap<PathBuf, Trusting> = BTreeMap::new();
     for process in &seen.processes {
         let Some(env) = &process.env else { continue };
@@ -108,7 +99,21 @@ pub fn proxy_ca(seen: &Seen, trusted: &[String]) -> Vec<Find> {
             if !path.is_absolute() || system_trust(path) {
                 continue;
             }
-            let Some(content) = read.entry(path.clone()).or_insert_with(|| certificate(path)).clone() else { continue };
+            if !read.contains_key(path) {
+                let content = match root.find_file(path) {
+                    Some(_) if files == CERT_FILES_MAX => {
+                        left.insert(path.clone());
+                        continue;
+                    }
+                    Some(found) => {
+                        files += 1;
+                        root.read_found(&found, CERT_MAX).and_then(|bytes| certificate(&bytes))
+                    }
+                    None => None,
+                };
+                read.insert(path.clone(), content);
+            }
+            let Some(content) = read.get(path).cloned().flatten() else { continue };
             let group = by.entry(path.clone()).or_default();
             if group.pids.is_empty() || (group.proxies.is_empty() && !env.proxies.is_empty()) {
                 group.pid = process.pid;
@@ -120,7 +125,7 @@ pub fn proxy_ca(seen: &Seen, trusted: &[String]) -> Vec<Find> {
             group.proxies.extend(env.proxies.iter().copied());
         }
     }
-    by.into_iter().map(|(path, group)| found(&path, group)).collect()
+    (by.into_iter().map(|(path, group)| found(&path, group)).collect(), left.len())
 }
 
 fn found(path: &Path, group: Trusting) -> Find {
