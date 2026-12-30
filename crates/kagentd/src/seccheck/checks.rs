@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use super::code::CodeEnv;
+use super::code_files;
 use super::code_history;
 use super::code_tree;
 use super::git::Runner;
@@ -16,9 +17,6 @@ use crate::web::guard::Resolver;
 
 /// More findings than this in one run fails it.
 pub const FINDINGS_MAX: usize = 1000;
-const TITLE: &str = "a key or secrets file is tracked in git";
-const CAVEAT: &str = "Found by the file name. The file was not opened, so it may hold nothing secret.";
-const FIX: &str = "Take it out of git, keep it out with .gitignore, and change the key or password it holds: the history keeps the old one.";
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Check {
@@ -32,12 +30,14 @@ pub const PROOF: &str = "proof";
 pub const INVENTORY: &str = "inventory";
 pub const SECRETS: &str = "secrets";
 pub const HISTORY: &str = "secrets-history";
+pub const FILES: &str = "files";
 
-pub const CHECKS: [Check; 4] = [
+pub const CHECKS: [Check; 5] = [
     Check { id: PROOF, kinds: &[Kind::Site], title: "Verify ownership", version: 1 },
     Check { id: INVENTORY, kinds: &[Kind::Repo], title: "List tracked files", version: 1 },
     Check { id: SECRETS, kinds: &[Kind::Repo], title: "Leaked secrets in the files", version: 1 },
     Check { id: HISTORY, kinds: &[Kind::Repo], title: "Leaked secrets in the history", version: 1 },
+    Check { id: FILES, kinds: &[Kind::Repo], title: "Unsafe files and settings", version: 1 },
 ];
 
 pub fn check(id: &str) -> Option<&'static Check> {
@@ -134,6 +134,7 @@ pub async fn run(check: &Check, target: &Resolved, tools: &Tools) -> Report {
         (INVENTORY, Resolved::Repo(dir)) => inventory(dir).await,
         (SECRETS, Resolved::Repo(dir)) => code_tree::secrets(dir, &tools.code).await,
         (HISTORY, Resolved::Repo(dir)) => code_history::history(dir, &tools.code).await,
+        (FILES, Resolved::Repo(dir)) => code_files::files(dir, &tools.code).await,
         // Fail closed (T-16).
         _ => Report::ended(Outcome::Failed("this check does not run on this target".into())),
     }
@@ -148,13 +149,6 @@ async fn prove(host: &str, token: &str, tools: &Tools) -> Report {
     report.assets.extend(look.redirect.iter().map(|h| NewAsset { kind: "host", value: h.clone(), raw: None, parent: under.clone(), in_scope: false }));
     report.look = Some(look);
     report
-}
-
-/// A tracked file whose name says it holds a key or secrets.
-pub fn secret_name(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    let lower = name.to_ascii_lowercase();
-    [".env", "id_rsa", "id_ed25519", "serviceAccountKey.json"].contains(&name) || [".pem", ".jks", ".p12"].iter().any(|e| lower.ends_with(e))
 }
 
 /// "3 tracked files: rs 2, (none) 1": the ten most frequent extensions.
@@ -179,19 +173,9 @@ async fn inventory(dir: &Path) -> Report {
         Ok(f) => f,
         Err(why) => return Report::ended(Outcome::Failed(why.into())),
     };
-    let files: Vec<(String, &Vec<u8>)> = listed.iter().map(|raw| (String::from_utf8_lossy(raw).into_owned(), raw)).collect();
-    let flagged: Vec<&(String, &Vec<u8>)> = files.iter().filter(|(p, _)| secret_name(p)).collect();
-    if flagged.len() > FINDINGS_MAX {
-        return Report::ended(Outcome::Failed(format!("too many flagged files: {}", flagged.len())));
-    }
-    let repo = dir.to_string_lossy().to_string();
+    let files: Vec<String> = listed.iter().map(|raw| String::from_utf8_lossy(raw).into_owned()).collect();
     let mut report = Report::ended(Outcome::Ran);
-    report.note = Some(counted(files.iter().map(|(p, _)| p.as_str())));
-    report.assets.push(NewAsset { kind: "repo", value: repo.clone(), raw: None, parent: None, in_scope: true });
-    for (path, raw) in flagged {
-        let raw = (*raw).clone();
-        report.assets.push(NewAsset { kind: "file", value: path.clone(), raw: Some(raw.clone()), parent: Some(("repo", repo.clone())), in_scope: true });
-        report.found.push(Found { severity: "medium", title: TITLE, place: path.clone(), raw, caveat: CAVEAT, fix: FIX, evidence: path.clone(), asset: "file" });
-    }
+    report.note = Some(counted(files.iter().map(String::as_str)));
+    report.assets.push(NewAsset { kind: "repo", value: dir.to_string_lossy().to_string(), raw: None, parent: None, in_scope: true });
     report
 }

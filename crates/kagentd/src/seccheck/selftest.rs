@@ -73,9 +73,10 @@ async fn inventory(tools: &Tools) -> Result<String, String> {
     repository(&with, &[(".env", "fixture\n"), ("notes.txt", "fixture\n")])?;
     repository(&without, &[("notes.txt", "fixture\n")])?;
     let check = checks::check(checks::INVENTORY).ok_or("no such check")?;
-    let found = checks::run(check, &Resolved::Repo(with), tools).await;
-    let clean = checks::run(check, &Resolved::Repo(without), tools).await;
-    Ok(line(check.id, found.outcome == Outcome::Ran && found.found.len() == 1 && found.found[0].place == ".env", clean.outcome == Outcome::Ran && clean.found.is_empty()))
+    let two = checks::run(check, &Resolved::Repo(with), tools).await;
+    let one = checks::run(check, &Resolved::Repo(without), tools).await;
+    let counted = |r: &checks::Report, start: &str| r.outcome == Outcome::Ran && r.found.is_empty() && r.note.as_deref().is_some_and(|n| n.starts_with(start));
+    Ok(line(check.id, counted(&two, "2 tracked files"), counted(&one, "1 tracked files")))
 }
 
 /// A made-up key, put together here so this file holds none.
@@ -137,6 +138,21 @@ fn commit(dir: &Path) -> Result<(), String> {
     git(dir, "commit", &["-q", "-m", "fixture"])
 }
 
+/// A tracked `.env` and a privileged container, and a repository with neither.
+async fn files(tools: &Tools) -> Result<String, String> {
+    let temp = Temp::new().map_err(|e| e.to_string())?;
+    let (with, without) = (temp.0.join("with"), temp.0.join("without"));
+    repository(&with, &[(".env", "fixture\n"), ("compose.yml", "image: app:1.2\nprivileged: true\n")])?;
+    repository(&without, &[("compose.yml", "image: app:1.2\nprivileged: false\n")])?;
+    let check = checks::check(checks::FILES).ok_or("no such check")?;
+    let found = checks::run(check, &Resolved::Repo(with), tools).await;
+    let clean = checks::run(check, &Resolved::Repo(without), tools).await;
+    if let Outcome::Skipped(why) = &found.outcome {
+        return Ok(format!("{}: skipped ({why})", check.id));
+    }
+    Ok(line(check.id, found.outcome == Outcome::Ran && found.found.len() == 2, clean.outcome == Outcome::Ran && clean.found.is_empty()))
+}
+
 async fn proof(code: &CodeEnv) -> Result<String, String> {
     let check = checks::check(checks::PROOF).ok_or("no such check")?;
     let site = Resolved::Site { host: "fixture.example".into(), token: "0123".into() };
@@ -166,6 +182,7 @@ pub async fn run(check: Option<&str>, sandbox: Arc<dyn SandboxProbe>) -> Result<
             checks::PROOF => proof(&code).await?,
             checks::SECRETS => secrets(&tools).await?,
             checks::HISTORY => history(&tools).await?,
+            checks::FILES => files(&tools).await?,
             _ => format!("{}: no self test", c.id),
         });
     }

@@ -4,6 +4,7 @@
 
 pub mod checks;
 pub mod code;
+pub mod code_files;
 pub mod code_findings;
 pub mod code_history;
 pub mod code_patterns;
@@ -144,6 +145,8 @@ pub mod test_rig;
 mod tests_access;
 #[cfg(test)]
 mod tests_code;
+#[cfg(test)]
+mod tests_code_files;
 #[cfg(test)]
 mod tests_code_history;
 #[cfg(test)]

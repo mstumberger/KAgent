@@ -199,7 +199,7 @@ Evidence is content kept as it was:
 
 - A file `<data>/seccheck/evidence/<first 2 hex>/<sha256>`, mode 0600. It is written, read back and its hash compared, and only then is the row
   stored. A mismatch on any later read is an error shown as such, never "no evidence".
-- Roles: `baseline`, `proof`, `verification`, `supporting`. S1 writes `proof` (the path line of `inventory`).
+- Roles: `baseline`, `proof`, `verification`, `supporting`. Every check writes `proof`: the place, and for a secret a piece of its line with the value replaced (section 16).
 - Writing a piece with its row, and removing rows and files, happen under one lock: a sweep never takes a file a row is about to name.
 - At most 64 KiB a piece and 200 MB in all. When the store is full, or the write fails, the check is `failed` and says so.
 - Secrets are replaced by KAgent's redaction patterns before storing (T-09).
@@ -322,7 +322,7 @@ temporary folder.
   limit; a proxy of the environment is not used.
 - One case each for a turn of a hook, of the screen watch, of a captured page, an MCP caller and a voice turn; Stop while git waits on a pipe; a target
   written into `settings.json` by hand, before and after Confirm.
-- Nothing seen is not clean: a missing index, an empty `.git` inside a parent repository, names that are not UTF-8, more than 1,000 flagged files, the
+- Nothing seen is not clean: a missing index, an empty `.git` inside a parent repository, names that are not UTF-8, more than 1,000 findings, the
   time limit and a given-up tool call. Who may read: a paired device (the routes, the settings answers and events, the card), Telegram, voice, a cloud
   model, a secret in a file name. The seal, the confirmation and the first start; the evidence lock.
 

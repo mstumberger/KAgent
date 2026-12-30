@@ -107,10 +107,10 @@ async fn run_asks_every_time_in_full_mode_and_offers_no_always() {
     let d = desk(true).await;
     let t = repo(&d.r, "work", &[".env"]);
     for _ in 0..2 {
-        let (cards, status, text) = d.chat(json!({"action": "run", "target": t.id, "check": "inventory"})).await;
+        let (cards, status, text) = d.chat(json!({"action": "run", "target": t.id, "check": "files"})).await;
         assert_eq!(cards.len(), 1, "{text}");
         assert!(!serde_json::to_value(&cards[0]).unwrap()["rememberable"].as_bool().unwrap_or(false), "no Always");
-        assert!(cards[0].summary.contains("inventory") && status == ToolCallStatus::Ok && text.contains(".env"), "{text}");
+        assert!(cards[0].summary.contains("files") && status == ToolCallStatus::Ok && text.contains(".env"), "{text}");
     }
     let (cards, _, text) = d.chat(json!({"action": "report"})).await;
     assert!(cards.is_empty() && text.contains(".env") && text.contains("No findings is not proof of safety."), "{text}");
@@ -122,7 +122,7 @@ async fn run_asks_every_time_in_full_mode_and_offers_no_always() {
 async fn run_is_refused_before_a_card_where_the_owner_did_not_ask() {
     let d = desk(true).await;
     let t = repo(&d.r, "work", &[".env"]);
-    let input = json!({"action": "run", "target": t.id, "check": "inventory"});
+    let input = json!({"action": "run", "target": t.id, "check": "files"});
     // A task or workflow, a subagent or worker, the live voice model.
     for (turn, source) in [("turn", CallSource::Task), ("turn", CallSource::Subagent), ("live", CallSource::Voice)] {
         let (cards, status, text) = d.run(&d.session, turn, source, input.clone()).await;
@@ -151,7 +151,7 @@ async fn run_is_refused_before_a_card_where_the_owner_did_not_ask() {
 async fn switched_off_an_extra_parameter_and_a_free_address_are_refused_without_a_card() {
     let d = desk(true).await;
     let t = repo(&d.r, "work", &[".env"]);
-    for input in [json!({"action": "run", "target": "https://example.org", "check": "inventory"}), json!({"action": "run", "target": t.id, "check": "inventory", "args": "-x"}), json!({"action": "list", "target": t.id}), json!({"action": "run", "target": t.id, "check": "proof"}), json!({"action": "scan"})] {
+    for input in [json!({"action": "run", "target": "https://example.org", "check": "files"}), json!({"action": "run", "target": t.id, "check": "files", "args": "-x"}), json!({"action": "list", "target": t.id}), json!({"action": "run", "target": t.id, "check": "proof"}), json!({"action": "scan"})] {
         let (cards, status, text) = d.chat(input.clone()).await;
         assert!(cards.is_empty() && status != ToolCallStatus::Ok, "{input}: {text}");
     }
@@ -165,7 +165,7 @@ async fn switched_off_an_extra_parameter_and_a_free_address_are_refused_without_
 async fn a_model_that_is_not_local_gets_counts_and_no_path_unless_the_owner_allowed_it() {
     let d = desk(false).await;
     let t = repo(&d.r, "work", &[".env"]);
-    let (_, _, ran) = d.chat(json!({"action": "run", "target": t.id, "check": "inventory"})).await;
+    let (_, _, ran) = d.chat(json!({"action": "run", "target": t.id, "check": "files"})).await;
     let (_, _, report) = d.chat(json!({"action": "report"})).await;
     for text in [&ran, &report] {
         assert!(!text.contains(".env") && !text.contains(&t.value) && text.contains("1 medium") && text.contains("on the page"), "{text}");
@@ -180,7 +180,7 @@ async fn selftest_passes_and_touches_no_target() {
     let d = desk(true).await;
     let (cards, status, text) = d.chat(json!({"action": "selftest"})).await;
     assert!(cards.is_empty() && status == ToolCallStatus::Ok && !text.contains("FAILED"), "{text}");
-    assert!(text.contains("proof: positive ok, negative ok") && text.contains("inventory: positive ok, negative ok"), "{text}");
+    assert!(text.contains("proof: positive ok, negative ok") && text.contains("inventory: positive ok, negative ok") && text.contains("files: positive ok, negative ok"), "{text}");
     assert_eq!(d.started(), 0);
 }
 

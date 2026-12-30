@@ -56,7 +56,7 @@ async fn behind_a_paired_device_every_action_is_refused() {
 async fn the_card_of_a_run_is_not_allowed_from_a_phone_or_telegram() {
     let d = desk(true).await;
     let t = repo(&d.r, "work", &[".env"]);
-    let (agent, session, input) = (d.agent.clone(), d.session.clone(), call(json!({"action": "run", "target": t.id, "check": "inventory"})));
+    let (agent, session, input) = (d.agent.clone(), d.session.clone(), call(json!({"action": "run", "target": t.id, "check": "files"})));
     let mut rx = d.events.subscribe();
     let running = tokio::spawn(kagent_core::model::CALL_SOURCE.scope(CallSource::Chat, async move { agent.execute_call(&session, "turn", &input, &CancellationToken::new(), PrivilegeMethod::None).await }));
     let card = loop {
@@ -77,7 +77,7 @@ async fn the_card_of_a_run_is_not_allowed_from_a_phone_or_telegram() {
 async fn the_card_of_a_run_takes_a_click_and_no_spoken_yes() {
     let d = desk(true).await;
     let t = repo(&d.r, "work", &[".env"]);
-    let (agent, session, input) = (d.agent.clone(), d.session.clone(), call(json!({"action": "run", "target": t.id, "check": "inventory"})));
+    let (agent, session, input) = (d.agent.clone(), d.session.clone(), call(json!({"action": "run", "target": t.id, "check": "files"})));
     let mut rx = d.events.subscribe();
     let running = tokio::spawn(kagent_core::model::CALL_SOURCE.scope(CallSource::Chat, async move { agent.execute_call(&session, "turn", &input, &CancellationToken::new(), PrivilegeMethod::None).await }));
     let card = loop {
@@ -99,8 +99,8 @@ async fn the_card_of_a_run_takes_a_click_and_no_spoken_yes() {
 async fn telegram_starts_no_run_and_gets_counts_only() {
     let d = desk(true).await;
     let t = repo(&d.r, "work", &[".env"]);
-    d.chat(json!({"action": "run", "target": t.id, "check": "inventory"})).await;
-    let (cards, text) = d.turn(Via::Telegram, json!({"action": "run", "target": t.id, "check": "inventory"})).await;
+    d.chat(json!({"action": "run", "target": t.id, "check": "files"})).await;
+    let (cards, text) = d.turn(Via::Telegram, json!({"action": "run", "target": t.id, "check": "files"})).await;
     assert!(cards == 0 && text.contains("not executed") && text.contains("Telegram"), "{cards} {text}");
     for action in ["list", "report"] {
         let (_, text) = d.turn(Via::Telegram, json!({"action": action})).await;
@@ -120,7 +120,7 @@ async fn any_turn_of_a_telegram_conversation_gets_counts_and_starts_no_run() {
     for via in [Via::Telegram, Via::Text] {
         let SendOutcome::Started { handle, .. } = d.agent.send_with(&telegram, "hello".into(), via, TurnOpts { by_owner: true, ..Default::default() }).await.unwrap() else { panic!() };
         handle.wait().await;
-        let (cards, _, text) = d.run(&telegram, "turn", CallSource::Chat, json!({"action": "run", "target": t.id, "check": "inventory"})).await;
+        let (cards, _, text) = d.run(&telegram, "turn", CallSource::Chat, json!({"action": "run", "target": t.id, "check": "files"})).await;
         assert!(cards.is_empty() && text.contains("not executed") && text.contains("Telegram"), "{via:?}: {text}");
         for action in ["list", "report"] {
             let (_, _, text) = d.run(&telegram, "turn", CallSource::Chat, json!({"action": action})).await;
@@ -141,11 +141,11 @@ async fn every_other_conversation_than_the_owners_chat_gets_counts_only() {
     let d = desk(true).await;
     let t = repo(&d.r, "work", &[".env"]);
     d.r.sec.add_target(super::settings::Kind::Site, "example.org", Some("Shop front")).unwrap();
-    d.chat(json!({"action": "run", "target": t.id, "check": "inventory"})).await;
+    d.chat(json!({"action": "run", "target": t.id, "check": "files"})).await;
     let hidden = [".env", t.value.as_str(), "work", "example.org", "Shop front"];
     let check = |what: &str, action: &str, text: &str| {
         assert!(text.contains(&t.id) && text.contains("on the page") && !hidden.iter().any(|h| text.contains(h)), "{what} {action}: {text}");
-        assert!(action != "report" || text.contains("inventory ran") && text.contains("1 medium"), "{what}: {text}");
+        assert!(action != "report" || text.contains("files ran") && text.contains("1 medium"), "{what}: {text}");
     };
     for origin in [SessionOrigin::Task, SessionOrigin::Run, SessionOrigin::Alert, SessionOrigin::Voice] {
         let other = d.agent.store().create_with("s", origin, None).await.unwrap().id;
@@ -181,7 +181,7 @@ async fn every_other_conversation_than_the_owners_chat_gets_counts_only() {
 async fn a_voice_turn_has_no_security_check_at_all() {
     let d = desk(true).await;
     let t = repo(&d.r, "work", &[".env"]);
-    for input in [json!({"action": "run", "target": t.id, "check": "inventory"}), json!({"action": "list"}), json!({"action": "report"}), json!({"action": "selftest"})] {
+    for input in [json!({"action": "run", "target": t.id, "check": "files"}), json!({"action": "list"}), json!({"action": "report"}), json!({"action": "selftest"})] {
         let (cards, text) = d.turn(Via::Voice, input.clone()).await;
         assert!(cards == 0 && text.contains("not executed") && !text.contains(".env"), "{input}: {cards} {text}");
     }
@@ -244,7 +244,7 @@ async fn a_secret_in_a_file_name_is_redacted_everywhere() {
     std::fs::create_dir_all(dir.join("backup")).unwrap();
     std::fs::write(dir.join(format!("backup/{secret}.pem")), "made up\n").unwrap();
     assert!(kagent_core::gitsafe::command(dir, "add", &["-A"]).unwrap().status().unwrap().success());
-    let (_, _, ran) = d.chat(json!({"action": "run", "target": t.id, "check": "inventory"})).await;
+    let (_, _, ran) = d.chat(json!({"action": "run", "target": t.id, "check": "files"})).await;
     let (_, _, report) = d.chat(json!({"action": "report"})).await;
     let route = answered(&d.r);
     assert!(route.contains("backup/") && route.contains(".pem") && !route.contains(&secret), "{route}");
