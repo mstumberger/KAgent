@@ -1,16 +1,18 @@
-//! The two constant scripts of the server check (security-checks.md sections 18.1 V3 and 18.2; security work). Nothing is formatted
-//! into them: the run's token is the variable `T`, set by the one line the runner sends before. Every row runs in a subshell, its
-//! output stands between two lines that hold the token, and the second one holds its exit status: 0 answered, 65 a search that could not open every folder, 78 no such thing on this
-//! server, 77 the login or the server lacks what the read needs, 124 and 143 the time limit, anything else a read that failed. A row is a read; a source scan holds that.
+//! The constant scripts that travel over the owner's ssh (security-checks.md sections 18.1 V3, 18.2 and 19.2; security work). Nothing is
+//! formatted into them: the run's token is the variable `T`, set by the line the runner sends before. Every row runs in a subshell, its
+//! output stands between two lines that hold the token, and the second one holds its exit status: 0 answered, 65 a search that could not open
+//! every folder, 78 no such thing on this server, 77 the login or the server lacks what the read needs, 124 and 143 the time limit, anything else a read that failed. A row is a read; a source scan holds that.
 
 /// Raised when a row changes; it is in the audit record.
 pub const SCRIPT_VERSION: u32 = 6;
 
 macro_rules! script {
-    ($($id:literal => $command:literal),* $(,)?) => {
-        pub const ROWS: &[(&str, &str)] = &[$(($id, $command)),*];
+    ($(#[$only:meta])* $rows:ident, $script:ident; $($id:literal => $command:literal),* $(,)?) => {
+        $(#[$only])*
+        pub const $rows: &[(&str, &str)] = &[$(($id, $command)),*];
         /// `L` is `timeout 5` where the server has `timeout`.
-        pub const SCRIPT: &str = concat!(
+        $(#[$only])*
+        pub const $script: &str = concat!(
             "LC_ALL=C\nexport LC_ALL\nPATH=\"$PATH:/usr/sbin:/sbin\"\nL=''\nif command -v timeout >/dev/null 2>&1; then L='timeout 5'; fi\n",
             $("echo \"@$T b ", $id, "\"\n(\n", $command, "\n) 2>/dev/null </dev/null\ns=$?\necho\necho \"@$T e ", $id, " $s\"\n",)*
         );
@@ -18,6 +20,7 @@ macro_rules! script {
 }
 
 script! {
+    ROWS, SCRIPT;
     "listen" => "command -v ss >/dev/null || exit 78\n$L ss -H -tlnup",
     "sshd-t" => "command -v sshd >/dev/null || exit 78\no=$($L sshd -T) || exit\nprintf '%s\\n' \"$o\" | grep -iE '^(permitrootlogin|passwordauthentication|permitemptypasswords|x11forwarding|protocol|kexalgorithms|ciphers|kbdinteractiveauthentication|challengeresponseauthentication|usepam) '\nexit 0",
     "sshd-files" => "[ -e /etc/ssh/sshd_config ] || exit 78\n[ -r /etc/ssh/sshd_config ] || exit 77\nset -- /etc/ssh/sshd_config\nfor f in /etc/ssh/sshd_config.d/*.conf; do\n[ -e \"$f\" ] || continue\n[ -r \"$f\" ] || exit 77\nset -- \"$@\" \"$f\"\ndone\n$L grep -iHE '^[[:space:]]*(PermitRootLogin|PasswordAuthentication|PermitEmptyPasswords|X11Forwarding|Protocol|KexAlgorithms|Ciphers|KbdInteractiveAuthentication|ChallengeResponseAuthentication|UsePAM|Match|Include)([[:space:]=]|$)' \"$@\"\n[ $? -le 1 ]",
@@ -44,3 +47,16 @@ script! {
 
 /// The proof of section 18.2: a bounded read of the one fixed path.
 pub const PROOF_SCRIPT: &str = "head -c 200 -- \"$HOME/.kagent-check\"\n";
+
+/// Raised when a row of the signs script changes; it is in the audit record of a pass.
+#[cfg(test)]
+pub const SIGNS_VERSION: u32 = 1;
+
+// The two reads of the attack signs (section 19.2). `S` and `O` are numbers, sent like the token. A login without journal rights gets
+// no error from journalctl, only nothing, so its groups are asked first.
+script! {
+    #[cfg(test)]
+    SIGNS_ROWS, SIGNS_SCRIPT;
+    "auth" => "command -v journalctl >/dev/null || exit 78\ncase \" $(id -u) $(id -nG) \" in \" 0 \"*|*\" adm \"*|*\" systemd-journal \"*|*\" wheel \"*) ;; *) exit 77;; esac\n$L journalctl -q --no-pager -o short-iso -t sshd --since \"@$S\" | head -c 262144",
+    "access" => "[ -d /var/log/nginx ] && [ ! -x /var/log/nginx ] && exit 77\n[ -e /var/log/nginx/access.log ] || exit 78\n[ -r /var/log/nginx/access.log ] || exit 77\n$L stat -c '%i %s' -- /var/log/nginx/access.log || exit\n$L tail -c \"+$O\" -- /var/log/nginx/access.log | head -c 524288",
+}
