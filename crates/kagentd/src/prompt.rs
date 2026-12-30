@@ -4,6 +4,7 @@
 //! provider's prompt cache keeps it; and `session`, the date, the skills index and the memory
 //! block. The time of day is a daemon note (`kagent_core::agent::cache`).
 
+use kagent_core::agent::SystemText;
 use serde_json::Value;
 
 pub mod rules;
@@ -201,15 +202,25 @@ fn tools_line(p: &PromptInput) -> String {
 
 /// The session's part of the system prompt (block 2 of context.md section 6.2): the date with the zone, the skills index, the
 /// memory block. Day resolution: it changes at midnight, never within a day.
-pub fn session(p: &PromptInput) -> String {
-    let mut out = format!("Today: {} ({}, UTC{}).\n", p.now.format("%A %Y-%m-%d"), zone_name(), p.now.format("%:z"));
-    out.push_str(p.skills_index);
+pub fn session(p: &PromptInput) -> SystemText {
+    let mut out = SystemText::new();
+    out.push("date", &format!("Today: {} ({}, UTC{}).\n", p.now.format("%A %Y-%m-%d"), zone_name(), p.now.format("%:z")));
+    out.push("skills", p.skills_index);
     // The memory block comes after the skills index (memory.md section 2).
     if !p.memory_block.is_empty() {
-        out.push('\n');
-        out.push_str(p.memory_block);
+        let block = format!("\n{}", p.memory_block);
+        out.push_with("memory", &block, memory_parts(&block));
     }
     out
+}
+
+/// The files of the memory block and the map, each with its bytes, by where each begins (memory.md section 2).
+fn memory_parts(block: &str) -> Vec<(String, usize)> {
+    let marks = [("user.md", "\nAbout me: "), ("machine.md", "\nThis machine: "), ("Memory map", crate::memory::map::MAP_HEADING)];
+    let mut starts: Vec<(usize, &str)> = marks.iter().filter_map(|(name, mark)| block.find(mark).map(|at| (at, *name))).collect();
+    starts.sort_unstable();
+    let ends = starts.iter().skip(1).map(|s| s.0).chain([block.len()]);
+    starts.iter().zip(ends).map(|((at, name), end)| ((*name).to_string(), end - at)).collect()
 }
 
 pub fn build(p: &PromptInput) -> String {

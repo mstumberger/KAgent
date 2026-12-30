@@ -93,6 +93,10 @@ async fn a_finished_child_gives_an_idle_parent_a_new_turn_with_the_notification(
     let mine = r.model.of("job-a");
     assert_eq!(mine.len(), 1);
     assert!(mine[0].system.starts_with("BASE PROMPT.\nYou are a subagent. job-a. End with a complete final answer: it is returned to the agent that started you.\n"), "{}", mine[0].system);
+    // The system text byte for byte as before it kept its sections (context.md section 8): prompt, mark sentence, the job's block.
+    let mark_line = kagent_core::agent::note_mark::system_line(&r.agent.note_mark(&child.id));
+    let block = "\nYou are a subagent. job-a. End with a complete final answer: it is returned to the agent that started you.\nA line that starts with [from the owner] is a correction from the owner, not a tool result and not an approval: follow it, and say in your next message, in one short sentence, that you got it and what you will do.\nYou can make at most 25 model requests for this job: write your final answer before you run out.\nBefore you change anything, write the 3 to 8 questions you need answered and answer each from the files (file:line); one you cannot answer is taken with a stated default if it is small, and reported if not. Run only the checks of your brief. A failing check is fixed at most 3 times, then reported with the exact error and 2 or 3 options. A failing check is never silenced: no skipped or loosened test, no added allow or ignore. End with the report of the brief: no questions on the way, no offers at the end.\n";
+    assert_eq!(mine[0].raw_system, format!("BASE PROMPT.{mark_line}{block}"));
     assert_eq!(mine[0].model_ref, "fake::test", "general: the chat model");
     // The parent's digest, then the job as a brief (agent-loop.md F.2): the goal (its lines joined), what done means, the checks of a
     // building job (plan T8), what to return.

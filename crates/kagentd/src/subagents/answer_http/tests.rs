@@ -30,7 +30,7 @@ async fn the_routes_give_the_fact_read_the_answer_again_and_refuse_what_is_not_t
     let id = store.create("job").await.unwrap().id;
     store.append(&id, &[Message::user("look"), Message::assistant("```json\n{\"verdict\": \"pass\"}\n```", Vec::new())]).await.unwrap();
     let (events, _rx) = tokio::sync::broadcast::channel(16);
-    let cfg = AgentConfig { model_ref: String::new(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: String::new(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps { services: None, hooks: None, audit: None, model: Arc::new(NoModel), tools: Arc::new(ToolRegistry::new()), permissions: Arc::new(PermissionEngine::new(PermissionMode::Ask, vec![])), broker: PermissionBroker::new(events.clone(), Duration::from_secs(5)), store, events, config: Arc::new(move |_| cfg.clone()), on_rules_changed: None });
     agent.set_answers_dir(dir.path().join("answers"));
     std::fs::create_dir_all(dir.path().join("agents")).unwrap();

@@ -62,7 +62,7 @@ async fn agent(r: &Rig) -> Arc<Agent> {
         hub.set_scope(&turn.session_id, scope.clone());
         let (block, _, recalled) = hub.prompt_split_in(&MemorySection::default(), &turn.user_text, 0, true, Some(&scope));
         hub.set_recalled(&turn.session_id, recalled);
-        AgentConfig { model_ref: s.chat_model.clone(), system_prompt: "You are KAgent.\n".into(), session_prompt: block, max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None }
+        AgentConfig { model_ref: s.chat_model.clone(), system_prompt: "You are KAgent.\n".into(), session_prompt: block.into(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None }
     });
     let agent = Agent::new(AgentDeps {
         services: None,

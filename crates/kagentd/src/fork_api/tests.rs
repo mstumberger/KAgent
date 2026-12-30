@@ -44,7 +44,7 @@ async fn rig() -> Rig {
     store.save_meta(&meta).await.unwrap();
     store.append(&meta.id, &[Message::user("one"), Message::assistant("two", vec![]), Message::user("three"), Message::assistant("four", vec![])]).await.unwrap();
     let (events, _rx) = broadcast::channel(16);
-    let cfg = AgentConfig { model_ref: "fake::test".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: "fake::test".into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let audit = dir.path().join("audit.jsonl");
     let agent = Agent::new(AgentDeps {
         services: None,

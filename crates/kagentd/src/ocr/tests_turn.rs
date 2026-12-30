@@ -84,7 +84,7 @@ async fn rig(images: &str, brain_reads: bool, vision: Option<&str>) -> Rig {
     let session = store.create("t").await.unwrap().id;
     let (events, _) = tokio::sync::broadcast::channel(64);
     let seen = Arc::new(Mutex::new(Seen::default()));
-    let cfg = AgentConfig { model_ref: "fake::brain".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: "fake::brain".into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps {
         services: None,
         hooks: None,

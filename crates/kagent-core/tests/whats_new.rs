@@ -77,7 +77,7 @@ async fn what_is_new_in_english_and_in_slovenian_is_answered_from_the_loaded_fil
             tools.register(Arc::new(Web(ToolContract::read_only(name, "the web", json!({"type": "object"})), web_calls.clone())));
         }
         let mut cfg = config();
-        cfg.session_prompt = library.read().unwrap().index(3000);
+        cfg.session_prompt = library.read().unwrap().index(3000).into();
         let agent = Agent::new(AgentDeps {
             services: None,
             hooks: None,

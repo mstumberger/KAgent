@@ -69,13 +69,13 @@ impl TurnConfig {
         let (system_prompt, mut session_prompt) = (prompt::build(&input), prompt::session(&input));
         let unattended = matches!(kagent_core::model::current_source(), kagent_core::model::CallSource::Task | kagent_core::model::CallSource::Subagent);
         if self.code_graph.as_ref().is_some_and(|g| g.offered(turn.project.as_deref(), unattended)) {
-            session_prompt.push_str(prompt::CODE_GRAPH_RULE);
+            session_prompt.push("codeGraph", prompt::CODE_GRAPH_RULE);
         }
         // The model's own output limit is the only source: `options.maxOutputTokens` is no longer read (models.md section 6).
         let fallback = self.providers.usable(&s.fallback_model);
         AgentConfig {
             model_ref: s.chat_model.clone(),
-            system_prompt,
+            system_prompt: system_prompt.into(),
             session_prompt,
             max_iterations: s.max_iterations,
             options: kagent_core::model::ModelOptions {

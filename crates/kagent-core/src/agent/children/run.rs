@@ -112,7 +112,7 @@ impl Agent {
         }
         // The retry for the answer's shape is one request (agents.md section 12.4).
         config.max_iterations = if self.children.is_retrying(session_id) { 1 } else { job.max_iterations.max(1) };
-        config.session_prompt.push_str(&job.block);
+        config.session_prompt.push("job", &job.block);
     }
 
     /// Where the owner's memory for a child's brief is built (memory.md section 12.7), from the daemon. Unset: no memory in a brief.

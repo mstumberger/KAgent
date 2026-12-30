@@ -199,7 +199,7 @@ async fn agent_over(r: &Rig, mode: PermissionMode) -> (Arc<Agent>, tokio::sync::
     let mut registry = ToolRegistry::new();
     registry.with_source(Arc::new(Joined { mcp: Arc::new(NoServers), graph: r.graph.clone() }));
     let (events, _) = tokio::sync::broadcast::channel(64);
-    let cfg = AgentConfig { model_ref: "p::m".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: "p::m".into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps {
         services: None,
         hooks: None,

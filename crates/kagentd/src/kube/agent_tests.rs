@@ -33,7 +33,7 @@ async fn world(enabled: bool, mode: PermissionMode) -> World {
     registry.register(Arc::new(super::tool::KubeTool::new(r.kube.clone())));
     registry.register(Arc::new(kagent_core::tools::shell::Shell::new()));
     let (events, _) = broadcast::channel(64);
-    let cfg = AgentConfig { model_ref: "fake::brain".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 6, options: Default::default(), privilege: PrivilegeMethod::None, context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: "fake::brain".into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 6, options: Default::default(), privilege: PrivilegeMethod::None, context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps {
         services: None,
         hooks: None,

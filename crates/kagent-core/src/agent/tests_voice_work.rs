@@ -69,7 +69,7 @@ async fn rig() -> Rig {
     for name in ORCHESTRATION_TOOLS {
         registry.register(Arc::new(Stand { contract: ToolContract::read_only(name, "a stand-in", json!({"type": "object"})), ran: ran.clone() }));
     }
-    let cfg = AgentConfig { model_ref: "fake::test".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: PrivilegeMethod::None, context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: "fake::test".into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: PrivilegeMethod::None, context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let model = Arc::new(Calls(Mutex::new(Vec::new())));
     let agent = Agent::new(AgentDeps {
         services: None,

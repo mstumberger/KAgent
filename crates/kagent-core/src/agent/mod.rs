@@ -64,6 +64,7 @@ mod root_calls;
 pub mod routes;
 mod spawn;
 pub mod spend;
+pub mod system_text;
 mod tap;
 pub mod task_file;
 mod turn;
@@ -79,6 +80,7 @@ pub use config::{AgentConfig, AgentDeps, CompactionSource, ConfigSource, RuleSin
 pub use hooks::{AgentHooks, HookEvent, HookInput, HookVerdict, ToolHooks};
 pub use tap::{call_hash, CallTap, Permit, RequestGate, StreamTap, Streamed, UsageTap};
 pub use turn::{TurnHandle, TurnResult};
+pub use system_text::SystemText;
 pub use crate::compact::is_capacity_error;
 pub const DEFAULT_TITLE: &str = "New session";
 /// Whether a gated tool group is on now (`Agent::set_group_gate`).
@@ -115,9 +117,9 @@ impl Agent {
         self.apply_choice(session_id, state, &mut config).await;
         // The folder attached to the conversation, and its AGENTS.md (sidebar.md section 4.3).
         // The session's part of the system text (context.md section 6.2): block 2, after the static prompt.
-        config.session_prompt.push_str(&self.project_block(state).await);
+        config.session_prompt.push_folder(&self.project_block(state).await);
         if let Some(block) = &input.system_suffix {
-            config.session_prompt.push_str(block);
+            config.session_prompt.push("suffix", block);
         }
         let (mut recompacted, mut asked_again) = (false, false);
         if config.model_ref.trim().is_empty() {
@@ -174,7 +176,7 @@ impl Agent {
                 steering.push(Message::user(queued.text).with_via(queued.via).with_images(images));
             }
             self.push_messages(session_id, state, steering).await?;
-            config.session_prompt.push_str(&late);
+            config.session_prompt.push("suffix", &late);
             self.push_messages(session_id, state, self.hook_messages(session_id, &mut hook_budget)).await?;
             self.keep_task(session_id, state, turn_calls, false).await;
             self.push_notes(session_id, state, &config.model_ref, iteration == 0).await?;
@@ -208,15 +210,8 @@ impl Agent {
             // enters and leaves it while a turn runs. Both blocks are built here and never
             // kept in `config`, so a compaction or a fallback cannot lose them.
             let (planning, approved_plan) = self.current_plan(state).await;
-            let mut system = config.system_prompt.clone();
-            let system_static = system.len();
-            system.push_str(&config.session_prompt);
-            if planning {
-                system.push_str(crate::plan::PLAN_PROMPT);
-            }
-            if let Some(plan) = approved_plan.as_ref() {
-                system.push_str(&crate::plan::approved_prompt(&plan.text));
-            }
+            let system = system_text::system_of(&config, planning, approved_plan.as_ref());
+            let system_static = config.system_prompt.len();
             // A model whose window is known and cannot take even the smallest request is not asked, so it is not loaded either
             // (resources.md section 1): tools are reduced first, then the walk moves on.
             if let Some(window) = self.model.known_window(&config.model_ref).await {
@@ -257,7 +252,7 @@ impl Agent {
             let previous_end = self.previous_end(session_id, &messages);
             let request = ModelRequest {
                 model_ref: config.model_ref.clone(),
-                system,
+                system: system.into_string(),
                 messages,
                 tools,
                 options: ModelOptions { response_schema: answer_schema, ..config.options.clone() },

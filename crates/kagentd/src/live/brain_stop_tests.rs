@@ -46,8 +46,8 @@ async fn stopped_by(spoken: bool) -> bool {
         events,
         config: Arc::new(|_| AgentConfig {
             model_ref: "p::m".into(),
-            system_prompt: String::new(),
-            session_prompt: String::new(),
+            system_prompt: Default::default(),
+            session_prompt: Default::default(),
             max_iterations: 6,
             options: Default::default(),
             privilege: Default::default(),

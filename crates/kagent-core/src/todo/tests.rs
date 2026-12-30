@@ -63,8 +63,8 @@ fn agent_over(dir: &Path, mode: PermissionMode) -> (Arc<Agent>, broadcast::Sende
     let (events, _) = broadcast::channel(64);
     let cfg = AgentConfig {
         model_ref: String::new(),
-        system_prompt: String::new(),
-        session_prompt: String::new(),
+        system_prompt: Default::default(),
+        session_prompt: Default::default(),
         max_iterations: 4,
         options: Default::default(),
         privilege: PrivilegeMethod::None,

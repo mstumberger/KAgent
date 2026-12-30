@@ -208,16 +208,9 @@ impl Agent {
         let mut config = (self.config)(turn);
         self.apply_job(session_id, &mut config);
         self.chosen_model(&state, &mut config).await;
-        let mut system = config.system_prompt;
-        system.push_str(&config.session_prompt);
-        system.push_str(&self.project_block(&state).await);
+        config.session_prompt.push_folder(&self.project_block(&state).await);
         let (planning, approved) = self.current_plan(&state).await;
-        if planning {
-            system.push_str(crate::plan::PLAN_PROMPT);
-        }
-        if let Some(plan) = approved.as_ref() {
-            system.push_str(&crate::plan::approved_prompt(&plan.text));
-        }
+        let system = super::system_text::system_of(&config, planning, approved.as_ref()).into_string();
         let hint = super::declare::hint_of(&state.messages.lock().await);
         let tools = self.request_tools(session_id, &hint, config.context_tokens);
         let (messages, head) = self.next_history(&state).await;
