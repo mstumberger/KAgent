@@ -1,7 +1,7 @@
 # Deep research (v0.0.4, security work)
 
 The owner asks a question that one page does not answer. KAgent searches, reads several sources and writes a report: each finding with its source and
-the exact words of that source, and a list of what could not be verified. Status: R1 and R2 are built, R3 is not.
+the exact words of that source, and a list of what could not be verified. Status: built, but for what section 10 lists as not verified.
 
 Why not a skill or a subagent with `web_search` and `web_fetch`: the same model would read outside text and hold tools, its quotes would be
 its own word, and nothing would count pages or money. Here the program runs the steps; the model only plans, reads and writes.
@@ -131,7 +131,9 @@ limits hold.
   `quote.rs` and `report.rs` (pure: section 3), `sites.rs` (pure). It knows no network: pages come through the trait `Web`.
 - `kagentd/src/research/` (R2): `Web` on the guarded search and fetch (the reading part of `web/fetch.rs` becomes a function both use, so there is one egress
   guard), `store.rs`, `tool.rs`, `api.rs`.
-- `web/src/components/research/`: the sheet, the card, the report.
+- `web/src/components/research/` (R3): the sheet, the card, the report (`research.ts` holds the jobs, kept current by the event). The report's message in the conversation is drawn
+  as a line that opens it.
+- `scripts/test-research-web.py`: the window against a mocked API.
 
 ## 9. Tests (no network, no root, a scripted model, the loopback fake of `web/fake.rs`, a fake clock)
 

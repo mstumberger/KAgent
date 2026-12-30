@@ -437,6 +437,9 @@ class Mock(BaseHTTPRequestHandler):
             if out:
                 # A route may name its own content type as a third element (a file: bytes).
                 return self.send(out[0], out[1], out[2] if len(out) > 2 else "application/json")
+        # Deep research of a session (api.md section 36): the mock's sessions are not the daemon's, which would answer 404.
+        if method == "GET" and re.fullmatch(r"/api/sessions/[^/]+/research", path):
+            return self.send(200, {"research": [], "new": {"depth": "normal", "depths": [], "model": None, "reader": None, "refusal": "no model", "priced": False, "currency": "USD"}})
         # The root helper's routes never reach the test daemon (api.md section 29): the mock answers them.
         if path == "/api/root" and method == "GET":
             return self.send(200, ROOT_VIEW)

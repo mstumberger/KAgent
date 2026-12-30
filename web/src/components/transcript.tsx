@@ -14,6 +14,8 @@ import { splitMarkers } from "../artifacts";
 import MediaJobCard from "./MediaJobCard";
 import { splitJobMarkers } from "../mediaJobs";
 import { TOOL_RESULT_LABEL, toolResultKind } from "./toolResult";
+import { ResearchNote } from "./research/ResearchCard";
+import { reportOf } from "./research/research";
 import MessageActions from "./fork/MessageActions";
 
 export function ToolCard({ m, sessionId }: { m: Message; sessionId?: string | null }) {
@@ -97,7 +99,11 @@ export const Bubble = memo(function Bubble({ m, streaming, thinking, sessionId, 
   // What a subagent or a background task reported to the session (agents.md sections 3 and 4):
   // stored as a message of the user, shown as a report.
   // A report of a subagent or of a background task has a note of its own.
-  if (isUser && via === "agent") return <AgentNote m={m} />;
+  if (isUser && via === "agent") {
+    // The report of a deep research (research.md): a line that opens it, not its text a second time.
+    const report = sessionId ? reportOf(m.content) : null;
+    return report && sessionId ? <ResearchNote session={sessionId} {...report} /> : <AgentNote m={m} />;
+  }
   // A note of the daemon into a running turn (agent-loop.md C.1): its own dimmed line, never the owner's bubble.
   if (isUser && via === "note") return <DaemonNote m={m} />;
   const text = (streaming !== undefined ? streaming : m.content) || "";

@@ -12,6 +12,7 @@ import { refreshTracker } from "./tracker";
 import { readUsage } from "./usageLine";
 import { contextEvent } from "./contextUsage";
 import { onSideAnswer } from "./components/side/side";
+import { onResearch } from "./components/research/research";
 import { onResume } from "./idle";
 import { onBackgroundTask } from "./components/work/state";
 import { onToolProgress } from "./rootProgress";
@@ -121,6 +122,9 @@ export function handleEvent(ev: AgentEvent) {
       break;
     case "sideAnswer":
       onSideAnswer(ev);
+      break;
+    case "researchUpdated":
+      onResearch(ev);
       break;
     case "planUpdated":
       // The session entered or left plan mode (the agent, an approval, "Cancel plan").

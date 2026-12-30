@@ -18,6 +18,7 @@ export const BUILTIN_COMMANDS: SlashCommand[] = [
   { name: "compact", description: "Summarize the conversation so far" },
   { name: "project", description: "Attach a folder to this conversation; alone, it detaches" },
   { name: "btw", description: "Ask about this conversation without disturbing the work" },
+  { name: "research", description: "Search the web, read several pages and write a report with checked quotes" },
   { name: "plan", description: "Plan first: the agent researches and shows a plan before anything changes" },
 ];
 
@@ -68,6 +69,12 @@ export function builtinOf(text: string): SlashCommand | null {
 /** What follows `/btw`: the question, `""` for the bare command (the panel opens), or null when the line is not that command. */
 export function sideArg(text: string): string | null {
   const m = /^\/btw(?:\s+(.*))?$/s.exec(text.trim());
+  return m ? (m[1] ?? "").trim() : null;
+}
+
+/** What follows `/research`: the question, `""` for the bare command, or null when the line is not that command. The sheet opens; nothing starts (research.md). */
+export function researchArg(text: string): string | null {
+  const m = /^\/research(?:\s+(.*))?$/s.exec(text.trim());
   return m ? (m[1] ?? "").trim() : null;
 }
 
