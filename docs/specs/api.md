@@ -1343,7 +1343,7 @@ Owner's UI token only (an agent token gets 403); every route answers 403 to a pa
 | POST `/api/seccheck/settings/confirm` | | 204: the list is validated, targets without a proof row go, the section is sealed (`security-checks.md` section 4); 409 `unreadable` |
 | POST `/api/seccheck/targets` | `{kind, value, label?}` | 201, the target; 400 `bad_target`; 409 `duplicate`, `too_many` |
 | DELETE `/api/seccheck/targets/:id` | | 204; 404 `not_found`; 409 `busy` |
-| POST `/api/seccheck/targets/:id/verify` | | the target; 404; 409 `not_proven`, `address_refused`, `not_built`, `changed_outside`; 500 `audit_failed` |
+| POST `/api/seccheck/targets/:id/verify` | | the target; 404; 409 `not_proven`, `address_refused`, `changed_outside`; 500 `audit_failed` |
 | POST `/api/seccheck/targets/:id/run` | `{check}` | 202 `{runId}`; 404; 400 `unknown_check`, `wrong_kind`; 409 `off`, `not_proven`, `lapsed`, `busy`; 500 `audit_failed` |
 | POST `/api/seccheck/runs/:id/stop` | | `{state}`; 404; 409 `not_running` |
 | GET `/api/seccheck/runs/:id` | | `{id, target, at, endedAt?, state, checks: [{check, version, outcome, why?}]}`; 404 |
