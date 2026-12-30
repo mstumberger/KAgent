@@ -98,6 +98,8 @@ pub fn classify(status: u16, body: &str) -> Failure {
     let m = message(body).to_ascii_lowercase();
     match status {
         500 if m.contains("proxy error") || m.contains("failed to load") => Failure::RetryOnce,
+        // Another request made the router unload this model between its load and this request (observed with b13435).
+        400 if m.starts_with("model name=") && m.ends_with(" is not running") => Failure::RetryOnce,
         400 if is_unknown_model(&m) => Failure::Unknown,
         _ => Failure::Other,
     }
@@ -152,6 +154,7 @@ mod tests {
         assert_eq!(classify(500, r#"{"error":{"code":500,"message":"proxy error: Failed to read connection","type":"server_error"}}"#), Failure::RetryOnce);
         assert_eq!(classify(500, r#"{"error":{"code":500,"message":"model name=B failed to load","type":"server_error"}}"#), Failure::RetryOnce);
         assert_eq!(classify(400, r#"{"error":{"code":400,"message":"model 'Z' not found","type":"invalid_request_error"}}"#), Failure::Unknown);
+        assert_eq!(classify(400, r#"{"error":{"code":400,"message":"model name=B is not running","type":"invalid_request_error"}}"#), Failure::RetryOnce);
         assert_eq!(classify(500, r#"{"error":{"code":500,"message":"out of memory","type":"server_error"}}"#), Failure::Other);
         assert_eq!(classify(400, r#"{"error":{"code":400,"message":"model name is missing from the request"}}"#), Failure::Other);
         assert_eq!(classify(503, "proxy error"), Failure::Other, "only a 500");

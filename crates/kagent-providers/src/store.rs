@@ -48,6 +48,8 @@ pub struct ProviderStore {
     pub(crate) local_router: RwLock<Option<std::sync::Arc<dyn crate::router::LocalRouter>>>,
     /// What a llama.cpp server on this machine said about itself (local-models.md section 13E.2): in memory, per provider and model.
     pub(crate) facts: crate::server_facts::Cache,
+    /// The requests in flight per provider and model (resources.md section 3).
+    pub in_flight: crate::in_flight::Counts,
 }
 
 /// A model reference `"<providerId>::<modelId>"` split into its parts.

@@ -46,7 +46,7 @@ impl ProviderStore {
             p.api.base_url = crate::router::UNREACHED.to_string();
             p.api_key.clear();
         }
-        Ok(Self { path, file: RwLock::new(file), catalog, secrets: RwLock::new(None), routes: RwLock::new(None), rules: RwLock::new(None), local_router: RwLock::new(None), facts: Default::default() })
+        Ok(Self { path, file: RwLock::new(file), catalog, secrets: RwLock::new(None), routes: RwLock::new(None), rules: RwLock::new(None), local_router: RwLock::new(None), facts: Default::default(), in_flight: Default::default() })
     }
 
     /// Version 3 (models.md section 15.1), once, after the keys are back in memory (the keyring is read after the load, and the

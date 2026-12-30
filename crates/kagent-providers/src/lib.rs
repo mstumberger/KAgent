@@ -9,6 +9,7 @@ pub mod decide;
 pub mod discovery;
 pub mod embeddings;
 pub mod images;
+pub mod in_flight;
 pub mod jobs;
 pub mod keepalive;
 pub mod listing;

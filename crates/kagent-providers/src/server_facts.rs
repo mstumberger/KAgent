@@ -73,9 +73,15 @@ struct Entry {
     facts: Option<ServerFacts>,
 }
 
+struct Listed {
+    at: Instant,
+    ok: bool,
+    windows: HashMap<String, u64>,
+}
+
 /// What was read, per provider and model, in memory only.
 #[derive(Default)]
-pub struct Cache(RwLock<HashMap<(String, String), Entry>>);
+pub struct Cache(RwLock<HashMap<(String, String), Entry>>, RwLock<HashMap<String, Listed>>);
 
 impl Cache {
     pub fn get(&self, provider: &str, model: &str) -> Option<ServerFacts> {
@@ -93,6 +99,30 @@ impl Cache {
     /// Forget what was read (a full window shows the server runs with another one than it said): the next read asks again at once.
     pub fn forget(&self, provider: &str, model: &str) {
         self.0.write().unwrap().remove(&(provider.to_string(), model.to_string()));
+        self.1.write().unwrap().remove(provider);
+    }
+
+    /// The window a router's model list gave `model` (`read_preset_windows`).
+    pub fn preset(&self, provider: &str, model: &str) -> Option<u64> {
+        self.1.read().unwrap().get(provider)?.windows.get(model).copied()
+    }
+
+    /// Whether the server behind `provider` listed models with a window of their own: only a llama.cpp router does.
+    pub fn lists_presets(&self, provider: &str) -> bool {
+        self.1.read().unwrap().get(provider).is_some_and(|l| !l.windows.is_empty())
+    }
+
+    /// Whether the model list should be read now, by the same times as `due`.
+    pub fn presets_due(&self, provider: &str) -> bool {
+        self.1.read().unwrap().get(provider).is_none_or(|l| l.at.elapsed() >= if l.ok { FRESH } else { RETRY })
+    }
+
+    /// Keep what a read of the model list gave; a failed one keeps the last good answer.
+    pub fn put_presets(&self, provider: &str, windows: Option<HashMap<String, u64>>) {
+        let mut map = self.1.write().unwrap();
+        let ok = windows.is_some();
+        let windows = windows.or_else(|| map.get(provider).map(|l| l.windows.clone())).unwrap_or_default();
+        map.insert(provider.to_string(), Listed { at: Instant::now(), ok, windows });
     }
 
     /// Keep what was read. A failure keeps the last good answer for the window it gave (a server that restarts is read again soon).
@@ -128,7 +158,7 @@ pub fn is_readable(base: &str) -> bool {
     crate::local::is_this_machine(base) && is_loopback_literal(base)
 }
 
-/// `GET <root>/props?model=<model>` of a server on this machine. Nothing is sent to any other address, and the key goes only there.
+/// `GET <root>/props?model=<model>&autoload=false` of a server on this machine. Nothing is sent to any other address, and the key goes only there.
 /// `None` for any failure: an address that is not a loopback literal or `localhost`, a redirect, a timeout, a status other than 200, a body
 /// over 1 MiB or not JSON.
 pub async fn read(base: &str, key: &str, model: &str) -> Option<ServerFacts> {
@@ -147,8 +177,38 @@ async fn read_url(base: &str, key: &str, model: Option<&str>) -> Option<ServerFa
     }
     let mut url = reqwest::Url::parse(&format!("{}/props", crate::router::root_of(base))).ok()?;
     if let Some(model) = model {
-        url.query_pairs_mut().append_pair("model", model);
+        // `autoload=false`: a router answers 400 for a model it has not loaded; without it the read itself loads the model and
+        // unloads another one (observed with b13435, resources.md section 1). A single server ignores the query.
+        url.query_pairs_mut().append_pair("model", model).append_pair("autoload", "false");
     }
+    ServerFacts::parse(&get_json(url, key).await?)
+}
+
+/// `GET <root>/models` of a router on this machine: the window each model's process is started with, loaded or not. It loads and
+/// wakes nothing. Same checks as `read`. `None` for any failure.
+pub async fn read_preset_windows(base: &str, key: &str) -> Option<HashMap<String, u64>> {
+    if !is_readable(base) {
+        return None;
+    }
+    let url = reqwest::Url::parse(&format!("{}/models", crate::router::root_of(base))).ok()?;
+    Some(preset_windows(&get_json(url, key).await?))
+}
+
+/// The number after `--ctx-size` (or `-c`) in a model's `status.args`, in the bounds of `n_ctx`. A model with no args, or with a
+/// `--parallel` other than 1 (the window is divided per slot), is left out.
+fn preset_windows(list: &Value) -> HashMap<String, u64> {
+    let window = |model: &Value| {
+        let args: Vec<&str> = model["status"]["args"].as_array()?.iter().filter_map(Value::as_str).collect();
+        let after = |names: [&str; 2]| args.windows(2).rev().find(|w| names.contains(&w[0])).map(|w| w[1]);
+        if after(["--parallel", "-np"]).is_some_and(|n| n != "1") {
+            return None;
+        }
+        after(["--ctx-size", "-c"])?.parse().ok().filter(|n| (MIN_WINDOW..=MAX_WINDOW).contains(n))
+    };
+    list["data"].as_array().into_iter().flatten().filter_map(|m| Some((m["id"].as_str()?.to_string(), window(m)?))).collect()
+}
+
+async fn get_json(url: reqwest::Url, key: &str) -> Option<Value> {
     let mut request = client()?.get(url).timeout(TIMEOUT);
     if !key.is_empty() {
         request = request.bearer_auth(key);
@@ -164,7 +224,7 @@ async fn read_url(base: &str, key: &str, model: Option<&str>) -> Option<ServerFa
             return None;
         }
     }
-    ServerFacts::parse(&serde_json::from_slice(&bytes).ok()?)
+    serde_json::from_slice(&bytes).ok()
 }
 
 #[cfg(test)]
@@ -202,6 +262,23 @@ mod tests {
         for bad in [json!({"default_generation_settings": {"n_ctx": 1023}}), json!({"default_generation_settings": {"n_ctx": 8_388_609}}), json!({"default_generation_settings": {"n_ctx": -5}}), json!({"default_generation_settings": {"n_ctx": 0}}), json!({}), json!("text"), json!(null)] {
             assert_eq!(ServerFacts::parse(&bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn a_window_is_taken_from_the_args_of_a_listed_model_only_when_it_is_the_whole_window() {
+        let model = |id: &str, args: Value| json!({"id": id, "status": {"value": "unloaded", "args": args}});
+        let list = json!({"data": [
+            model("long", json!(["llama-server", "--alias", "long", "--ctx-size", "32768", "--parallel", "1"])),
+            model("short", json!(["-c", "4096"])),
+            model("slots", json!(["--ctx-size", "32768", "--parallel", "4"])),
+            model("auto", json!(["--ctx-size", "32768", "-np", "-1"])),
+            model("zero", json!(["--ctx-size", "0"])),
+            model("huge", json!(["--ctx-size", "9000000"])),
+            model("none", json!(["--alias", "none"])),
+            json!({"id": "bare", "status": {"value": "unloaded"}}),
+        ]});
+        let got = preset_windows(&list);
+        assert_eq!((got.get("long"), got.get("short"), got.len()), (Some(&32_768), Some(&4_096), 2), "{got:?}");
     }
 
     #[test]
