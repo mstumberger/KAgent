@@ -288,3 +288,21 @@ async fn a_note_with_only_left_out_memories_is_not_sent_also_to_a_subagent() {
     r.agent.messages(&child).await.unwrap();
     assert!(r.agent.left_out(&child).hides_memory("vault"));
 }
+
+/// The detail of the view as the card reads it: what is left out is listed, what can be left out says so.
+#[tokio::test]
+async fn the_detail_says_what_can_be_left_out_and_what_is() {
+    let r = rig().await;
+    let detail = |agent: Arc<Agent>, id: String| async move { serde_json::to_value(agent.context_with_detail(&id).await.unwrap().1).unwrap() };
+    let before = detail(r.agent.clone(), r.session.clone()).await;
+    assert_eq!(before["notSent"]["leftOut"], Value::Null);
+    assert!(before.to_string().contains(r#""leave":{"kind":"mcpServer","name":"docs"}"#), "{before}");
+    r.agent.set_context_off(&r.session, &off()).await.unwrap();
+    let after = detail(r.agent.clone(), r.session.clone()).await;
+    let listed: Vec<&str> = after["notSent"]["leftOut"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
+    assert_eq!(listed, ["web", "docs", "shell", "alpha"]);
+    assert!(!after.to_string().contains(r#""kind":"mcpServer","name":"docs"}}"#) && !after.to_string().contains(r#""leave":{"kind":"mcpServer""#), "{after}");
+    // A child is held to it, but it is not the child's to put back.
+    let child = r.agent.store().create_with("job", SessionOrigin::Subagent, Some(r.session.clone())).await.unwrap().id;
+    assert_eq!(detail(r.agent.clone(), child).await["notSent"]["leftOut"], Value::Null);
+}

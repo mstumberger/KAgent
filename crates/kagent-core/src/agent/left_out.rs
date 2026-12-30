@@ -46,6 +46,11 @@ impl Agent {
         out
     }
 
+    /// What `session_id` leaves out itself, without its parents' (what the owner can put back there).
+    pub(crate) fn own_left_out(&self, session_id: &str) -> ContextOff {
+        self.left_out.0.lock().unwrap().get(session_id).map(|(_, off)| off.clone()).unwrap_or_default()
+    }
+
     /// Read `session_id` and its parents that are not known yet. A session that has no meta leaves nothing out.
     pub(crate) async fn load_left_out(&self, session_id: &str) {
         let mut next = Some(session_id.to_string());

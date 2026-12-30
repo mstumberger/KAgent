@@ -186,7 +186,7 @@ impl Agent {
         let view = ContextUsage::counted(session_id, &system, request, head, window, self.compaction_for(&request.model_ref).compact_at(window));
         let available = self.tools_for(session_id);
         let input = context_detail::Input { system: &system, tools: &request.tools, messages: &request.messages, head, origin, available: &available, clean: &|text| self.redacted(text) };
-        (view, context_detail::build(&input))
+        (view, context_detail::build(&input).with_leave(&self.own_left_out(session_id)))
     }
 
     /// The answer came: the view is completed, the conversation's totals grow (saved with the meta at the end of the turn), the
