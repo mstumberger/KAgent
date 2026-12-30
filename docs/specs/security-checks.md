@@ -509,7 +509,7 @@ schedule starts them. The rules of the core hold: a proven target, one run per t
 |---|---|
 | R1 | Requests go only to the host of a registered target whose proof holds at the time of the run (section 5.2), on port 443 and, for the one plain request of `headers`, port 80. The name is resolved once for the run, every address is judged by the rule of section 5.2 (one refused address refuses the name), and every connection of the run goes to those addresses. A redirect is never followed, to any host or path: it is a fact of the answer |
 | R2 | Only `GET` and `HEAD`, no body, no query string, no cookie, no credential, no `Authorization`. The User-Agent is `kagent-security-check`. No proxy of the environment. No script is run, no form sent, nobody logs in |
-| R3 | A budget per run and target: at most 60 requests (a TLS handshake counts as one), at most 2 at a time, at least 500 ms between the starts of two requests to one host, also across runs; 10 s a request; 120 s a check; 256 KiB read per answer and the rest dropped. A request over the budget, a request that fails or takes too long ends the check as `failed` with its reason, never as a clean `ran`; what was found until then is kept, and nothing is marked `fixed`. At the 120 s limit of a check it ends `failed` and its findings of that run are not kept: a failed check changes no finding |
+| R3 | A budget per run and target: at most 60 requests (a TLS handshake counts as one), at most 2 at a time, at least 500 ms between the starts of two requests to one address (the first pinned one, so two targets on one machine share the rate), also across runs; 10 s a request; 120 s a check; 256 KiB read per answer and the rest dropped; the HTTP library limits the headers of an answer to about 400 KiB and 100 headers, and more ends the check `failed` ("the answer's headers are too large"). A request over the budget, a request that fails or takes too long ends the check as `failed` with its reason, never as a clean `ran`; what was found until then is kept, and nothing is marked `fixed`. At the 120 s limit of a check it ends `failed` and its findings of that run are not kept: a failed check changes no finding |
 | R4 | Of an answer only the status, the header names, the values of the headers of section 17.2, the names and flags of its cookies, the announced length, the content type and whether a fixed type marker matched leave the fetcher. A body is never stored, logged, audited, shown or given to a model. The value of a cookie is never read out of its header |
 | R5 | Every string from the site (header values, cookie names, certificate names, the host of a redirect) is cleaned to one line with no control, bidirectional or hidden character and cut, before it is stored or shown, and stands under the fence of section 10 when a model reads it. It is data, never an instruction |
 | R6 | The checks are started like every check: the owner's click or a card, the audit record first, never unattended, never from a model alone, never against a target without a valid proof. No route and no tool input carries a host or an address: only the id of a registered target |
@@ -525,8 +525,8 @@ source and fails when another file of the site checks opens one.
 
 The header values that are read: `strict-transport-security`, `content-security-policy`, `x-frame-options`, `x-content-type-options`,
 `referrer-policy`, `server`, `x-powered-by`, `location`, `access-control-allow-origin`, `access-control-allow-credentials`,
-`cf-mitigated`. Each is cut at 2,000 characters for judging (`content-security-policy` at 16,000) and at 200 where it is written into a finding's evidence. At most 100 header
-names and 30 cookies of an answer.
+`cf-mitigated`. Each is cut at 2,000 characters for judging (`content-security-policy` at 16,000) and at 200 where it is written into a finding's evidence. At most 30 cookies of an
+answer. An answer with more than 100 headers, or more than about 400 KiB of them, is not read at all (R3).
 
 ### 17.3 `tls`: the certificate and TLS
 
@@ -648,6 +648,8 @@ header values and certificate names arrive cleaned.
 - The markers are written from the documentation of each program (from documentation, not recorded).
 - A CDN is not detected (T-05): the origin behind it is a target of its own.
 - Only the answer of `/` is judged for headers; another page of the site can differ. A redirect on `/` leaves the page headers unjudged.
+- No redirect is followed, also not one on the same host. So a site whose `/` redirects to `/login` shows `headers` as `failed`, and
+  there is no other name for the owner to register. A later part may follow one redirect on the same host.
 - A certificate is judged with the roots the daemon trusts, not those of a visitor's browser; revocation is not looked at.
 - A proof older than a day is read again with the normal certificate checks, so a site whose certificate is not accepted is refused as
   `not_proven` and `tls` cannot report the fault; the proof rule is not loosened for it. The refusal says: "The proof could not be read

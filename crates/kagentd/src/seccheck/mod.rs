@@ -192,6 +192,8 @@ mod tests_site_fetch;
 #[cfg(test)]
 mod tests_site_files;
 #[cfg(test)]
+mod tests_site_limits;
+#[cfg(test)]
 mod tests_site_runs;
 #[cfg(test)]
 mod tests_site_shake;

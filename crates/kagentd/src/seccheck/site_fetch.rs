@@ -59,7 +59,7 @@ impl Default for Limits {
     }
 }
 
-/// How the daemon reaches sites. It lives as long as the daemon: the spacing of a host holds across runs.
+/// How the daemon reaches sites. It lives as long as the daemon: the spacing of an address holds across runs.
 pub struct Net {
     /// Whether an address is one no request may go to.
     blocked: fn(IpAddr) -> bool,
@@ -110,6 +110,8 @@ pub trait Wire: Send + Sync {
 /// The requests of one check run on one host.
 pub struct Session {
     host: String,
+    /// What the spacing is kept by: the first pinned address, so names of one machine share its rate.
+    pace: String,
     net: Arc<Net>,
     wire: Box<dyn Wire>,
     used: AtomicUsize,
@@ -120,7 +122,7 @@ pub struct Session {
 impl Session {
     pub fn over(host: &str, net: Arc<Net>, wire: Box<dyn Wire>) -> Self {
         let slots = Semaphore::new(net.limits.parallel);
-        Self { host: host.to_string(), net, wire, used: AtomicUsize::new(0), slots, pushed: AtomicUsize::new(0) }
+        Self { host: host.to_string(), pace: host.to_string(), net, wire, used: AtomicUsize::new(0), slots, pushed: AtomicUsize::new(0) }
     }
 
     /// Resolves the name once and judges every address (R1); nothing is sent when one is refused.
@@ -133,11 +135,12 @@ impl Session {
         if at.iter().any(|a| (env.net.blocked)(a.ip())) {
             return Err("the name resolves to an address that is not public: nothing was sent".into());
         }
+        let pace = at[0].ip().to_string();
         let wire = Real { host: host.to_string(), at: at.iter().map(SocketAddr::ip).collect(), net: env.net.clone(), now: env.now };
-        Ok(Self::over(host, env.net.clone(), Box::new(wire)))
+        Ok(Self { pace, ..Self::over(host, env.net.clone(), Box::new(wire)) })
     }
 
-    /// One request of the budget: counted, one of at most two, and spaced from the last one to this host.
+    /// One request of the budget: counted, one of at most two, and spaced from the last one to this address.
     async fn turn(&self) -> Result<tokio::sync::SemaphorePermit<'_>, Fail> {
         let pushed = self.pushed.load(Ordering::SeqCst);
         if pushed >= PUSH_STOP {
@@ -151,8 +154,8 @@ impl Session {
         let at = {
             let mut next = self.net.next.lock().unwrap_or_else(|e| e.into_inner());
             let now = Instant::now();
-            let at = next.get(&self.host).map_or(now, |last| (*last + gap).max(now));
-            next.insert(self.host.clone(), at);
+            let at = next.get(&self.pace).map_or(now, |last| (*last + gap).max(now));
+            next.insert(self.pace.clone(), at);
             at
         };
         tokio::time::sleep_until(at).await;
@@ -209,6 +212,10 @@ impl Real {
 /// Why a request got no answer, in fixed words.
 fn why_not(error: &reqwest::Error) -> &'static str {
     let causes = std::iter::successors(Some(error as &(dyn std::error::Error + 'static)), |e| e.source());
+    // The HTTP library has its own limits on the headers: about 400 KiB and 100 of them. Its error type is not ours to name.
+    if causes.clone().any(|e| e.to_string().contains("message head is too large")) {
+        return "the answer's headers are too large";
+    }
     let refused = causes.filter_map(|e| e.downcast_ref::<std::io::Error>()).any(|e| e.kind() == std::io::ErrorKind::ConnectionRefused);
     match () {
         _ if error.is_timeout() => "the site did not answer in time",
