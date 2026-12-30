@@ -7,20 +7,28 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Datelike, NaiveDateTime, Utc};
 
 use super::check;
+use super::locked::looks_locked;
+use super::source::Source;
 
 const NEWEST: usize = 7;
 const WEEKS: usize = 4;
 const MONTHS: usize = 6;
 const STAMP: &str = "%Y%m%dT%H%M%SZ";
 
-pub fn name_of(at: DateTime<Utc>) -> String {
-    format!("kagent-{}.tar.gz", at.format(STAMP))
+pub fn name_of(at: DateTime<Utc>, keys: bool) -> String {
+    if keys { format!("kagent-keys-{}.tar.gz.gpg", at.format(STAMP)) } else { format!("kagent-{}.tar.gz", at.format(STAMP)) }
+}
+
+/// Whether a backup is one with keys, by its name.
+pub fn has_keys(file: &Path) -> bool {
+    file.extension().is_some_and(|e| e == "gpg")
 }
 
 /// The time in a backup's name; `None` for any other name.
 pub fn time_of(name: &str) -> Option<DateTime<Utc>> {
-    let at = NaiveDateTime::parse_from_str(name.strip_prefix("kagent-")?.strip_suffix(".tar.gz")?, STAMP).ok()?.and_utc();
-    (name_of(at) == name).then_some(at)
+    let stamp = name.strip_prefix("kagent-keys-").and_then(|n| n.strip_suffix(".tar.gz.gpg")).or_else(|| name.strip_prefix("kagent-")?.strip_suffix(".tar.gz"))?;
+    let at = NaiveDateTime::parse_from_str(stamp, STAMP).ok()?.and_utc();
+    [false, true].iter().any(|k| name_of(at, *k) == name).then_some(at)
 }
 
 /// The files of `dir` with a backup's name that are plain files of this user, newest first.
@@ -61,14 +69,20 @@ fn first_of_each<K: PartialEq>(times: &[DateTime<Utc>], key: impl Fn(&DateTime<U
     seen.into_iter().map(|(_, t)| t).collect()
 }
 
-/// Remove what the rule does not keep; `new` always stays. What was removed, and what could not be.
+/// Whether the file is what its name says: the first entry of a backup, or, with keys, a file that `gpg` locked with a passphrase.
+fn is_ours(file: &Path) -> bool {
+    if has_keys(file) { looks_locked(file) } else { Source::new(file, None).and_then(|mut s| check::head(&mut s)).is_ok() }
+}
+
+/// Remove what the rule does not keep; `new` always stays. Backups with and without keys are counted apart, and only those like `new` are
+/// looked at. What was removed, and what could not be.
 pub fn tidy(dir: &Path, new: &Path) -> (Vec<PathBuf>, Vec<String>) {
     let all = match backups(dir) {
         Ok(a) => a,
         Err(e) => return (Vec::new(), vec![format!("the old backups were not looked at: {e}")]),
     };
     // Only a file that says it is a backup of KAgent counts, for what stays as for what goes.
-    let real: Vec<_> = all.into_iter().filter(|(_, p)| p == new || check::head(p).is_ok()).collect();
+    let real: Vec<_> = all.into_iter().filter(|(_, p)| has_keys(p) == has_keys(new) && (p == new || is_ours(p))).collect();
     let keep = stays(&real.iter().map(|(t, _)| *t).collect::<Vec<_>>());
     let (mut gone, mut failed) = (Vec::new(), Vec::new());
     for (_, p) in real.into_iter().filter(|(t, p)| !keep.contains(t) && p != new) {

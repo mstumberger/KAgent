@@ -8,6 +8,7 @@ pub mod audio;
 pub mod desktop;
 pub mod dirs;
 pub mod gpu;
+pub mod hidden_input;
 pub mod installs;
 pub mod interfaces;
 pub mod kubectl;

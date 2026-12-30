@@ -32,7 +32,7 @@ fn tree(dir: &Path) -> BTreeMap<String, (Vec<u8>, u32)> {
 }
 
 fn to(h: &Home, file: &Path, into: &str) -> Result<restore::Restored, String> {
-    restore(&h.paths, file, &h.dir.path().join(into), &Stop(&GO))
+    restore(&h.paths, file, &h.dir.path().join(into), None, &Stop(&GO))
 }
 
 #[test]
@@ -191,7 +191,7 @@ fn a_damaged_file_and_a_stop_leave_nothing() {
     std::fs::write(&bad, b).unwrap();
     assert!(to(&h, &bad, "back").is_err());
     let halt = AtomicBool::new(true);
-    assert!(restore(&h.paths, &file, &h.dir.path().join("back"), &Stop(&halt)).is_err());
+    assert!(restore(&h.paths, &file, &h.dir.path().join("back"), None, &Stop(&halt)).is_err());
     assert!(to(&h, &h.put("text.tar.gz", "no archive"), "back").is_err());
     assert!(!h.dir.path().join("back").exists());
 }

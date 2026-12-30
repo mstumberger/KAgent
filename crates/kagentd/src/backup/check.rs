@@ -1,32 +1,26 @@
 //! Reading a backup back (backup.md section 4, step 7): every byte of it, against its own list.
 
 use std::collections::HashMap;
-use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::Path;
 
-use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
 
-use super::collect::open;
 use super::manifest::{EntryKind, Head, Manifest, FORMAT, HEAD, HEAD_BYTES, MANIFEST, MANIFEST_BYTES};
 use super::snapshot::Stop;
+use super::source::{finish, Source};
 use super::write::hex;
-
-fn archive(path: &Path) -> Result<tar::Archive<GzDecoder<BufReader<File>>>, String> {
-    let file = open(path).map_err(|e| format!("cannot be read: {e}"))?;
-    Ok(tar::Archive::new(GzDecoder::new(BufReader::new(file))))
-}
 
 fn damaged(e: std::io::Error) -> String {
     format!("the file is damaged or cut off: {e}")
 }
 
 /// The first entry: which KAgent made it, and when. Nothing else is read.
-pub fn head(path: &Path) -> Result<Head, String> {
-    let mut a = archive(path)?;
+pub fn head(from: &mut Source) -> Result<Head, String> {
+    let locked = from.is_locked();
+    let mut a = from.archive()?;
     let mut entries = a.entries().map_err(damaged)?;
-    let first = entries.next().ok_or("it is empty")?.map_err(|_| "it is not a backup of KAgent".to_string())?;
+    let first = entries.next().ok_or("it is empty")?.map_err(|e| if locked { e.to_string() } else { "it is not a backup of KAgent".to_string() })?;
     if first.path_bytes().as_ref() != HEAD.as_bytes() || first.size() > HEAD_BYTES {
         return Err("it is not a backup of KAgent".into());
     }
@@ -45,10 +39,10 @@ struct Seen {
 }
 
 /// Read all of it and compare. `Err`: what is wrong, at most 20 lines.
-pub fn verify(path: &Path, stop: &Stop) -> Result<Manifest, Vec<String>> {
+pub fn verify(from: &mut Source, stop: &Stop) -> Result<Manifest, Vec<String>> {
     let one = |e: String| vec![e];
-    let head = head(path).map_err(one)?;
-    let mut a = archive(path).map_err(one)?;
+    let head = head(from).map_err(one)?;
+    let mut a = from.archive().map_err(one)?;
     let (mut seen, mut manifest, mut wrong) = (HashMap::<String, Seen>::new(), None::<Manifest>, Vec::new());
     for (i, entry) in a.entries().map_err(|e| one(damaged(e)))?.enumerate() {
         stop.check().map_err(|e| one(e.to_string()))?;
@@ -89,8 +83,7 @@ pub fn verify(path: &Path, stop: &Stop) -> Result<Manifest, Vec<String>> {
             wrong.push(format!("{name}: stands in it twice"));
         }
     }
-    // To the end of the stream: the sum gzip keeps is compared there.
-    std::io::copy(&mut a.into_inner(), &mut std::io::sink()).map_err(|e| one(damaged(e)))?;
+    finish(a).map_err(|e| one(damaged(e)))?;
     let manifest = manifest.ok_or_else(|| one("the list at its end is missing: the file is cut off".into()))?;
     if manifest.head != head {
         wrong.push("its head and its list do not belong together".into());
@@ -117,10 +110,10 @@ pub fn verify(path: &Path, stop: &Stop) -> Result<Manifest, Vec<String>> {
 }
 
 /// Whether the audit log in the backup is one unbroken chain: unpacked into the private folder, by its own check.
-pub fn audit_chain(path: &Path, work: &Path) -> Result<usize, String> {
+pub fn audit_chain(from: &mut Source, work: &Path) -> Result<usize, String> {
     let dir = work.join("audit");
     std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
-    let mut a = archive(path)?;
+    let mut a = from.archive()?;
     for entry in a.entries().map_err(damaged)? {
         let mut entry = entry.map_err(damaged)?;
         let name = String::from_utf8_lossy(&entry.path_bytes()).into_owned();

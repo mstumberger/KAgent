@@ -8,6 +8,8 @@ use std::sync::atomic::AtomicBool;
 
 use chrono::{TimeZone, Utc};
 
+use super::folder::Folder;
+use super::make::Made;
 use super::manifest::{EntryKind, HEAD, MANIFEST};
 use super::*;
 
@@ -40,8 +42,12 @@ impl Home {
         self.dir.path().join("out")
     }
     pub fn make(&self) -> Result<Made, String> {
-        make(&self.paths, self.to(), Utc::now(), &Stop(&GO))
+        make(&self.paths, self.to(), Utc::now(), None, &Stop(&GO))
     }
+}
+
+fn verified(file: &Path) -> Result<manifest::Manifest, Vec<String>> {
+    check::verify(&mut Source::new(file, None).map_err(|e| vec![e])?, &Stop(&GO))
 }
 
 /// The entries of an archive, read by the plain `tar` crate.
@@ -107,7 +113,7 @@ fn a_full_home_keeps_the_data_and_none_of_the_keys() {
     assert!(said.contains("data/newborn") && said.contains("same disk") && !said.contains(KEY), "{said}");
     let kept = std::fs::read_to_string(h.paths.config.join("providers.json")).unwrap();
     assert!(kept.contains(KEY), "the live file is only read");
-    assert!(check::verify(&made.file, &Stop(&GO)).is_ok());
+    assert!(verified(&made.file).is_ok());
 }
 
 #[test]
@@ -131,7 +137,7 @@ fn damage_of_any_kind_is_found() {
     let test = |bytes: &[u8]| {
         let p = h.put("damaged.tar.gz", "");
         std::fs::write(&p, bytes).unwrap();
-        check::verify(&p, &Stop(&GO)).err()
+        verified(&p).err()
     };
     assert_eq!(test(&good), None);
     for at in (0..good.len()).step_by(good.len() / 40) {
@@ -143,6 +149,9 @@ fn damage_of_any_kind_is_found() {
         b[at] ^= 0x55;
         assert!(test(&b).is_some(), "byte {at}");
     }
+    let mut long = good.clone();
+    long.push(0);
+    assert!(test(&long).is_some(), "something after its end");
     for cut in [0, 1, good.len() / 2, good.len() - 1] {
         assert!(test(&good[..cut]).is_some(), "cut at {cut}");
     }
@@ -176,7 +185,7 @@ fn damage_of_any_kind_is_found() {
 fn a_run_that_ends_early_leaves_nothing_and_the_next_one_cleans_up() {
     let h = full();
     let first = h.make().unwrap().file;
-    assert!(make(&h.paths, h.to(), Utc::now(), &Stop(&HALT)).is_err());
+    assert!(make(&h.paths, h.to(), Utc::now(), None, &Stop(&HALT)).is_err());
     assert_eq!(names_in(&h.to()).len(), 1, "a stop removes what it began");
     // What a kill leaves, and what is not ours.
     h.put("out/kagent-20200101T000000Z.tar.gz.partial", "x");
@@ -192,15 +201,15 @@ fn a_run_that_ends_early_leaves_nothing_and_the_next_one_cleans_up() {
 fn folders_that_are_not_safe_are_refused() {
     let h = full();
     for inside in ["config", "data/backups", "config/../data/x"] {
-        let e = make(&h.paths, h.dir.path().join(inside), Utc::now(), &Stop(&GO)).err().unwrap();
+        let e = make(&h.paths, h.dir.path().join(inside), Utc::now(), None, &Stop(&GO)).err().unwrap();
         assert!(e.contains("KAgent's own folder"), "{e}");
     }
     symlink(&h.paths.data, h.dir.path().join("way-in")).unwrap();
-    assert!(make(&h.paths, h.dir.path().join("way-in/b"), Utc::now(), &Stop(&GO)).is_err());
+    assert!(make(&h.paths, h.dir.path().join("way-in/b"), Utc::now(), None, &Stop(&GO)).is_err());
     let open = h.dir.path().join("open");
     std::fs::create_dir(&open).unwrap();
     std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap(); // not a program
-    assert!(make(&h.paths, open, Utc::now(), &Stop(&GO)).err().unwrap().contains("others can write"));
+    assert!(make(&h.paths, open, Utc::now(), None, &Stop(&GO)).err().unwrap().contains("others can write"));
     let held = Folder::open(&h.to(), &h.paths).unwrap();
     assert!(h.make().err().unwrap().contains("another backup"));
     drop(held);
@@ -251,12 +260,13 @@ fn tidying_takes_only_backups_of_kagent() {
 #[test]
 fn the_words_of_the_command() {
     let p = |t: &str| parse(&t.split_whitespace().map(String::from).collect::<Vec<_>>());
-    assert_eq!(p(""), Ok(Asked::Make { to: None, dry_run: false }));
-    assert_eq!(p("--dry-run --to /x"), Ok(Asked::Make { to: Some("/x".into()), dry_run: true }));
+    assert_eq!(p(""), Ok(Asked::Make { to: None, dry_run: false, keys: false }));
+    assert_eq!(p("--dry-run --to /x"), Ok(Asked::Make { to: Some("/x".into()), dry_run: true, keys: false }));
     assert_eq!(p("list --to /x"), Ok(Asked::List { to: Some("/x".into()) }));
     assert_eq!(p("verify f"), Ok(Asked::Verify("f".into())));
     for bad in ["--to", "verify", "verify a b", "list x", "--keys", "make", "list --dry-run"] {
         assert!(p(bad).is_err(), "{bad}");
     }
-    assert!(p("--with-keys").unwrap_err().contains("not built yet"));
+    assert_eq!(p("--with-keys"), Ok(Asked::Make { to: None, dry_run: false, keys: true }));
+    assert!(p("list --with-keys").is_err() && p("verify f --with-keys").is_err());
 }

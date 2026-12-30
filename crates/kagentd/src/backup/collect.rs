@@ -11,6 +11,9 @@ use super::manifest::{Left, Lists};
 use super::stores::{class, why, Class};
 use crate::paths::Paths;
 
+/// The file whose keys are taken out of a backup without keys.
+pub const PROVIDERS: &str = "config/providers.json";
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
     File,
@@ -24,6 +27,8 @@ pub struct Item {
     pub path: String,
     pub from: PathBuf,
     pub kind: Kind,
+    /// It holds keys: read in memory only, never copied to the disk on its way.
+    pub secret: bool,
     pub size: u64,
     pub mode: u32,
     /// Seconds since 1970.
@@ -35,6 +40,7 @@ pub struct Found {
     pub items: Vec<Item>,
     pub lists: Lists,
     unknown: BTreeSet<String>,
+    with_keys: bool,
 }
 
 /// Open a file of the owner to read: never through a link, never waiting on a pipe.
@@ -46,8 +52,11 @@ pub fn open(path: &Path) -> std::io::Result<std::fs::File> {
     Ok(f)
 }
 
-pub fn collect(paths: &Paths) -> Found {
-    let mut found = Found::default();
+/// The access token of the API: a restored KAgent makes its own, so it is in no backup.
+const TOKEN: &str = "config/token";
+
+pub fn collect(paths: &Paths, with_keys: bool) -> Found {
+    let mut found = Found { with_keys, ..Found::default() };
     for (area, root) in [("config", &paths.config), ("data", &paths.data)] {
         // The folder itself may be reached through a link (a home on another disk); nothing below it is.
         match std::fs::canonicalize(root) {
@@ -99,6 +108,7 @@ impl Found {
         let kind = meta.file_type();
         let judged = class(&path, (!kind.is_dir()).then_some(meta.len()));
         match judged {
+            Some(Class::Key) if self.with_keys && path != TOKEN => {}
             Some(c @ (Class::Key | Class::Fetch | Class::Drop)) => {
                 if c == Class::Fetch {
                     self.lists.fetch_again.push(path.clone());
@@ -122,7 +132,8 @@ impl Found {
             return self.lists.left_out.push(Left::new(&path, "not a file: a socket, a pipe or a device"));
         }
         let db = judged == Some(Class::Db) || (judged.is_none() && is_sqlite(&from));
-        self.items.push(Item { path, from, kind: if db { Kind::Db } else { Kind::File }, size: meta.len(), mode: meta.permissions().mode() & 0o777, mtime: meta.mtime().max(0) as u64 });
+        let secret = judged == Some(Class::Key) || (self.with_keys && path == PROVIDERS);
+        self.items.push(Item { path, from, secret, kind: if db { Kind::Db } else { Kind::File }, size: meta.len(), mode: meta.permissions().mode() & 0o777, mtime: meta.mtime().max(0) as u64 });
     }
 
     fn link(&mut self, path: String, from: PathBuf, meta: &std::fs::Metadata, roots: &[PathBuf]) {
@@ -141,7 +152,7 @@ impl Found {
                 self.lists.links_out.push(said);
             }
         }
-        self.items.push(Item { path, from, kind: Kind::Link(target), size: 0, mode: 0o777, mtime: meta.mtime().max(0) as u64 });
+        self.items.push(Item { path, from, secret: false, kind: Kind::Link(target), size: 0, mode: 0o777, mtime: meta.mtime().max(0) as u64 });
     }
 }
 

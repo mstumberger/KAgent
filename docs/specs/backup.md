@@ -1,7 +1,7 @@
 # Backup (v0.0.4)
 
 `kagentd backup` writes one file with everything KAgent stores that cannot be made or fetched again, reads it back to check it, and then
-removes old backups by a fixed rule. Status: B1 and B2 are built; B3 and B4 are not. It is security work: the file holds the owner's private data.
+removes old backups by a fixed rule. Status: B1, B2 and B3 are built; B4 is not. It is security work: the file holds the owner's private data.
 
 Stages, one pull request each: **B1** make, list, verify, tidy, and the protection of the folder. **B2** restore into an empty folder.
 **B3** the keys, encrypted. **B4**, only if the owner wants it: a Settings page and a daily time.
@@ -17,7 +17,7 @@ kagentd backup restore FILE --into DIR                  unpack into an empty or 
 
 - They read the files themselves and never call the daemon, so they work while KAgent runs and when it does not start.
 - `--dry-run` prints what would go in, by store and size, and what would be left out. It writes nothing, not even a folder.
-- Until B3, `--with-keys` is refused with "not built yet".
+- `--with-keys` asks for a passphrase at the terminal (section 5.1), as do `verify` and `restore` for a file that ends in `.gpg`.
 - Exit codes: 0 good; 1 failed, no backup was made; 2 wrong use; 3 a backup was made and checked, but a file could not be read (named).
 - The last lines say where the file is, its size, what was left out, and, when the folder is on the same disk as `<data>`: "This backup
   is on the same disk as KAgent. It does not help when the disk fails: use --to with another disk."
@@ -27,7 +27,7 @@ kagentd backup restore FILE --into DIR                  unpack into an empty or 
 - Default folder: `$XDG_DATA_HOME/kagent-backups` (`~/.local/share/kagent-backups`), under `KAGENT_HOME`: `$KAGENT_HOME/backups`. It is beside
   `<data>`, so a backup never holds a backup. A `--to` inside `<config>` or `<data>` is refused.
 - KAgent makes the folder with mode 0700. An existing one that others can write is refused. Files are 0600; a file system that does not keep
-  that mode (FAT, some network shares) is refused for a file that is not encrypted.
+  that mode (FAT, some network shares) is refused, for an encrypted file too: copies of the databases stand in the folder while it is made.
 - Name: `kagent-<UTC yyyymmddThhmmssZ>.tar.gz`; with keys `kagent-keys-<time>.tar.gz.gpg`. While it is written: the same name with `.partial`.
 - Inside: `kagent-backup.json` first (`{format: 1, version, commit, createdAt, withKeys}`, what `list` and the tidying read), then `config/...` and
   `data/...` (the layout of a `KAGENT_HOME`), and `manifest.json` last: size and sum of an entry are known only when it was written, and a file that
@@ -123,13 +123,17 @@ is left out and named, exit 0: it was deleted, not unreadable.
 
 ### 5.1 `--with-keys` (B3)
 
-- The keyring entries of KAgent go in as `keys.json` (`[{kind, id, value}]`): every id of the kinds `provider` and `voice`, and `telegram`, `search`,
-  `calendar`, `jira`, `maps`, `market-data`, `hub`, `mcp-oauth`, `home-assistant`, `remote-push`. The access token `token` is never put in: a
-  restored KAgent makes a new one.
+- Every entry of KAgent in the desktop keyring (attribute `app=kagent`) goes in as `keys.json` (`[{kind, id, label, value}]`), the last file before the
+  list, and every entry of class `key` as a file. The access token `<config>/token` is never put in: a restored KAgent makes a new one. When no keyring
+  answers, `keys.json` counts as `unreadable`: exit 3. An instance under `KAGENT_HOME` has no keyring (`secrets.rs`).
 - The whole file is encrypted with a passphrase by the system's `gpg --symmetric` (AES-256), found through `platform::trusted`. The archive goes to it
-  through a pipe: nothing with a key is on the disk unencrypted, `providers.json` and the private folder of section 4 included.
-- The passphrase is typed twice at a terminal without echo, at least 12 characters, and reaches `gpg` through a file descriptor. It is never an
-  argument, an environment variable, a setting or a log line. No terminal, no `gpg`, or a locked keyring: refused with the reason.
+  through a pipe: nothing with a key is on the disk unencrypted, `providers.json` and the private folder of section 4 included. `gpg` runs with an empty
+  folder of its own, so the owner's keys, settings and agent play no part.
+- `gpg` gives out the content of a changed file and says only at the end that it was changed. So a read counts only when it came to the end and `gpg`
+  ended well.
+- The passphrase is typed twice at the terminal (`/dev/tty`) without echo, at least 12 characters, and is the first line of `gpg`'s input. It is never an
+  argument, an environment variable, a setting or a log line. No terminal, no `gpg`, or a keyring that
+  stays locked: refused with the reason.
 - Lost passphrase, lost backup: said before it is typed.
 
 **Why `gpg` and not a package:** the `age` crate would add 77 packages to `Cargo.lock` (checked 2026-12-30, version 0.13.0). A format of our own on the
@@ -141,7 +145,7 @@ file descriptor works, and a wrong one gives nothing.
 - Kept: the newest 7, and besides them the newest of each of the last 4 ISO weeks and of the last 6 months that have one (UTC).
 - It runs only after a new backup passed its check, in that backup's folder, and counts files with and without keys apart.
 - Removed is only a regular file, owned by the user, with exactly KAgent's name pattern, whose first entry is a manifest of a known format. An
-  encrypted one is judged by its name and `gpg`'s file type. Everything else in the folder is left alone. The new backup is never removed.
+  encrypted one is judged by its name and its first byte (what `gpg --symmetric` begins with). Everything else in the folder is left alone. The new backup is never removed.
 - Each removed file is printed. A failure to remove is a warning.
 
 ## 7. Restore (B2)
@@ -154,7 +158,9 @@ file descriptor works, and a wrong one gives nothing.
 - Each file is compared with its sum while it is written. A difference stops the restore, and what it made is removed.
 - Every link is printed with where it leads: in a backup that is not the owner's own it could lead KAgent to write elsewhere. Settings of a foreign
   backup can hold hooks and triggers too, so the owner restores only his own. The sums do not prove who made a file (section 2).
-- `keys.json` is not unpacked: B3 offers each key for the keyring by name, and only on the owner's yes at the terminal.
+- `keys.json` is not written to the disk. After the restore each key is offered for the keyring by its kind and id, never its value, and goes in only on
+  the owner's yes. One that is there already is skipped; a different one is said to be replaced. It is the one keyring of the login: a KAgent that runs
+  now uses it too.
 - The report says how to look at it (`KAGENT_HOME=DIR kagentd serve` with another `KAGENT_PORT`) and warns: **a restored copy has the same tasks,
   triggers and Telegram pairing. Do not let two KAgents work at once.**
 - Moving it into place is by hand in this version, with KAgent stopped. The commands are printed: the old folders are renamed, never deleted.
@@ -179,7 +185,9 @@ reads entry by entry. `flate2`, `sha2` and `rusqlite` are there already.
 ## 10. Code
 
 `crates/kagentd/src/backup/`: `mod.rs` (the commands), `stores.rs` (the table), `collect.rs` (the walk), `manifest.rs`, `folder.rs` (lock, room, leftovers),
-`snapshot.rs` (one file or database while KAgent runs), `write.rs`, `check.rs`, `tidy.rs`, `report.rs`; `restore.rs`; later `keys.rs` (B3). Section 8 is
+`snapshot.rs` (one file or database while KAgent runs), `write.rs`, `check.rs`, `tidy.rs`, `report.rs`; `restore.rs`, `source.rs`
+(a file to read, encrypted or not), `locked.rs` (`gpg`), `keys.rs` (what is asked, the keyring's part), `make.rs`. The keyring as a whole:
+`secrets/all.rs`; the prompt: `kagent-core/src/platform/hidden_input.rs`. Section 8 is
 `hooks/protect/backup.rs`, called from `protect.rs`, `protect/boundary.rs` and `tools/shell.rs`. The program as a whole: `tests/backup_command.rs`, and `tests/backup_restore.rs` with a real daemon on a restored folder.
 
 ## 11. Tests
@@ -202,5 +210,6 @@ Temporary folders, made-up keys and a made-up keyring only. A test that finds it
 - The two tables were made from the specs and a search of the code for names; the first test of section 11 checks them against the code. A name that is
   put together at run time is seen by neither: such a store is kept and named as unknown.
 - Time and size with a large `<data>`, and how long `VACUUM INTO` holds a large `net.sqlite` while the daemon writes.
-- Whether the keyring answers without a desktop session (`ssh`).
-- `gpg` on Fedora and Arch (2.4), and with an agent already running.
+- KWallet: the keyring's part was tried with GNOME Keyring on a bus of its own, not with the wallet of Plasma. Nor whether a keyring answers without a
+  desktop session (`ssh`).
+- `gpg` 2.4 (Fedora, Arch); tried with 2.2.27.

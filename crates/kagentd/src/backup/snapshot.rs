@@ -11,7 +11,7 @@ use std::time::Duration;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
-use super::collect::{open, Item, Kind};
+use super::collect::{open, Item, Kind, PROVIDERS};
 
 /// A file above this goes through the private folder and not through memory.
 const IN_MEMORY: u64 = 32 << 20;
@@ -55,7 +55,8 @@ pub fn take(item: &Item, work: &Path, stop: &Stop) -> std::io::Result<Taken> {
         Ok(m) => m.len(),
         Err(e) => return Ok(Taken::Unreadable(e.to_string())),
     };
-    if size > IN_MEMORY && item.path != "config/providers.json" {
+    let providers = item.path == PROVIDERS;
+    if size > IN_MEMORY && !providers && !item.secret {
         return large(file, size, &work.join("file"), lines, stop);
     }
     let mut bytes = Vec::with_capacity(size as usize);
@@ -65,7 +66,7 @@ pub fn take(item: &Item, work: &Path, stop: &Stop) -> std::io::Result<Taken> {
     if lines {
         bytes.truncate(bytes.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1));
     }
-    if item.path == "config/providers.json" {
+    if providers && !item.secret {
         return Ok(match without_keys(&bytes) {
             Some((clean, blanked)) => Taken::Content { content: Content::Bytes(clean), blanked },
             None => Taken::Unreadable("it is not valid JSON, so its keys cannot be taken out".into()),

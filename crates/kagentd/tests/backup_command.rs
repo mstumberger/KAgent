@@ -43,7 +43,7 @@ fn make_list_verify_and_the_exit_codes() {
     std::fs::OpenOptions::new().write(true).open(&file).unwrap().set_len(100).unwrap();
     let (code, said) = run(d.path(), &["verify", file.to_str().unwrap()]);
     assert!(code == 1 && said.contains("not good"), "{said}");
-    for wrong in [vec!["--with-keys"], vec!["nonsense"], vec!["--to"]] {
+    for wrong in [vec!["list", "--with-keys"], vec!["nonsense"], vec!["--to"]] {
         assert_eq!(run(d.path(), &wrong).0, 2, "{wrong:?}");
     }
     std::fs::write(d.path().join("config/providers.json"), "{ not json").unwrap();
