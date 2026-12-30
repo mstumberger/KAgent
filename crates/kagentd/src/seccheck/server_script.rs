@@ -3,15 +3,12 @@
 //! output stands between two lines that hold the token, and the second one holds its exit status: 0 answered, 78 no such thing on this
 //! server, anything else not answered. A row is a read; a source scan holds that.
 
-#[cfg(test)]
 /// Raised when a row changes; it is in the audit record.
 pub const SCRIPT_VERSION: u32 = 1;
 
 macro_rules! script {
     ($($id:literal => $command:literal),* $(,)?) => {
-        #[cfg(test)]
         pub const ROWS: &[(&str, &str)] = &[$(($id, $command)),*];
-        #[cfg(test)]
         /// `L` is `timeout 5` where the server has `timeout`.
         pub const SCRIPT: &str = concat!(
             "LC_ALL=C\nexport LC_ALL\nPATH=\"$PATH:/usr/sbin:/sbin\"\nL=''\nif command -v timeout >/dev/null 2>&1; then L='timeout 5'; fi\n",

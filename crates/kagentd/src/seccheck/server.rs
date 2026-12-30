@@ -1,6 +1,8 @@
 //! The server check (security-checks.md section 18; security work): the proof of a server. What the server answers is hostile data.
 
-use super::server_ssh::{proof_input, Gone, Ssh, PROOF_MAX};
+use super::checks::{self, Outcome, Report};
+use super::server_ssh::{check_input, proof_input, Gone, Ssh, ANSWER_MAX, PROOF_MAX};
+use super::{server_net, server_rows};
 
 pub const NO_MATCH: &str = "~/.kagent-check on the server does not match this target's line (or is not there)";
 
@@ -22,4 +24,25 @@ pub async fn prove(ssh: &Ssh, alias: &str, token: &str) -> Result<(), Gone> {
         return Err(Gone::Failed(NO_MATCH));
     }
     Ok(())
+}
+
+/// One check: one connection with the constant script, then the rules of that check over its rows.
+pub async fn check(id: &str, alias: &str, ssh: &Ssh) -> Report {
+    let token = uuid::Uuid::new_v4().simple().to_string();
+    let answer = match check_input(&token) {
+        Ok(input) => ssh.run(alias, input, ANSWER_MAX).await,
+        Err(gone) => Err(gone),
+    };
+    let answer = match answer {
+        Ok(answer) => answer,
+        Err(gone @ Gone::NotInstalled) => return Report::ended(Outcome::Skipped(gone.why().into())),
+        Err(gone) => return Report::ended(Outcome::Failed(gone.why().into())),
+    };
+    let rows = server_rows::parse(&String::from_utf8_lossy(&answer.out), &token);
+    let judged = match id {
+        checks::SERVER_LISTEN => server_net::listen(&rows),
+        checks::SERVER_SSH => server_net::sshd(&rows),
+        _ => return Report::ended(Outcome::Failed("this check does not run on this target".into())),
+    };
+    judged.report(alias)
 }

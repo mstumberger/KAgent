@@ -88,8 +88,7 @@ async fn what_the_proof_file_holds_is_kept_nowhere() {
 #[tokio::test]
 async fn an_older_proof_is_read_again_and_a_lapsed_one_is_not_asked() {
     let (r, f, t, token) = server("printf ''");
-    // No server check exists yet: `ready` is asked with a check that is not `proof`.
-    let other = checks::check(checks::FILES).unwrap();
+    let other = checks::check(checks::SERVER_LISTEN).unwrap();
     assert_eq!(r.sec.ready(&t, other).await.unwrap_err().code, "not_proven");
     assert!(f.calls().is_empty(), "nothing is sent to a server that is not proven");
     f.plays(&line(&token));
@@ -124,4 +123,46 @@ fn a_server_added_before_the_proof_existed_gets_its_line() {
     r.sec.store.conn().execute("UPDATE proofs SET token='' WHERE target=?1", [&t.id]).unwrap();
     let again = super::store::Store::open(&r.sec.store.dir).unwrap();
     assert_eq!(again.proof(&t).unwrap().token.len(), 32);
+}
+
+/// The V4 rule end to end: a refused proof sends no check script.
+#[tokio::test]
+async fn a_run_sends_the_check_script_only_to_a_server_proven_today_or_just_read() {
+    let (r, f, t, token) = server("printf ''");
+    let run = |r: &Rig| {
+        let sec = r.sec.clone();
+        let id = t.id.clone();
+        async move { sec.start(&id, checks::SERVER_LISTEN, "owner").await }
+    };
+    assert_eq!(run(&r).await.err().unwrap().code, "not_proven");
+    assert!(f.calls().is_empty());
+    let proves = format!("if [ -z \"$T\" ]; then echo 'kagent-check={token}'; else :; fi");
+    f.plays(&proves);
+    r.sec.verify(&t.id, "owner").await.unwrap();
+    for play in ["echo kagent-check=wrong", "exit 1", "head -c 5242880 /dev/zero", "echo 'Host key verification failed.' >&2; exit 255"] {
+        r.pass(2 * DAY);
+        r.sec.store.proof_result(&t, Ok(("file", r.sec.now() - 2 * DAY))).unwrap();
+        f.plays(play);
+        let before = f.calls().len();
+        assert_eq!(run(&r).await.err().unwrap().code, "not_proven", "{play}");
+        assert_eq!(f.calls().len(), before + 1, "{play}");
+    }
+    only_proof_reads(&f);
+    r.pass(31 * DAY);
+    let before = f.calls().len();
+    assert_eq!(run(&r).await.err().unwrap().code, "lapsed");
+    assert_eq!(f.calls().len(), before);
+    // Read again and right: one proof connection, then one check connection.
+    f.plays(&proves);
+    r.sec.verify(&t.id, "owner").await.unwrap();
+    r.pass(2 * DAY);
+    let before = f.calls().len();
+    run(&r).await.unwrap().done.await.unwrap();
+    let calls = f.calls();
+    assert_eq!(calls.len(), before + 2);
+    assert_eq!(calls[before].input, PROOF_SCRIPT);
+    assert!(calls[before + 1].input.ends_with(SCRIPT) && calls[before + 1].input.starts_with("T="));
+    let records = r.records.kept.lock().unwrap();
+    let start = records.iter().rev().find(|d| d["phase"] == "start").unwrap();
+    assert!(start["script"] == 1 && start["rows"].as_array().unwrap().len() > 10);
 }

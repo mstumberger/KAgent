@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 use super::checks::{self, Check, Outcome, Report, Resolved};
 use super::proof::{self, Look};
 use super::server;
+use super::server_script::{ROWS, SCRIPT_VERSION};
 use super::settings::{Kind, Target};
 use super::{site, site_fetch};
 use super::store::ProofState;
@@ -169,7 +170,13 @@ impl SecCheck {
         self.confirmed()?;
         let run_id = format!("r_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
         let slot = self.claim(&target.id, &run_id)?;
-        self.audit(json!({"phase": "start", "run": run_id, "target": target.id, "check": check.id, "version": check.version, "at": self.now(), "who": who}))?;
+        let mut record = json!({"phase": "start", "run": run_id, "target": target.id, "check": check.id, "version": check.version, "at": self.now(), "who": who});
+        // What goes over the owner's ssh is named by the script's version and its rows; the proof has its own constant one.
+        if target.kind == Kind::Server && check.id != checks::PROOF {
+            record["script"] = json!(SCRIPT_VERSION);
+            record["rows"] = json!(ROWS.iter().map(|r| r.0).collect::<Vec<_>>());
+        }
+        self.audit(record)?;
         let resolved = match self.ready(&target, check).await {
             Ok(r) => r,
             Err(refusal) => {

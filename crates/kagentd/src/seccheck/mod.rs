@@ -21,7 +21,8 @@ pub mod runs;
 pub mod seal;
 pub mod selftest;
 pub mod server;
-#[cfg(test)]
+pub mod server_judged;
+pub mod server_net;
 pub mod server_rows;
 pub mod server_script;
 pub mod server_ssh;
@@ -192,6 +193,8 @@ mod tests_sec_places;
 mod tests_sec_access;
 #[cfg(test)]
 mod tests_sec_settings;
+#[cfg(test)]
+mod tests_server_net;
 #[cfg(test)]
 mod tests_server_proof;
 #[cfg(test)]

@@ -7,7 +7,11 @@ use std::time::Duration;
 
 use kagent_core::testkit::write_program;
 
+use super::server_rows::{self, Rows};
 use super::server_ssh::Ssh;
+use super::checks::Outcome;
+use super::settings::{Kind, Target};
+use super::test_rig::{rig, Rig};
 
 pub struct Fake {
     pub dir: PathBuf,
@@ -67,4 +71,36 @@ impl Fake {
         }
         out
     }
+}
+
+/// The rows as the script would print them, under a token of the test.
+pub fn rows(given: &[(&str, i32, &str)]) -> Rows {
+    let answer: String = given.iter().map(|(id, status, text)| format!("@t b {id}\n{text}\n\n@t e {id} {status}\n")).collect();
+    server_rows::parse(&answer, "t")
+}
+
+/// Shell for the fake that prints these rows with the token of the run.
+pub fn prints(given: &[(&str, i32, &str)]) -> String {
+    given.iter().map(|(id, status, text)| format!("echo \"@$T b {id}\"\ncat <<'KAGENT_ROW'\n{text}\n\nKAGENT_ROW\necho \"@$T e {id} {status}\"\n")).collect()
+}
+
+/// A rig with a proven server target: the proof read answers right, the check connection prints `given`.
+pub async fn proven(given: &[(&str, i32, &str)]) -> (Rig, Fake, Target) {
+    let r = rig();
+    let fake = Fake::new(r.dir.path(), "printf ''");
+    let t = r.sec.add_target(Kind::Server, "web1", None).unwrap();
+    let token = r.sec.store.proof(&t).unwrap().token;
+    fake.plays(&server_play(&token, given));
+    r.sec.verify(&t.id, "owner").await.unwrap();
+    (r, fake, t)
+}
+
+/// The proof line for the proof script, else the rows.
+pub fn server_play(token: &str, given: &[(&str, i32, &str)]) -> String {
+    format!("if [ -z \"$T\" ]; then echo 'kagent-check={token}'; exit 0; fi\n{}", prints(given))
+}
+
+/// One run of a check, to its end.
+pub async fn ran(r: &Rig, t: &Target, check: &str) -> Outcome {
+    r.sec.start(&t.id, check, "owner").await.unwrap().done.await.unwrap().outcome
 }

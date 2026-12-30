@@ -29,6 +29,15 @@ pub enum Said<'a> {
 pub struct Rows(HashMap<&'static str, Row>);
 
 impl Rows {
+    /// The row ran to its end line, whatever its status.
+    pub fn ended(&self, id: &str) -> bool {
+        self.0.contains_key(id)
+    }
+
+    pub fn not_there(&self, id: &str) -> bool {
+        self.said(id) == Said::NotThere
+    }
+
     pub fn said(&self, id: &str) -> Said<'_> {
         match self.0.get(id) {
             Some(Row { status: 0, text }) => Said::Text(text),
@@ -42,24 +51,25 @@ impl Rows {
 pub fn parse(answer: &str, token: &str) -> Rows {
     let marker = format!("@{token} ");
     let mut rows = Rows::default();
-    let mut ids = ROWS.iter().map(|r| r.0);
-    let mut due = ids.next();
-    // The row that is open: its text and whether it grew past the cap.
-    let mut open: Option<(String, bool)> = None;
+    // The row that is open: its name, its text and whether it grew past the cap.
+    let mut open: Option<(&'static str, String, bool)> = None;
     for line in answer.split('\n') {
-        let Some(id) = due else { break };
-        match (line.strip_prefix(&marker), &mut open) {
-            (Some(rest), None) if rest.strip_prefix("b ") == Some(id) => open = Some((String::new(), false)),
-            (Some(rest), Some(_)) if rest.strip_prefix("e ").and_then(|r| r.strip_prefix(id)).is_some_and(|r| r.starts_with(' ')) => {
+        let mark = line.strip_prefix(&marker);
+        match (mark, &mut open) {
+            (Some(rest), None) => {
+                let id = rest.strip_prefix("b ").and_then(|b| ROWS.iter().map(|r| r.0).find(|id| *id == b));
+                // A row is taken once.
+                open = id.filter(|id| !rows.0.contains_key(id)).map(|id| (id, String::new(), false));
+            }
+            (Some(rest), Some((id, _, _))) if rest.strip_prefix("e ").and_then(|r| r.strip_prefix(*id)).is_some_and(|r| r.starts_with(' ')) => {
                 let status = rest.rsplit(' ').next().and_then(|s| s.parse::<i32>().ok());
-                if let (Some(status), Some((text, long))) = (status, open.take()) {
+                if let (Some(status), Some((id, text, long))) = (status, open.take()) {
                     if !long {
                         rows.0.insert(id, Row { status, text: text.trim_end_matches('\n').to_string() });
                     }
                 }
-                due = ids.next();
             }
-            (_, Some((text, long))) => {
+            (_, Some((_, text, long))) => {
                 if text.len() + line.len() >= ROW_MAX {
                     *long = true;
                 } else {
