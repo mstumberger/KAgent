@@ -8,4 +8,5 @@ mod jobs;
 mod rig;
 
 mod children;
+mod gate;
 mod obeys;

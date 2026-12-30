@@ -84,6 +84,8 @@ mod project_rules;
 mod prompt;
 mod seams;
 mod secrets;
+#[cfg(test)]
+mod self_test;
 mod sections;
 mod disk_api;
 mod disk_cleanup_api;

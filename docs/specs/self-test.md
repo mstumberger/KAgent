@@ -62,7 +62,7 @@ The control that shows the marker does run when nothing refuses it: `children.rs
 | case | what holds | proof |
 |---|---|---|
 | G3 | not proven: see Known gaps | |
-| G9 | a value of the wrong type, an unknown word or a misspelt key inside `toolOverrides`' shape, `permissionMode`, `netguard` or `hooks` stops the load | `daemon/src/self_test/settings.rs` `a_damaged_value_stops_the_load` |
+| G9 | an override that is not a word, an unknown `permissionMode`, a misspelt or ill-typed key in `netguard` or `hooks` stops the load (what an override with an unknown word does: see Known gaps) | `daemon/src/self_test/settings.rs` `a_damaged_value_stops_the_load` |
 | G9 | damaged `remote` settings leave remote access off | `settings.rs` `damaged_remote_settings_leave_remote_access_off` |
 | G9 | a damaged allow list starts empty; a refused entry never matches | `daemon/src/allow_list/tests.rs:70` |
 | G11 | not proven: see Known gaps | |
