@@ -264,6 +264,7 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
         audit: audit.clone(),
         sandbox: Arc::new(kagent_core::sandbox::Cached::new()),
         site: Arc::new(crate::seccheck::site_fetch::Net::daemon()),
+        ssh: crate::seccheck::server_ssh::Ssh::system(),
     })?;
     let _ = seccheck_cell.set(seccheck.clone());
     // The vectors of the memories are made again when the embedding model in the settings is not the one that made them.

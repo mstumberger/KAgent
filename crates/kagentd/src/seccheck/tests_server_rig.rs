@@ -30,19 +30,23 @@ fn recording(dir: &Path) -> String {
     )
 }
 
+/// The runner as a test sees it: the program `<dir>/bin/ssh`, a temporary home, a hostile daemon environment.
+pub fn ssh_in(dir: &Path) -> Ssh {
+    let env = |k: &str, v: &str| (OsString::from(k), OsString::from(v));
+    let home = dir.join("home");
+    let daemon_env = vec![
+        env("HOME", home.to_str().unwrap()), env("USER", "owner"), env("SSH_AUTH_SOCK", "/nonexistent/agent.sock"), env("PATH", "/nonexistent/bin"),
+        env("SSH_ASKPASS", "/nonexistent/askpass"), env("LD_PRELOAD", "/nonexistent/evil.so"), env("GIT_SSH", "/nonexistent/git-ssh"), env("DISPLAY", ":0"), env("LANG", "de_DE.UTF-8"),
+    ];
+    Ssh { programs: vec![dir.join("bin/ssh")], daemon_env, time: Duration::from_secs(20) }
+}
+
 impl Fake {
     /// `play` is shell that runs after the recording.
     pub fn new(dir: &Path, play: &str) -> Self {
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         std::fs::create_dir_all(dir.join("home")).unwrap();
-        let program = dir.join("bin/ssh");
-        let env = |k: &str, v: &str| (OsString::from(k), OsString::from(v));
-        let home = dir.join("home");
-        let daemon_env = vec![
-            env("HOME", home.to_str().unwrap()), env("USER", "owner"), env("SSH_AUTH_SOCK", "/nonexistent/agent.sock"), env("PATH", "/nonexistent/bin"),
-            env("SSH_ASKPASS", "/nonexistent/askpass"), env("LD_PRELOAD", "/nonexistent/evil.so"), env("GIT_SSH", "/nonexistent/git-ssh"), env("DISPLAY", ":0"), env("LANG", "de_DE.UTF-8"),
-        ];
-        let fake = Self { dir: dir.to_path_buf(), ssh: Ssh { programs: vec![program], daemon_env, time: Duration::from_secs(20) } };
+        let fake = Self { dir: dir.to_path_buf(), ssh: ssh_in(dir) };
         fake.plays(play);
         fake
     }

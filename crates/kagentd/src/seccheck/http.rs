@@ -38,15 +38,14 @@ impl SecCheck {
     fn view(&self, t: &Target) -> Result<Value, Refusal> {
         let proof = self.store.proof(t).map_err(internal)?;
         let mut state = json!({"state": proof.state(self.now()).word()});
-        let server = (t.kind == Kind::Server).then(|| "proving a server is yours is not built yet".to_string());
-        for (key, value) in [("at", proof.last_success.map(Value::from)), ("how", proof.how.map(Value::from)), ("problem", proof.problem.or(server).map(Value::from))] {
+        for (key, value) in [("at", proof.last_success.map(Value::from)), ("how", proof.how.map(Value::from)), ("problem", proof.problem.map(Value::from))] {
             if let Some(value) = value {
                 state[key] = value;
             }
         }
         let mut v = serde_json::to_value(t).map_err(internal)?;
         v["proof"] = state;
-        if t.kind == Kind::Site {
+        if t.kind != Kind::Repo {
             v["token"] = json!(proof.token);
         }
         if let Some(run) = self.store.last_run(&t.id).map_err(internal)? {

@@ -109,6 +109,8 @@ pub fn deps(dir: &std::path::Path, net: &Arc<Net>, clock: &Arc<AtomicI64>, setti
         sandbox: sandbox(),
         // The rig's site checks reach nothing: every address is refused. A test with a fake site gives its own.
         site: Arc::new(super::site_fetch::Net::test(|_| true, 1, 1, None, Default::default())),
+        // No program is there until a test writes its fake: nothing here reaches the real ssh.
+        ssh: super::tests_server_rig::ssh_in(dir),
     }
 }
 

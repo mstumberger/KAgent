@@ -13,6 +13,7 @@ use super::checks::{self, Outcome, Resolved, Tools};
 use super::code::{CodeEnv, Limits, SandboxProbe};
 use super::code_patterns;
 use super::proof::{Answer, Fetcher};
+use super::server_ssh::Ssh;
 use crate::web::guard::Resolver;
 
 /// A name that resolves to one address and a site that answers one line.
@@ -158,7 +159,7 @@ async fn proof(code: &CodeEnv) -> Result<String, String> {
     let site = Resolved::Site { host: "fixture.example".into(), token: "0123".into() };
     let outcome = |address, body| {
         let f = Arc::new(Fixture { address, body });
-        let tools = Tools { resolver: f.clone(), fetcher: f, code: code.clone() };
+        let tools = Tools { resolver: f.clone(), fetcher: f, code: code.clone(), ssh: Ssh::none() };
         let site = &site;
         async move { checks::run(check, site, &tools).await.outcome }
     };
@@ -174,7 +175,7 @@ pub async fn run(check: Option<&str>, sandbox: Arc<dyn SandboxProbe>) -> Result<
     }
     let unused = Arc::new(Fixture { address: "127.0.0.1", body: "" });
     let code = CodeEnv { sandbox, prlimit: kagent_core::sandbox::gitread::prlimit(), key: Some(rand::random()), limits: Limits::default() };
-    let tools = Tools { resolver: unused.clone(), fetcher: unused, code: code.clone() };
+    let tools = Tools { resolver: unused.clone(), fetcher: unused, code: code.clone(), ssh: Ssh::none() };
     let mut out = vec!["Self test on built fixtures; no target was touched.".to_string()];
     for c in checks::CHECKS.iter().filter(|c| check.is_none_or(|w| w == c.id)) {
         out.push(match c.id {

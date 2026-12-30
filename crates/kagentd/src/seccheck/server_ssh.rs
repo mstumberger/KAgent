@@ -10,10 +10,13 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 use super::host;
-use super::server_script::{PROOF_SCRIPT, SCRIPT};
+use super::server_script::PROOF_SCRIPT;
+#[cfg(test)]
+use super::server_script::SCRIPT;
 
 /// Of one check and of one proof read.
 pub const SSH_TIME: Duration = Duration::from_secs(60);
+#[cfg(test)]
 pub const ANSWER_MAX: usize = 1024 * 1024;
 /// The most of the proof file that is taken.
 pub const PROOF_MAX: usize = 200;
@@ -79,6 +82,7 @@ pub fn arguments(alias: &str) -> Result<Vec<String>, Gone> {
     Ok(out)
 }
 
+#[cfg(test)]
 /// What the check connection sends: the token line, then the constant script. The token is the daemon's own 32 hex characters.
 pub fn check_input(token: &str) -> Result<Vec<u8>, Gone> {
     if token.len() != 32 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -131,6 +135,11 @@ fn said_by_ssh(error: &[u8]) -> &'static str {
 impl Ssh {
     pub fn system() -> Self {
         Self { programs: ["/usr/bin/ssh", "/bin/ssh", "/usr/local/bin/ssh"].map(PathBuf::from).to_vec(), daemon_env: std::env::vars_os().collect(), time: SSH_TIME }
+    }
+
+    /// For what must start no ssh at all (the self test).
+    pub fn none() -> Self {
+        Self { programs: Vec::new(), daemon_env: Vec::new(), time: SSH_TIME }
     }
 
     pub fn program(&self) -> Option<&PathBuf> {

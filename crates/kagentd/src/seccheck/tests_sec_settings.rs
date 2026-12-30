@@ -119,7 +119,7 @@ fn not_checked_is_said_in_plain_words() {
     let r = rig();
     r.sec.add_target(Kind::Server, "web1", Some("Mail box")).unwrap();
     let lines = r.sec.not_checked(|_| true).unwrap().join("\n");
-    assert!(lines.contains("Mail box: ") && !lines.contains("t_") && !lines.contains("stage") && lines.contains("not built yet"), "{lines}");
+    assert!(lines.contains("Mail box: ") && !lines.contains("t_") && !lines.contains("stage") && lines.contains("Not built yet"), "{lines}");
 }
 
 /// The `settings` tool's host on the rig.

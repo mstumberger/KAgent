@@ -143,7 +143,8 @@ async fn verify_proves_a_site_and_keeps_what_it_saw_as_assets_out_of_scope() {
     let assets = r.sec.store.assets(Some(&t.id)).unwrap();
     assert!(assets.iter().any(|a| a.kind == "host" && a.in_scope) && assets.iter().filter(|a| a.kind == "address").all(|a| !a.in_scope));
     let server = r.sec.add_target(Kind::Server, "web1", None).unwrap();
-    assert_eq!(r.sec.verify(&server.id, "owner").await.unwrap_err().code, "not_built");
+    // No fake ssh is written here: nothing is started, and nothing is proven.
+    assert_eq!(r.sec.verify(&server.id, "owner").await.unwrap_err().code, "not_proven");
 }
 
 #[tokio::test]

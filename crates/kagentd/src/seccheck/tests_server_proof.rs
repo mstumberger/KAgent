@@ -1,0 +1,127 @@
+//! The proof of a server (security-checks.md sections 5.3 and 18.2): through the fake ssh only.
+
+use super::checks;
+use super::server::{same, NO_MATCH};
+use super::server_script::{PROOF_SCRIPT, SCRIPT};
+use super::server_ssh::{NOT_INSTALLED, UNKNOWN_HOST};
+use super::settings::{Kind, Target};
+use super::test_rig::{rig, Rig, DAY};
+use super::tests_server_rig::Fake;
+
+/// A rig with one server target; the fake ssh prints `play`.
+pub fn server(play: &str) -> (Rig, Fake, Target, String) {
+    let r = rig();
+    let fake = Fake::new(r.dir.path(), play);
+    let t = r.sec.add_target(Kind::Server, "web1", None).unwrap();
+    let token = r.sec.store.proof(&t).unwrap().token;
+    (r, fake, t, token)
+}
+
+fn line(token: &str) -> String {
+    format!("echo 'kagent-check={token}'")
+}
+
+/// No connection sent anything but the proof script.
+fn only_proof_reads(f: &Fake) {
+    for call in f.calls() {
+        assert_eq!(call.input, PROOF_SCRIPT);
+        assert!(!call.input.contains(SCRIPT));
+    }
+}
+
+#[test]
+fn the_compare_takes_only_the_very_line() {
+    assert!(same(b"abc", b"abc"));
+    for found in [b"".as_slice(), b"ab", b"abd", b"abcd", b"abc\0"] {
+        assert!(!same(found, b"abc"), "{found:?}");
+    }
+}
+
+#[tokio::test]
+async fn the_right_line_proves_a_server_with_one_connection() {
+    let (r, f, t, token) = server("printf ''");
+    assert_eq!(token.len(), 32);
+    f.plays(&line(&token));
+    r.sec.verify(&t.id, "owner").await.unwrap();
+    let proof = r.sec.store.proof(&t).unwrap();
+    assert_eq!((proof.last_success, proof.how.as_deref()), (Some(r.sec.now()), Some("file")));
+    assert_eq!(f.calls().len(), 1);
+    assert_eq!(f.calls()[0].arguments.last().map(String::as_str), Some("sh"));
+    only_proof_reads(&f);
+    assert_eq!(r.records.kept.lock().unwrap()[0]["check"], checks::PROOF);
+}
+
+#[tokio::test]
+async fn a_wrong_missing_or_huge_file_and_an_unknown_host_prove_nothing() {
+    let (r, f, t, token) = server("printf ''");
+    let cases = [
+        ("echo kagent-check=00000000000000000000000000000000".to_string(), NO_MATCH),
+        ("echo 'no such file' >&2; exit 1".to_string(), NO_MATCH),
+        (format!("{}; head -c 5242880 /dev/zero", line(&token)), NO_MATCH),
+        (format!("{}; echo and-more", line(&token)), NO_MATCH),
+        (format!("{}; exit 1", line(&token)), NO_MATCH),
+        ("echo 'Host key verification failed.' >&2; exit 255".to_string(), UNKNOWN_HOST),
+    ];
+    for (play, why) in &cases {
+        f.plays(play);
+        let refused = r.sec.verify(&t.id, "owner").await.unwrap_err();
+        assert_eq!((refused.code, refused.message.as_str()), ("not_proven", *why), "{play}");
+        assert_eq!(r.sec.store.proof(&t).unwrap().last_success, None);
+    }
+    assert_eq!(f.calls().len(), cases.len());
+    only_proof_reads(&f);
+}
+
+/// The content of the file is shown, stored and logged nowhere.
+#[tokio::test]
+async fn what_the_proof_file_holds_is_kept_nowhere() {
+    let (r, f, t, _) = server("printf ''");
+    let planted = ["hunter", "2-planted"].concat();
+    f.plays(&format!("echo '{planted}'"));
+    let refused = r.sec.verify(&t.id, "owner").await.unwrap_err();
+    let mut said = format!("{refused:?} {:?} {:?}", r.records.kept.lock().unwrap(), r.sec.store.last_run(&t.id).unwrap());
+    said.push_str(&r.sec.report_text(None, |_| true).unwrap());
+    said.push_str(&String::from_utf8_lossy(&std::fs::read(r.sec.store.dir.join("seccheck.sqlite")).unwrap()));
+    assert!(!said.contains(&planted));
+}
+
+#[tokio::test]
+async fn an_older_proof_is_read_again_and_a_lapsed_one_is_not_asked() {
+    let (r, f, t, token) = server("printf ''");
+    // No server check exists yet: `ready` is asked with a check that is not `proof`.
+    let other = checks::check(checks::FILES).unwrap();
+    assert_eq!(r.sec.ready(&t, other).await.unwrap_err().code, "not_proven");
+    assert!(f.calls().is_empty(), "nothing is sent to a server that is not proven");
+    f.plays(&line(&token));
+    r.sec.verify(&t.id, "owner").await.unwrap();
+    r.sec.ready(&t, other).await.unwrap();
+    assert_eq!(f.calls().len(), 1, "a proof younger than a day is not read again");
+    r.pass(2 * DAY);
+    r.sec.ready(&t, other).await.unwrap();
+    assert_eq!(f.calls().len(), 2);
+    r.pass(2 * DAY);
+    f.plays("echo kagent-check=changed");
+    assert_eq!(r.sec.ready(&t, other).await.unwrap_err().code, "not_proven");
+    assert!(r.sec.store.proof(&t).unwrap().problem.is_some());
+    r.pass(31 * DAY);
+    let before = f.calls().len();
+    assert_eq!(r.sec.ready(&t, other).await.unwrap_err().code, "lapsed");
+    assert_eq!(f.calls().len(), before);
+    only_proof_reads(&f);
+}
+
+#[tokio::test]
+async fn without_ssh_a_server_stays_unproven() {
+    let r = rig();
+    let t = r.sec.add_target(Kind::Server, "web1", None).unwrap();
+    let refused = r.sec.verify(&t.id, "owner").await.unwrap_err();
+    assert_eq!((refused.code, refused.message.as_str()), ("not_proven", NOT_INSTALLED));
+}
+
+#[test]
+fn a_server_added_before_the_proof_existed_gets_its_line() {
+    let (r, _f, t, _) = server("printf ''");
+    r.sec.store.conn().execute("UPDATE proofs SET token='' WHERE target=?1", [&t.id]).unwrap();
+    let again = super::store::Store::open(&r.sec.store.dir).unwrap();
+    assert_eq!(again.proof(&t).unwrap().token.len(), 32);
+}

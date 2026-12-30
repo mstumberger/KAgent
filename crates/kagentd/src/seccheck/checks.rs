@@ -11,6 +11,8 @@ use super::code_history;
 use super::code_tree;
 use super::git::Runner;
 use super::proof::{self, Fetcher, Look};
+use super::server;
+use super::server_ssh::{Gone, Ssh};
 use super::settings::Kind;
 use crate::net::guard::clean;
 use crate::web::guard::Resolver;
@@ -38,7 +40,7 @@ pub const HEADERS: &str = "headers";
 pub const PUBLIC_FILES: &str = "public-files";
 
 pub const CHECKS: [Check; 8] = [
-    Check { id: PROOF, kinds: &[Kind::Site], title: "Verify ownership", version: 1 },
+    Check { id: PROOF, kinds: &[Kind::Site, Kind::Server], title: "Verify ownership", version: 1 },
     Check { id: INVENTORY, kinds: &[Kind::Repo], title: "List tracked files", version: 1 },
     Check { id: SECRETS, kinds: &[Kind::Repo], title: "Leaked secrets in the files", version: 1 },
     Check { id: HISTORY, kinds: &[Kind::Repo], title: "Leaked secrets in the history", version: 1 },
@@ -57,8 +59,7 @@ pub fn check(id: &str) -> Option<&'static Check> {
 pub enum Resolved {
     Repo(PathBuf),
     Site { host: String, token: String },
-    /// A kind no check of this version reaches.
-    Nothing,
+    Server { alias: String, token: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,11 +147,13 @@ pub struct Tools {
     pub resolver: Arc<dyn Resolver>,
     pub fetcher: Arc<dyn Fetcher>,
     pub code: CodeEnv,
+    pub ssh: Ssh,
 }
 
 pub async fn run(check: &Check, target: &Resolved, tools: &Tools) -> Report {
     match (check.id, target) {
         (PROOF, Resolved::Site { host, token }) => prove(host, token, tools).await,
+        (PROOF, Resolved::Server { alias, token }) => prove_server(alias, token, tools).await,
         (INVENTORY, Resolved::Repo(dir)) => inventory(dir).await,
         (SECRETS, Resolved::Repo(dir)) => code_tree::secrets(dir, &tools.code).await,
         (HISTORY, Resolved::Repo(dir)) => code_history::history(dir, &tools.code).await,
@@ -168,6 +171,19 @@ async fn prove(host: &str, token: &str, tools: &Tools) -> Report {
     report.assets.extend(look.addresses.iter().map(|a| NewAsset { kind: "address", value: a.to_string(), raw: None, parent: under.clone(), in_scope: false }));
     report.assets.extend(look.redirect.iter().map(|h| NewAsset { kind: "host", value: h.clone(), raw: None, parent: under.clone(), in_scope: false }));
     report.look = Some(look);
+    report
+}
+
+async fn prove_server(alias: &str, token: &str, tools: &Tools) -> Report {
+    let problem = server::prove(&tools.ssh, alias, token).await.err();
+    let outcome = match problem {
+        None => Outcome::Ran,
+        Some(Gone::NotInstalled) => Outcome::Skipped(Gone::NotInstalled.why().into()),
+        Some(gone) => Outcome::Failed(gone.why().into()),
+    };
+    let mut report = Report::ended(outcome);
+    report.assets.push(NewAsset { kind: "server", value: alias.to_string(), raw: None, parent: None, in_scope: true });
+    report.look = Some(Look { problem: problem.map(|g| g.why().to_string()), ..Default::default() });
     report
 }
 

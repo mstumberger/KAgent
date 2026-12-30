@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::checks::{self, Check, Outcome, Report, Resolved};
 use super::proof::{self, Look};
+use super::server;
 use super::settings::{Kind, Target};
 use super::{site, site_fetch};
 use super::store::ProofState;
@@ -103,9 +104,6 @@ impl SecCheck {
     fn admitted(&self, target: &str, check: &str) -> Result<(Target, &'static Check), Refusal> {
         let target = self.target(target)?;
         let check = checks::check(check).ok_or_else(|| Refusal::new("unknown_check", "there is no such check"))?;
-        if target.kind == Kind::Server {
-            return Err(Refusal::new("not_built", "the server checks come in a later version"));
-        }
         if !check.kinds.contains(&target.kind) {
             return Err(Refusal::new("wrong_kind", format!("the check {} does not run on a {}", check.id, target.kind.word())));
         }
@@ -141,7 +139,20 @@ impl SecCheck {
                 }
                 Ok(Resolved::Site { host: target.value.clone(), token: proof.token })
             }
-            Kind::Server => Ok(Resolved::Nothing),
+            Kind::Server => {
+                // Without ssh nothing can be read, and the check says so itself: nothing is sent either way.
+                let stale = proof.last_success.is_none_or(|at| self.now() - at > PROOF_FRESH_SECS);
+                if check.id != checks::PROOF && stale && self.deps.ssh.program().is_some() {
+                    match server::prove(&self.deps.ssh, &target.value, &proof.token).await {
+                        Ok(()) => self.proven(target, "file")?,
+                        Err(gone) => {
+                            self.store.proof_result(target, Err(gone.why())).map_err(internal)?;
+                            return Err(Refusal::new("not_proven", gone.why()));
+                        }
+                    }
+                }
+                Ok(Resolved::Server { alias: target.value.clone(), token: proof.token })
+            }
         }
     }
 
@@ -173,7 +184,7 @@ impl SecCheck {
     }
 
     async fn work(self: Arc<Self>, slot: Slot, run_id: String, target: Target, check: &'static Check, resolved: Resolved) -> Ended {
-        let tools = checks::Tools { resolver: self.deps.resolver.clone(), fetcher: self.deps.fetcher.clone(), code: self.code_env() };
+        let tools = checks::Tools { resolver: self.deps.resolver.clone(), fetcher: self.deps.fetcher.clone(), code: self.code_env(), ssh: self.deps.ssh.clone() };
         let limit = Duration::from_millis(self.limit_ms.load(Ordering::SeqCst));
         let env = site_fetch::Env { resolver: self.deps.resolver.clone(), net: self.deps.site.clone(), now: self.now() };
         let one = async {
@@ -235,12 +246,11 @@ impl SecCheck {
         }
     }
 
-    /// The owner's Verify: the check `proof` for a site (also with the switch off), the folder again for a repository.
+    /// The owner's Verify: the check `proof` for a site or a server (also with the switch off), the folder again for a repository.
     pub async fn verify(self: &Arc<Self>, target: &str, who: &str) -> Result<Target, Refusal> {
         let target = self.target(target)?;
         self.confirmed()?;
         match target.kind {
-            Kind::Server => Err(Refusal::new("not_built", "the proof of a server comes with the server check")),
             Kind::Repo => {
                 let _slot = self.claim(&target.id, "verify")?;
                 self.audit(json!({"phase": "verify", "target": target.id, "check": checks::PROOF, "at": self.now(), "who": who}))?;
@@ -253,7 +263,7 @@ impl SecCheck {
                 self.proven(&target, "registered")?;
                 Ok(target)
             }
-            Kind::Site => {
+            Kind::Site | Kind::Server => {
                 let (target, check) = self.admitted(&target.id, checks::PROOF)?;
                 let started = self.launch(target.clone(), check, who).await?;
                 let ended = started.done.await.map_err(internal)?;

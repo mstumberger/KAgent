@@ -95,8 +95,8 @@ impl SecCheck {
             if section.targets.len() >= TARGETS_MAX {
                 return Err(Refusal::new("too_many", format!("the list holds at most {TARGETS_MAX} targets")));
             }
-            // A repository is proven by the registration itself; a site gets its token.
-            let token = if kind == Kind::Site { uuid::Uuid::new_v4().simple().to_string() } else { String::new() };
+            // A repository is proven by the registration itself; a site and a server get their token.
+            let token = if kind != Kind::Repo { uuid::Uuid::new_v4().simple().to_string() } else { String::new() };
             self.store.register(&target, &token, (kind == Kind::Repo).then_some(now)).map_err(internal)?;
             section.targets.push(target.clone());
             Ok(())
