@@ -172,6 +172,22 @@
      "notTried": true
     },
     {
+     "id": "context-leave-out",
+     "area": "Chat and conversations",
+     "title": "Leave things out of a conversation",
+     "text": "In the card behind the context ring you can leave a tool group, server, tool, skill or recalled memory out of this one conversation, and put it back. It asks first, as the next request is sent without the cache. A tool or skill left out is refused too; a memory is only no longer added on its own.",
+     "steps": [
+      "Click the ring in the message box and open a part.",
+      "Point at a tool, a skill or a recalled memory and press Leave out.",
+      "Confirm it. The line above the list counts what is left out.",
+      "To undo it, open Not sent now and press Put back under Left out by you."
+     ],
+     "pictures": [
+      "context-leave-out-1"
+     ],
+     "notTried": true
+    },
+    {
      "id": "context-view",
      "area": "Chat and conversations",
      "title": "See what a request carries",
