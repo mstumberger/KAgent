@@ -188,7 +188,10 @@ fn server_fixture(id: &str) -> Option<String> {
         checks::SERVER_LISTEN => (&[("listen", "tcp LISTEN 0 1 0.0.0.0:6379 0.0.0.0:*")], &[("listen", "tcp LISTEN 0 1 127.0.0.1:6379 0.0.0.0:*")]),
         checks::SERVER_SSH => (&[("sshd-t", "passwordauthentication yes")], &[("sshd-t", "passwordauthentication no")]),
         checks::SERVER_UPDATES => (&[("apt", "Inst a [1] (2 Ubuntu:24.04/noble-security [amd64])")], &[("apt", ""), ("lists", "1800000000")]),
-        checks::SERVER_SERVICES => (&[("firewall-units", "inactive\ninactive\ninactive")], &[("firewall-units", "inactive\nactive\ninactive")]),
+        checks::SERVER_SERVICES => (
+            &[("firewall-units", "inactive\ninactive\ninactive"), ("ufw", "Status: inactive"), ("nft", "0")],
+            &[("firewall-units", "inactive\nactive\ninactive"), ("ufw", "Status: inactive"), ("nft", "0")],
+        ),
         checks::SERVER_FILES => (&[("secrets", "644 root 1 /etc/shadow")], &[("secrets", "640 root 1 /etc/shadow")]),
         checks::SERVER_LOGS => (&[("journal-first", "2027-01-10"), ("logs", "")], &[("journal-first", "2026-09-01"), ("logs", "")]),
         _ => return None,

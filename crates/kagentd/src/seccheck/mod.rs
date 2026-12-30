@@ -198,6 +198,8 @@ mod tests_sec_settings;
 #[cfg(test)]
 mod tests_server_access;
 #[cfg(test)]
+mod tests_server_firewall;
+#[cfg(test)]
 mod tests_server_files;
 #[cfg(test)]
 mod tests_server_net;

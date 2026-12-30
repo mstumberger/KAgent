@@ -78,7 +78,7 @@ fn what_cannot_be_read_is_said_with_its_command() {
 
 #[tokio::test]
 async fn updates_and_services_run_over_the_fake_ssh() {
-    let (r, _f, t) = proven(&[("apt", 0, APT), ("units", 0, "nginx.service loaded failed failed web"), ("firewall-units", 0, "inactive\ninactive\ninactive")]).await;
+    let (r, _f, t) = proven(&[("apt", 0, APT), ("units", 0, "nginx.service loaded failed failed web"), ("firewall-units", 0, "inactive\ninactive\ninactive"), ("ufw", 78, ""), ("nft", 78, "")]).await;
     assert_eq!(ran(&r, &t, checks::SERVER_UPDATES).await, Outcome::Ran);
     assert_eq!(ran(&r, &t, checks::SERVER_SERVICES).await, Outcome::Ran);
     let mut titles: Vec<String> = r.sec.store.findings(Some(&t.id), None, r.sec.now()).unwrap().into_iter().map(|f| f.title).collect();

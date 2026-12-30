@@ -113,6 +113,9 @@ pub fn unit_failed(name: &str) -> Hit {
     hit("units", "low", "A service has failed", name, format!("the unit {name} has failed"), "Look at why with `systemctl status`, or switch the unit off.")
 }
 
+/// The services the row `firewall-units` asks about.
+const FIREWALLS: usize = 3;
+
 /// What the three reads said of a firewall: `units` is the answer of `is-active ufw nftables firewalld`.
 pub fn no_firewall(units: &str, ufw: Option<&str>, nft: Option<&str>) -> Option<Hit> {
     let active: Vec<bool> = units.lines().map(|l| l.trim() == "active").collect();
@@ -197,8 +200,15 @@ pub fn services(rows: &Rows) -> Judged {
     let units = out.read(rows, "firewall-units", "firewall", "the firewall services", "systemctl is-active ufw nftables firewalld");
     let ufw = out.read(rows, "ufw", "firewall", "the ufw rules", "sudo ufw status");
     let nft = out.read(rows, "nft", "firewall", "the nftables rules", "sudo nft list ruleset");
+    // "None seen" is said only when every read that could see one answered. `ufw` and `nft` answering root only (77) is the usual
+    // case for another login and leaves the services to tell; any other failure does not.
+    let blind = ["ufw", "nft"].iter().any(|row| rows.said(row) == Said::NotChecked && rows.status(row) != Some(77));
     if let Some(units) = units {
-        out.hits.extend(no_firewall(units, ufw, nft));
+        if units.lines().count() < FIREWALLS {
+            out.not_checked("firewall", "the firewall services", "not every service answered", "systemctl is-active ufw nftables firewalld");
+        } else if !blind {
+            out.hits.extend(no_firewall(units, ufw, nft));
+        }
     }
     if let Some(text) = out.read(rows, "docker", "containers", "containers and their ports", "sudo docker ps") {
         out.counts.push(format!("{} containers", text.lines().filter(|l| !l.trim().is_empty()).count()));

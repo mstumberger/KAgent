@@ -749,6 +749,9 @@ checked. A restart is waiting when the system marks it, or when an installed ker
 that runs; versions that are not told are not checked. With `sshd -T` the note also says how many `Match` blocks were not judged. Only the
 include of exactly the `sshd_config.d/*.conf` glob is followed: any other `Include` (a second pattern, one inside a drop-in) is not checked.
 
+No firewall is said to be seen only when the reads that could see one answered: a `firewall-units`, `ufw` or `nft` row that timed out or
+failed is not checked and gives no such finding (`ufw` and `nft` answering root only leaves the three services to tell).
+
 `sshd -T` needs root on most systems; then the config files are read (`sshd_config` and `sshd_config.d/*.conf`, the first value wins, `Match`
 blocks are not judged, which the note says). pacman has no list of security updates: not judged, and said. nginx: only which site files exist
 and their modes; their content is not read (**nginx settings are a later part**). No package list is ever refreshed.

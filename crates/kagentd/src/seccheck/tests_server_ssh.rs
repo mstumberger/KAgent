@@ -210,7 +210,7 @@ async fn without_ssh_nothing_is_started() {
 fn the_real_runner_looks_at_three_paths_and_the_proof_script_is_one_bounded_read() {
     let ssh = Ssh::system();
     assert_eq!(ssh.programs, ["/usr/bin/ssh", "/bin/ssh", "/usr/local/bin/ssh"].map(std::path::PathBuf::from));
-    assert_eq!((ssh.time, SSH_TIME, PROOF_MAX, SCRIPT_VERSION), (SSH_TIME, Duration::from_secs(60), 200, 4));
+    assert_eq!((ssh.time, SSH_TIME, PROOF_MAX, SCRIPT_VERSION), (SSH_TIME, Duration::from_secs(60), 200, 5));
     assert_eq!(proof_input(), b"head -c 200 -- \"$HOME/.kagent-check\"\n");
     assert_eq!((Gone::NotInstalled.why(), Gone::TooBig.why(), Gone::Failed(UNKNOWN_HOST).why()), (NOT_INSTALLED, TOO_BIG, UNKNOWN_HOST));
 }

@@ -4,7 +4,7 @@
 //! server, 77 the login or the server lacks what the read needs, 124 and 143 the time limit, anything else a read that failed. A row is a read; a source scan holds that.
 
 /// Raised when a row changes; it is in the audit record.
-pub const SCRIPT_VERSION: u32 = 4;
+pub const SCRIPT_VERSION: u32 = 5;
 
 macro_rules! script {
     ($($id:literal => $command:literal),* $(,)?) => {
@@ -27,7 +27,7 @@ script! {
     "reboot" => "[ -e /var/run/reboot-required ] && echo required\necho \"running $(uname -r)\"\necho \"newest $($L ls /lib/modules | sort -V | tail -n 1)\"\nexit 0",
     "lists" => "$L stat -c %Y /var/lib/apt/periodic/update-success-stamp /var/lib/apt/lists /var/cache/dnf /var/lib/pacman/sync\nexit 0",
     "units" => "command -v systemctl >/dev/null || exit 78\n$L systemctl --failed --no-legend --plain",
-    "firewall-units" => "command -v systemctl >/dev/null || exit 78\n$L systemctl is-active ufw nftables firewalld\nexit 0",
+    "firewall-units" => "command -v systemctl >/dev/null || exit 78\no=$($L systemctl is-active ufw nftables firewalld)\ns=$?\ncase $s in 0|3|4) ;; *) exit $s;; esac\nprintf '%s\\n' \"$o\"",
     "ufw" => "command -v ufw >/dev/null || exit 78\no=$($L ufw status) || { s=$?; [ \"$(id -u)\" = 0 ] && exit $s; [ $s -ge 124 ] && exit $s; exit 77; }\nprintf '%s\\n' \"$o\" | head -n 1",
     "nft" => "command -v nft >/dev/null || exit 78\no=$($L nft list ruleset) || { s=$?; [ \"$(id -u)\" = 0 ] && exit $s; [ $s -ge 124 ] && exit $s; exit 77; }\nprintf '%s\\n' \"$o\" | grep -c 'hook input'\nexit 0",
     "docker" => "command -v docker >/dev/null || exit 78\n[ -e /var/run/docker.pid ] || exit 77\n$L docker -H unix:///var/run/docker.sock ps --format '{{.Names}}\\t{{.Ports}}'",
