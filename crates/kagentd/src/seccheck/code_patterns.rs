@@ -79,11 +79,27 @@ pub fn named_value(name: &str, v: &str) -> bool {
     !about && v.len() <= VALUE_MAX && !template(v) && !a_place(v) && v.chars().any(|c| c.is_ascii_digit() || "!@#$%^&*+=".contains(c)) && entropy(v) >= ENTROPY_MIN
 }
 
+/// Every kind `scan` names.
+const KINDS: [&str; 13] = ["private key", "known key", "API key", "GitHub token", "GitLab token", "Slack token", "AWS key id", "Google API key", "JWT", "bot token", "auth header", "URL password", "named value"];
+
+/// What stands where a value was.
+pub fn marker(kind: &str) -> String {
+    format!("[secret: {kind}]")
+}
+
+/// `import::redact::secrets` around the markers of this module: it would read the word after `secret:` as a value. Only a marker of a
+/// known kind, whole, is set aside; everything else is judged.
+pub fn redact_keeping_markers(text: &str) -> String {
+    let aside = |i: usize| format!("\u{1}{i}\u{1}");
+    let held = KINDS.iter().enumerate().fold(text.replace('\u{1}', ""), |t, (i, kind)| t.replace(&marker(kind), &aside(i)));
+    KINDS.iter().enumerate().fold(redact::secrets(&held), |t, (i, kind)| t.replace(&aside(i), &marker(kind)))
+}
+
 fn kind_of_prefix(v: &str) -> &'static str {
     let starts = |p: &[&str]| p.iter().any(|p| v.starts_with(p));
     match () {
         _ if starts(&["sk-", "sk_", "rk_"]) => "API key",
-        _ if starts(&["gh", "github_pat_"]) => "GitHub token",
+        _ if starts(&["ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"]) => "GitHub token",
         _ if starts(&["glpat-"]) => "GitLab token",
         _ if starts(&["xox", "xapp-"]) => "Slack token",
         _ if starts(&["AKIA", "ASIA"]) => "AWS key id",

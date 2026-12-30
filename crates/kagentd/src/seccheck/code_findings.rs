@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use super::checks::{Found, NewAsset};
 use super::code;
-use super::code_patterns::{scan, Hit};
+use super::code_patterns::{marker, scan, Hit};
 
 pub const CAVEAT: &str = "Found by its shape. It may be an example or already changed.";
 pub const CAVEAT_EXAMPLE: &str = "Found by its shape. It looks like an example, so it is listed low.";
@@ -49,7 +49,7 @@ fn excerpt(text: &str, at: usize, hits: &[Hit]) -> String {
         if from >= done {
             out.push_str(&text[done..from]);
             first.get_or_insert(out.chars().count());
-            out.push_str(&format!("[secret: {kind}]"));
+            out.push_str(&marker(kind));
         }
         done = done.max(to);
     }

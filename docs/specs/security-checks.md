@@ -403,6 +403,7 @@ hex characters: the same secret in two places shows as the same one, and the val
 **The value never leaves the scanner** (T-09). It exists in memory while the check runs and is not stored, logged, audited, shown, given to a
 model or printed by a test. The evidence is the place and a short piece of the line with the value replaced by `[secret: <kind>]`; every
 value the run found is also replaced in every name and piece of evidence before anything is stored.
+The redaction of the evidence store keeps these markers: only a marker of a known kind, whole, is set aside, and everything else is judged.
 
 ### 16.3 `secrets-history`: what was added in the history
 

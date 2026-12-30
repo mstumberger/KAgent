@@ -358,6 +358,11 @@ first three are done first.
   Built (security review): a check that saw nothing is not clean; paired devices, Telegram, voice and cloud models get less; the settings
   section is sealed and a change from outside switches it off until confirmed.
   Not verified: a real site with its certificate, a paired phone, Telegram, a voice session, the confirmation after a real edit of the file.
+- [x] Security checks S2, the code check of a repository (`specs/security-checks.md` section 16): leaked secrets in the files and in the history,
+  unsafe files and settings; git in the sandbox, a found value never stored or shown.
+  Built: the three checks, their self tests and tests; without bubblewrap they are skipped.
+  Not verified: a run on a real repository of the owner, a large history, a linked worktree.
+- [ ] Security checks, vulnerable packages offline (section 16.7): needs `osv-scanner` and its offline database installed by the owner.
 
 ## Hybrid harness
 

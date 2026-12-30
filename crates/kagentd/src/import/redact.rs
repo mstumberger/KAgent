@@ -93,8 +93,6 @@ pub fn secrets(text: &str) -> String {
             let value = &c[4];
             // A quoted value is judged as before (no exempt shape): the memory guard never takes one out either.
             let exempt = if c[3].is_empty() { value.starts_with("<redacted") || secret_shape::not_a_secret(value) } else { value.starts_with('<') };
-            // What the code check writes in place of a value it took out (security-checks.md section 16.2).
-            let exempt = exempt || value == "[secret:";
             if value.chars().any(char::is_alphabetic) && !exempt {
                 format!("{}{}{}<redacted>", &c[1], &c[2], &c[3])
             } else {

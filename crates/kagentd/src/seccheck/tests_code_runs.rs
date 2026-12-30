@@ -100,8 +100,12 @@ async fn a_planted_secret_is_found_and_its_value_is_nowhere() {
         // The same value in two files shows as the same one.
         let print = |p: &str| found.iter().find(|f| f.place.starts_with(p) && f.place.contains("named value")).unwrap().place.rsplit('#').next().unwrap().to_string();
         assert_eq!(print("src/config.py:1"), print("tests/fixture.py:1"));
-        let (_, text) = d.r.sec.store.evidence(&found[0].id, &found[0].evidence[0].sha256).unwrap();
-        assert!(text.contains("[secret: "), "{text}");
+        // Each piece keeps its marker: the redaction of the evidence store must not eat it.
+        for f in &found {
+            let (_, text) = d.r.sec.store.evidence(&f.id, &f.evidence[0].sha256).unwrap();
+            let kind = f.place.split(['[', '#']).nth(1).unwrap().trim();
+            assert!(text.contains(&format!("[secret: {kind}]")), "{text}");
+        }
         assert_eq!(report.contains("src/config.py"), local, "{report}");
         nowhere(&d.r, &t.id, &[password(), token()], &[ran, report]).await;
     }
@@ -154,7 +158,7 @@ async fn a_hostile_repository_runs_no_program_and_shows_nothing_from_outside() {
     std::os::unix::fs::symlink(outside.join("away.py"), dir.join("home")).unwrap();
     let marker = r.dir.path().join("ran");
     let program = r.dir.path().join("marker");
-    write_program(&program, &format!("#!/bin/sh\ntouch '{}'\n", marker.display()));
+    write_program(&program, format!("#!/bin/sh\ntouch '{}'\n", marker.display()));
     let p = program.display().to_string();
     put(&dir, ".gitattributes", "*.py diff=x filter=x\n");
     git(&dir, "add", &["-f", "--", "passwd", "home"]);
@@ -192,6 +196,22 @@ async fn a_limit_and_a_missing_sandbox_never_read_as_clean_and_fix_nothing() {
     let many: String = (0..=FINDINGS_MAX).map(|i| format!("token_{i}x = \"Wq7!mZ9#pL4vR8{i:05}\"\n")).collect();
     put(Path::new(&t.value), "c.py", &many);
     assert!(matches!(run(&r, &t.id, "secrets").await.unwrap(), Outcome::Failed(why) if why.starts_with("too many findings")));
+}
+
+#[tokio::test]
+async fn not_checked_names_each_check_that_did_not_run_and_no_longer_the_code() {
+    let r = rig();
+    let t = planted(&r, "work", &[("a.py", "x = 1\n")]);
+    run(&r, &t.id, "secrets").await.unwrap();
+    let index = Path::new(&t.value).join(".git/index");
+    std::fs::write(&index, "broken").unwrap();
+    run(&r, &t.id, "files").await.unwrap();
+    std::fs::remove_file(&index).unwrap();
+    git(Path::new(&t.value), "add", &["--", "a.py"]);
+    run(&r, &t.id, "inventory").await.unwrap();
+    let lines = r.sec.not_checked(|_| true).unwrap().join("\n");
+    assert!(lines.contains("\"Unsafe files and settings\" failed") && lines.contains("\"Leaked secrets in the history\" has not run"), "{lines}");
+    assert!(!lines.contains("\"Leaked secrets in the files\"") && lines.ends_with("Not built yet: checks of packages, of websites and of servers."), "{lines}");
 }
 
 #[tokio::test]

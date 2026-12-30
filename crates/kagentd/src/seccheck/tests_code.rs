@@ -3,7 +3,7 @@
 
 use super::code::{hmac, NO_SANDBOX};
 use super::code_findings::fingerprint;
-use super::code_patterns::{entropy, scan, ENTROPY_MIN};
+use super::code_patterns::{entropy, redact_keeping_markers, scan, ENTROPY_MIN};
 
 /// A made-up key with a known prefix.
 pub fn token() -> String {
@@ -47,6 +47,15 @@ fn each_shape_is_found_by_its_kind() {
         assert!(kinds(&text, path).contains(&kind), "{kind} in {path}: {:?}", kinds(&text, path));
     }
     assert!(entropy(&p) >= ENTROPY_MIN && entropy("changemechangeme") < ENTROPY_MIN && entropy(&"x".repeat(20)) == 0.0);
+}
+
+#[test]
+fn the_redaction_of_the_store_keeps_a_marker_and_still_takes_a_value() {
+    let kept = "DB_PASSWORD = \"[secret: named value]\"\nGITHUB = '[secret: GitHub token]'";
+    assert_eq!(redact_keeping_markers(kept), kept);
+    let token = token();
+    let out = redact_keeping_markers(&format!("[secret: {token}] and [secret: JWT]"));
+    assert!(!out.contains(&token) && out.ends_with("[secret: JWT]"), "the value is still taken out");
 }
 
 #[test]

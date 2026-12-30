@@ -82,7 +82,7 @@ async fn nothing_of_the_repository_runs_and_attributes_hide_nothing() {
     let dir = PathBuf::from(&t.value);
     let marker = r.dir.path().join("ran");
     let program = r.dir.path().join("marker");
-    write_program(&program, &format!("#!/bin/sh\ntouch '{}'\n", marker.display()));
+    write_program(&program, format!("#!/bin/sh\ntouch '{}'\n", marker.display()));
     for key in ["core.pager", "core.fsmonitor", "diff.external", "diff.x.textconv"] {
         git(&dir, "config", &[key, &program.display().to_string()]);
     }
