@@ -91,7 +91,7 @@ export default function TargetItem({ target, checks, enabled, busy, error, onVer
         <div className="sc-run" role="status">
           <p className="hint">
             Last run, {moment(lastRun.at)}
-            {lastRun.state === "stopped" && ", stopped"}
+            {(lastRun.state === "stopped" || lastRun.state === "refused") && `, ${lastRun.state}`}
           </p>
           <ul>
             {lastRun.checks.map((c) => {

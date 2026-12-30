@@ -183,6 +183,9 @@ async fn stop_during_proof() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     let run = r.records.kept.lock().unwrap().iter().rev().find(|d| d["phase"] == "start").unwrap()["run"].as_str().unwrap().to_string();
+    // Listed while the server is still being proved, so the page has its Stop.
+    let listed = r.sec.store.last_run(&t.id).unwrap().unwrap();
+    assert_eq!((listed.id.as_str(), listed.state.as_str(), listed.checks[0].outcome.as_str()), (run.as_str(), "running", "running"));
     assert_eq!(r.sec.stop(&run).unwrap(), "stopped");
     assert_eq!(start.await.unwrap(), Err("stopped"));
     assert!(began.elapsed() < std::time::Duration::from_secs(10));
@@ -192,8 +195,10 @@ async fn stop_during_proof() {
     assert_eq!(calls[before].input, PROOF_SCRIPT);
     assert_eq!(r.sec.store.proof(&t).unwrap().problem, None);
     assert_eq!(r.records.kept.lock().unwrap().last().unwrap()["refused"], "stopped");
+    let ended_run = r.sec.store.run(&run).unwrap().unwrap();
+    assert_eq!((ended_run.state.as_str(), ended_run.checks[0].outcome.as_str(), ended_run.checks[0].why.as_deref()), ("stopped", "skipped", Some("stopped")));
     // The target is free again.
-    assert_eq!(r.sec.stop(&run).unwrap_err().code, "not_found");
+    assert_eq!(r.sec.stop(&run).unwrap_err().code, "not_running");
 }
 
 /// The right line and then no end is no proof: the run is refused and no script is sent.
@@ -212,4 +217,36 @@ async fn proof_times_out() {
     assert_eq!((refused.code, refused.message.as_str()), ("not_proven", TOOK_TOO_LONG));
     assert_eq!(f.calls().len(), 1);
     only_proof_reads(&f);
+}
+
+#[tokio::test]
+async fn a_failed_proof_ends_the_listed_run_as_refused() {
+    let (r, f, t) = proven(&[]).await;
+    r.pass(2 * DAY);
+    f.plays("echo kagent-check=wrong");
+    let refused = r.sec.start(&t.id, checks::SERVER_LISTEN, "owner").await.err().unwrap();
+    assert_eq!(refused.code, "not_proven");
+    let run = r.sec.store.last_run(&t.id).unwrap().unwrap();
+    assert_eq!((run.state.as_str(), run.checks[0].check.as_str(), run.checks[0].outcome.as_str()), ("refused", checks::SERVER_LISTEN, "failed"));
+    assert_eq!((run.checks[0].why.as_deref(), run.ended_at), (Some(NO_MATCH), Some(r.sec.now())));
+    only_proof_reads(&Fake { dir: f.dir.clone(), ssh: f.ssh.clone() });
+}
+
+/// A caller that gives up during the proof (a closed request, a stopped turn) leaves no run that runs for ever.
+#[tokio::test]
+async fn a_start_given_up_during_the_proof_leaves_no_running_run() {
+    let (r, f, t) = proven(&[]).await;
+    r.pass(2 * DAY);
+    f.plays("if [ -z \"$T\" ]; then echo $$ > \"$d/pid\"; exec sleep 30; fi");
+    let pid = r.dir.path().join(format!("call{}/pid", f.calls().len()));
+    let (sec, id) = (r.sec.clone(), t.id.clone());
+    let start = tokio::spawn(async move { sec.start(&id, checks::SERVER_LISTEN, "owner").await.map(|s| s.run_id).map_err(|e| e.code) });
+    while std::fs::read_to_string(&pid).map_or(true, |s| !s.ends_with('\n')) {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    start.abort();
+    assert!(start.await.is_err());
+    let run = r.sec.store.last_run(&t.id).unwrap().unwrap();
+    assert_eq!((run.state.as_str(), run.checks[0].outcome.as_str()), ("stopped", "skipped"));
+    assert!(!r.sec.is_running(&t.id) && ended(&pid).await);
 }

@@ -181,7 +181,10 @@ A run is one or more checks on one target (S1: one check).
 - Refused when the switch is off, the target is unknown, the check is unknown or not for the target's kind, or the target is `unproven` or
   `lapsed` (but for `proof`).
 - Stop ends the run at once: the check is `skipped (stopped)`. A run that was open when the daemon stopped is `failed (the daemon stopped)`.
-- Run states: `running`, `done`, `stopped`, `failed`. `done` says only that the run ended; the outcome of each check says what was done.
+- A server check that has to read the proof again (section 18.2) is stored as `running` before that read, so the page lists it and Stop
+  works meanwhile. A proof that fails ends the run `refused` with the reason as the check's `failed`; Stop, or a caller that gives up, ends it
+  `stopped`. A daemon that stops during the read leaves it to the rule above (`failed (the daemon stopped)`, at the next start).
+- Run states: `running`, `done`, `stopped`, `failed`, `refused`. `done` says only that the run ended; the outcome of each check says what was done.
 
 ## 8. Findings and assets
 
@@ -720,7 +723,7 @@ Verify (the owner's click) opens one connection with the command line of V1 and 
 `~/.kagent-check` (`head -c 200`). The daemon compares it with `kagent-check=<token>` in constant time. The content is hostile: it is never
 shown, stored or logged; the answer is "matches" or "does not match". Before a run, a proof older than 24 hours is read again on its own
 connection; when that fails, the run is refused and the check script is not sent. Stop during that read ends it: ssh is killed, the run is
-refused as `stopped` and the proof is not judged. An alias pointed at another machine in the ssh config is
+refused as `stopped` and the proof is not judged. The run is listed while the read goes on (section 7). An alias pointed at another machine in the ssh config is
 noticed by the next such read, so within a day.
 
 ### 18.3 The checks

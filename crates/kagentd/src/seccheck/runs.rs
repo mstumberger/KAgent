@@ -66,6 +66,38 @@ fn second_look(why: &str) -> String {
     }
 }
 
+/// A run that is listed while its server is proved. It never stays `running`: dropped before the check begins (the caller gave up),
+/// it ends as stopped. A daemon that stops meanwhile is covered by `close_open_runs`, as for every run.
+struct Listed {
+    sec: Arc<SecCheck>,
+    run_id: String,
+    over: bool,
+}
+
+impl Listed {
+    fn end(&self, state: &str, outcome: Outcome) {
+        if let Err(e) = self.sec.store.run_ended(&self.run_id, state, &outcome, None, self.sec.now()) {
+            tracing::warn!("security check: the end of a run could not be stored: {e}");
+        }
+    }
+
+    fn refused(mut self, refusal: &Refusal) {
+        self.over = true;
+        match refusal.code {
+            "stopped" => self.end("stopped", Outcome::Skipped("stopped".into())),
+            _ => self.end("refused", Outcome::Failed(refusal.message.clone())),
+        }
+    }
+}
+
+impl Drop for Listed {
+    fn drop(&mut self) {
+        if !self.over {
+            self.end("stopped", Outcome::Skipped("stopped".into()));
+        }
+    }
+}
+
 impl SecCheck {
     pub fn is_running(&self, target: &str) -> bool {
         self.running().contains_key(target)
@@ -141,9 +173,7 @@ impl SecCheck {
                 Ok(Resolved::Site { host: target.value.clone(), token: proof.token })
             }
             Kind::Server => {
-                // Without ssh nothing can be read, and the check says so itself: nothing is sent either way.
-                let stale = proof.last_success.is_none_or(|at| self.now() - at > PROOF_FRESH_SECS);
-                if check.id != checks::PROOF && stale && self.deps.ssh.program().is_some() {
+                if self.server_proof_due(check, proof.last_success) {
                     match server_check::prove(&self.deps.ssh, &target.value, &proof.token).await {
                         Ok(()) => self.proven(target, "file")?,
                         Err(gone) => {
@@ -155,6 +185,17 @@ impl SecCheck {
                 Ok(Resolved::Server { alias: target.value.clone(), token: proof.token })
             }
         }
+    }
+
+    /// Whether this run begins with a read of the server's proof.
+    fn proves_first(&self, target: &Target, check: &Check) -> Result<bool, Refusal> {
+        let proof = self.store.proof(target).map_err(internal)?;
+        Ok(target.kind == Kind::Server && proof.state(self.now()) == ProofState::Proven && self.server_proof_due(check, proof.last_success))
+    }
+
+    /// A server proof older than a day is read again. Without ssh nothing can be read, and the check says so itself.
+    fn server_proof_due(&self, check: &Check, proven_at: Option<i64>) -> bool {
+        check.id != checks::PROOF && proven_at.is_none_or(|at| self.now() - at > PROOF_FRESH_SECS) && self.deps.ssh.program().is_some()
     }
 
     /// Starts one check on one target. `who` is for the audit record. Refused while the switch is off.
@@ -177,6 +218,12 @@ impl SecCheck {
             record["rows"] = json!(ROWS.iter().map(|r| r.0).collect::<Vec<_>>());
         }
         self.audit(record)?;
+        // A server that has to be proved again is listed before that, so the page has the run and its Stop during the read.
+        let mut listed = None;
+        if self.proves_first(&target, check)? {
+            self.store.run_opened(&run_id, &target.id, check.id, check.version, self.now()).map_err(internal)?;
+            listed = Some(Listed { sec: self.clone(), run_id: run_id.clone(), over: false });
+        }
         // Stop also ends the proof that is read again before a run: the read is dropped, ssh is killed and nothing more is sent.
         let ready = tokio::select! {
             biased;
@@ -187,10 +234,17 @@ impl SecCheck {
             Ok(r) => r,
             Err(refusal) => {
                 let _ = self.audit(json!({"phase": "end", "run": run_id, "target": target.id, "refused": refusal.code}));
+                if let Some(listed) = listed {
+                    listed.refused(&refusal);
+                }
                 return Err(refusal);
             }
         };
-        self.store.run_opened(&run_id, &target.id, check.id, check.version, self.now()).map_err(internal)?;
+        match listed {
+            // `work` ends it from here on.
+            Some(mut listed) => listed.over = true,
+            None => self.store.run_opened(&run_id, &target.id, check.id, check.version, self.now()).map_err(internal)?,
+        }
         let (sec, id) = (self.clone(), run_id.clone());
         let done = tokio::spawn(async move { sec.work(slot, id, target, check, resolved).await });
         Ok(Started { run_id, done })

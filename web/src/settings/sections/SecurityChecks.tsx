@@ -29,15 +29,16 @@ export default function SecurityChecks({ title, description }: SectionProps) {
     found.reload();
   };
 
+  // A request that is pending is watched too: a server's run is listed while it is being proved, before the request answers.
   useEffect(() => {
-    if (!running) return;
+    if (!running && !busy) return;
     const timer = setInterval(() => {
       view.reload();
     }, 1000);
     return () => {
       clearInterval(timer);
     };
-  }, [running]);
+  }, [running, busy]);
   useEffect(() => {
     return events.on((ev) => {
       if (ev.type === "settingsChanged") view.reload();
