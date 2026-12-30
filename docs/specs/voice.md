@@ -87,6 +87,8 @@ replies.
   in this voice session".
 - `live` keeps the old instruction (chat system prompt + VOICE MODE rules), without
   the "Recent conversation" block.
+- A tool the conversation leaves out (`context.md` section 10) is not declared either, and one left out while the session is open is
+  refused before anything is looked up, asked out loud or put on a card.
 
 ### Amendment 2026-12-15: no orchestration from voice, `hand_off` (`factory.md` section 4)
 

@@ -26,6 +26,8 @@ policy, delivery channels and a run history.
 ```
 
 - `policy`, `decisions` and `queuedSlot` are section 10; each is left out of the file when it is the default or empty.
+- `contextOff` (`context.md` section 10): what the conversation that added or changed the task by the `tasks` tool leaves out. Every session
+  of its runs has it. Left out of the file when empty, shown in the task's JSON, not settable by a request.
 - `kind`: `remind` (a notification) or `agent` (a prompt run unattended).
 - `schedule` variants, `deny_unknown_fields` on each:
   - `{"type": "once", "at": "<RFC 3339 with offset>"}`
