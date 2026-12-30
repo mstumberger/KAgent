@@ -14,7 +14,7 @@ use super::server_script::{SIGNS_ROWS, SIGNS_VERSION};
 use super::settings::{Kind, Target};
 use super::signs_alert::{hit, more};
 use super::signs_class::Keys;
-use super::signs_cursor::{Cursor, LOGINS_BEHIND, WEB_BEHIND};
+use super::signs_cursor::{Cursor, LOGINS_BEHIND, WEB_BEHIND, WEB_SHORT};
 use super::signs_lines::{self, Parsed, LINE_MAX};
 use super::signs_read::{read, Read, Row};
 use super::signs_store::{Record, Report};
@@ -195,7 +195,7 @@ impl Signs {
         let unparsed = logins.unparsed + web.unparsed;
         let (logins, foreign, mut web) = (logins.events, web.foreign, web.events);
         let mut state = READ;
-        if [&answer.logins, &answer.web].iter().any(|r| !matches!(r, Row::Said(_))) {
+        if [&answer.logins, &answer.web].iter().any(|r| !matches!(r, Row::Said(_))) || notes.iter().any(|n| n == WEB_SHORT) {
             state = PARTLY;
         }
         if notes.iter().any(|n| n == WEB_BEHIND || n == LOGINS_BEHIND) {

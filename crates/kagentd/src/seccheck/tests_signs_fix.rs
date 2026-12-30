@@ -2,6 +2,10 @@
 
 use super::signs_run::*;
 use super::tests_signs_run::{failed, missing, watch, Watch};
+use kagent_core::testkit::write_program;
+use super::server_ssh::signs_input;
+use super::signs_cursor::*;
+use super::signs_read::{rows, Read, Row};
 
 fn rules(w: &Watch) -> Vec<String> {
     w.raised().into_iter().map(|a| a.rule).collect()
@@ -29,8 +33,9 @@ async fn long_lines_neither_hide_their_sender_nor_others() {
     w.tick().await;
     assert_eq!(rules(&w), ["srv-probe-burst"], "the sender of long lines is judged");
     // A long path and a long user name push the status past 8 KiB: it is read all the same.
+    let half = "\\x80".repeat(1100);
     let w = watched().await;
-    w.web_log(&missing(&w, "203.0.113.9", 40, &format!("/{agent}"), "x").replace("- - [", &format!("- {agent} [")));
+    w.web_log(&missing(&w, "203.0.113.9", 30, &format!("/{half}"), "x").replace("- - [", &format!("- {half} [")));
     w.tick().await;
     assert_eq!(rules(&w), ["srv-probe-burst"]);
 }
@@ -150,4 +155,103 @@ async fn a_visitor_and_an_editor_show_no_stages() {
     w.web_log(&requests(&w, "203.0.113.9", &[(5, "GET /a", 200), (3, "GET /backup/", 403), (3, "POST /login", 401)]));
     w.tick().await;
     assert_eq!(rules(&w), Vec::<String>::new());
+}
+
+const TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+/// A folder that stands for the server: its web log folder and the programs the script finds first.
+struct Server {
+    dir: tempfile::TempDir,
+}
+
+impl Server {
+    fn new(journalctl: &str) -> Self {
+        let dir = tempfile::Builder::new().prefix("kagent-s6-").tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("bin")).unwrap();
+        std::fs::create_dir_all(dir.path().join("nginx")).unwrap();
+        write_program(dir.path().join("bin/journalctl"), &format!("#!/bin/sh\n{journalctl}\n"));
+        write_program(dir.path().join("bin/id"), "#!/bin/sh\necho 0\n");
+        Self { dir }
+    }
+
+    fn log(&self) -> std::path::PathBuf {
+        self.dir.path().join("nginx/access.log")
+    }
+
+    /// The real script under `sh`, with the real `stat`, `tail` and `head`, and its answer cut into the rows.
+    fn read(&self, from: u64) -> Read {
+        let logs = self.dir.path().join("nginx");
+        let script = String::from_utf8(signs_input(TOKEN, 77, from).unwrap()).unwrap().replace("/var/log/nginx", logs.to_str().unwrap());
+        let mut child = std::process::Command::new("/bin/sh")
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", self.dir.path().join("bin").display()))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(&mut child.stdin.take().unwrap(), script.as_bytes()).unwrap();
+        rows(&child.wait_with_output().unwrap().stdout, TOKEN).unwrap()
+    }
+}
+
+/// F4: OpenSSH 9.8 and newer log logins as `sshd-session`.
+#[test]
+fn the_logins_of_a_new_openssh_are_read() {
+    let auth = super::server_script::SIGNS_ROWS[0].1;
+    assert!(auth.contains(" -t sshd -t sshd-session "), "{auth}");
+    let line = b"2027-01-15T08:00:00+0000 web1 sshd-session[1]: Failed password for root from 203.0.113.9 port 22 ssh2\n";
+    assert!(matches!(super::signs_lines::login(line, &Default::default()), super::signs_lines::Parsed::Event(_)));
+}
+
+/// F5: the pipe's status is that of `head`; the reader's own is said by the script.
+#[test]
+fn a_reader_that_fails_is_a_failed_row() {
+    for journalctl in ["echo half; exit 1", "exit 124", "echo half; kill -9 $$"] {
+        assert_eq!(Server::new(journalctl).read(1).logins, Row::Failed, "{journalctl}");
+    }
+    assert_eq!(Server::new("echo one").read(1).logins, Row::Said(b"one\n".to_vec()));
+    assert_eq!(Server::new("printf partial").read(1).logins, Row::Said(b"partial".to_vec()));
+    // More than the cap ends the reader with a broken pipe: that is a full read, and nothing of the status line is in it.
+    let Row::Said(full) = Server::new("head -c 400000 /dev/zero").read(1).logins else { panic!() };
+    assert_eq!(full.len(), AUTH_CAP);
+    let Row::Said(edge) = Server::new(&format!("head -c {} /dev/zero", AUTH_CAP - 3)).read(1).logins else { panic!() };
+    assert_eq!(edge.len(), AUTH_CAP - 3, "a status line cut by the cap is no line of the log");
+}
+
+/// F6: a log behind a link is read by its own inode and size, and nothing but a file is opened.
+#[test]
+fn a_linked_log_is_followed_and_a_pipe_is_not_read() {
+    let server = Server::new("true");
+    let real = server.dir.path().join("real.log");
+    std::fs::write(&real, "old\n").unwrap();
+    std::os::unix::fs::symlink(&real, server.log()).unwrap();
+    let (mut cursor, mut notes) = (Cursor::default(), Vec::new());
+    for (line, taken) in [("", ""), ("one\n", "one\n"), ("two\n", "two\n")] {
+        let held = std::fs::read_to_string(&real).unwrap();
+        std::fs::write(&real, held + line).unwrap();
+        assert_eq!(cursor.take_web(&server.read(cursor.from()).web, &mut notes), taken.as_bytes(), "{notes:?}");
+    }
+    let server = Server::new("true");
+    assert!(std::process::Command::new("mkfifo").arg(server.log()).status().unwrap().success());
+    assert_eq!(server.read(1).web, Row::NotAFile);
+}
+
+/// F12: numbers from a server are no reason to overflow.
+#[test]
+fn a_size_past_the_bound_is_a_failed_read() {
+    let (mut cursor, mut notes) = (Cursor::default(), Vec::new());
+    let row = Row::Said(format!("5 {}\nline\n", u64::MAX).into_bytes());
+    for _ in 0..2 {
+        assert!(cursor.take_web(&row, &mut notes).is_empty());
+    }
+    assert_eq!(cursor.from(), FAR);
+    assert_eq!(notes, [WEB_FAILED, WEB_FAILED]);
+}
+
+/// F5: a read that did not fill the cap and did not reach the file's end is not the whole of the new part.
+#[test]
+fn a_read_that_stops_short_of_the_end_is_said() {
+    let (mut cursor, mut notes) = (Cursor { inode: Some(5), ..Default::default() }, Vec::new());
+    assert_eq!(cursor.take_web(&Row::Said(b"5 100\nline\n".to_vec()), &mut notes), b"line\n");
+    assert_eq!(notes, ["not everything of the web log could be read"]);
 }

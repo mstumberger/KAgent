@@ -21,8 +21,10 @@ pub const LOGINS_SKIPPED: &str = "the login lines up to now were skipped";
 pub const WEB_RIGHTS: &str = "the web log needs rights: on the server, run usermod -aG adm <user> as root";
 pub const LOGINS_RIGHTS: &str = "the login log needs rights: on the server, run usermod -aG systemd-journal <user> as root";
 pub const NO_WEB_LOG: &str = "there is no /var/log/nginx/access.log";
+pub const NOT_A_FILE_LOG: &str = "/var/log/nginx/access.log is not a regular file: it is not read";
 pub const NO_JOURNAL: &str = "there is no journalctl";
 pub const WEB_FAILED: &str = "the web log could not be read";
+pub const WEB_SHORT: &str = "not everything of the web log could be read";
 pub const LOGINS_FAILED: &str = "the login log could not be read";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,7 +70,7 @@ impl Cursor {
     /// The `O` of the next read.
     pub fn from(&self) -> u64 {
         match self.inode {
-            Some(_) => self.offset + 1,
+            Some(_) => self.offset.saturating_add(1),
             None => FAR,
         }
     }
@@ -84,6 +86,10 @@ impl Cursor {
                 note(WEB_RIGHTS);
                 return Vec::new();
             }
+            Row::NotAFile => {
+                note(NOT_A_FILE_LOG);
+                return Vec::new();
+            }
             Row::NotThere => {
                 note(NO_WEB_LOG);
                 return Vec::new();
@@ -93,7 +99,8 @@ impl Cursor {
                 return Vec::new();
             }
         };
-        let Some((inode, size, bytes)) = stat(said) else {
+        // A size past the bound is not a file's: the row is failed.
+        let Some((inode, size, bytes)) = stat(said).filter(|s| s.1 <= FAR) else {
             note(WEB_FAILED);
             return Vec::new();
         };
@@ -116,7 +123,7 @@ impl Cursor {
                     taken = bytes.len();
                 }
                 let short = full && self.offset.saturating_add(bytes.len() as u64) < size;
-                self.offset += taken as u64;
+                self.offset = self.offset.saturating_add(taken as u64);
                 if short {
                     self.web_behind += 1;
                     note(WEB_BEHIND);
@@ -126,6 +133,9 @@ impl Cursor {
                     }
                 } else {
                     self.web_behind = 0;
+                    if !full && self.offset.saturating_add((bytes.len() - taken) as u64) < size {
+                        note(WEB_SHORT);
+                    }
                 }
                 bytes[..taken].to_vec()
             }

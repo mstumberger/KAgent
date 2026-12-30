@@ -825,8 +825,12 @@ numbers by one function; no text reaches them.
 
 | Row | What it runs | "Needs rights" when |
 |---|---|---|
-| `auth` | `journalctl -q --no-pager -o short-iso -t sshd --since "@$S"`, cut to 256 KiB | the login is not root and in none of the groups `adm`, `systemd-journal`, `wheel` (journalctl would answer nothing) |
-| `access` | `stat -c '%i %s'` of `/var/log/nginx/access.log`, then `tail -c "+$O"` of it, cut to 512 KiB | the folder or the file cannot be read |
+| `auth` | `journalctl -q --no-pager -o short-iso -t sshd -t sshd-session --since "@$S"`, cut to 256 KiB (OpenSSH 9.8 and newer log logins as `sshd-session`) | the login is not root and in none of the groups `adm`, `systemd-journal`, `wheel` (journalctl would answer nothing) |
+| `access` | `stat -L -c '%i %s'` of `/var/log/nginx/access.log`, then `tail -c "+$O"` of it, cut to 512 KiB. A link is followed; what is not a regular file is not opened | the folder or the file cannot be read |
+
+A pipe ends with the status of `head`, so each reader's own status is printed on a line with the token after its data. A read under the cap
+without that line, or with a status other than 0, is failed; a web read under the cap that did not reach the size `stat` said is "not
+everything could be read". A size over 999,999,999,999,999 is a failed read.
 
 A row that needs rights is said on the page with the command the owner could run on the server (`usermod -aG`); KAgent never runs it.
 
@@ -872,8 +876,7 @@ Accounts, T1190 Exploit Public-Facing Application.
 
 ### 19.5 What is not judged, and limits
 
-- Only nginx `combined` at `/var/log/nginx/access.log`, and only sshd lines the journal holds under the identifier `sshd`. OpenSSH 9.8 and
-  newer log logins as `sshd-session`: on such a server the login rules see nothing.
+- Only nginx `combined` at `/var/log/nginx/access.log`, and only sshd lines the journal holds under the identifiers `sshd` and `sshd-session`.
 - Behind a proxy no web rules. No client address header is read.
 - The "source" of a web line is what nginx wrote first. A custom log format that begins with a forwarded-for value, or `real_ip` that trusts
   every address, lets the client choose it: such a server's web alerts may name anyone.

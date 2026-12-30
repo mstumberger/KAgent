@@ -38,9 +38,9 @@ fn the_first_look_judges_nothing() {
 #[test]
 fn only_whole_lines_are_taken_and_a_cut_one_waits() {
     let (mut cursor, mut notes) = (Cursor { inode: Some(5), offset: 10, ..Default::default() }, Vec::new());
-    assert_eq!(cursor.take_web(&web(5, 30, "one\ntwo\nthr"), &mut notes), b"one\ntwo\n");
+    assert_eq!(cursor.take_web(&web(5, 21, "one\ntwo\nthr"), &mut notes), b"one\ntwo\n");
     assert_eq!((cursor.offset, cursor.from()), (18, 19));
-    assert_eq!(cursor.take_web(&web(5, 30, "thr"), &mut notes), b"");
+    assert_eq!(cursor.take_web(&web(5, 21, "thr"), &mut notes), b"");
     assert_eq!(cursor.offset, 18);
     assert!(notes.is_empty());
 }
@@ -114,7 +114,7 @@ fn a_login_log_that_stays_full_is_skipped_and_one_without_rights_is_not_read_lat
 /// The fake ssh answers with the rows under the run's token.
 fn plays(auth: (i32, &str), access: (i32, &str)) -> String {
     let token = "T=$(sed -n '1s/^T=//p' $d/input)";
-    let one = |id: &str, (status, text): (i32, &str)| format!("echo \"@$T b {id}\"\ncat <<'KAGENT_ROW'\n{text}KAGENT_ROW\necho\necho \"@$T e {id} {status}\"\n");
+    let one = |id: &str, (status, text): (i32, &str)| format!("echo \"@$T b {id}\"\ncat <<'KAGENT_ROW'\n{text}KAGENT_ROW\necho\necho \"@$T r {id} 0\"\necho \"@$T e {id} {status}\"\n");
     format!("{token}\n{}{}", one("auth", auth), one("access", access))
 }
 
@@ -163,10 +163,10 @@ fn the_real_script_reads_from_the_position() {
     };
     let out = run("owner adm");
     let text = String::from_utf8_lossy(&out).into_owned();
-    assert!(text.contains(&format!("@{token} b auth\n-q --no-pager -o short-iso -t sshd --since @77\n\n@{token} e auth 0\n")), "{text}");
+    assert!(text.contains(&format!("@{token} b auth\n-q --no-pager -o short-iso -t sshd -t sshd-session --since @77\n\n@{token} r auth 0\n\n@{token} e auth 0\n")), "{text}");
     let size = std::fs::metadata(logs.join("access.log")).unwrap().len();
     let inode = std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(logs.join("access.log")).unwrap());
-    assert!(text.contains(&format!("@{token} b access\n{inode} {size}\nsecond\n\u{e9}third\n\n@{token} e access 0\n")), "{text}");
+    assert!(text.contains(&format!("@{token} b access\n{inode} {size}\nsecond\n\u{e9}third\n\n@{token} r access 0\n\n@{token} e access 0\n")), "{text}");
     assert!(String::from_utf8_lossy(&run("owner")).contains(&format!("@{token} e auth 77\n")), "no journal rights is not an empty log");
 }
 
