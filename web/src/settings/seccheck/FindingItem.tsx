@@ -12,7 +12,7 @@ const DAYS_MAX = 180;
 /** A day as the daemon reads it (`YYYY-MM-DD`, that day's start in UTC), `ahead` days from now. */
 const dayAhead = (ahead: number) => new Date(Date.now() + ahead * 86_400_000).toISOString().slice(0, 10);
 
-export default function FindingItem({ finding, target, projects, onChanged }: { finding: Finding; target: string; projects: ProjectChoice[]; onChanged: () => void }) {
+export default function FindingItem({ finding, target, projects, onChanged, onRetest }: { finding: Finding; target: string; projects: ProjectChoice[]; onChanged: () => void; onRetest: () => Promise<unknown> }) {
   const [form, setForm] = useState(false);
   const [reason, setReason] = useState("");
   const [until, setUntil] = useState("");
@@ -122,7 +122,7 @@ export default function FindingItem({ finding, target, projects, onChanged }: { 
           {error}
         </p>
       )}
-      <FindingActions finding={finding} projects={projects} onChanged={onChanged} />
+      <FindingActions finding={finding} projects={projects} onChanged={onChanged} onRetest={onRetest} />
     </article>
   );
 }

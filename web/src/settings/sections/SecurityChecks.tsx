@@ -77,16 +77,18 @@ export default function SecurityChecks({ title, description }: SectionProps) {
     });
   }, []);
 
+  /** While `run` is pending the page holds its target and looks again, so a run it started shows with its Stop. */
+  const watch = <T,>(target: string, run: () => Promise<T>) => {
+    setBusy(target);
+    return run().finally(() => {
+      setBusy("");
+      refresh();
+    });
+  };
   /** One action on one target; a refusal stands on that target, word for word. */
   const act = (target: string, run: () => Promise<unknown>) => {
-    setBusy(target);
     setErrors((e) => ({ ...e, [target]: "" }));
-    run()
-      .catch((e: unknown) => setErrors((all) => ({ ...all, [target]: why(e) })))
-      .finally(() => {
-        setBusy("");
-        refresh();
-      });
+    watch(target, run).catch((e: unknown) => setErrors((all) => ({ ...all, [target]: why(e) })));
   };
   const add = async (body: { kind: Kind; value: string; label: string }) => {
     await secApi.add(body);
@@ -142,7 +144,7 @@ export default function SecurityChecks({ title, description }: SectionProps) {
               <CardState load={found}>
                 {found.data && findings.length === 0 && <p className="hint">No findings. That is not proof of safety: see Not checked.</p>}
                 {findings.map((f) => (
-                  <FindingItem key={f.id} finding={f} target={labelOf(f.target)} projects={projects} onChanged={refresh} />
+                  <FindingItem key={f.id} finding={f} target={labelOf(f.target)} projects={projects} onChanged={refresh} onRetest={() => watch(f.target, () => secApi.retest(f.id))} />
                 ))}
               </CardState>
             </GroupCard>

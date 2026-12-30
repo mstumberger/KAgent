@@ -87,6 +87,10 @@ impl Store {
              CREATE TABLE IF NOT EXISTS signs(target TEXT PRIMARY KEY, data TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS keys(id INTEGER PRIMARY KEY CHECK(id = 1), key BLOB NOT NULL);",
         )?;
+        // A store made before runs kept whether they were partial.
+        if !conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('run_checks') WHERE name='partial')", [], |r| r.get::<_, bool>(0))? {
+            conn.execute("ALTER TABLE run_checks ADD COLUMN partial INTEGER NOT NULL DEFAULT 0", [])?;
+        }
         // A server listed before its proof existed has no token yet.
         conn.execute("UPDATE proofs SET token=lower(hex(randomblob(16))) WHERE kind='server' AND token=''", [])?;
         Ok(Self { conn: Mutex::new(conn), files: Mutex::new(()), dir: dir.to_path_buf(), total_max: super::evidence::TOTAL_MAX })

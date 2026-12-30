@@ -312,6 +312,7 @@ impl SecCheck {
                 report.outcome = Outcome::Failed("the proof could not be kept".into());
             }
         }
+        let partial = report.partial();
         let (look, note) = (report.look.take(), report.note.take());
         let (sec, id, run) = (self.clone(), target.id.clone(), run_id.clone());
         // The record of a retest is written before the run shows as ended, so whoever sees it ended sees the record.
@@ -325,7 +326,7 @@ impl SecCheck {
         .await;
         let outcome = stored.ok().flatten().unwrap_or_else(|| Outcome::Failed("the results could not be stored".into()));
         let state = if stopped { "stopped" } else { "done" };
-        if let Err(e) = self.store.run_ended(&run_id, state, &outcome, note.as_deref(), now) {
+        if let Err(e) = if partial { self.store.run_partial(&run_id) } else { Ok(()) }.and_then(|()| self.store.run_ended(&run_id, state, &outcome, note.as_deref(), now)) {
             tracing::warn!("security check: the end of a run could not be stored: {e}");
         }
         let findings = self.store.findings(Some(&target.id), Some("open"), now).map(|f| f.len()).unwrap_or(0);

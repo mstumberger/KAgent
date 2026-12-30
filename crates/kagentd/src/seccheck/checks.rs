@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use super::server_judged::NOT_CHECKED;
 use super::code::CodeEnv;
 use super::code_files;
 use super::code_history;
@@ -155,6 +156,12 @@ pub struct Report {
 }
 
 impl Report {
+    /// Whether the run did not look at everything it is for: a place it could not read or judge, or a part its note counts as left out.
+    pub fn partial(&self) -> bool {
+        let left = |part: &str| part.starts_with(NOT_CHECKED) || ["not read", "lines cut", "not judged"].iter().any(|w| part.contains(w));
+        !self.unread.is_empty() || !self.unjudged.is_empty() || self.note.as_deref().is_some_and(|n| n.split("; ").any(left))
+    }
+
     pub fn ended(outcome: Outcome) -> Self {
         Self { outcome, note: None, found: Vec::new(), assets: Vec::new(), unread: Vec::new(), unjudged: Vec::new(), look: None }
     }

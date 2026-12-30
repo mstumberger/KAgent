@@ -963,6 +963,8 @@ Finding: `<finding id>`
 `POST /seccheck/findings/:id/retest` answers 202 `{runId}`. It starts only the finding's check on the finding's target through the run path of
 section 7, so proof, the one run per target, the limits, the audit record and Stop hold unchanged. A refused start (switch off, not proven,
 lapsed, busy, target not on the list) leaves no record. A finding that was removed with its target is 404 `not_found`.
+On the page a retest is an action of its target: while the request is pending (a server is proved again first) the target's buttons are held
+and the page looks again every second, so the run and its Stop show.
 
 The record is written before the run shows as ended: `{id, finding, at, toolVersion, checkVersion, run, result, reason}`.
 
@@ -1051,7 +1053,9 @@ table of section 6 or is "by hand", and every check of that table is named by at
 
 A point that a check covers shows that check's last result for each target it applies to: "last run found nothing" or "last run found N"
 with the date, "last run was skipped" or "failed", "not run". Never "safe". For `proof` it is "proven" or "not proven", for `inventory` "last run
-listed the files". A server check that could not read a part says so.
+listed the files". A run that did not look at everything (a file, a part of a server or a path it could not read or judge, a binary change
+or a cut line of the history) adds ", some of it was not read", stored with the run; "found N" counts only the findings that run saw, not
+older ones that stay because their place was not read.
 
 ### 20.6 Limits and not verified
 

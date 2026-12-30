@@ -203,7 +203,7 @@ async def run(page, home, results):
     wide += await shots(page, "secrets")
 
     token = await page.js("localStorage.getItem('kagent.token')")
-    await s8.retests_and_ticket(page, repo, results, press, BUTTON, BASE, token, SECRET)
+    await s8.retests_and_ticket(page, repo, mine, results, press, BUTTON, BASE, token, SECRET)
     wide += await shots(page, "retests")
     await s8.downloads(page, os.path.join(home, "downloads"), results, press, mine, SECRET)
     await s8.guide(page, results, press, wait_text)

@@ -61,3 +61,41 @@ async fn a_covered_point_shows_the_last_result_of_each_target_and_never_safe() {
     let all: String = failed["points"].as_array().unwrap().iter().flat_map(|p| p["results"].as_array().unwrap().iter()).map(|r| r["said"].to_string()).collect();
     assert!(!all.contains("safe"));
 }
+
+#[tokio::test]
+async fn a_run_that_did_not_read_everything_says_so_and_counts_what_it_saw() {
+    let r = rig();
+    let t = planted(&r, "work", &[("readme.txt", "hello\n"), ("logo.bin", "a\u{0}b")]);
+    super::tests_code_runs::git(&r.home.join("work"), "commit", &["-q", "-m", "c"]);
+    for check in ["secrets", "secrets-history"] {
+        run(&r, &t.id, check).await.unwrap();
+    }
+    let said_now = |r: &super::test_rig::Rig, id: &str| said(&r.sec.guide().unwrap(), id).join("|");
+    assert_eq!(said_now(&r, "secrets-now"), "last run found nothing, some of it was not read, 2027-01-15");
+    assert_eq!(said_now(&r, "secrets-past"), "last run found nothing, some of it was not read, 2027-01-15");
+    std::fs::remove_file(r.home.join("work/logo.bin")).unwrap();
+    super::tests_code_runs::git(&r.home.join("work"), "rm", &["-q", "--cached", "-f", "--", "logo.bin"]);
+    put(&r.home.join("work"), "config.py", &format!("GITHUB = \"{}\"\n", super::tests_code::token()));
+    r.pass(60);
+    run(&r, &t.id, "secrets").await.unwrap();
+    assert_eq!(said_now(&r, "secrets-now"), "last run found 1, 2027-01-15");
+    // The place is not read any more: the finding stays open and this run did not see it.
+    put(&r.home.join("work"), "config.py", "GITHUB\u{0}\n");
+    r.pass(60);
+    run(&r, &t.id, "secrets").await.unwrap();
+    assert_eq!(said_now(&r, "secrets-now"), "last run found nothing, some of it was not read, 2027-01-15");
+}
+
+#[tokio::test]
+async fn a_site_row_that_was_not_judged_is_said() {
+    let _ports = super::tests_site_rig::ports().await;
+    let lab = super::tests_site_runs::lab(std::sync::Arc::new(|g| match g.path.as_str() {
+        "/.env" => super::tests_site_rig::reply(403, &["cf-mitigated: challenge"], b""),
+        super::site_files::SECURITY_TXT => super::tests_site_rig::reply(200, &[], b""),
+        _ => super::tests_site_rig::reply(404, &[], b""),
+    }))
+    .await;
+    let target = lab.proven().await;
+    assert_eq!(lab.run(&target, checks::PUBLIC_FILES).await, super::checks::Outcome::Ran);
+    assert_eq!(said(&lab.sec.guide().unwrap(), "public-files"), ["last run found nothing, some of it was not read, 2027-01-15"]);
+}

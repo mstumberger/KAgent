@@ -12,7 +12,7 @@ export interface ProjectChoice {
   name: string;
 }
 
-export default function FindingActions({ finding, projects, onChanged }: { finding: Finding; projects: ProjectChoice[]; onChanged: () => void }) {
+export default function FindingActions({ finding, projects, onChanged, onRetest }: { finding: Finding; projects: ProjectChoice[]; onChanged: () => void; onRetest: () => Promise<unknown> }) {
   const [project, setProject] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -43,7 +43,7 @@ export default function FindingActions({ finding, projects, onChanged }: { findi
   return (
     <>
       <div className="sc-actions">
-        <button type="button" disabled={busy} onClick={() => act(() => secApi.retest(finding.id))}>
+        <button type="button" disabled={busy} onClick={() => act(onRetest)}>
           Retest
         </button>
         <Select aria-label="Project for the ticket" value={project} onChange={(e) => setProject(e.target.value)}>

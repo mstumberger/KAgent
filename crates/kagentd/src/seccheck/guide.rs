@@ -4,7 +4,6 @@
 use serde_json::{json, Value};
 
 use super::checks::{self, Check};
-use super::server_judged::NOT_CHECKED;
 use super::settings::Target;
 use super::{internal, Refusal, SecCheck};
 use crate::net::guard::clean;
@@ -68,7 +67,7 @@ impl SecCheck {
                 _ => "not proven".into(),
             });
         }
-        let Some((outcome, at, note)) = self.store.last_of(&target.id, check.id).map_err(internal)? else {
+        let Some((outcome, at, partial)) = self.store.last_of(&target.id, check.id).map_err(internal)? else {
             return Ok("not run".into());
         };
         let on = date(at);
@@ -76,8 +75,9 @@ impl SecCheck {
             "ran" if check.id == checks::INVENTORY => format!("last run listed the files, {on}"),
             "ran" => {
                 let found = self.store.findings(Some(&target.id), None, self.now()).map_err(internal)?;
-                let count = found.iter().filter(|f| f.check == check.id && f.state != "fixed").count();
-                let some = if note.split("; ").any(|p| p.starts_with(NOT_CHECKED)) { ", some of it was not read" } else { "" };
+                // What an earlier run found in a place this one did not read is not of this run.
+                let count = found.iter().filter(|f| f.check == check.id && f.state != "fixed" && f.last_seen >= at).count();
+                let some = if partial { ", some of it was not read" } else { "" };
                 match count {
                     0 => format!("last run found nothing{some}, {on}"),
                     n => format!("last run found {n}{some}, {on}"),

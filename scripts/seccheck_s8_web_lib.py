@@ -36,7 +36,7 @@ def archive_holds_its_manifest(path):
         return {"report.md", "findings.json", "findings.csv"} <= set(z.namelist())
 
 
-async def retests_and_ticket(page, repo, results, press, button, base, token, secret):
+async def retests_and_ticket(page, repo, card, results, press, button, base, token, secret):
     async def retested(count, word):
         await press(page, ITEM, "Retest")
         await page.until(f"({ITEM}).querySelectorAll('.sc-retests li').length === {count} && ({ITEM}).querySelector('.sc-retests li').innerText.includes({json.dumps(word)})", f"retest {count}: {word}", 30)
@@ -44,7 +44,19 @@ async def retests_and_ticket(page, repo, results, press, button, base, token, se
     config = f"{repo}/config.py"
     with open(config) as f:
         kept = f.read()
-    await retested(1, "Still there")
+    # A retest of a server proves it again, which can take long: the section has to know, so it looks again and Stop shows. No ssh is
+    # started here, so the request is held in the page and what the section does meanwhile is looked at.
+    await page.js("""(() => { const real = window.fetch; window.__looks = 0; window.fetch = async (url, init) => {
+        if (String(url).includes('/retest')) await new Promise(go => { window.__go = () => { window.fetch = real; go(); }; });
+        else if (window.__go && String(url).endsWith('/api/seccheck')) window.__looks += 1;
+        return real(url, init); }; })()""")
+    await press(page, ITEM, "Retest")
+    held = f"[...({card}).querySelectorAll('button')].filter(b => b.textContent.startsWith('Run: ')).every(b => b.disabled)"
+    await asyncio.sleep(2.5)
+    results["while a retest runs the section holds its target and looks again, so Stop can show"] = await page.js(f"({held}) && window.__looks >= 2")
+    await page.js("window.__go()")
+    await page.until(f"({ITEM}).querySelectorAll('.sc-retests li').length === 1", "retest 1 after the held one", 30)
+    results["the held retest is recorded once it is let go"] = await page.js(f"({ITEM}).querySelector('.sc-retests li').innerText.includes('Still there')")
     with open(config, "w") as f:
         f.write("GITHUB\0\n")
     await retested(2, "Not checked")
