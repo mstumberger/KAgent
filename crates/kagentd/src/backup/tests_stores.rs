@@ -39,11 +39,11 @@ fn every_name_the_code_uses_has_a_class() {
     assert!(missing.is_empty(), "give these a class in stores.rs and docs/specs/backup.md section 3:\n{missing:#?}");
 }
 
-/// What is no entry of the two folders: names made up in a test, the start of a longer name (`voice-<provider>.secret`), and folders inside
-/// `<data>/triggers` whose code calls that one `data`.
+/// What is no entry of the two folders: names made up in a test, the start of a longer name (`voice-<provider>.secret`), folders inside
+/// `<data>/triggers` whose code calls that one `data`, and `strata`, which lies beside `<data>`.
 const EXAMPLES: &[&str] = &[
     "config/CLAUDE.md", "config/bundled", "config/gatew*", "config/no-such-token", "config/systemd", "config/voice-", "data/,", "data/\\n", "data/audit", "data/decisions", "data/elsewhere",
-    "data/installed.json", "data/no-claude", "data/no-codex", "data/receipts", "data/runtime", "data/shots", "data/state", "data/whisper", "data/work",
+    "data/installed.json", "data/no-claude", "data/no-codex", "data/receipts", "data/runtime", "data/shots", "data/state", "data/strata", "data/whisper", "data/work",
 ];
 
 #[test]
