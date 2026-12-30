@@ -119,8 +119,9 @@ async fn a_server_error_or_pushback_is_not_clean() {
 #[tokio::test]
 async fn no_body_and_no_cookie_value_is_kept() {
     let _ports = ports().await;
-    let body = format!("{}{}", "planted", "-body-marker-53");
-    let cookie = format!("{}{}", "planted", "-cookie-value-29");
+    // No piece of six characters of these is a word KAgent writes itself (`holds_a_part` looks for such pieces).
+    let body = format!("{}{}", "Qz7kXv9J", "w2RtY4mP8d53");
+    let cookie = format!("{}{}", "Hn3bTq6L", "s5VgZ1xK9c29");
     let (env_file, set, page) = (format!("SECRET_NAME={body}\n"), format!("set-cookie: sid={cookie}"), format!("<html>{body}</html>"));
     let lab = lab(Arc::new(move |g| match g.path.as_str() {
         "/.env" => reply(200, &[&set], env_file.as_bytes()),
