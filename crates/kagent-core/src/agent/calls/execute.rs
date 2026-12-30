@@ -296,6 +296,8 @@ impl Agent {
         // Token guard (token-guard.md section 3): the daemon's redactor takes every credential out of the output, whatever a tool read
         // it from, before the output is cut (a cut could leave a part too short to know).
         let content = self.without_credentials(&content);
+        // A file or an output cannot fake a frame of the daemon's (tools.md section 1); every other text from outside has its own fence.
+        let content = if matches!(call.name.as_str(), "read_file" | "shell") { crate::fence::plain_output(content) } else { content };
         // A big result is saved whole (after the redaction) and the model gets a preview and a pointer (context.md section 4.7).
         let saved = if self.saves_result(&call, &contract, content.len()) {
             self.save_result(session_id, &call, &content)

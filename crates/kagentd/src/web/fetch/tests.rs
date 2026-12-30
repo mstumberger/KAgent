@@ -67,16 +67,16 @@ async fn a_public_page_comes_back_as_text_and_a_file_that_is_not_text_as_an_erro
     assert!(!out.is_error, "{}", out.content);
     assert_eq!(
         out.content,
-        format!("{UNTRUSTED}\nURL: {base}/page\nTitle: A page\n\n## Text\nHi\nText with a relative link and an absolute one.\n\n## Links\n1. relative link - {base}/next.html\n2. an absolute one - https://other.example/\n"),
+        format!("{UNTRUSTED}\nURL: {base}/page\nTitle: A page\n\n## Text\nHi\nText with a relative link and an absolute one.\n\n## Links\n1. relative link - {base}/next.html\n2. an absolute one - https://other.example/\n{RESULT_END}"),
         "the menu outside <main> is not the page, the relative link is resolved against the address"
     );
     for (path, text) in [("/plain", "just text"), ("/json", "{\"a\": 1}"), ("/xml", "<a>1</a>"), ("/yaml", "a: 1")] {
         let out = call(&tool, json!({"url": fake.url(path)})).await;
         assert!(!out.is_error, "{path}: {}", out.content);
-        assert_eq!(out.content, format!("{UNTRUSTED}\nURL: {base}{path}\n\n## Text\n{text}\n"), "{path}: the raw text");
+        assert_eq!(out.content, format!("{UNTRUSTED}\nURL: {base}{path}\n\n## Text\n{text}\n{RESULT_END}"), "{path}: the raw text");
     }
     let out = call(&tool, json!({"url": fake.url("/untyped")})).await;
-    assert_eq!(out.content, format!("{UNTRUSTED}\nURL: {base}/untyped\n\n## Text\nNo type at all\n"), "a server that names no type served a page");
+    assert_eq!(out.content, format!("{UNTRUSTED}\nURL: {base}/untyped\n\n## Text\nNo type at all\n{RESULT_END}"), "a server that names no type served a page");
     let out = call(&tool, json!({"url": fake.url("/bin")})).await;
     assert!(out.is_error && out.content == "not a text page (image/png, 14.3 kB)", "{}", out.content);
     let out = call(&tool, json!({"url": fake.url("/chunked-bin")})).await;
@@ -106,7 +106,7 @@ async fn every_redirect_is_checked_again_and_a_blocked_target_stops() {
     let chain = Fake::start(&[("/r0", Reply::redirect(302, "/r1")), ("/r1", Reply::redirect(302, "/r2")), ("/r2", Reply::redirect(302, "/r3")), ("/r3", Reply::redirect(303, "/r4")), ("/r4", Reply::redirect(308, "/r5")), ("/r5", Reply::ok("text/plain", b"the end"))]).await;
     let chain_tool = web(&chain).await.fetch_tool();
     let out = call(&chain_tool, json!({"url": chain.url("/r0")})).await;
-    assert_eq!(out.content, format!("{UNTRUSTED}\nURL: {}\n\n## Text\nthe end\n", chain.url("/r5")), "the address of the answer is the last one");
+    assert_eq!(out.content, format!("{UNTRUSTED}\nURL: {}\n\n## Text\nthe end\n{RESULT_END}", chain.url("/r5")), "the address of the answer is the last one");
     call(&chain_tool, json!({"url": chain.url("/r5")})).await;
     assert_eq!(chain.seen("/r0").len(), 1, "asked for by its first address once, then served from the cache");
 
@@ -148,7 +148,7 @@ async fn the_address_the_egress_resolved_is_the_one_connected_to() {
     // `pinned.test` is no name of any DNS: the egress gives the fake's address, and only that is connected to.
     let url = format!("http://{ALIAS}:{}/plain", fake.addr.port());
     let out = call(&tool, json!({"url": url})).await;
-    assert_eq!(out.content, format!("{UNTRUSTED}\nURL: {url}\n\n## Text\njust text\n"), "{}", out.content);
+    assert_eq!(out.content, format!("{UNTRUSTED}\nURL: {url}\n\n## Text\njust text\n{RESULT_END}"), "{}", out.content);
     assert_eq!(fake.seen("/plain")[0].header("host"), format!("{ALIAS}:{}", fake.addr.port()), "the page is asked for under its own name");
 }
 
@@ -183,7 +183,7 @@ async fn max_chars_cuts_the_text_and_at_most_thirty_links_are_listed() {
     let fake = fake().await;
     let tool = web(&fake).await.fetch_tool();
     let out = call(&tool, json!({"url": fake.url("/long"), "max_chars": 2000})).await;
-    assert!(out.content.ends_with(&format!("## Text\n{}\n\n[... 12999 more characters not shown; ask again with a larger max_chars]\n", "word ".repeat(2000 / 5))), "{}", html::cut(&out.content, 200));
+    assert!(out.content.ends_with(&format!("## Text\n{}\n\n[... 12999 more characters not shown; ask again with a larger max_chars]\n{RESULT_END}", "word ".repeat(2000 / 5))), "{}", html::cut(&out.content, 200));
     let out = call(&tool, json!({"url": fake.url("/long"), "max_chars": 10})).await;
     assert!(out.content.contains("[... 13999 more characters not shown"), "a number under 1000 is read as 1000");
     let out = call(&tool, json!({"url": fake.url("/long"), "max_chars": 999999})).await;

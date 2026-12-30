@@ -33,6 +33,10 @@ source of truth for names, input schemas, per-call assessment and output format.
 - **A tool's own check** (`precheck`, before the card) has 20 seconds. One that gives no answer in time refuses the call, status `denied`,
   and nothing runs: it may have been about to say no.
 - **A record before a change**: a call that is not read-only runs only after its `toolStart` record is in the audit log (`config.md` section 6).
+- **Fences**: text from outside that a tool wraps goes between a first line `[untrusted: ...]` and `[end of untrusted result]`
+  (`kagent_core::fence`: the web tools and MCP). `read_file` and `shell` have no fence; an imitation of a marker of KAgent's in their
+  output is opened by a round bracket instead, and a last line says so. The words of a daemon note are not changed anywhere: a result
+  that imitates them gets a flag line (`agent-loop.md` I.6).
 - **Missing program** (e.g. `nvidia-smi` absent): return `ok` with `unavailable:
   <program> not installed` for that section, never fail the whole tool.
 - **Per-call assessment** (`assess`): fields `read_only, needs_approval, always_ask,
