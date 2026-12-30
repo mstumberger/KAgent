@@ -3,7 +3,7 @@
 kagentd on a temporary KAGENT_HOME (its own port, never 7878), in headless Chrome. No mock and no real host: the repository is made
 by the suite in the daemon's temporary home, and the website is a name under `.invalid`, so its Verify is refused.
 
-It covers: retests, a ticket, the downloads and the hardening guide (seccheck_s8_web_lib.py); the empty state (off), add and check a repository (finding with its caveat, accept, evidence, a changed evidence file,
+It covers: this computer's switch and trusted programs (seccheck_this_pc_web_lib.py), retests, a ticket, the downloads and the hardening guide (seccheck_s8_web_lib.py); the empty state (off), add and check a repository (finding with its caveat, accept, evidence, a changed evidence file,
 a failed check, "Not checked"), the secrets check on a made-up value that must be nowhere in the page, a website with its proof instruction and a refused Verify, a server with its proof instruction (its Verify is never pressed: no ssh is started), hostile names as
 plain text, Stop on a check that waits, the question after the settings were changed outside, removing with a question, keyboard and labels, no sideways scroll at 360 px, no page error.
 Screenshots (360 and 1280 px, dark and light) go to KAGENT_SC_SHOTS, else a temporary folder that a clean run removes.
@@ -14,6 +14,7 @@ import daemon_lib
 from picker_page_web_lib import dd_set
 from picker_web_lib import launch_chrome, open_page, remove_profile, report
 import seccheck_s8_web_lib as s8
+import seccheck_this_pc_web_lib as this_pc
 
 PORT = int(os.environ.get("KAGENT_TEST_PORT", "8881"))
 CDP = int(os.environ.get("KAGENT_TEST_CDP", "8882"))
@@ -291,6 +292,8 @@ async def run(page, home, results):
     await page.send("Page.reload")
     await page.until(f"!!({server}) && !!({signs})", "the server again")
     results["the switch and the box are kept"] = await page.js(f"[...{watch}].map(c => c.checked).join() === 'true,true'")
+    # This computer: only while security checks are off, so no look at this machine's processes can run.
+    await this_pc.run(page, results)
     trusted = CARD % json.dumps("Trusted addresses")
     await type_in(page, f"({trusted}).querySelector('textarea')", "not-an-address")
     await press(page, trusted, "Save addresses")
@@ -379,10 +382,10 @@ async def main():
         await run(page, home, results)
         # A refused request is logged by the browser; only the refusals the checks above made on purpose are let through.
         bad = [e for e in page.errors if not ("Failed to load resource" in e and ("/seccheck/targets" in e or "/evidence/" in e))]
-        # One save was refused on purpose: the trusted address that is none.
+        # Two saves were refused on purpose: the trusted address and the program name that are none.
         refused = [e for e in bad if "status of 400" in e and e.endswith("/api/settings")]
-        if len(refused) == 1:
-            bad.remove(refused[0])
+        if len(refused) == 2:
+            bad = [e for e in bad if e not in refused]
         if bad:
             print("   errors:", bad[:5])
         results["no page error"] = not bad
