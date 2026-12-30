@@ -27,6 +27,9 @@ impl SandboxProbe for Cached {
 /// Said of the three checks of section 16 when nothing can run (section 16.1).
 pub const NO_SANDBOX: &str = "no sandbox on this system";
 
+/// Said of the two checks for secrets when the store's key is not one.
+pub const KEY_DAMAGED: &str = "the fingerprint key is damaged";
+
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     /// Tracked files of one repository.
@@ -49,9 +52,16 @@ pub struct CodeEnv {
     pub sandbox: Arc<dyn SandboxProbe>,
     /// `prlimit` of this machine; without it git is not started.
     pub prlimit: Option<PathBuf>,
-    /// The key of the fingerprints (section 16.2).
-    pub key: [u8; 32],
+    /// The key of the fingerprints (section 16.2). Without it no secret is looked for: another key would make every old finding read
+    /// `fixed`, and a known one would give the values away.
+    pub key: Option<[u8; 32]>,
     pub limits: Limits,
+}
+
+impl CodeEnv {
+    pub fn fingerprint_key(&self) -> Result<[u8; 32], Outcome> {
+        self.key.ok_or_else(|| Outcome::Failed(KEY_DAMAGED.into()))
+    }
 }
 
 /// HMAC-SHA-256 (RFC 2104).

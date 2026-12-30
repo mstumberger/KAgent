@@ -207,9 +207,8 @@ async fn pour(dir: &Path, env: &CodeEnv, git: &Runner, chunks: mpsc::Sender<Vec<
 
 /// The patch of the whole history. The reading waits for git here, the judging is on a blocking thread: the time limit and Stop reach
 /// both, and at most `WAITING` chunks lie between them.
-async fn read(dir: &Path, env: &CodeEnv, git: &Runner) -> Result<Lines, Outcome> {
+async fn read(dir: &Path, env: &CodeEnv, key: [u8; 32], git: &Runner) -> Result<Lines, Outcome> {
     let (sender, chunks) = mpsc::channel(WAITING);
-    let key = env.key;
     let (poured, judged) = tokio::join!(pour(dir, env, git, sender), code::blocking(move |stop| Lines::default().all(chunks, &key, stop)));
     // What git failed at comes first: the other side then saw a history cut short.
     poured.map_err(Runner::ended)?;
@@ -217,6 +216,10 @@ async fn read(dir: &Path, env: &CodeEnv, git: &Runner) -> Result<Lines, Outcome>
 }
 
 pub async fn history(dir: &Path, env: &CodeEnv) -> Report {
+    let key = match env.fingerprint_key() {
+        Ok(key) => key,
+        Err(outcome) => return Report::ended(outcome),
+    };
     let git = match Runner::boxed(env).await {
         Ok(g) => g,
         Err(outcome) => return Report::ended(outcome),
@@ -230,7 +233,7 @@ pub async fn history(dir: &Path, env: &CodeEnv) -> Report {
     }
     // What the files hold now is the finding of `secrets`. When they cannot be judged, nothing counts as current.
     let current = code_tree::fingerprints(dir, env).await.unwrap_or_default();
-    let read = match read(dir, env, &git).await {
+    let read = match read(dir, env, key, &git).await {
         Ok(read) => read,
         Err(outcome) => return Report::ended(outcome),
     };

@@ -92,8 +92,8 @@ pub struct Deps {
 pub struct SecCheck {
     pub deps: Deps,
     pub store: Store,
-    /// The key of the secret fingerprints.
-    key: [u8; 32],
+    /// The key of the secret fingerprints; `None` when the stored one is damaged: the two checks that need it then fail.
+    key: Option<[u8; 32]>,
     /// The one run of a target: target -> (run id, its Stop).
     running: Mutex<HashMap<String, (String, CancellationToken)>>,
     /// The most a check may take, in ms (section 7); a test makes it small.
@@ -107,8 +107,11 @@ impl SecCheck {
         store.close_open_runs((deps.clock)())?;
         // A first start with the default section has nothing to confirm (section 4).
         let fresh = store.seal()?.is_none();
-        let key = store.fingerprint_key()?;
-        let sec = Arc::new(Self { deps, store, key, running: Mutex::default(), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
+        let key = store.fingerprint_key();
+        if let Err(e) = &key {
+            tracing::warn!("security check: the fingerprint key cannot be read, so no secret is looked for: {e}");
+        }
+        let sec = Arc::new(Self { deps, store, key: key.ok(), running: Mutex::default(), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
         if fresh && sec.deps.settings.read().unwrap().seccheck_section().is_ok_and(|s| s == SeccheckSection::default()) {
             sec.seal_current();
         }
@@ -158,6 +161,8 @@ mod tests_code_history;
 mod tests_code_limits;
 #[cfg(test)]
 mod tests_code_runs;
+#[cfg(test)]
+mod tests_code_store;
 #[cfg(test)]
 mod tests_proof;
 #[cfg(test)]

@@ -17,7 +17,7 @@ async fn seen(r: &Rig, t: &Target) -> Vec<(String, String)> {
 }
 
 fn print_of(r: &Rig, value: &str) -> String {
-    fingerprint(&r.sec.code_env().key, value)
+    fingerprint(&r.sec.code_env().key.unwrap(), value)
 }
 
 #[tokio::test]

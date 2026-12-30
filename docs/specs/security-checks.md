@@ -199,14 +199,14 @@ Evidence is content kept as it was:
 
 - A file `<data>/seccheck/evidence/<first 2 hex>/<sha256>`, mode 0600. It is written, read back and its hash compared, and only then is the row
   stored. A mismatch on any later read is an error shown as such, never "no evidence".
-- Roles: `baseline`, `proof`, `verification`, `supporting`. Every check writes `proof`: the place, and for a secret a piece of its line with the value replaced (section 16).
+- Roles: `baseline`, `proof`, `verification`, `supporting`. Every check writes `proof`: the place, and for a secret the name it is given to and a marker, no text of its line (section 16).
 - Writing a piece with its row, and removing rows and files, happen under one lock: a sweep never takes a file a row is about to name.
 - At most 64 KiB a piece and 200 MB in all. When the store is full, or the write fails, the check is `failed` and says so.
 - Secrets are replaced by KAgent's redaction patterns before storing (T-09).
 - The sweep removes only evidence of findings that have been `fixed` for 90 days. Evidence of an `open` or `accepted` finding is never swept. The
   other way it leaves is the owner removing the target, which deletes the target's runs, findings, assets and evidence after a confirmation.
 
-The store is `<data>/seccheck/seccheck.sqlite` (0600): proof states, runs, the checks of a run, findings, assets and evidence rows. Runs are kept
+The store is `<data>/seccheck/seccheck.sqlite` (0600 in a folder of 0700; both are set again at each open): proof states, runs, the checks of a run, findings, assets and evidence rows. Runs are kept
 180 days. Findings are not pruned with them. The sweep runs when the store opens and after each run.
 
 ## 10. The tool `security_check` (group `seccheck`, tools.md section 40)
@@ -405,6 +405,8 @@ A template is no finding of any kind.
 A finding is `{file, line, kind, fingerprint}`, shown as `path:line [kind #fingerprint]`; one per file and fingerprint (the first line). The
 **fingerprint** is HMAC-SHA-256 of the value with a random key of 32 bytes kept in the store (`seccheck.sqlite`, 0600, made once), cut to 16
 hex characters: the same secret in two places shows as the same one, and the value cannot be looked up from it.
+A stored key that is not 32 bytes is damaged: the daemon starts, `secrets` and `secrets-history` are `failed (the fingerprint key is
+damaged)`, and no other key takes its place.
 
 - Severity `high`. It is `low`, with the caveat that it looks like an example, when the path holds `test`, `fixture`, `example` or `sample`,
   or the value holds one of `example`, `sample`, `dummy`, `placeholder`, `changeme`, `change-me`, `your-`, `your_`, `fake`, `test`, or is
