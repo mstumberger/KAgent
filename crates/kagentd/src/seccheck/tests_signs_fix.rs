@@ -255,3 +255,45 @@ fn a_read_that_stops_short_of_the_end_is_said() {
     assert_eq!(cursor.take_web(&Row::Said(b"5 100\nline\n".to_vec()), &mut notes), b"line\n");
     assert_eq!(notes, ["not everything of the web log could be read"]);
 }
+
+/// A moment as the journal and nginx write it, `ahead` seconds after our clock.
+fn stamped(w: &Watch, ahead: i64) -> (String, String) {
+    let at = w.now() + chrono::TimeDelta::seconds(ahead);
+    (at.format("%Y-%m-%dT%H:%M:%S+0000").to_string(), at.format("%d/%b/%Y:%H:%M:%S +0000").to_string())
+}
+
+/// F7: a line stamped in the future is no reason to forget the present.
+#[tokio::test]
+async fn a_line_a_day_ahead_is_dropped_and_said_and_hides_nothing() {
+    let w = watched().await;
+    let (iso, clf) = stamped(&w, 86_400);
+    let ahead_login = format!("{iso} web1 sshd[5]: Failed password for root from 203.0.113.66 port 22 ssh2\n");
+    let ahead_web = format!("203.0.113.66 - - [{clf}] \"GET /x HTTP/1.1\" 200 1 \"-\" \"x\"\n");
+    w.says("auth", &(ahead_login + &(0..4).map(|i| failed(&w, "203.0.113.9", &format!("u{i}"))).collect::<String>()));
+    w.web_log(&ahead_web);
+    w.tick().await;
+    let notes = w.r.sec.store.signs_record(&w.t.id).unwrap().unwrap().last.unwrap().notes;
+    assert!(notes.contains(&"2 lines were stamped ahead of the server's clock and were not judged".to_string()), "{notes:?}");
+    w.says("auth", &(4..8).map(|i| failed(&w, "203.0.113.9", &format!("u{i}"))).collect::<String>());
+    w.web_log(&gone(&w, "198.51.100.9", 30));
+    w.tick().await;
+    let mut got = rules(&w);
+    got.sort();
+    assert_eq!(got, ["srv-login-spray", "srv-probe-burst"]);
+}
+
+/// F7: the login lines are asked for by the server's time, whatever ours is.
+#[tokio::test]
+async fn the_first_look_takes_the_servers_time() {
+    for skew in [3600_i64, -3600] {
+        let w = watch().await;
+        *w.skew.lock().unwrap() = skew;
+        w.switch(false, &[]);
+        w.tick().await;
+        let first = w.r.sec.now() + skew;
+        w.tick().await;
+        let calls = w.fake.calls();
+        let asked = calls.last().unwrap().input.lines().nth(1).unwrap().to_string();
+        assert_eq!(asked, format!("S={first}"), "skew {skew}");
+    }
+}

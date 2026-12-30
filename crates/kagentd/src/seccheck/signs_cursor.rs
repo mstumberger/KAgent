@@ -164,6 +164,8 @@ impl Cursor {
             (self.since, self.seen) = (Some(now), 0);
             return Vec::new();
         };
+        // `now` is the server's time: the position is never past it, whatever a line is stamped or however the clock was set.
+        let since = since.min(now);
         let (mut skip, mut last, mut count) = (self.seen, since, self.seen);
         let mut out = Vec::new();
         for line in said[..whole(said)].split_inclusive(|b| *b == b'\n') {
@@ -173,7 +175,7 @@ impl Cursor {
                     skip -= 1;
                     continue;
                 }
-                Some(at) if at > last => (last, count) = (at, 1),
+                Some(at) if at > last && at <= now => (last, count) = (at, 1),
                 Some(at) if at == last => count += 1,
                 _ => {}
             }

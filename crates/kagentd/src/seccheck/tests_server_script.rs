@@ -18,7 +18,7 @@ fn script_is_pinned() {
 }
 
 /// The same for the script of the attack signs (section 19.2).
-const PINNED_SIGNS: (u32, &str) = (2, "8fa629dbfce728b5314c72d979cf2ac1c7a272d6b1ced5ae3cc0cf8cf82b8ec8");
+const PINNED_SIGNS: (u32, &str) = (3, "74a7c977739e21914063c73b598b5440ab77f5984bf688c0f3d403bb104a6d0d");
 
 fn sha(of: &str) -> String {
     Sha256::digest(of.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
@@ -27,13 +27,14 @@ fn sha(of: &str) -> String {
 #[test]
 fn signs_script_is_pinned_and_holds_exactly_the_two_reads() {
     assert_eq!((SIGNS_VERSION, sha(SIGNS_SCRIPT).as_str()), PINNED_SIGNS);
-    assert_eq!(SIGNS_ROWS.iter().map(|r| r.0).collect::<Vec<_>>(), ["auth", "access"]);
+    assert_eq!(SIGNS_ROWS.iter().map(|r| r.0).collect::<Vec<_>>(), ["auth", "access", "clock"]);
+    assert_eq!(SIGNS_ROWS[2].1, "$L date +%s");
     let (auth, access) = (SIGNS_ROWS[0].1, SIGNS_ROWS[1].1);
     assert!(auth.ends_with("\n{ $L journalctl -q --no-pager -o short-iso -t sshd -t sshd-session --since \"@$S\"; s=$?; echo; echo \"@$T r auth $s\"; } | head -c 262400"), "{auth}");
     assert!(access.ends_with("\n$L stat -L -c '%i %s' -- /var/log/nginx/access.log || exit\n{ $L tail -c \"+$O\" -- /var/log/nginx/access.log; s=$?; echo; echo \"@$T r access $s\"; } | head -c 524544"), "{access}");
     // One file and no other, never a rotated one, and nothing but the three assigned variables.
     assert_eq!(access.matches("/var/log/nginx/access.log").count(), access.matches("/var/log/nginx/access").count());
-    assert!(!SIGNS_SCRIPT.contains("sudo") && SIGNS_SCRIPT.matches("$T").count() == 3 * SIGNS_ROWS.len());
+    assert!(!SIGNS_SCRIPT.contains("sudo") && SIGNS_SCRIPT.matches("$T").count() == 2 * SIGNS_ROWS.len() + 2);
     assert_eq!((SIGNS_SCRIPT.matches("$S").count(), SIGNS_SCRIPT.matches("$O").count()), (1, 1));
 }
 

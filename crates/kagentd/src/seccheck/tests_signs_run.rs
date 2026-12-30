@@ -23,6 +23,8 @@ pub(super) struct Watch {
     pub(super) signs: Arc<Signs>,
     /// Bytes of the web log that the fake server has handed out.
     size: Mutex<u64>,
+    /// How far the server's clock is from ours, in seconds.
+    pub(super) skew: Mutex<i64>,
 }
 
 /// The shell of the fake: the proof line, else the two rows from the files of the folder. It notes a second copy of itself.
@@ -30,7 +32,7 @@ fn play(dir: &std::path::Path, token: &str) -> String {
     let d = dir.display();
     let one = |id: &str| format!("echo \"@$T b {id}\"\ncat '{d}/{id}'\necho\necho \"@$T r {id} 0\"\necho \"@$T e {id} $(cat '{d}/{id}.status')\"\n");
     format!(
-        "if [ -z \"$T\" ]; then echo 'kagent-check={token}'; exit 0; fi\nmkdir '{d}/open' 2>/dev/null || touch '{d}/overlap'\n[ -e '{d}/slow' ] && sleep 0.3\n[ -e '{d}/broken' ] && {{ rmdir '{d}/open'; echo 'Host key verification failed.' >&2; exit 255; }}\n{}{}rmdir '{d}/open'\n",
+        "if [ -z \"$T\" ]; then echo 'kagent-check={token}'; exit 0; fi\nmkdir '{d}/open' 2>/dev/null || touch '{d}/overlap'\n[ -e '{d}/slow' ] && sleep 0.3\n[ -e '{d}/broken' ] && {{ rmdir '{d}/open'; echo 'Host key verification failed.' >&2; exit 255; }}\n{}{}echo \"@$T b clock\"\ncat '{d}/clock'\necho\necho \"@$T e clock 0\"\nrmdir '{d}/open'\n",
         one("auth"),
         one("access")
     )
@@ -46,9 +48,10 @@ pub(super) async fn watch() -> Watch {
     let (events, _) = tokio::sync::broadcast::channel(64);
     let alerts = AlertManager::new(r.dir.path().join("alerts.json"), events, None, false);
     let signs = Signs::new(r.sec.clone(), alerts.clone());
-    let w = Watch { r, fake, t, alerts, signs, size: Mutex::new(1000) };
+    let w = Watch { r, fake, t, alerts, signs, size: Mutex::new(1000), skew: Mutex::new(0) };
     w.says("auth", "");
     w.web_log("");
+    w.clock();
     w.status("auth", 0);
     w.status("access", 0);
     w
@@ -86,7 +89,14 @@ impl Watch {
     /// A pass that is due.
     pub(super) async fn tick(&self) {
         self.r.pass(PASS_SECS as i64);
+        self.clock();
         self.signs.tick().await;
+    }
+
+    /// What `date` says on the server now.
+    pub(super) fn clock(&self) {
+        let now = self.r.sec.now() + *self.skew.lock().unwrap();
+        std::fs::write(self.file("clock"), format!("{now}\n")).unwrap();
     }
 
     pub(super) fn raised(&self) -> Vec<Alert> {
@@ -251,7 +261,7 @@ async fn a_pass_is_audited_before_it_connects_and_without_the_record_nothing_is_
     w.r.records.broken.store(false, Ordering::SeqCst);
     w.tick().await;
     let last = w.r.records.kept.lock().unwrap().last().unwrap().clone();
-    assert_eq!((last["phase"].as_str(), last["target"].as_str(), &last["rows"]), (Some("signs"), Some(w.t.id.as_str()), &json!(["auth", "access"])));
+    assert_eq!((last["phase"].as_str(), last["target"].as_str(), &last["rows"]), (Some("signs"), Some(w.t.id.as_str()), &json!(["auth", "access", "clock"])));
 }
 
 #[tokio::test]

@@ -33,6 +33,8 @@ pub const UNREAD_RULE: &str = "srv-signs-unread";
 
 pub const READ: &str = "the logs were read";
 pub const PARTLY: &str = "not everything could be read";
+/// A line stamped further ahead of the server's clock than this is not judged.
+pub const AHEAD_SECS: u64 = 120;
 pub const BEHIND: &str = "behind";
 pub const NOT_COMBINED: &str = "most lines of the web log are not in the combined format: those were not judged";
 pub const PROXY: &str = "behind a proxy the log holds the proxy's address: web rules are off";
@@ -187,13 +189,20 @@ impl Signs {
         }
         record.failures = 0;
         let mut notes = Vec::new();
-        let seconds = u64::try_from(now).unwrap_or(0);
-        let logins = record.cursor.take_logins(&answer.logins, seconds, &mut notes);
+        let logins = record.cursor.take_logins(&answer.logins, answer.clock, &mut notes);
         let web = record.cursor.take_web(&answer.web, &mut notes);
         let logins = parsed(&logins, |l| signs_lines::login(l, &self.keys));
         let web = parsed(&web, |l| signs_lines::web(l, &self.keys));
         let unparsed = logins.unparsed + web.unparsed;
-        let (logins, foreign, mut web) = (logins.events, web.foreign, web.events);
+        let (mut logins, foreign, mut web) = (logins.events, web.foreign, web.events);
+        let read = logins.len() + web.len();
+        let latest = answer.clock.saturating_add(AHEAD_SECS);
+        logins.retain(|e| e.at <= latest);
+        web.retain(|e| e.at <= latest);
+        let ahead = read - logins.len() - web.len();
+        if ahead > 0 {
+            notes.push(format!("{ahead} lines were stamped ahead of the server's clock and were not judged"));
+        }
         let mut state = READ;
         if [&answer.logins, &answer.web].iter().any(|r| !matches!(r, Row::Said(_))) || notes.iter().any(|n| n == WEB_SHORT) {
             state = PARTLY;

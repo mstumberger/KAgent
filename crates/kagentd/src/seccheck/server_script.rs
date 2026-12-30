@@ -47,13 +47,14 @@ script! {
 pub const PROOF_SCRIPT: &str = "head -c 200 -- \"$HOME/.kagent-check\"\n";
 
 /// Raised when a row of the signs script changes; it is in the audit record of a pass.
-pub const SIGNS_VERSION: u32 = 2;
+pub const SIGNS_VERSION: u32 = 3;
 
-// The two reads of the attack signs (section 19.2). `S` and `O` are numbers, sent like the token. A login without journal rights gets
+// The two reads of the attack signs (section 19.2) and the server's time, asked after them so that no line read is later than it. `S` and `O` are numbers, sent like the token. A login without journal rights gets
 // no error from journalctl, only nothing, so its groups are asked first. A pipe ends with `head`'s status, so each reader's own status is
 // printed after its data; `head` keeps 256 bytes more than the cap for that line. 66: what stands there is not a regular file.
 script! {
     SIGNS_ROWS, SIGNS_SCRIPT;
     "auth" => "command -v journalctl >/dev/null || exit 78\ncase \" $(id -u) $(id -nG) \" in \" 0 \"*|*\" adm \"*|*\" systemd-journal \"*|*\" wheel \"*) ;; *) exit 77;; esac\n{ $L journalctl -q --no-pager -o short-iso -t sshd -t sshd-session --since \"@$S\"; s=$?; echo; echo \"@$T r auth $s\"; } | head -c 262400",
     "access" => "[ -d /var/log/nginx ] && [ ! -x /var/log/nginx ] && exit 77\n[ -e /var/log/nginx/access.log ] || exit 78\n[ -f /var/log/nginx/access.log ] || exit 66\n[ -r /var/log/nginx/access.log ] || exit 77\n$L stat -L -c '%i %s' -- /var/log/nginx/access.log || exit\n{ $L tail -c \"+$O\" -- /var/log/nginx/access.log; s=$?; echo; echo \"@$T r access $s\"; } | head -c 524544",
+    "clock" => "$L date +%s",
 }

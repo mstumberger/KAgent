@@ -82,11 +82,11 @@ fn behind_three_times_jumps_to_the_end_and_says_how_much_was_skipped() {
 fn the_login_lines_of_the_last_second_are_not_taken_twice() {
     let mut cursor = Cursor { since: Some(at(1)), ..Default::default() };
     let first = [login(2, "a"), login(3, "b"), login(3, "c")].concat() + "2027-01-15T08:00:04+0000 cut";
-    let taken = cursor.take_logins(&Row::Said(first.into_bytes()), NOW, &mut Vec::new());
+    let taken = cursor.take_logins(&Row::Said(first.into_bytes()), NOW + 60, &mut Vec::new());
     assert_eq!(String::from_utf8(taken).unwrap(), [login(2, "a"), login(3, "b"), login(3, "c")].concat());
     assert_eq!((cursor.since, cursor.seen), (Some(at(3)), 2));
     let again = [login(3, "b"), login(3, "c"), login(3, "d")].concat();
-    let taken = cursor.take_logins(&Row::Said(again.clone().into_bytes()), NOW, &mut Vec::new());
+    let taken = cursor.take_logins(&Row::Said(again.clone().into_bytes()), NOW + 60, &mut Vec::new());
     assert_eq!(String::from_utf8(taken).unwrap(), login(3, "d"));
     assert_eq!((cursor.since, cursor.seen), (Some(at(3)), 3));
     // The colon of a newer journal in the offset is the same time.
@@ -115,7 +115,7 @@ fn a_login_log_that_stays_full_is_skipped_and_one_without_rights_is_not_read_lat
 fn plays(auth: (i32, &str), access: (i32, &str)) -> String {
     let token = "T=$(sed -n '1s/^T=//p' $d/input)";
     let one = |id: &str, (status, text): (i32, &str)| format!("echo \"@$T b {id}\"\ncat <<'KAGENT_ROW'\n{text}KAGENT_ROW\necho\necho \"@$T r {id} 0\"\necho \"@$T e {id} {status}\"\n");
-    format!("{token}\n{}{}", one("auth", auth), one("access", access))
+    format!("{token}\n{}{}{}", one("auth", auth), one("access", access), "echo \"@$T b clock\"\necho 1800000000\necho\necho \"@$T e clock 0\"\n")
 }
 
 #[tokio::test]
@@ -124,7 +124,7 @@ async fn one_connection_sends_the_cursor_and_gives_the_two_rows_back_byte_for_by
     let fake = Fake::new(dir.path(), &plays((0, "a line\n"), (77, "")));
     let cursor = Cursor { inode: Some(5), offset: 40, since: Some(1234), ..Default::default() };
     let got = read(&fake.ssh, "web1", &cursor, NOW).await.unwrap();
-    assert_eq!(got, Read { logins: Row::Said(b"a line\n".to_vec()), web: Row::NeedsRights });
+    assert_eq!(got, Read { clock: NOW, logins: Row::Said(b"a line\n".to_vec()), web: Row::NeedsRights });
     let calls = fake.calls();
     assert_eq!(calls.len(), 1);
     let mut lines = calls[0].input.lines();

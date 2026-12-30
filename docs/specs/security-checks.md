@@ -827,6 +827,7 @@ numbers by one function; no text reaches them.
 |---|---|---|
 | `auth` | `journalctl -q --no-pager -o short-iso -t sshd -t sshd-session --since "@$S"`, cut to 256 KiB (OpenSSH 9.8 and newer log logins as `sshd-session`) | the login is not root and in none of the groups `adm`, `systemd-journal`, `wheel` (journalctl would answer nothing) |
 | `access` | `stat -L -c '%i %s'` of `/var/log/nginx/access.log`, then `tail -c "+$O"` of it, cut to 512 KiB. A link is followed; what is not a regular file is not opened | the folder or the file cannot be read |
+| `clock` | `date +%s`, asked after the reads | - |
 
 A pipe ends with the status of `head`, so each reader's own status is printed on a line with the token after its data. A read under the cap
 without that line, or with a status other than 0, is failed; a web read under the cap that did not reach the size `stat` said is "not
@@ -840,6 +841,8 @@ changed inode, or a file smaller than what was read, starts at the first byte of
 between the passes may be missing". A last line without its end is not judged and stays for the next pass. When a read is full and the end
 was not reached, the next pass goes on from there and the state says "behind"; behind three passes in a row, the position jumps to the end
 and the state says what was skipped.
+The server's time decides what is new: the first look takes it as the position in the login log, the position is never moved past it, and
+a line stamped more than 120 s after it is not judged (the pass says how many) and does not move anything. A pass without a time is failed.
 
 ### 19.3 Lines into fields
 
