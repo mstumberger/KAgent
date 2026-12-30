@@ -93,6 +93,9 @@ pub(super) fn judge(a: &mut CallAssessment, command: &str, cwd: Option<&str>) {
     if let Some(path) = protect::protected_change(command, cwd) {
         found.insert(0, crate::safety::loss::Loss { said: protect::change_reason(&path), risk: Risk::High });
     }
+    if let Some(said) = protect::backup_made(command, cwd) {
+        found.push(crate::safety::loss::Loss { said, risk: Risk::Medium });
+    }
     if protect::journal_command(command) {
         found.push(crate::safety::loss::Loss { said: "reads KAgent's own journal, whose old lines can hold its access token".into(), risk: Risk::Medium });
     }

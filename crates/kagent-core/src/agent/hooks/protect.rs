@@ -8,6 +8,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
+mod backup;
 pub mod boundary;
 mod change;
 pub mod gateway;
@@ -16,13 +17,14 @@ pub mod kube;
 pub mod own_api;
 
 pub(crate) use change::own_or_above;
+pub use backup::{backup_made, backups_folder};
 pub use change::{change_reason, journal_command, protected_change, protected_command};
 pub use own_api::own_port;
 
 /// Why a command line is refused in every permission mode, with no card (token-guard.md section 2): it reads a credential or calls
-/// KAgent's own API, on its own port or through the Gateway. `None`: it does neither, as far as reading it tells.
+/// KAgent's own API, on its own port or through the Gateway, or unpacks a backup. `None`: it does neither, as far as reading it tells.
 pub fn refusal(command: &str, cwd: Option<&str>) -> Option<String> {
-    boundary::credential_refusal(command, cwd).or_else(|| own_api::refusal(command))
+    boundary::credential_refusal(command, cwd).or_else(|| own_api::refusal(command)).or_else(|| backup::refusal(command))
 }
 
 tokio::task_local! {
@@ -175,6 +177,7 @@ pub fn credentials() -> Vec<Credential> {
     // security-checks.md section 2: no tool reads the proofs and findings, so nothing can forge or leak them.
     out.push(Credential { path: data.join(SECCHECK_FOLDER), what: "the store of the security checks", folder: true });
     out.extend(kube::credentials(&home()));
+    out.extend(backup::credentials(&data));
     if holds_provider_key(&config.join("providers.json")) {
         out.push(Credential::file(config.join("providers.json"), "the model providers' keys"));
     }
@@ -287,9 +290,9 @@ impl Protected {
         self.folders.iter().any(|d| pattern.starts_with(d)) || self.files.iter().chain(self.folders.iter()).chain([&gateway::unit_file(&home())]).any(|n| n.ancestors().any(|a| boundary::covers(pattern, a)))
     }
 
-    /// `path` is one of the credential files, in a folder of them, or a browser capture that waits for the owner's review.
+    /// `path` is one of the credential files, in a folder of them, a backup anywhere, or a browser capture that waits for the owner's review.
     fn credential(&self, path: &Path) -> bool {
-        self.credentials.iter().any(|c| c.holds(path)) || waiting_capture_in(&self.memory, path)
+        self.credentials.iter().any(|c| c.holds(path)) || backup::is_backup(path) || waiting_capture_in(&self.memory, path)
     }
 }
 
@@ -408,6 +411,8 @@ fn cd_target_word(c: &crate::safety::shape::Cmd) -> Option<String> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_backup;
 #[cfg(test)]
 mod tests_capture;
 #[cfg(test)]

@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{credentials, default_folder, dirs, forms, resolve, Credential};
+use super::{backup, credentials, default_folder, dirs, forms, resolve, Credential};
 use crate::safety::shape::{line, variants, Cmd, Line, Role, Word};
 
 mod pattern;
@@ -104,6 +104,9 @@ fn hit(c: &Cmd, line: &Line, slots: &[String], bases: &[PathBuf], list: &[Creden
         if let Some(found) = pieces(&shown(w)).iter().find_map(|p| names(p, bases, list)) {
             return Some(found);
         }
+    }
+    if backup::only_shows(c) {
+        return None;
     }
     let runs_found = c.name == "find" && c.args.iter().any(|w| matches!(w.text.as_str(), "-exec" | "-execdir" | "-ok" | "-okdir" | "-fprint" | "-files0-from"));
     let role = role(c);
@@ -268,10 +271,11 @@ fn names(text: &str, bases: &[PathBuf], list: &[Credential]) -> Option<Credentia
         }
         bases.iter().find_map(|b| {
             if t.contains(GLOB) || b.to_string_lossy().contains(GLOB) {
-                return patterns(t, b).iter().find_map(|p| list.iter().find(|c| covers_credential(p, c)).cloned());
+                let listed = patterns(t, b).iter().find_map(|p| list.iter().find(|c| covers_credential(p, c)).cloned());
+                return listed.or_else(|| backup::covered(t, b).map(|p| backup::credential(&p)));
             }
             let at = forms(t, b);
-            list.iter().find(|c| at.iter().any(|p| c.holds(p))).cloned().or_else(|| at.iter().any(|p| super::is_waiting(p)).then(|| Credential::capture(&at[0])))
+            list.iter().find(|c| at.iter().any(|p| c.holds(p))).cloned().or_else(|| at.iter().any(|p| super::is_waiting(p)).then(|| Credential::capture(&at[0]))).or_else(|| at.iter().find(|p| backup::is_backup(p)).map(|p| backup::credential(p)))
         })
     })
 }
