@@ -11,6 +11,7 @@ use super::recalled;
 use super::system_text::{Section, SystemText};
 use crate::context::{image_chars, reasoning_chars, request_indices, spec_chars};
 use crate::protocol::{Message, Role, Via};
+use crate::secrets::REMOVED;
 use crate::skills::INDEX_NAMES_ONLY;
 use crate::tool::ToolSpec;
 use crate::tools::{group_of, is_mcp, MCP_PREFIX};
@@ -23,6 +24,8 @@ pub use types::{ContextDetail, Group, Item, More, NotSent, Shortened, UnsentTool
 const LARGEST: usize = 10;
 /// The characters of a label.
 const LABEL_CHARS: usize = 80;
+/// The keys of a tool's input whose string value names a call best, in this order.
+const ARGUMENT_KEYS: [&str; 7] = ["path", "file", "command", "query", "url", "name", "pattern"];
 /// What of a text is scrubbed to make its label (bytes).
 const LABEL_SOURCE: usize = 4_000;
 /// The framing a message costs (`context::message_chars`).
@@ -62,13 +65,37 @@ fn item(id: impl Into<String>, label: impl Into<String>, chars: usize) -> Item {
     Item { id: id.into(), label: label.into(), chars: chars as u64, ..Default::default() }
 }
 
+/// `text` scrubbed and on one line.
+fn one_line(clean: &dyn Fn(&str) -> String, text: &str) -> String {
+    clean(truncate_str(text, LABEL_SOURCE)).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn label(clean: &dyn Fn(&str) -> String, text: &str) -> String {
-    let cleaned = clean(truncate_str(text, LABEL_SOURCE));
-    let line = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-    match line.chars().take(LABEL_CHARS).collect::<String>() {
+    match one_line(clean, text).chars().take(LABEL_CHARS).collect::<String>() {
         out if out.is_empty() => "(no text)".into(),
         out => out,
     }
+}
+
+/// The label of a call: its main argument as plain text; the input as JSON when it has no string. A path keeps its end.
+fn call_label(clean: &dyn Fn(&str) -> String, input: &Value) -> String {
+    fn text(v: &Value) -> Option<&str> {
+        v.as_str().filter(|s| !s.trim().is_empty())
+    }
+    let known = ARGUMENT_KEYS.iter().find_map(|k| input.get(k).and_then(text)).map(|v| (None, v));
+    let Some((key, value)) = known.or_else(|| input.as_object()?.iter().find_map(|(k, v)| text(v).map(|v| (Some(k), v)))) else {
+        return label(clean, &input.to_string());
+    };
+    let line = one_line(clean, value);
+    // Under any other key a secret may be given away by the name of the key only.
+    if key.is_some_and(|k| !line.contains(REMOVED) && one_line(clean, &format!("{k}: {value}")).contains(REMOVED)) {
+        return REMOVED.into();
+    }
+    let length = line.chars().count();
+    if length > LABEL_CHARS && ["/", "~/", "./"].iter().any(|start| line.starts_with(start)) {
+        return format!("...{}", line.chars().skip(length + 3 - LABEL_CHARS).collect::<String>());
+    }
+    label(clean, value)
 }
 
 /// The largest first; after `LARGEST` of them the rest are one `more`.
@@ -220,8 +247,9 @@ fn call_items(input: &Input, calls: Vec<Call>) -> Vec<Item> {
                 .into_iter()
                 .enumerate()
                 .map(|(n, c)| {
-                    let shown = c.input.map(|i| label(input.clean, &i.to_string())).unwrap_or_default();
-                    let mut child = item(format!("{name}:{n}"), format!("{name} {shown}").trim_end().to_string(), c.chars);
+                    // A result with no call has no argument: the name it stands under is all there is.
+                    let shown = c.input.map_or_else(|| name.to_string(), |i| call_label(input.clean, i));
+                    let mut child = item(format!("{name}:{n}"), shown, c.chars);
                     child.index = c.index;
                     child.note = c.shortened.then(|| "shortened".to_string());
                     child
@@ -267,7 +295,8 @@ pub(super) fn build(input: &Input) -> ContextDetail {
                 call.shortened = cut.contains(&index);
             }
             Role::Assistant => {
-                assistant.push((own, index, m.content.as_str()));
+                let only_calls = m.content.trim().is_empty() && !m.tool_calls.is_empty();
+                assistant.push((own, index, if only_calls { "(tool call only)" } else { m.content.as_str() }));
                 for c in &m.tool_calls {
                     open.insert(&c.id, calls.len());
                     calls.push(Call { name: &c.name, input: Some(&c.input), chars: c.name.len() + c.input.to_string().len() + FRAMING, index: Some(index), shortened: false });

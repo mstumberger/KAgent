@@ -1,5 +1,6 @@
 """The detail of the context card for test-context-web.py (context.md section 3): what the mock answers for `?detail=1`, and its checks."""
-import asyncio, json
+import asyncio, json, re
+from pathlib import Path
 
 # "full": groups and notSent; "old": an older daemon (neither). `reads` counts the detail reads.
 DETAIL_STATE = {"kind": "full", "reads": 0, "scale": 1}
@@ -23,7 +24,7 @@ def detail_of(kind):
     ]}
     tools = {"part": "tools", "items": [
         item("files", "files", 40_000, count=6, children=[item("files/read", "read_file", 25_000), item("files/write", "write_file", 15_000)]),
-        item("mcp", "mcp__browser", 3_000, count=2, note="shortened"),
+        item("mcp__browser", "MCP: browser", 3_000, count=2, note="shortened"),
     ], "more": {"count": 212, "chars": 36_900, "tokens": 12_300}}
     messages = {"part": "messages", "items": [
         item("owner", "Owner", 600, count=4, children=[item("m2", "please look at the disk and tell me what takes the room, the whole list of folders", 500, index=2),
@@ -68,7 +69,7 @@ async def room_and_unsent_checks(env, results, t, state, view, emit):
     await page.click(".cx-card [data-not-sent] button")
     n = await page.js(NOT_SENT)
     results[f"{t}: Not sent now: tools per group, skills by name, shortened results"] = n["blocks"] == [
-        ["tools", ["Tools not declared", "network (9)12.3K characters", "mcp__browser (1)800 characters"]],
+        ["tools", ["Tools not declared", "Network guard (9)12.3K characters", "MCP: browser (1)800 characters"]],
         ["skills", ["Skills listed by name only", "pdf, exploratory-test"]],
         ["shortened", ["Old results shortened", "3 results, 41.0K characters left out"]]]
     results[f"{t}: what was not sent has no share of the bar"] = await page.js("document.querySelectorAll('.cx-seg').length") == 4
@@ -119,6 +120,15 @@ async def jump_checks(env, results, t, state, view, part):
         await close_card(page)
 
 
+def unnamed_groups():
+    """The groups `tools::group_of` can return that the card has no display name for."""
+    source = Path("crates/kagent-core/src/tools/mod.rs").read_text().split("pub fn group_of")[1].split("\n}\n")[0]
+    names = Path("web/src/settings/groups.ts").read_text().split("const NAMES")[1].split("\n};")[0]
+    groups = set(re.findall(r'=> "([a-z]+)"', source))
+    assert len(groups) > 15, groups
+    return sorted(groups - set(re.findall(r"^  ([a-z]+):", names, re.M)))
+
+
 ROWS = """[...document.querySelectorAll('.cx-card .cx-item, .cx-card .cx-more')].map(r => [r.querySelector('.cx-iname').textContent, r.querySelector('.cx-inum')?.textContent || null, r.querySelector('.cx-ipct')?.textContent || null])"""
 CHEVRONS = """[...document.querySelectorAll('.cx-legend li')].map(li => [li.dataset.part, li.querySelector('.cx-line').tagName, li.querySelector('.cx-line').getAttribute('aria-expanded')])"""
 
@@ -144,6 +154,7 @@ async def close_card(page):
 async def detail_checks(env, results, theme, state, view, part, emit):
     page, t = env.page, theme
     DETAIL_STATE.update(kind="full", reads=0, scale=1)
+    results[f"{t}: every tool group has a display name"] = unnamed_groups() == []
     parts = [part("system", "System prompt", 25_600), part("tools", "Tools", 55_300), part("messages", "Messages", 1_600), part("reasoning", "Reasoning", 400)]
     state["view"] = view(parts=parts)
     await emit(page, state["view"])
@@ -163,7 +174,7 @@ async def detail_checks(env, results, theme, state, view, part, emit):
     await page.js(toggle("system/memory"))
     await page.until("document.querySelectorAll('.cx-card .cx-item').length === 5", "the memory files")
     rows = await page.js(ROWS)
-    results[f"{t}: a child level, with what is not listed as the last row"] = [r[0] for r in rows] == ["Rules of KAgent", "Memory files", "user.md", "machine.md", "and 3 more, 9.0K", "AGENTS.md"]
+    results[f"{t}: a child level, with what is not listed as the last row"] = [r[0] for r in rows] == ["Rules of KAgent", "Memory files", "user.md", "machine.md", "and 3 more, 9.0K tokens", "AGENTS.md"]
     indent = await page.js("['system/memory', 'system/memory/user.md'].map(p => parseFloat(getComputedStyle(document.querySelector(`[data-item=\"${p}\"]`)).paddingLeft))")
     results[f"{t}: each level is indented"] = indent[1] > indent[0] > 0
 
@@ -173,7 +184,7 @@ async def detail_checks(env, results, theme, state, view, part, emit):
     await page.until(f"document.querySelector('{part_row('tools')}').getAttribute('aria-expanded') === 'true'", "Enter opens")
     rows = await page.js(ROWS)
     names = [r[0] for r in rows]
-    results[f"{t}: count and note texts, and the group's 'more'"] = "files (6)" in names and "mcp__browser (2) shortened" in names and "and 212 more, 12.3K" in names
+    results[f"{t}: count and note texts, and the group's 'more'"] = "Files (6)" in names and "MCP: browser (2) shortened" in names and "and 212 more, 12.3K tokens" in names
     await page.key("Enter", "Enter", 13, text="\r")
     await page.until(f"document.querySelector('{part_row('tools')}').getAttribute('aria-expanded') === 'false'", "Enter closes")
     results[f"{t}: Enter on a row toggles it"] = True

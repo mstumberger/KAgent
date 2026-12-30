@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { percentText, readContextDetail, tokenText, useContextEventCount } from "../contextUsage";
 import type { ContextDetail, ContextItem, ContextMore, ContextPart, NotSent } from "../contextUsage";
+import { groupName } from "../settings/groups";
 
 /** Read the detail when the card opens, on each `contextUsage` event of the conversation and when `again` changes. */
 export function useContextDetail(sessionId: string, again: number): ContextDetail | null {
@@ -39,7 +40,7 @@ function More({ more, level }: { more: ContextMore; level: number }) {
     <div className="cx-line cx-more" style={{ paddingLeft: level * 14 }}>
       <span className="cx-chev" />
       <span className="cx-iname">
-        and {more.count} more, {tokenText(more.tokens)}
+        and {more.count} more, {tokenText(more.tokens)} tokens
       </span>
     </div>
   );
@@ -137,7 +138,7 @@ export function PartList({ parts, tools, detail, whole, open, toggle, jump }: { 
                 {inner}
               </div>
             )}
-            {shown && <Items items={group.items} more={group.more} path={p.id} level={1} tree={tree} />}
+            {shown && <Items items={p.id === "tools" ? group.items.map((it) => ({ ...it, label: groupName(it.id, it.label) })) : group.items} more={group.more} path={p.id} level={1} tree={tree} />}
           </li>
         );
       })}
@@ -176,7 +177,7 @@ export function NotSentBlock({ notSent, open, toggle }: { notSent: NotSent; open
               {tools.map((g) => (
                 <div key={g.group} className="cx-line cx-item">
                   <span className="cx-iname">
-                    {g.group} ({g.count})
+                    {groupName(g.group)} ({g.count})
                   </span>
                   <span className="cx-note">{tokenText(g.chars)} characters</span>
                 </div>

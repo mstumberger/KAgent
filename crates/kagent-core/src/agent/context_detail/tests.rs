@@ -106,7 +106,7 @@ fn the_items_say_what_they_are() {
     assert_eq!(find(group(&d, "messages"), "assistant").count, Some(1));
 
     let shell = find(group(&d, "toolIo"), "shell");
-    assert_eq!((shell.count, shell.children[0].label.as_str()), (Some(1), "shell {\"command\":\"ls -la\\n /tmp\"}"));
+    assert_eq!((shell.count, shell.children[0].label.as_str()), (Some(1), "ls -la /tmp"));
     assert_eq!((shell.children[0].index, shell.children[0].note.as_deref()), (Some(102), Some("shortened")), "the index of the result");
     assert_eq!(find(group(&d, "toolIo"), "read_file").children[0].note, None);
 
@@ -119,4 +119,39 @@ fn the_items_say_what_they_are() {
     assert_eq!(d.not_sent.tools.iter().map(|t| (t.group.as_str(), t.count)).collect::<Vec<_>>(), [("services", 2)]);
     assert_eq!(d.not_sent.skills_by_name, ["a", "b"]);
     assert_eq!(d.not_sent.shortened, Shortened { count: 1, chars: 4_400 });
+}
+
+#[test]
+fn a_call_is_named_by_its_main_argument() {
+    let clean = |t: &str| crate::secrets::scrub(t);
+    let named = |input: Value| call_label(&clean, &input);
+    assert_eq!(named(json!({"command": "ls   -la\n /tmp", "cwd": "/w"})), "ls -la /tmp");
+    assert_eq!(named(json!({"content": "body", "path": "/a/b.txt"})), "/a/b.txt", "a well-known key before any other");
+    assert_eq!(named(json!({"pattern": "todo", "query": "disk"})), "disk", "the keys have an order");
+    assert_eq!(named(json!({"count": 3, "unit": "sshd.service"})), "sshd.service", "else the first string");
+    assert_eq!(named(json!({"path": "", "count": 3})), r#"{"count":3,"path":""}"#, "no string: the JSON");
+    assert_eq!(named(json!({})), "{}");
+
+    let secret = named(json!({"command": "login --password=hunter2hunter2 now"}));
+    assert_eq!(secret, "login --[removed] now");
+    assert_eq!(named(json!({"password": "hunter2hunter2"})), "[removed]", "a secret that only its key names");
+
+    let folders = "notes/".repeat(20);
+    for start in ["/tmp/", "~/", "./"] {
+        let shown = named(json!({"path": format!("{start}{folders}big-file.txt")}));
+        assert!(shown.starts_with("...") && shown.ends_with("notes/big-file.txt") && shown.chars().count() == LABEL_CHARS, "a path keeps its end: {shown}");
+    }
+    let long = named(json!({"query": format!("{}end", "word ".repeat(40))}));
+    assert!(long.starts_with("word word") && !long.ends_with("end") && long.chars().count() == LABEL_CHARS, "other text keeps its start: {long}");
+}
+
+#[test]
+fn an_answer_that_only_calls_a_tool_says_so() {
+    let messages = [Message::assistant("", vec![call("c1", "shell", json!({"command": "ls"}))]), Message::assistant("", Vec::new())];
+    let system = SystemText::from("You are KAgent.\n");
+    let origin = Origin { index: vec![0, 1], upto: None, shortened: Vec::new() };
+    let d = build(&Input { system: &system, tools: &[], messages: &messages, head: 0, origin: &origin, available: &[], clean: &|t| t.to_string() });
+    let mut labels: Vec<&str> = find(group(&d, "messages"), "assistant").children.iter().map(|c| c.label.as_str()).collect();
+    labels.sort();
+    assert_eq!(labels, ["(no text)", "(tool call only)"]);
 }

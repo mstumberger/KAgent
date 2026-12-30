@@ -81,7 +81,7 @@ Context
 > ■ System prompt                25.6K   13 %
 v ■ Tools (17)                   55.3K   28 %
       > files (6)                12.0K    6 %
-        and 3 more                1.2K   <1 %
+        and 3 more, 1.2K tokens
   ■ Messages                      1.6K   <1 %
 ...
 Free                                     118K       (window - used; not shown with an unknown window)
@@ -99,12 +99,14 @@ View usage...                          (Settings -> Usage)
   A click inside the card pins it, so a card that shrinks under the pointer does not close.
 - A row is a square colour dot, the name, the tokens (right-aligned) and the percentage. A part with a group has a chevron and
   opens in place (a button with `aria-expanded`); an item with `children` opens one level more; what is not listed (`more`) is the
-  last, dim row ("and 212 more, 18.4K"). `count` stands after the name ("Assistant (41)"), `note` is dim text after it. An item's
+  last, dim row ("and 212 more, 18.4K tokens"). `count` stands after the name ("Assistant (41)"), `note` is dim text after it. An item's
   percentage is of the window like its part's (of `used` with an unknown window).
 - "Not sent now" says what exists but was not sent, with no share of the bar: "Tools not declared" (per group: name, count, size),
   "Skills listed by name only" (the names), "Old results shortened" (how many, characters left out).
 - A row of a stored message (`index`) is a button: it closes the card, scrolls the conversation to that message and marks it for
   about two seconds.
+- Tool groups are shown by their display names (`web/src/settings/groups.ts`, the one source; an MCP server as "MCP: <server>"),
+  under Tools and under "Not sent now".
 - Reading: the card reads `GET /api/sessions/:id/context?detail=1` when it opens, again on a `contextUsage` event of the open
   conversation while it is open, and after a compaction. The ring and the store keep using the plain view (the event carries no
   detail). Open rows stay open across a re-read (by part and item id). An answer without `groups` and `notSent` (an older daemon)
@@ -493,9 +495,15 @@ characters of a message or of a tool input) goes through the daemon's redactor a
 | `tools` | one per group (`tools::group_of`); an MCP server is its group `mcp__<server>` | every tool with its size |
 | `summary` | `summary`, note "of the first N messages" | none |
 | `messages` | `owner`, `assistant`, with `count` | the 10 largest of each with `index` and the start of the text; the rest in `more` |
-| `toolIo` | one per tool name (`count` = calls) | the 10 largest calls, each the input with its result: `index` of the result, label = tool name and the start of the input; note "shortened" when section 4.3 cut the result; the rest in `more` |
+| `toolIo` | one per tool name (`count` = calls) | the 10 largest calls, each the input with its result: `index` of the result, label = the call's main argument (below); note "shortened" when section 4.3 cut the result; the rest in `more` |
 | `reasoning` | `reasoning`, `count` = answers that carry reasoning | none |
 | `notes` | `recalled`, `taskNote`, `reports`, `watch`, `other` | `recalled`: one per entry; `reports`: one per report with `index` |
+
+**Labels.** A call's label is its main argument as plain text, one line, without the tool name: the string value of the first of
+`path`, `file`, `command`, `query`, `url`, `name`, `pattern` in its input, else its first string value, else the input as compact
+JSON. A value that starts as a path (`/`, `~/`, `./`) and is too long keeps its end ("...notes/big-file.txt"), any other keeps its
+start. A value under another key is "[removed]" when the key's name marks it as a secret. An assistant message with no text that
+calls a tool is "(tool call only)"; a message with nothing is "(no text)".
 
 **Not sent now** (`notSent`, no share of the parts): `tools`, the tool groups the session may use whose tools this request did not
 declare (`core` declaring, the window budget, the last request at a limit); `skillsByName`, the skills the index names without a
