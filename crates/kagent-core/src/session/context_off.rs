@@ -1,5 +1,6 @@
-//! What the owner left out of one conversation (context.md section 10): tool groups, MCP servers, single tools and skills. Saved in
-//! the meta; what it hides is not declared to the model and is refused at execution (`agent/left_out.rs`).
+//! What the owner left out of one conversation (context.md section 10): tool groups, MCP servers, single tools, skills and recalled
+//! memories. Saved in the meta; a tool or skill it hides is not declared to the model and is refused at execution
+//! (`agent/left_out.rs`), a memory is not added by the daemon on its own (`agent/recalled.rs`).
 
 use std::collections::BTreeSet;
 
@@ -24,6 +25,9 @@ pub struct ContextOff {
     pub tools: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<String>,
+    /// Memories by name, kept out of the automatic recall; the store and the memory tools are not touched.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub memories: Vec<String>,
 }
 
 fn add(to: &mut Vec<String>, more: &[String]) {
@@ -33,7 +37,7 @@ fn add(to: &mut Vec<String>, more: &[String]) {
 
 impl ContextOff {
     pub fn is_empty(&self) -> bool {
-        self.tool_groups.is_empty() && self.mcp_servers.is_empty() && self.tools.is_empty() && self.skills.is_empty()
+        self.tool_groups.is_empty() && self.mcp_servers.is_empty() && self.tools.is_empty() && self.skills.is_empty() && self.memories.is_empty()
     }
 
     /// Whether a tool group or a tool is left out (skills do not count).
@@ -55,6 +59,10 @@ impl ContextOff {
         self.skills.iter().any(|s| s == name)
     }
 
+    pub fn hides_memory(&self, name: &str) -> bool {
+        self.memories.iter().any(|m| m == name)
+    }
+
     /// The groups something is left out of: what a child that cannot be held at execution must not hold.
     pub fn touched_groups(&self) -> BTreeSet<String> {
         let servers = self.mcp_servers.iter().map(|s| format!("{MCP_PREFIX}{s}"));
@@ -68,6 +76,7 @@ impl ContextOff {
         add(&mut self.mcp_servers, &other.mcp_servers);
         add(&mut self.tools, &other.tools);
         add(&mut self.skills, &other.skills);
+        add(&mut self.memories, &other.memories);
     }
 
     /// Each list in order and each name once.
@@ -98,7 +107,7 @@ mod tests {
     use crate::session::{SessionMeta, SessionOrigin, SessionStore};
 
     fn some() -> ContextOff {
-        ContextOff { tool_groups: vec!["web".into()], mcp_servers: vec!["docs".into()], tools: vec!["shell".into()], skills: vec!["alpha".into()] }
+        ContextOff { tool_groups: vec!["web".into()], mcp_servers: vec!["docs".into()], tools: vec!["shell".into()], skills: vec!["alpha".into()], memories: vec!["vault".into()] }
     }
 
     #[test]
@@ -111,6 +120,7 @@ mod tests {
             assert!(!off.hides_tool(name), "{name}");
         }
         assert!(off.hides_skill("alpha") && !off.hides_skill("beta"));
+        assert!(off.hides_memory("vault") && !off.hides_memory("printer"));
         assert_eq!(off.touched_groups().into_iter().collect::<Vec<_>>(), ["mcp__docs", "shell", "web"]);
         assert!(ContextOff { skills: vec!["a".into()], ..Default::default() }.touched_groups().is_empty());
     }

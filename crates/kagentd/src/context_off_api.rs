@@ -17,17 +17,18 @@ use serde_json::{json, Value};
 use crate::server::{bad_request, ApiResult, HttpError};
 use crate::AppState;
 
-/// What can be named: every registered tool, the MCP servers and the skills.
+/// What can be named: every registered tool, the MCP servers, the skills and the memories.
 #[derive(Default)]
 pub struct Known {
     pub tools: BTreeSet<String>,
     pub servers: BTreeSet<String>,
     pub skills: BTreeSet<String>,
+    pub memories: BTreeSet<String>,
 }
 
 /// The body as a `ContextOff`, every name of it either known or already saved: a removed server does not block the next change.
 pub fn checked(body: Value, saved: &ContextOff, known: &Known) -> Result<ContextOff, String> {
-    let off: ContextOff = serde_json::from_value(body).map_err(|e| format!("expected {{toolGroups, mcpServers, tools, skills}} as lists of names: {e}"))?;
+    let off: ContextOff = serde_json::from_value(body).map_err(|e| format!("expected {{toolGroups, mcpServers, tools, skills, memories}} as lists of names: {e}"))?;
     let groups: BTreeSet<&str> = known.tools.iter().filter(|t| !is_mcp(t)).map(|t| group_of(t)).collect();
     let server_of = |name: &String| known.servers.contains(name) || known.tools.iter().any(|t| is_mcp(t) && group_of(t).strip_prefix(MCP_PREFIX) == Some(name.as_str()));
     let unknown = |what: &str, name: &String| Err(format!("unknown {what} '{name}'"));
@@ -43,12 +44,15 @@ pub fn checked(body: Value, saved: &ContextOff, known: &Known) -> Result<Context
     if let Some(name) = off.skills.iter().find(|n| !saved.skills.contains(n) && !known.skills.contains(*n)) {
         return unknown("skill", name);
     }
+    if let Some(name) = off.memories.iter().find(|n| !saved.memories.contains(n) && !known.memories.contains(*n)) {
+        return unknown("memory", name);
+    }
     Ok(off)
 }
 
-/// All four lists, also the empty ones: what `GET` and `PUT` answer.
+/// All five lists, also the empty ones: what `GET` and `PUT` answer.
 fn view(off: &ContextOff) -> Value {
-    json!({ "toolGroups": off.tool_groups, "mcpServers": off.mcp_servers, "tools": off.tools, "skills": off.skills })
+    json!({ "toolGroups": off.tool_groups, "mcpServers": off.mcp_servers, "tools": off.tools, "skills": off.skills, "memories": off.memories })
 }
 
 async fn saved(agent: &Agent, id: &str) -> Result<ContextOff, HttpError> {
@@ -80,7 +84,8 @@ fn known(st: &AppState, asked: &Value) -> Known {
     // The code graph is the daemon's own server, one process per project.
     let servers = asked.filter(|name| *name == "code-graph" || st.mcp.server_config(name).is_some()).map(str::to_string).collect();
     let skills = st.skills.installed().into_iter().map(|s| s.name).collect();
-    Known { tools, servers, skills }
+    let memories = st.memory.all().into_iter().map(|m| m.name).collect();
+    Known { tools, servers, skills, memories }
 }
 
 pub async fn get_off(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {

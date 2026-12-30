@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use kagent_core::protocol::Message;
+use kagent_core::session::context_off::ContextOff;
 use kagent_core::todo::TodoStatus;
 
 use super::protocol;
@@ -59,14 +60,16 @@ impl Context {
             (String::new(), Vec::new(), String::new())
         } else {
             let query = about(&st.agent.messages(session).await.unwrap_or_default());
+            let meta = st.agent.store().meta(session).await.ok();
             let related = if query.is_empty() {
                 Vec::new()
             } else {
                 // The live model is checked by no project's rule: only memories free of one (memory.md section 12.3).
-                st.memory.search_unruled(&query, usize::from(memory.recall_count)).into_iter().map(|m| (m.name, m.body)).collect()
+                let found = st.memory.search_unruled(&query, usize::from(memory.recall_count)).into_iter().map(|m| (m.name, m.body)).collect();
+                not_left_out(found, meta.as_ref().and_then(|m| m.context_off.as_ref()))
             };
             // The map is built now, so a memory saved since the last connect is in it; the session's project adds its own lines.
-            let project = st.agent.store().meta(session).await.ok().and_then(|m| m.project);
+            let project = meta.and_then(|m| m.project);
             (st.memory.core_text(CORE_CHARS), related, st.memory.live_map(project.as_deref()))
         };
         let todo = st.agent.todo(session).await.ok().filter(|t| !t.is_empty()).map(|t| (t.iter().filter(|i| i.status == TodoStatus::Completed).count(), t.len()));
@@ -76,6 +79,14 @@ impl Context {
         let network = (!net.is_empty()).then(|| (net.len(), net.iter().filter(|a| a.severity == Severity::High).count()));
         Self { summary: st.agent.store().digest(session, ROLL_CAP / 2).await.unwrap_or_default(), memory_core, memory_map, related, todo, alerts, network }
     }
+}
+
+/// The related memories without those the owner left out of this conversation (context.md section 10): a recall too.
+fn not_left_out(mut related: Vec<(String, String)>, off: Option<&ContextOff>) -> Vec<(String, String)> {
+    if let Some(off) = off {
+        related.retain(|(name, _)| !off.hides_memory(name));
+    }
+    related
 }
 
 /// The context message within `cap` characters (voice.md section 4). After a roll
@@ -311,6 +322,14 @@ pub fn capitalized(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_memory_left_out_of_the_conversation_is_not_in_the_live_context() {
+        let related = vec![("printer".to_string(), "hallway".to_string()), ("vault".to_string(), "zebrahollow".to_string())];
+        let off = ContextOff { memories: vec!["vault".into()], ..Default::default() };
+        assert_eq!(not_left_out(related.clone(), Some(&off)), related[..1]);
+        assert_eq!(not_left_out(related.clone(), None), related);
+    }
 
     fn full() -> Context {
         Context {

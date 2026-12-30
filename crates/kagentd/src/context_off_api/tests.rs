@@ -7,12 +7,12 @@ use crate::tool_catalog::tests::agent_over;
 
 fn known() -> Known {
     let set = |names: &[&str]| names.iter().map(|n| n.to_string()).collect();
-    Known { tools: set(&["web_fetch", "shell", "ask_owner", "mcp__docs__search"]), servers: set(&["off-server"]), skills: set(&["alpha"]) }
+    Known { tools: set(&["web_fetch", "shell", "ask_owner", "mcp__docs__search"]), servers: set(&["off-server"]), skills: set(&["alpha"]), memories: set(&["printer"]) }
 }
 
 #[test]
 fn every_name_is_checked_and_a_saved_one_stays_accepted() {
-    let ok = json!({"toolGroups": ["web"], "mcpServers": ["docs", "off-server"], "tools": ["shell", "mcp__docs__search"], "skills": ["alpha"]});
+    let ok = json!({"toolGroups": ["web"], "mcpServers": ["docs", "off-server"], "tools": ["shell", "mcp__docs__search"], "skills": ["alpha"], "memories": ["printer"]});
     assert!(checked(ok, &ContextOff::default(), &known()).is_ok());
     for (body, says) in [
         (json!({"toolGroups": ["webb"]}), "unknown tool group 'webb'"),
@@ -20,12 +20,13 @@ fn every_name_is_checked_and_a_saved_one_stays_accepted() {
         (json!({"mcpServers": ["gone"]}), "unknown MCP server 'gone'"),
         (json!({"tools": ["rm"]}), "unknown tool 'rm'"),
         (json!({"skills": ["beta"]}), "unknown skill 'beta'"),
+        (json!({"memories": ["gone-memory"]}), "unknown memory 'gone-memory'"),
     ] {
         assert_eq!(checked(body, &ContextOff::default(), &known()), Err(says.to_string()));
     }
     assert!(checked(json!({"group": []}), &ContextOff::default(), &known()).is_err(), "an unknown key");
-    let saved = ContextOff { mcp_servers: vec!["gone".into()], skills: vec!["beta".into()], ..Default::default() };
-    assert!(checked(json!({"mcpServers": ["gone"], "skills": ["beta"]}), &saved, &known()).is_ok());
+    let saved = ContextOff { mcp_servers: vec!["gone".into()], skills: vec!["beta".into()], memories: vec!["gone-memory".into()], ..Default::default() };
+    assert!(checked(json!({"mcpServers": ["gone"], "skills": ["beta"], "memories": ["gone-memory"]}), &saved, &known()).is_ok());
 }
 
 #[tokio::test]
@@ -33,7 +34,7 @@ async fn the_route_saves_answers_all_four_lists_and_refuses_with_a_reason() {
     let dir = tempfile::tempdir().unwrap();
     let (agent, session) = agent_over(crate::tool_catalog::full_registry(dir.path()), dir.path(), Declare::All).await;
     let got = replace(&agent, &session, json!({"toolGroups": ["web"]}), &known()).await.unwrap();
-    assert_eq!(got, json!({"toolGroups": ["web"], "mcpServers": [], "tools": [], "skills": []}));
+    assert_eq!(got, json!({"toolGroups": ["web"], "mcpServers": [], "tools": [], "skills": [], "memories": []}));
     assert_eq!(agent.store().meta(&session).await.unwrap().context_off.unwrap().tool_groups, ["web"]);
     let status = |e: HttpError| (e.0, e.2);
     let (code, why) = status(replace(&agent, &session, json!({"tools": ["ask_owner"]}), &known()).await.unwrap_err());

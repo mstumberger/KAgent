@@ -232,7 +232,8 @@ impl Agent {
         let system = super::system_text::system_of(&config, planning, approved.as_ref());
         let hint = super::declare::hint_of(&state.messages.lock().await);
         let tools = self.request_tools(session_id, &hint, config.context_tokens);
-        let (messages, head, origin) = self.next_history(&state, &config.model_ref, config.context_tokens).await;
+        let (mut messages, head, mut origin) = self.next_history(&state, &config.model_ref, config.context_tokens).await;
+        self.drop_left_out_memories(session_id, &mut messages, &mut origin.index);
         let request = ModelRequest { model_ref: config.model_ref, system: system.to_string(), messages, tools, options: Default::default(), layout: Default::default() };
         let (mut view, detail) = self.context_of(session_id, &request, (&system, &origin), head, config.context_tokens);
         view.total = total;

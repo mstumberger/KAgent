@@ -9,16 +9,18 @@ use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 
 use super::{LeftOutError, LEFT_OUT};
+use crate::agent::recalled::{self, Recall, RecalledMemory};
 use crate::agent::children::{ChildRequest, Profile};
 use crate::agent::{Agent, AgentConfig, AgentDeps, SendOutcome};
 use crate::model::{ModelClient, ModelDelta, ModelRequest, ModelResponse};
 use crate::permission::{PermissionBroker, PermissionEngine, PermissionMode};
-use crate::protocol::{ToolCall, ToolCallStatus, Usage, Via};
+use crate::protocol::{Message, ToolCall, ToolCallStatus, Usage, Via};
 use crate::session::context_off::ContextOff;
 use crate::session::{SessionOrigin, SessionStore};
 use crate::tool::{PrivilegeMethod, Tool, ToolContext, ToolContract, ToolOutput, ToolRegistry, ToolSource};
 
 type Ran = Arc<Mutex<Vec<String>>>;
+type Requests = Arc<Mutex<Vec<Vec<Message>>>>;
 
 /// A tool that records that it ran.
 struct Recorder(ToolContract, Ran);
@@ -55,12 +57,13 @@ impl ToolSource for Docs {
     async fn stop_all(&self) {}
 }
 
-/// Answers "hi" with a counted prompt; on the word "hold" it waits for the cancel.
-struct Model;
+/// Answers "hi" with a counted prompt; on the word "hold" it waits for the cancel. Keeps the messages of every request.
+struct Model(Requests);
 
 #[async_trait]
 impl ModelClient for Model {
     async fn complete(&self, r: ModelRequest, _d: mpsc::UnboundedSender<ModelDelta>, cancel: CancellationToken) -> anyhow::Result<ModelResponse> {
+        self.0.lock().unwrap().push(r.messages.clone());
         if r.messages.iter().rev().any(|m| m.content == "hold") {
             cancel.cancelled().await;
             anyhow::bail!("cancelled");
@@ -76,10 +79,11 @@ struct Rig {
     agent: Arc<Agent>,
     session: String,
     ran: Ran,
+    requests: Requests,
     dir: tempfile::TempDir,
 }
 
-fn agent_over(dir: &std::path::Path, ran: &Ran) -> Arc<Agent> {
+fn agent_over(dir: &std::path::Path, ran: &Ran, requests: &Requests) -> Arc<Agent> {
     let mut registry = ToolRegistry::new();
     for name in NAMES {
         registry.register(tool(name, ran));
@@ -91,7 +95,7 @@ fn agent_over(dir: &std::path::Path, ran: &Ran) -> Arc<Agent> {
         services: None,
         hooks: None,
         audit: None,
-        model: Arc::new(Model),
+        model: Arc::new(Model(requests.clone())),
         tools: Arc::new(registry),
         permissions: Arc::new(PermissionEngine::new(PermissionMode::Ask, vec![])),
         broker: PermissionBroker::new(events.clone(), Duration::from_secs(1)),
@@ -104,14 +108,14 @@ fn agent_over(dir: &std::path::Path, ran: &Ran) -> Arc<Agent> {
 
 async fn rig() -> Rig {
     let dir = tempfile::tempdir().unwrap();
-    let ran = Ran::default();
-    let agent = agent_over(dir.path(), &ran);
+    let (ran, requests) = (Ran::default(), Requests::default());
+    let agent = agent_over(dir.path(), &ran, &requests);
     let session = agent.store().create("t").await.unwrap().id;
-    Rig { agent, session, ran, dir }
+    Rig { agent, session, ran, requests, dir }
 }
 
 fn off() -> ContextOff {
-    ContextOff { tool_groups: vec!["web".into()], mcp_servers: vec!["docs".into()], tools: vec!["shell".into()], skills: vec!["alpha".into()] }
+    ContextOff { tool_groups: vec!["web".into()], mcp_servers: vec!["docs".into()], tools: vec!["shell".into()], skills: vec!["alpha".into()], ..Default::default() }
 }
 
 fn declared(agent: &Agent, session: &str) -> Vec<String> {
@@ -168,7 +172,7 @@ async fn it_holds_after_a_restart_and_for_a_subagent() {
     let r = rig().await;
     r.agent.set_context_off(&r.session, &off()).await.unwrap();
     // A new daemon over the same files, asked for the child first: its parent is read from the files.
-    let agent = agent_over(r.dir.path(), &r.ran);
+    let agent = agent_over(r.dir.path(), &r.ran, &r.requests);
     let child = agent.store().create_with("job", SessionOrigin::Subagent, Some(r.session.clone())).await.unwrap().id;
     assert_eq!(call(&agent, &child, "t1", "web_fetch", json!({})).await.0, LEFT_OUT);
     assert_eq!(call(&agent, &child, "t2", "load_skill", json!({"name": "alpha"})).await.0, LEFT_OUT);
@@ -216,4 +220,71 @@ async fn a_subagent_still_starts_and_holds_what_its_parent_leaves_out() {
     r.agent.wait_idle(&child).await;
     assert_eq!(call(&r.agent, &child, "t", "shell", json!({})).await.0, LEFT_OUT);
     assert!(r.ran.lock().unwrap().is_empty());
+}
+
+/// Recalls the printer and the vault before every turn; the vault's body can change.
+struct Memories(Arc<Mutex<String>>);
+
+impl Recall for Memories {
+    fn take(&self, _: &str) -> Vec<RecalledMemory> {
+        let m = |name: &str, body: &str| RecalledMemory { name: name.into(), body: body.into() };
+        vec![m("printer", "in the hallway"), m("vault", &self.0.lock().unwrap())]
+    }
+    fn allowed(&self, _: &str, _: &str) -> bool {
+        true
+    }
+}
+
+fn without(names: &[&str]) -> ContextOff {
+    ContextOff { memories: names.iter().map(|n| n.to_string()).collect(), ..Default::default() }
+}
+
+async fn say(r: &Rig, text: &str) -> String {
+    let SendOutcome::Started { handle, .. } = r.agent.send(&r.session, text.into(), Via::Text).await.unwrap() else { panic!("idle") };
+    handle.wait().await;
+    r.requests.lock().unwrap().last().unwrap().iter().map(|m| m.content.clone()).collect::<Vec<_>>().join("\n")
+}
+
+async fn notes(r: &Rig) -> Vec<Message> {
+    r.agent.messages(&r.session).await.unwrap().into_iter().filter(recalled::is_recalled_note).collect()
+}
+
+#[tokio::test]
+async fn a_memory_left_out_leaves_the_request_and_is_not_recalled_again_while_the_stored_note_stays() {
+    let r = rig().await;
+    let vault = Arc::new(Mutex::new("zebrahollow".to_string()));
+    r.agent.set_recall(Arc::new(Memories(vault.clone())));
+    let sent = say(&r, "one").await;
+    assert!(sent.contains("zebrahollow") && sent.contains("in the hallway"), "{sent}");
+    let stored = serde_json::to_string(&notes(&r).await).unwrap();
+
+    r.agent.set_context_off(&r.session, &without(&["vault"])).await.unwrap();
+    // The view's estimate, before any further turn.
+    let (_, detail) = r.agent.context_with_detail(&r.session).await.unwrap();
+    let listed = serde_json::to_string(&detail).unwrap();
+    assert!(listed.contains("printer") && !listed.contains(r#""label":"vault","chars""#), "{listed}");
+
+    *vault.lock().unwrap() = "a new combination".into();
+    let sent = say(&r, "two").await;
+    assert!(sent.contains("in the hallway") && !sent.contains("zebrahollow") && !sent.contains("new combination"), "{sent}");
+    assert_eq!(serde_json::to_string(&notes(&r).await).unwrap(), stored, "the stored note is byte for byte what it was, and there is no new one");
+
+    // Not hidden from the model, so not refused: the memory tools still answer for it (context.md section 10).
+    assert_eq!(r.agent.left_out_refusal(&r.session, "memory_get", &json!({"name": "vault"})), None);
+
+    r.agent.set_context_off(&r.session, &ContextOff::default()).await.unwrap();
+    let sent = say(&r, "three").await;
+    assert!(sent.contains("zebrahollow") && sent.contains("new combination"), "put back: {sent}");
+}
+
+#[tokio::test]
+async fn a_note_with_only_left_out_memories_is_not_sent_also_to_a_subagent() {
+    let r = rig().await;
+    r.agent.set_recall(Arc::new(Memories(Arc::new(Mutex::new("zebrahollow".into())))));
+    r.agent.set_context_off(&r.session, &without(&["printer", "vault"])).await.unwrap();
+    let sent = say(&r, "one").await;
+    assert!(!sent.contains("Recalled memories") && notes(&r).await.is_empty(), "{sent}");
+    let child = r.agent.store().create_with("job", SessionOrigin::Subagent, Some(r.session.clone())).await.unwrap().id;
+    r.agent.messages(&child).await.unwrap();
+    assert!(r.agent.left_out(&child).hides_memory("vault"));
 }
