@@ -66,6 +66,19 @@ pub enum AgentEvent {
     /// What the last model request of a session carried, with the answer's count (context.md section 2).
     #[serde(rename_all = "camelCase")]
     ContextUsage { session_id: String, usage: Box<crate::agent::context_view::ContextUsage> },
+    /// The answer to a side question so far (side-question.md section 4): never part of the conversation, not a turn's text.
+    #[serde(rename_all = "camelCase")]
+    SideAnswer {
+        session_id: String,
+        side_id: String,
+        state: crate::agent::side::SideStatus,
+        /// The whole answer so far.
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cost: Option<crate::agent::spend::Charge>,
+    },
     /// The session entered (`active`) or left plan mode (plan-todo.md section 2).
     #[serde(rename_all = "camelCase")]
     PlanUpdated { session_id: String, active: bool },

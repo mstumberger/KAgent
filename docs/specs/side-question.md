@@ -1,7 +1,7 @@
 # Side question (v0.0.4)
 
 The owner asks something about the open conversation while its turn runs ("which file was that?", "why not sqlite?") and gets an answer
-beside the chat. The question and its answer never enter the conversation, and the turn goes on. Status: a spec, nothing is built.
+beside the chat. The question and its answer never enter the conversation, and the turn goes on. Status: Q1 is built, Q2 is not.
 
 Stages, one pull request each: **Q1** the daemon: the request, the route, the events. **Q2** the chat window: `/btw` and the panel.
 
@@ -24,12 +24,12 @@ section 6), with one user message after it.
 
 | Part | What is sent |
 |---|---|
-| model | the concrete model the conversation asked last (`SessionState.asked`), when the choice of model did not change since; else the chosen one, a route's first usable entry |
+| model | the concrete model the conversation asked last (`SessionState.asked`), when the choice of model did not change since; else the chosen one, a route's first usable entry (`Routes::peek`, which records nothing) |
 | `system`, tools, `layout.system_static` | those of the last request, which the loop keeps in memory per session (new); after a restart built as the context view does (`context_usage`) |
 | history | the stored messages now, through `next_history`: the summary there is, old payloads shortened where that is allowed |
 | images, recalled memories, marks | the same steps as in a turn: `images_for_request`, `recall_rule`, `marked` |
 | the last message | the frame below with the question |
-| options | those of the conversation, `max_output_tokens` at most 2,048 |
+| options | those of the conversation, unchanged: a lower output limit would cut off a model that thinks first, and another reasoning level loses the cache |
 
 The frame, in the user role: "[side question] The owner asks this beside the conversation. Answer it from what is above, briefly, in the owner's
 language. Do not go on with the work and call no tool. If the answer is not above, say so." and then the question.
@@ -39,7 +39,7 @@ language. Do not go on with the work and call no tool. If the answer is not abov
   use <tool> to answer. Ask it in the conversation." There is no second request.
 - **A call that runs now** has no result yet, and `sanitize_history` would say "no result recorded (interrupted)", which is false. For a side question the
   result reads "still running". The text the turn is writing at this moment is not in the history, and the model is not told of it.
-- **Too large**: when the request does not fit the window with its answer, nothing is sent: "The conversation is too long for a side question.
+- **Too large**: when the request and 2,048 tokens for the answer do not fit the window, nothing is sent: "The conversation is too long for a side question.
   /compact makes room." A side question never summarizes and never trims.
 
 ## 3. What it must not touch
@@ -49,6 +49,7 @@ The turn may run at the same moment, so the side question only reads the session
 - store a message, change the meta, the title, the todo list, the task file, the recording or `lastTurn`;
 - call `previous_end`, which remembers the end of the last request: a side question there would misplace the turn's next cache marker. It passes the known
   value, read without writing;
+- call `Routes::walk`, which writes the turn's record and drops the limit a workflow waits to read;
 - call `keep_declared`, `context_answered`, `keep_task`, `push_notes`, `take_queued`, or write `asked`, `last_input_tokens` or `context`;
 - send `turnStarted`, `textDelta`, `turnFinished` or `contextUsage`: the voice pipeline and the windows take those for the turn's own;
 - hold a lock of the session while the model answers.
@@ -62,15 +63,17 @@ out of memory: refused while a turn runs, with "The running turn uses another lo
 
 ## 4. API
 
-- `POST /api/sessions/:id/side {question, accept?}`: `202 {sideId, model}`. `question` is 1 to 4,000 characters. 404 unknown session; 409 for a
+- `POST /api/sessions/:id/side {question, accept?}`: `202 {sideId, model, waits}`; `waits`: a local model whose turn runs now. `question` is 1 to 4,000 characters. 404 unknown session; 409 for a
   side question that runs already, a subagent's, a run's or a coder's session, an empty conversation, a request that is too large (section 2) or one the
   spend guard stops (section 5).
 - `DELETE /api/sessions/:id/side/:sideId`: stops it. 404 when it is over.
-- Event `sideAnswer {sessionId, sideId, state, text, error?, cost?}`, `state` one of `waiting`, `writing`, `done`, `stopped`, `failed`. `text` is the whole answer so
+- Event `sideAnswer {sessionId, sideId, state, text, error?, cost?}`, `state` one of `writing`, `done`, `stopped`, `failed`. `text` is the whole answer so
   far, sent at most every 100 ms, so a window that missed one is right again at the next. Every open window receives the event; the panel
   opens only in the window that asked, which knows the `sideId`.
-- The answer goes through the daemon's redactor before it is sent. The conversation's note mark (`agent-loop.md` I.6) is taken out as well.
-- A side question ends after 120 s without an answer's first byte, and at a stop of the daemon. **Stop** of the turn does not stop it, nor the other
+- The answer goes through the daemon's redactor before it is sent; while it is written its last unfinished word is held back, since half a key is not
+  recognized as one. The conversation's note mark (`agent-loop.md` I.6) is taken out as well.
+- A side question fails when no answer has begun after 300 s (a local model may first finish the turn's request). It ends at a stop of the daemon and at
+  **Stop all**. **Stop** of the turn does not stop it, nor the other
   way round. Deleting the conversation stops it.
 - No retry on another model: a failure is shown with its reason. The provider layer's own retries before the first byte stay.
 - A phone (`remote/routes.txt`): both routes pass, like `/messages`.
@@ -91,7 +94,8 @@ out of memory: refused while a turn runs, with "The running turn uses another lo
 ## 6. Code
 
 - `kagent-core/src/agent/side.rs`: the request, the frame, the running side questions by session, the answer. `Agent::side_request` is a pure read
-  of the session. `agent/mod.rs` gains one line that keeps the last request's fixed part.
+  of the session. `agent/mod.rs` gains one line that keeps the last request's fixed part; `context_view.rs`
+  gives what the next request would have (`next_fixed`), for the context view and for this.
 - `kagentd/src/side_api.rs`: the routes. `protocol/event.rs`: `SideAnswer`.
 - `web/src/components/side/`: the panel. `web/src/commands.ts`: the command.
 

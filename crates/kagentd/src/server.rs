@@ -41,6 +41,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sessions/{id}/cancel", post(api::cancel_session))
         .route("/sessions/{id}/retry", post(api::retry_session))
         .route("/sessions/{id}/compact", post(crate::compact_api::compact_session))
+        .route("/sessions/{id}/side", post(crate::side_api::post_side))
+        .route("/sessions/{id}/side/{side_id}", delete(crate::side_api::delete_side))
         .route("/sessions/{id}/todo", put(crate::todo_api::put_todo))
         .route("/sessions/{id}/task", get(crate::task_api::get_task))
         .route("/sessions/{id}/context", get(crate::context_api::get_context))

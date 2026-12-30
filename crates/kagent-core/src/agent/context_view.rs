@@ -189,6 +189,13 @@ impl Agent {
         (view, context_detail::build(&input).with_leave(&self.own_left_out(session_id)))
     }
 
+    /// The counted view alone, for a request whose detail nobody reads (a side question): the same count, the mark's sentence included.
+    pub(super) fn view_of(&self, session_id: &str, request: &ModelRequest, system: &SystemText, head: usize, window: usize) -> ContextUsage {
+        let mut system = system.clone();
+        system.push("mark", &super::note_mark::system_line_stand_in());
+        ContextUsage::counted(session_id, &system, request, head, window, self.compaction_for(&request.model_ref).compact_at(window))
+    }
+
     /// The answer came: the view is completed, the conversation's totals grow (saved with the meta at the end of the turn), the
     /// view is kept and sent.
     pub(super) async fn context_answered(&self, state: &SessionState, (mut view, detail): (ContextUsage, ContextDetail), usage: &Usage, charge: Option<super::spend::Charge>) {
@@ -222,16 +229,7 @@ impl Agent {
             let detail = detail.with_tokens(&kept.parts);
             return Ok((kept, detail));
         }
-        // The system text of the session's model and folder, with no user message (no memory recall for a view).
-        let turn = super::TurnContext { estimate: true, ..self.turn_context(session_id, &state, "").await };
-        let mut config = (self.config)(turn);
-        self.apply_job(session_id, &mut config);
-        self.chosen_model(&state, &mut config).await;
-        config.session_prompt.push_folder(&self.project_block(&state).await);
-        let (planning, approved) = self.current_plan(&state).await;
-        let system = super::system_text::system_of(&config, planning, approved.as_ref());
-        let hint = super::declare::hint_of(&state.messages.lock().await);
-        let tools = self.request_tools(session_id, &hint, config.context_tokens);
+        let (config, system, tools) = self.next_fixed(session_id, &state).await;
         let (mut messages, head, mut origin) = self.next_history(&state, &config.model_ref, config.context_tokens).await;
         self.drop_left_out_memories(session_id, &mut messages, &mut origin.index);
         let request = ModelRequest { model_ref: config.model_ref, system: system.to_string(), messages, tools, options: Default::default(), layout: Default::default() };
@@ -239,6 +237,22 @@ impl Agent {
         view.total = total;
         let detail = detail.with_tokens(&view.parts);
         Ok((view, detail))
+    }
+
+    /// The configuration, the system text and the tools the next request would have, as far as they are known without a turn: those
+    /// of the session's model and folder, with no user message (no memory recall). Nothing is changed: the config is read as an
+    /// estimate, so its source writes nothing.
+    pub(super) async fn next_fixed(&self, session_id: &str, state: &SessionState) -> (super::AgentConfig, SystemText, Vec<ToolSpec>) {
+        let turn = super::TurnContext { estimate: true, ..self.turn_context(session_id, state, "").await };
+        let mut config = (self.config)(turn);
+        self.apply_job(session_id, &mut config);
+        self.chosen_model(state, &mut config).await;
+        config.session_prompt.push_folder(&self.project_block(state).await);
+        let (planning, approved) = self.current_plan(state).await;
+        let system = super::system_text::system_of(&config, planning, approved.as_ref());
+        let hint = super::declare::hint_of(&state.messages.lock().await);
+        let tools = self.request_tools(session_id, &hint, config.context_tokens);
+        (config, system, tools)
     }
 
     /// The model and window of the conversation's own choice, without the notices of a turn (`apply_choice`).

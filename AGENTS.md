@@ -79,7 +79,7 @@ local runtime are built or in review there; S39 is not built. What is planned be
 | `docs/specs/whats-new.md` | what is new: the entry files in `docs/whats-new/`, the list, `docs/WHATS-NEW.md` and the skill `whats-new` made from them by `scripts/whats-new.py`, the page Settings -> What's new, the gate step and its branch rule (`--draft` and the corrections file only propose lines), the user guide `docs/GUIDE.md` (part 9) |
 | `docs/specs/diff.md` | the diff view: the daemon's diff (journal changes, git ranges), `DiffView` (I2) |
 | `docs/specs/fork.md` | fork a conversation at a message, edit a sent message, the name dialog, forks under the original (v0.0.3) |
-| `docs/specs/side-question.md` | side question (v0.0.4, spec only): a question about the open conversation, answered beside it: the request, what it must not touch, API, money, tests |
+| `docs/specs/side-question.md` | side question (v0.0.4): a question about the open conversation, answered beside it: the request, what it must not touch, API, money, tests |
 | `docs/specs/steering.md` | see, correct and interrupt a running subagent; `agent_tell` (I3) |
 | `docs/specs/extension.md` | the browser extension (Brave/Chrome) and the capture API: pairing, capture keys, a page's text as a ticket, a conversation or a memory to review (X1-X3) |
 | `docs/specs/agent-integration.md` | other agents use KAgent: agent tokens, `/api/agent/*`, the `kagent` command, proposals only the owner approves, the MCP server on the same routes (A1-A3) |

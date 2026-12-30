@@ -251,7 +251,17 @@ async fn rig_full(model: ScriptedModel, spans: Arc<Mutex<Spans>>, cfg: AgentConf
     rig_tools(model, spans, cfg, search, &[]).await
 }
 
+/// The rig over a model that can be held at a request.
+pub async fn rig_held(held: Held) -> Rig {
+    rig_client(held.inner.clone(), Arc::new(held), Arc::default(), config(), false, &[]).await
+}
+
 async fn rig_tools(model: ScriptedModel, spans: Arc<Mutex<Spans>>, cfg: AgentConfig, search: bool, extra: &[&'static str]) -> Rig {
+    let client = Arc::new(model.clone());
+    rig_client(model, client, spans, cfg, search, extra).await
+}
+
+async fn rig_client(model: ScriptedModel, client: Arc<dyn ModelClient>, spans: Arc<Mutex<Spans>>, cfg: AgentConfig, search: bool, extra: &[&'static str]) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::new(dir.path()).unwrap();
     let meta = store.create("t").await.unwrap();
@@ -271,7 +281,7 @@ async fn rig_tools(model: ScriptedModel, spans: Arc<Mutex<Spans>>, cfg: AgentCon
         services: None,
         hooks: None,
         audit: None,
-        model: Arc::new(model.clone()),
+        model: client,
         tools: Arc::new(tools),
         permissions: Arc::new(PermissionEngine::new(PermissionMode::Ask, vec![])),
         broker: PermissionBroker::new(etx.clone(), Duration::from_secs(120)),

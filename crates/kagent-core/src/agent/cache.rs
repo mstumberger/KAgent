@@ -126,8 +126,8 @@ impl Agent {
     /// The index in `messages` of the previous request's last message, when the history up to it is that of then (the same
     /// length before it and the same last message); then this request is remembered.
     pub(crate) fn previous_end(&self, session_id: &str, messages: &[Message]) -> Option<usize> {
+        let found = self.known_end(session_id, messages);
         let mut all = self.cache.ends.lock().unwrap();
-        let found = all.get(session_id).and_then(|&(len, print)| (len > 0 && len <= messages.len() && fingerprint(&messages[len - 1]) == print).then_some(len - 1));
         match messages.last() {
             Some(last) => {
                 all.insert(session_id.to_string(), (messages.len(), fingerprint(last)));
@@ -137,6 +137,12 @@ impl Agent {
             }
         }
         found
+    }
+
+    /// Where the previous request ended in `messages`, only read (a side question must not move it, side-question.md section 3).
+    pub(crate) fn known_end(&self, session_id: &str, messages: &[Message]) -> Option<usize> {
+        let all = self.cache.ends.lock().unwrap();
+        all.get(session_id).and_then(|&(len, print)| (len > 0 && len <= messages.len() && fingerprint(&messages[len - 1]) == print).then_some(len - 1))
     }
 }
 

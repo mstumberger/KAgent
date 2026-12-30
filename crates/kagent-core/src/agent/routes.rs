@@ -57,6 +57,10 @@ pub trait Routes: Send + Sync {
         None
     }
     fn walk(&self, ask: &WalkAsk<'_>) -> Walk;
+    /// What `walk` would answer, with nothing recorded (side-question.md section 3). Default: the book does not say.
+    fn peek(&self, _ask: &WalkAsk<'_>) -> Walk {
+        Walk::default()
+    }
     /// A request to `model_ref` failed in a way that moves the turn on (or ends it): the entry cools down. `moved_to`: the next step.
     fn failed(&self, session_id: &str, turn_id: &str, model_ref: &str, class: &str, moved_to: Option<&str>);
     /// A request to `model_ref` was answered: its cool-down is over.
@@ -81,6 +85,7 @@ impl Agent {
     /// The start of a turn: the first usable step becomes the config's model, the others are the queue of this turn. A route that has
     /// nothing usable ends the turn here with the reasons, before any request.
     pub(crate) fn start_walk(&self, session_id: &str, turn_id: &str, config: &mut AgentConfig) -> anyhow::Result<VecDeque<RouteStep>> {
+        self.side_chosen(session_id, &config.model_ref);
         let Some(routes) = self.routes() else {
             let old = (!config.fallback_model_ref.is_empty() && config.fallback_model_ref != config.model_ref)
                 .then(|| RouteStep { model_ref: config.fallback_model_ref.clone(), context_tokens: config.fallback_context_tokens, max_output_tokens: config.fallback_max_output });
