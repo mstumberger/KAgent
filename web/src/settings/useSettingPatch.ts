@@ -59,6 +59,9 @@ export async function saveSettings(sectionKey: string, patch: unknown): Promise<
   }
 }
 
+/** Why the last save was refused, for a card that says its own refusal: read it right after its `saveSettings`. */
+export const saveError = () => state.error;
+
 export function useSettingPatch() {
   const s = useSyncExternalStore(subscribe, () => state);
   return {

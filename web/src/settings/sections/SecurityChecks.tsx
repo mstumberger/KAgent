@@ -16,7 +16,7 @@ import ThisPcCard from "../seccheck/ThisPcCard";
 import TrustedCard from "../seccheck/TrustedCard";
 import { Confirm, EmptyState, GroupCard, SectionPage } from "../ui";
 import { useLoad } from "../useLoad";
-import { saveSettings } from "../useSettingPatch";
+import { saveError, saveSettings } from "../useSettingPatch";
 import "../seccheck/seccheck.css";
 
 export default function SecurityChecks({ title, description }: SectionProps) {
@@ -45,8 +45,10 @@ export default function SecurityChecks({ title, description }: SectionProps) {
   const saveSigns = async (patch: object) => {
     setLock({ stale: null });
     await saveSettings("seccheck", { signs: patch });
+    const refused = saveError();
     setLock({ stale: shown.current });
     view.reload();
+    return refused;
   };
 
   // The passes over a watched server or this computer happen on their own: the page looks again now and then.

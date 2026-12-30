@@ -12,7 +12,7 @@ interface Props {
   checks: Check[];
   watched: WatchedServer[];
   saving: boolean;
-  onSigns: (patch: object) => Promise<void>;
+  onSigns: (patch: object) => Promise<unknown>;
   enabled: boolean;
   busy: boolean;
   error?: string;

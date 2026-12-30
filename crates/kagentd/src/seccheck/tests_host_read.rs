@@ -43,8 +43,8 @@ fn another_users_environment_is_not_read() {
     let other = Root::new(fake.proc(), fake.uid() + 1);
     let seen = other.processes(&[]);
     assert_eq!((seen.processes[0].comm.as_str(), seen.processes[0].env.is_none(), seen.unread), ("curl", true, 0));
-    // The folder, its listing and the name: nothing more was opened.
-    assert_eq!(other.opened(), 2);
+    // The listing, the folder's owner and the name: nothing more was opened.
+    assert_eq!(other.opened(), 3);
 }
 
 #[test]

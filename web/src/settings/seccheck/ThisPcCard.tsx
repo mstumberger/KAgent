@@ -2,7 +2,6 @@
 // and what the last look counted. Everything shown is a fixed sentence or a count of the daemon.
 import { useState, type FormEvent } from "react";
 import { Field, GroupCard, Row, Toggle } from "../ui";
-import { useSettingPatch } from "../useSettingPatch";
 import type { ThisPc } from "./api";
 import { moment } from "./words";
 
@@ -10,17 +9,17 @@ interface Props {
   thisPc: ThisPc;
   enabled: boolean;
   saving: boolean;
-  onSigns: (patch: object) => Promise<void>;
+  onSigns: (patch: object) => Promise<string | null>;
 }
 
 const split = (text: string) => text.split(/\s+/).filter(Boolean);
 
 export default function ThisPcCard({ thisPc, enabled, saving, onSigns }: Props) {
-  const { error } = useSettingPatch();
+  const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState(thisPc.trustedPrograms.join("\n"));
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    await onSigns({ trustedPrograms: split(text) });
+    setError(await onSigns({ trustedPrograms: split(text) }));
   };
   const last = thisPc.last;
   return (
@@ -29,7 +28,7 @@ export default function ThisPcCard({ thisPc, enabled, saving, onSigns }: Props) 
         label="Watch this computer for attack signs"
         hint="About every 5 minutes KAgent looks at the running programs and the local ports. It only alerts: no program is stopped, nothing is changed and no request is sent to any port."
       >
-        <Toggle title="Watch this computer for attack signs" checked={thisPc.on} disabled={saving} onChange={(on) => void onSigns({ thisPc: on })} />
+        <Toggle title="Watch this computer for attack signs" checked={thisPc.on} disabled={saving} onChange={(on) => void onSigns({ thisPc: on }).then(setError)} />
       </Row>
       {thisPc.on && (
         <div role="status">
@@ -47,7 +46,7 @@ export default function ThisPcCard({ thisPc, enabled, saving, onSigns }: Props) 
         </div>
       )}
       <form className="ui-form" onSubmit={(e) => void submit(e)}>
-        <Field label="Programs with their own certificate" hint="One process name per line, such as a debugging proxy you run yourself. At most 50.">
+        <Field label="Programs with their own certificate" hint="One process name per line, such as a debugging proxy you run yourself. At most 50. A program is matched by its name, which any program can choose.">
           <textarea name="sc-programs" value={text} rows={3} spellCheck={false} onChange={(e) => setText(e.target.value)} />
         </Field>
         {error && (

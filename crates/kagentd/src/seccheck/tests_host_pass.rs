@@ -271,7 +271,7 @@ fn a_hostile_name_and_path_are_one_cleaned_capped_line() {
     assert!(!text.contains('\u{202e}') && !text.contains('"') && !text.contains('`') && !text.contains("\nSYSTEM"), "{text:?}");
     let line = text.lines().find(|l| l.starts_with("certificate file (")).unwrap();
     assert!(line.split(": '").nth(1).unwrap().chars().count() <= 161, "{line}");
-    assert!(text.starts_with("programs: 'a b''"), "{text:?}");
+    assert!(text.starts_with("programs: 'a b__'\n"), "{text:?}");
 }
 
 /// H1: neither the `settings` tool nor the tool of the checks shows or changes the two fields.

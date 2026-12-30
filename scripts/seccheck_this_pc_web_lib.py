@@ -22,6 +22,8 @@ async def run(page, results):
     await page.js(f"{SAVE}.click()")
     await page.until(f"!!({CARD}).querySelector('[role=alert]')", "the refusal")
     results["a program name that is none is refused with a reason"] = await page.js(f"({CARD}).querySelector('[role=alert]').innerText.includes('not a process name')")
+    others = "[...document.querySelectorAll('.ui-card')].filter(c => c.querySelector('h3')?.textContent === 'Trusted addresses' && c.querySelector('[role=alert]')).length"
+    results["the refusal of a program name stands on its own card only"] = await page.js(f"{others} === 0")
     await type_in(page, "mitmproxy\ncharles")
     await page.js(f"{SAVE}.click()")
     await page.until(f"(() => {{ const c = {CARD}; return !!c && !c.querySelector('[role=alert]') && ({SAVE}).disabled; }})()", "saved")

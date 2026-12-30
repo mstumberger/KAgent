@@ -948,7 +948,9 @@ instructions); and a wrong alert costs trust.
   `signs:host-proxy-ca:this-pc:<first 12 hex of SHA-256 of the path>`, `signs:host-attack-tool:this-pc:<tool>`,
   `signs:tool-artex-marker:this-pc:<tool>`. Title and cause are fixed words. Evidence holds only: up to 3 program names (`comm`, cleaned, at most 15 characters) with the number
   of distinct names and of processes, a process id, variable names of the fixed lists, the certificate path (cleaned, at most 160 characters, quoted and called data), port
-  numbers, the tool's name in the table and counts. Nothing is proposed. Acknowledging through the agent always asks. A pass raises or opens again at most 3
+  numbers, the tool's name in the table and counts. In a program name and a path
+  `'`, `"`, `[`, `]`, `<`, `>` and the backtick are shown as `_`; and the text of any alert cannot write the end marker of the fence a session
+  gets it in. Nothing is proposed. Acknowledging through the agent always asks. A pass raises or opens again at most 3
   alerts (also an acknowledged one that would come back as new, as after a restart); an open one is only kept current. The highest severity
   goes first, within a severity the find that has waited longest (kept in memory), then one `host-signs-more`; what was only counted is told
   by a later pass. `host-signs-more` stores the largest rest since there was none, so a grown rest is told again. An open `host-proxy-ca` that rises to High gets the new cause and evidence.
@@ -973,7 +975,10 @@ The names: T1557 Adversary-in-the-Middle, T1553.004 Subvert Trust Controls: Inst
 
 The page shows the switch, the trusted programs and the last pass (fixed words and counts, kept in memory only).
 
-**Limits.** All names and defaults can be changed, so no alert is no proof of safety. Only processes of the daemon's own user show their
+**Limits.** All names and defaults can be changed, so no alert is no proof of safety. A trusted program is matched by its name, which any
+process can choose. A certificate file behind a link as the last component, under a folder named `certifi`, or with 4 or more certificates
+avoids `host-proxy-ca`. Only the variables set when a program started are seen. The model's file and shell tools can read `settings.json`, and
+so which programs are trusted (19.1 G1). A stream of new finds of a higher severity is told before a waiting one of a lower severity. Only processes of the daemon's own user show their
 variables. A path is looked at on this PC: a process in a container may mean another file. A certificate inside a large bundle, or installed
 in the system store, is not seen. A program that lives shorter than the 5 minutes between passes is not seen. After a restart of the daemon,
 an acknowledged find that is still there is raised once more. Not verified: any real attack tool.

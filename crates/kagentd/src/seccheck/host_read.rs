@@ -82,6 +82,7 @@ impl Root {
         if self.others.lock().unwrap().contains(&pid) {
             return false;
         }
+        self.note();
         std::fs::symlink_metadata(self.dir.join(pid.to_string())).is_ok_and(|m| m.uid() == self.uid)
     }
 
@@ -143,6 +144,12 @@ impl Root {
         let mut bytes = Vec::new();
         file.take(max + 1).read_to_end(&mut bytes).ok()?;
         (bytes.len() as u64 <= max).then_some(bytes)
+    }
+
+    /// What a name is, without following it as a link.
+    pub fn kind(&self, path: &Path) -> Option<std::fs::FileType> {
+        self.note();
+        std::fs::symlink_metadata(path).ok().map(|m| m.file_type())
     }
 
     /// The folder of a process's program: the parent of where `exe` points.

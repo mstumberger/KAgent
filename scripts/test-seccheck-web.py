@@ -299,6 +299,7 @@ async def run(page, home, results):
     await press(page, trusted, "Save addresses")
     await page.until(f"!!({trusted}).querySelector('[role=alert]')", "the refusal")
     results["a bad trusted address is refused with a reason"] = await page.js(f"({trusted}).querySelector('[role=alert]').innerText.includes('not an address')")
+    results["the refusal of an address stands on its own card only"] = await page.js(f"!({this_pc.CARD}).querySelector('[role=alert]')")
     await type_in(page, f"({trusted}).querySelector('textarea')", "198.51.100.7\n203.0.113.0/24")
     await press(page, trusted, "Save addresses")
     await page.until(f"(() => {{ const t = ({trusted}); return !!t && !t.querySelector('[role=alert]') && t.querySelector('button').disabled; }})()", "saved")

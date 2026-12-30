@@ -186,7 +186,7 @@ impl ThisPc {
         }
         let seen = self.root.processes(&TOOLS.map(|t| t.prefix));
         let (mut finds, certs_skipped) = proxy_ca(&seen, &self.sec.config().signs.trusted_programs, &self.root);
-        finds.extend(tool_signs(&seen, &self.root.loopback_ports(), &|pid| self.root.program_folder(pid)));
+        finds.extend(tool_signs(&seen, &self.root));
         // Switched off while it read: nothing of it counts.
         if !self.on() {
             return;

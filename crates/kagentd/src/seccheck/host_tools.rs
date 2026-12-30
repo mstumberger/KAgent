@@ -2,12 +2,11 @@
 //! are facts read in the tool's public source, never its code; every one is a default its user can change.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use super::host_judge::{attack_line, Find, COMM_SHOWN};
-use super::host_read::{Process, Seen};
+use super::host_judge::{attack_line, shown, Find, COMM_SHOWN};
+use super::host_read::{Process, Root, Seen};
 use super::signs_rules::{rule_of, HOST_ATTACK_TOOL, TOOL_LEAD};
-use crate::net::guard::clean;
 
 pub struct Tool {
     /// The table's name of it: in keys and evidence.
@@ -30,10 +29,10 @@ pub const TOOLS: [Tool; 1] = [Tool { name: "artex", process: "artex", ports: [87
 const CARRIERS_SHOWN: usize = 3;
 
 /// Only whether they are there is looked at: none is opened.
-fn holds_data(folder: &Path, tool: &Tool) -> bool {
+fn holds_data(root: &Root, folder: &Path, tool: &Tool) -> bool {
     let data = folder.join(tool.data);
-    let is = |name: &str| std::fs::symlink_metadata(data.join(name)).ok();
-    is(tool.file).is_some_and(|m| m.is_file()) && tool.folders.iter().all(|f| is(f).is_some_and(|m| m.is_dir()))
+    let is = |name: &str| root.kind(&data.join(name));
+    is(tool.file).is_some_and(|k| k.is_file()) && tool.folders.iter().all(|f| is(f).is_some_and(|k| k.is_dir()))
 }
 
 /// The variable names with the tool's prefix.
@@ -43,7 +42,7 @@ fn variables(process: &Process, at: usize) -> usize {
 
 /// The kinds of marker of one tool in this pass. The folder of a program is looked at only for a process that already carries its
 /// name or its variables.
-fn of(at: usize, tool: &Tool, seen: &Seen, ports: &BTreeSet<u16>, folder: &dyn Fn(u32) -> Option<PathBuf>) -> Option<Find> {
+fn of(at: usize, tool: &Tool, seen: &Seen, ports: &BTreeSet<u16>, root: &Root) -> Option<Find> {
     let carriers: Vec<&Process> = seen.processes.iter().filter(|p| p.comm == tool.process || variables(p, at) > 0).collect();
     let listening = tool.ports.iter().all(|p| ports.contains(p));
     let count: usize = carriers.iter().map(|p| variables(p, at)).sum();
@@ -51,7 +50,7 @@ fn of(at: usize, tool: &Tool, seen: &Seen, ports: &BTreeSet<u16>, folder: &dyn F
         (carriers.iter().any(|p| p.comm == tool.process), "process name"),
         (listening, "local listeners"),
         (count > 0, "variables"),
-        (carriers.iter().any(|p| folder(p.pid).is_some_and(|f| holds_data(&f, tool))), "program folder"),
+        (carriers.iter().any(|p| root.program_folder(p.pid).is_some_and(|f| holds_data(root, &f, tool))), "program folder"),
     ]
     .into_iter()
     .filter_map(|(there, kind)| there.then_some(kind))
@@ -61,7 +60,7 @@ fn of(at: usize, tool: &Tool, seen: &Seen, ports: &BTreeSet<u16>, folder: &dyn F
     }
     let rule = rule_of(if kinds.len() >= rule_of(HOST_ATTACK_TOOL).threshold { HOST_ATTACK_TOOL } else { TOOL_LEAD });
     let mut evidence = vec![format!("tool: {}", tool.name), format!("kinds of sign: {}", kinds.join(", "))];
-    evidence.extend(carriers.iter().take(CARRIERS_SHOWN).map(|p| format!("process: '{}', process id {}", clean::line(&p.comm, COMM_SHOWN), p.pid)));
+    evidence.extend(carriers.iter().take(CARRIERS_SHOWN).map(|p| format!("process: '{}', process id {}", shown(&p.comm, COMM_SHOWN), p.pid)));
     if carriers.len() > CARRIERS_SHOWN {
         evidence.push(format!("further processes: {}", carriers.len() - CARRIERS_SHOWN));
     }
@@ -76,6 +75,7 @@ fn of(at: usize, tool: &Tool, seen: &Seen, ports: &BTreeSet<u16>, folder: &dyn F
 }
 
 /// `host-attack-tool` or `tool-artex-marker`, one find per tool of the table.
-pub fn tool_signs(seen: &Seen, ports: &BTreeSet<u16>, folder: &dyn Fn(u32) -> Option<PathBuf>) -> Vec<Find> {
-    TOOLS.iter().enumerate().filter_map(|(at, tool)| of(at, tool, seen, ports, folder)).collect()
+pub fn tool_signs(seen: &Seen, root: &Root) -> Vec<Find> {
+    let ports = root.loopback_ports();
+    TOOLS.iter().enumerate().filter_map(|(at, tool)| of(at, tool, seen, &ports, root)).collect()
 }

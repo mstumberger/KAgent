@@ -63,12 +63,13 @@ impl SecCheck {
 impl SecCheck {
     /// The signs on this PC: the owner's switch and list, and the counts of the last look.
     fn this_pc_view(&self) -> Value {
-        let signs = self.config().signs;
+        let config = self.config();
+        let signs = config.signs;
         let mut v = json!({"on": signs.this_pc, "trustedPrograms": signs.trusted_programs});
-        if let Some(last) = self.host_report().filter(|_| signs.this_pc) {
+        if let Some(last) = self.host_report().filter(|_| config.enabled && signs.this_pc) {
             v["last"] = json!(last);
         }
-        if signs.this_pc && self.host_stuck() {
+        if config.enabled && signs.this_pc && self.host_stuck() {
             v["stuck"] = json!(true);
         }
         v

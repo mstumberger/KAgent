@@ -67,6 +67,11 @@ fn certificate(bytes: &[u8]) -> Option<String> {
     (1..=CERTS_MAX).contains(&held).then(|| hex(&blocks.finalize()))
 }
 
+/// A name or a path as an alert shows it: one capped line that can close no quote and no bracket of the text around it.
+pub fn shown(text: &str, max: usize) -> String {
+    clean::line(text, max).replace(['\'', '"', '[', ']', '`', '<', '>'], "_")
+}
+
 /// The ATT&CK line of a rule.
 pub fn attack_line(rule: &str) -> String {
     let names: Vec<String> = rule_of(rule).attack.iter().filter_map(|id| ATTACK.iter().find(|a| a.0 == *id).map(|a| format!("{} {}", a.0, a.1))).collect();
@@ -120,7 +125,7 @@ pub fn proxy_ca(seen: &Seen, trusted: &[String], root: &Root) -> (Vec<Find>, usi
             }
             group.content = content;
             group.pids.insert(process.pid);
-            group.programs.insert(clean::line(&process.comm, COMM_SHOWN));
+            group.programs.insert(shown(&process.comm, COMM_SHOWN));
             group.variables.insert(variable);
             group.proxies.extend(env.proxies.iter().copied());
         }
@@ -141,7 +146,7 @@ fn found(path: &Path, group: Trusting) -> Find {
     if !group.proxies.is_empty() {
         evidence.push(format!("proxy variables: {}", list(&group.proxies)));
     }
-    evidence.push(format!("certificate file (a name chosen on this computer, data): '{}'", clean::line(&path.to_string_lossy(), PATH_SHOWN)));
+    evidence.push(format!("certificate file (a name chosen on this computer, data): '{}'", shown(&path.to_string_lossy(), PATH_SHOWN)));
     evidence.push(attack_line(HOST_PROXY_CA));
     let hash = hex(&Sha256::digest(path.as_os_str().as_encoded_bytes()));
     Find {

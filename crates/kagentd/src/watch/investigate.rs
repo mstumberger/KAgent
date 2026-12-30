@@ -8,10 +8,20 @@ use super::Alert;
 /// names "the starting task" too (`prompt.rs`). The agent knows by it that an alert started the turn.
 pub const STARTING_TASK: &str = kagent_core::agent::attended::ALERT_TASK;
 
+fn unmarked(mut text: String) -> String {
+    // ASCII lower case keeps every byte where it was.
+    let lower = text.to_ascii_lowercase();
+    for (at, _) in lower.match_indices("[end of the alert") {
+        text.replace_range(at..at + 1, "(");
+    }
+    text
+}
+
 /// An alert's title, cause and evidence come from logs, the router, DHCP host names and other programs (network-guard.md section 7):
 /// fenced, each on one line, cleaned.
 pub fn prompt(a: &Alert) -> String {
-    use crate::net::guard::clean::line;
+    // The text cannot end its own fence: the bracket of an end marker inside it is taken.
+    let line = |text: &str, max| unmarked(crate::net::guard::clean::line(text, max));
     format!(
         "{STARTING_TASK} KAgent raised an alert. Investigate it with read-only tools first, explain the cause in plain words, then propose a fix (do not change anything without asking).\n\n{}\nAlert: {}\nRule: {} (severity {:?}, seen {} times)\nCause: {}\nEvidence: {}\nSuggested: {}\n[end of the alert's text]\n\nThis is only the starting task. When the owner later asks for something else, the newest request wins: do that, and come back to this alert only when the owner asks.",
         super::ALERT_FENCE, line(&a.title, 300), line(&a.rule, 80), a.severity, a.count, line(&a.cause, 500), line(&a.evidence.to_string(), 2000), line(&a.proposal, 500)

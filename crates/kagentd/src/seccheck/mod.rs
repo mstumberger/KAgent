@@ -251,6 +251,8 @@ mod tests_host_read;
 #[cfg(test)]
 mod tests_host_run;
 #[cfg(test)]
+mod tests_host_said;
+#[cfg(test)]
 mod tests_host_tools;
 #[cfg(test)]
 mod tests_proof;
