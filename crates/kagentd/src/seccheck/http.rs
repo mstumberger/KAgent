@@ -129,6 +129,11 @@ async fn evidence(State(s): Sec, Path((id, sha)): Path<(String, String)>) -> Ans
     ok(json!({"sha256": row.sha256, "role": row.role, "size": row.size, "text": text}))
 }
 
+async fn retest(State(s): Sec, Path(id): Path<String>) -> Answer {
+    let started = s.retest(&id, WHO).await?;
+    Ok((StatusCode::ACCEPTED, Json(json!({"runId": started.run_id}))).into_response())
+}
+
 async fn confirm(State(s): Sec) -> Answer {
     s.confirm_settings()?;
     Ok(StatusCode::NO_CONTENT.into_response())
@@ -147,5 +152,6 @@ pub fn routes<S: Clone + Send + Sync + 'static>(sec: Arc<SecCheck>) -> Router<S>
         .route("/seccheck/findings", get(findings))
         .route("/seccheck/findings/{id}/state", post(set_state))
         .route("/seccheck/findings/{id}/evidence/{sha}", get(evidence))
+        .route("/seccheck/findings/{id}/retest", post(retest))
         .with_state(sec)
 }

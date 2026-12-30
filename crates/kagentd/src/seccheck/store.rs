@@ -78,6 +78,10 @@ impl Store {
                 first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, in_scope INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS evidence(finding TEXT NOT NULL, sha256 TEXT NOT NULL, role TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY(finding, sha256, role));
              CREATE INDEX IF NOT EXISTS evidence_sha ON evidence(sha256);
+             CREATE TABLE IF NOT EXISTS retests(id TEXT PRIMARY KEY, finding TEXT NOT NULL, at INTEGER NOT NULL, tool_version TEXT NOT NULL,
+                check_version INTEGER NOT NULL, run TEXT NOT NULL, result TEXT NOT NULL, reason TEXT NOT NULL, sha256 TEXT);
+             CREATE INDEX IF NOT EXISTS retests_finding ON retests(finding);
+             CREATE TABLE IF NOT EXISTS retest_totals(finding TEXT PRIMARY KEY, total INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS seal(id INTEGER PRIMARY KEY CHECK(id = 1), sha256 TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS signs(target TEXT PRIMARY KEY, data TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS keys(id INTEGER PRIMARY KEY CHECK(id = 1), key BLOB NOT NULL);",
@@ -154,6 +158,9 @@ impl Store {
         self.forget_evidence(target)?;
         let c = self.conn();
         c.execute("DELETE FROM run_checks WHERE run IN (SELECT id FROM runs WHERE target=?1)", [target])?;
+        for table in ["retests", "retest_totals"] {
+            c.execute(&format!("DELETE FROM {table} WHERE finding IN (SELECT id FROM findings WHERE target=?1)"), [target])?;
+        }
         for table in ["runs", "findings", "assets", "signs"] {
             c.execute(&format!("DELETE FROM {table} WHERE target=?1"), [target])?;
         }

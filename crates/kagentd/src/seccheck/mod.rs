@@ -17,6 +17,7 @@ pub mod host;
 pub mod http;
 pub mod proof;
 pub mod report;
+pub mod retest;
 pub mod runs;
 pub mod seal;
 pub mod selftest;
@@ -198,6 +199,8 @@ mod tests_code_runs;
 mod tests_code_store;
 #[cfg(test)]
 mod tests_proof;
+#[cfg(test)]
+mod tests_retest;
 #[cfg(test)]
 mod tests_runs;
 #[cfg(test)]

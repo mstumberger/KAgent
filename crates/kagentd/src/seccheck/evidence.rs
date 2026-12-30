@@ -40,7 +40,7 @@ impl Store {
     }
 
     /// Writes the piece, reads it back, and only then stores the row. `Err` is what makes the check `failed`.
-    pub fn put_evidence(&self, finding: &str, role: &str, content: &str) -> Result<(), String> {
+    pub fn put_evidence(&self, finding: &str, role: &str, content: &str) -> Result<String, String> {
         let _files = self.files();
         let c = self.conn();
         let mut total = evidence_total(&c).map_err(|_| "the evidence store cannot be read")?;
@@ -48,7 +48,7 @@ impl Store {
     }
 
     /// `put_evidence` on the caller's connection, with `files()` held; `total` is what the store holds, read once per run and kept up here.
-    pub fn write_evidence(&self, c: &Connection, total: &mut u64, finding: &str, role: &str, content: &str) -> Result<(), String> {
+    pub fn write_evidence(&self, c: &Connection, total: &mut u64, finding: &str, role: &str, content: &str) -> Result<String, String> {
         let content = super::code_patterns::redact_keeping_markers(content);
         let bytes = content.as_bytes();
         if bytes.len() > PIECE_MAX {
@@ -81,7 +81,7 @@ impl Store {
             .and_then(|mut st| st.execute(params![finding, name, role, bytes.len() as i64]))
             .map_err(|_| "the evidence could not be recorded")?;
         *total += added;
-        Ok(())
+        Ok(name)
     }
 
     pub fn evidence_of(&self, finding: &str) -> rusqlite::Result<Vec<EvidenceRow>> {
@@ -124,6 +124,18 @@ impl Store {
             if !used {
                 let _ = std::fs::remove_file(self.evidence_file(&name));
             }
+        }
+        Ok(())
+    }
+
+    /// Removes one snapshot of a finding, and its file when no other row names it.
+    pub(super) fn drop_piece(&self, finding: &str, sha256: &str, role: &str) -> rusqlite::Result<()> {
+        let _files = self.files();
+        let c = self.conn();
+        c.execute("DELETE FROM evidence WHERE finding=?1 AND sha256=?2 AND role=?3", params![finding, sha256, role])?;
+        let used: bool = c.query_row("SELECT EXISTS(SELECT 1 FROM evidence WHERE sha256=?1)", [sha256], |r| r.get(0))?;
+        if !used {
+            let _ = std::fs::remove_file(self.evidence_file(sha256));
         }
         Ok(())
     }
