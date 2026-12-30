@@ -134,6 +134,48 @@ async fn any_turn_of_a_telegram_conversation_gets_counts_and_starts_no_run() {
     assert!(d.r.records.kept.lock().unwrap().is_empty(), "nothing ran");
 }
 
+/// security-checks.md section 10: details only in the owner's chat. A task, workflow, alert or voice conversation, and a turn of a chat
+/// that no message of the owner started (a captured page, the screen watch), get outcomes and counts, also with a local model.
+#[tokio::test]
+async fn every_other_conversation_than_the_owners_chat_gets_counts_only() {
+    let d = desk(true).await;
+    let t = repo(&d.r, "work", &[".env"]);
+    d.r.sec.add_target(super::settings::Kind::Site, "example.org", Some("Shop front")).unwrap();
+    d.chat(json!({"action": "run", "target": t.id, "check": "inventory"})).await;
+    let hidden = [".env", t.value.as_str(), "work", "example.org", "Shop front"];
+    let check = |what: &str, action: &str, text: &str| {
+        assert!(text.contains(&t.id) && text.contains("on the page") && !hidden.iter().any(|h| text.contains(h)), "{what} {action}: {text}");
+        assert!(action != "report" || text.contains("inventory ran") && text.contains("1 medium"), "{what}: {text}");
+    };
+    for origin in [SessionOrigin::Task, SessionOrigin::Run, SessionOrigin::Alert, SessionOrigin::Voice] {
+        let other = d.agent.store().create_with("s", origin, None).await.unwrap().id;
+        // Also after the owner's own message in it: the conversation decides.
+        let SendOutcome::Started { handle, .. } = d.agent.send_with(&other, "hello".into(), Via::Text, TurnOpts { by_owner: true, ..Default::default() }).await.unwrap() else { panic!() };
+        handle.wait().await;
+        for action in ["list", "report"] {
+            let (_, _, text) = d.run(&other, "turn", CallSource::Chat, json!({"action": action})).await;
+            check(&format!("{origin:?}"), action, &text);
+        }
+    }
+    // A chat conversation, in a turn that a captured page or the screen watch started.
+    for via in [Via::Text, Via::Watch] {
+        let chat = d.agent.store().create("s").await.unwrap().id;
+        for action in ["list", "report"] {
+            d.model.0.lock().unwrap().push_back(vec![call(json!({"action": action}))]);
+            let SendOutcome::Started { handle, .. } = d.agent.send_with(&chat, "from a page".into(), via, TurnOpts::default()).await.unwrap() else { panic!() };
+            handle.wait().await;
+            let messages = d.agent.messages(&chat).await.unwrap();
+            let text = &messages.iter().rev().find(|m| m.role == Role::Tool).unwrap().content;
+            check(&format!("unasked {via:?}"), action, text);
+        }
+    }
+    // The owner's own chat.
+    for action in ["list", "report"] {
+        let (_, _, text) = d.chat(json!({"action": action})).await;
+        assert!(text.contains(&t.value) && !text.contains("on the page"), "{action}: {text}");
+    }
+}
+
 /// Point 7: a `think` or pipeline voice turn.
 #[tokio::test]
 async fn a_voice_turn_has_no_security_check_at_all() {

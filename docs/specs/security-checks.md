@@ -229,10 +229,13 @@ The store is `<data>/seccheck/seccheck.sqlite` (0600): proof states, runs, the c
   too, and from Telegram is refused and the card stays. A no is taken.
 - A paired device behind the call: all four actions are refused.
 - Voice: the tool has no voice turn at all (live voice, `think`, pipeline voice); every action is refused at execution.
-- Telegram is not on this machine: `run` is refused there, and `list` and `report` give what a model that may not have the details gets.
-  The conversation's channel decides, not the kind of the turn: every turn of a Telegram conversation (also one typed in the window, and an
-  agent or auto turn inside it) and every turn that came from Telegram. A conversation whose channel cannot be told counts as not at this
-  machine: no run, no details.
+- Details only in the owner's chat: `list` and `report` (and what `run` answers) give them only in a conversation whose channel is Chat,
+  in a turn the owner's own message started. Every other conversation (task, workflow, alert, voice, Telegram or another bot, unknown) and
+  every turn of a chat that something else started (a captured page, the screen watch, a report) gets the outcome of each check and the count
+  of findings per severity only, with the sentence that the details are on the page; `list` then gives id, kind and proof state. The cloud
+  rule below holds on top of this.
+- Telegram is not on this machine: `run` is refused in every turn of a Telegram conversation (also one typed in the window, and an agent or
+  auto turn inside it) and in every turn that came from Telegram. `run` is also refused in a conversation whose channel cannot be told.
 - The tool is not offered to subagents, workers, the agent API or MCP; it is refused at execution there too.
 - Cloud models (T-11): while `cloudReports` is false and the conversation's model is not on a local provider (the local mark of `routes.md` section
   12: every model the turn may reach; when that cannot be told, it is not local), `report` and `run` answer only the outcome of each check and the
@@ -331,6 +334,8 @@ temporary folder.
 - `inventory` judges file names only. A secret in a file of another name is not found until S2.
 - A program running as the owner can change the store or the settings file. An agent that runs code as the owner can reach what the owner can
   (`token-guard.md` section 5); the protections of section 2 close the easy ways.
+- Details are decided per turn: after a captured page or the screen watch started a turn in a chat, the owner's own later message there gets
+  details again, with that untrusted text still in the history.
 - With `cloudReports` false, a conversation that got details from a local model and later moves to a cloud model carries them in its history.
 - A checked repository can change between the check of the folder and the read.
 - Only the owner can still try: a real site with its certificate (the tests speak plain http to this machine), a paired phone, Telegram and a voice
