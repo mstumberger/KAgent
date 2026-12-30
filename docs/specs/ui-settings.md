@@ -113,6 +113,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Connections | `remote-devices` | Remote access / Paired devices | section 28: pairing a phone and the Paired devices | v0.0.4 |
 | Connections | `outside-agents` | Agents | section 21 | v0.0.3 |
 | Connections | `home-assistant` | Home Assistant | `home-assistant.md`: the address, the token and the switch | A-ha |
+| Connections | `security-checks` | Security checks | section 32: the switch, the targets and their proof, runs and findings | S1 |
 
 - The tasks themselves are in the Tasks tab (`automations.md`); the `tasks` section holds
   only the defaults of `settings.tasks` (decision of 2026-11-27).
@@ -887,3 +888,20 @@ permission mode in use. The "Default profile" list of Limits and worktrees marks
 
 **Reads.** A page reads what it shows with `useLoad`: `GET /api/tools` (All tools, Tool groups), `GET /api/coders` (Coding agents, the profile
 list of the Limits card), the sandbox and the approvals (Sandbox, Publishing). A failure shows the daemon's words with "Try again".
+
+## 32. Settings -> Security checks (`security-checks.md`, stage S1)
+
+Page `security-checks` (`settings/sections/SecurityChecks.tsx`, parts in `web/src/settings/seccheck/`; `ui.rs` `SECTIONS` holds it). It follows section 27.
+It reads `GET /api/seccheck` and `GET /api/seccheck/findings` with `useLoad`, saves the two switches through `PUT /api/settings` and everything else through
+its own routes. A refusal stands, word for word, on the card it belongs to.
+
+| Card | What is there |
+|---|---|
+| Security checks | the switch `enabled`; "Cloud models may read findings" (`cloudReports`, off; turning it on asks `Confirm danger`, naming that paths and findings go to the provider) |
+| Targets | per target: label, kind, value, proof state (`unproven`, `proven` with when and how, `lapsed`, and why a last look failed); for a site the two places the line `kagent-check=<token>` can stand, with Copy and Verify (the DNS one only if built); for a server "proof comes with the server check (S4)"; one button per check of its kind (Run, or Stop while it runs); the last run with each check's outcome and reason; Remove (`Confirm danger`: its findings and evidence go too) |
+| Add target | kind, value (`Field`), label, one Add button; a refusal under the field |
+| Findings | per finding: severity, state, title, where (as plain text), caveat, fix, the evidence; Accept (reason and end date, at most 180 days), Open again |
+| Not checked | always shown, also with no findings: what `notChecked` lists, then "No findings is not proof of safety." |
+
+Severity and outcome are words, not colour alone. A skipped or failed check is never shown with the look of a passed one. Every string from a target is
+shown as plain text.

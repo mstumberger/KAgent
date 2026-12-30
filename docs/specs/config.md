@@ -21,6 +21,7 @@
 | API port | 7878 | `KAGENT_PORT` (1024 and up), honoured only under `KAGENT_HOME` (the footprint test starts a daemon on a spare port) |
 | daemon unit | `~/.config/systemd/user/kagentd.service` | a new unit has `MemoryHigh=1G`, `MemoryMax=4G`, `CPUWeight=80`, `TasksMax=4096`; an installed one is never rewritten at the start except its `ExecStart` and `WorkingDirectory` lines, and gets the limits only by the owner's click (`POST /api/footprint/unit`) |
 | net | `<data>/net.sqlite` | |
+| security checks | `<data>/seccheck/` (0700): `seccheck.sqlite` (0600) and `evidence/<2 hex>/<sha256>` (0600) | section 38, `security-checks.md` |
 | usage | `<data>/usage.sqlite` | the counters of the providers (section 15) |
 | memory vectors | `<data>/memory-vectors.json` | the vectors of memory search by meaning, one per memory, each naming the model that made it (`memory.md` section 9) |
 | agent browser profile | `<data>/browser-profile/` | |
@@ -274,13 +275,15 @@ them, they are in the message line.
  "data": {"callId": "...", "tool": "sysctl", "input": {...redacted}, "status": "ok", "summary": "...", "durationMs": 42, "outputSha256": "..."},
  "prev": "<hash of seq 11>", "hash": "<sha256 hex>"}
 ```
-- `kind`: `toolCall | toolStart | approval | change | undo | alert | containment | start | stop | hook | telegram | agent | worklog | remote`.
+- `kind`: `toolCall | toolStart | approval | change | undo | alert | containment | start | stop | hook | telegram | agent | worklog | remote | seccheck`.
 - A `toolStart` record (2026-12-30) is written right before a call runs, when its tool is not a read-only one or the call was judged a
   change; `shell` is such a tool, so a command that only reads has one too. It is `{callId, turnId, origin, tool, input, inputSha256}`
   (the redacted input as text, cut at 300 bytes, and the hash of all of it) with `originDetail` and `remote` as in `toolCall`. When it cannot be written the call is refused and
   nothing runs (`agent/calls/record.rs`). The `toolCall` record follows at the end; a `toolStart` without one means that the daemon ended
   while the tool worked. A read-only tool has the `toolCall` record alone. The cost is one more append (section "Writing" below: no wait for
   the disk) of about 500 bytes and 0.1 ms (measured in a debug build).
+- A `seccheck` record (`security-checks.md` section 7): `{event, target, check, version, at, who}` before a run, the outcomes and finding counts after it;
+  also a target added or removed and a finding accepted or reopened. Never evidence content.
 - A `remote` record (v0.0.4, `remote.md` section 13), session `owner`: `{event, device?: {id, name}, ...}` for the Gateway key, a pairing, a refused
   handshake count, a Remote session, a remote request that changes something, a Step-up given or refused, a revoke, a start of a mode (`public: true`: the
   warning was logged). A `toolCall`, `toolStart`, `change`, `undo` or `approval` record with a Paired device behind it also has `remote: {device, name, remoteSession}`, an
@@ -1107,3 +1110,16 @@ The file and the folder are on the protect list like `settings.json` (`hooks.md`
 `{"enabled": false, "kubectl": "", "clusters": [{"name", "kubeconfig", "context", "production"}], "defaultCluster": "", "requestTimeoutSec": 15, "logs": {"maxLines": 200, "maxBytes": 65536}}`.
 Off by default. A protected key: only the owner's token changes it, never the `settings` tool. Each cluster is a kubeconfig file (empty: `~/.kube/config`) and one
 context of it; nothing under `/etc/rancher` is accepted. It holds no credential. The listed files are on the token guard's credential list.
+
+## 38. `settings.seccheck` and `<data>/seccheck/` (`security-checks.md` sections 4, 5 and 9)
+
+`{"enabled": false, "cloudReports": false, "targets": [{"id", "kind": "repo"|"site"|"server", "value", "label", "addedAt"}]}`. Off by default, at most
+50 targets, unknown keys refused; a section that cannot be read counts as off. A protected key: only the owner's window changes it, never the agent's file
+tools, the `settings` tool, a task, a hook, an outside agent or a paired phone. `PUT /api/settings` changes `enabled` and `cloudReports` only; `targets`
+are written by the routes of `api.md` section 36.
+
+- `<data>/seccheck/seccheck.sqlite` (0600): proof states and site tokens, runs (kept 180 days), checks of a run, findings, assets, evidence rows.
+- `<data>/seccheck/evidence/<first 2 hex>/<sha256>` (0600): at most 64 KiB a file and 200 MB in all; removed only for findings `fixed` for 90 days, or
+  with their target by the owner.
+
+No file tool reads or writes the folder and a shell command that names it is refused.
