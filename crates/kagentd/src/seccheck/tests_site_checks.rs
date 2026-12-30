@@ -82,7 +82,8 @@ async fn a_server_without_tls_1_3_and_one_without_tls() {
     assert_eq!((r.outcome.clone(), titles(&r)), (Outcome::Ran, vec![("low", "TLS 1.3 is not accepted")]));
     let none = deaf().await;
     let r = site::run(TLS, HOST, &env(&Arc::default(), none.port, none.port, &c, quick(), NOW)).await;
-    assert!(matches!(&r.outcome, Outcome::Failed(w) if w.starts_with("no TLS handshake")), "{:?}", r.outcome);
+    // A closed connection is not a refused version.
+    assert_eq!(r.outcome, Outcome::Failed("the TLS handshake did not complete".into()));
 }
 
 /// Nothing hidden but the line breaks KAgent wrote itself.

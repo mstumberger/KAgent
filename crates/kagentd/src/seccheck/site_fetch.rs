@@ -284,7 +284,11 @@ impl Wire for Real {
         let name = ServerName::try_from(self.host.clone()).map_err(|_| "not a name for TLS")?;
         let at = self.addresses(self.net.https_port)?;
         let socket = TcpStream::connect(at.as_slice()).await.map_err(|_| "could not connect")?;
-        let Ok(tls) = TlsConnector::from(Arc::new(config)).connect(name.clone(), socket).await else { return Ok(Shake::Refused) };
+        let tls = match TlsConnector::from(Arc::new(config)).connect(name.clone(), socket).await {
+            Ok(tls) => tls,
+            Err(e) if site_cert::tls_error(&e).is_some_and(site_cert::says_no) => return Ok(Shake::Refused),
+            Err(_) => return Err("the TLS handshake did not complete".into()),
+        };
         let chain = tls.get_ref().1.peer_certificates().unwrap_or_default();
         site_cert::read(chain, &name, self.net.roots()?, self.now, &provider).map(Shake::Accepted)
     }

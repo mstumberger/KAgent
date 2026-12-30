@@ -56,6 +56,14 @@ impl Drop for Slot {
     }
 }
 
+/// What the owner is told when the proof could not be read again. The proof rule holds also for a bad certificate (section 17.8).
+fn second_look(why: &str) -> String {
+    match why.strip_prefix(proof::BAD_CERTIFICATE) {
+        Some(reason) => format!("The proof could not be read again because the certificate is not accepted: {reason}. Fix the certificate or renew the proof."),
+        None => why.to_string(),
+    }
+}
+
 impl SecCheck {
     pub fn is_running(&self, target: &str) -> bool {
         self.running().contains_key(target)
@@ -127,7 +135,7 @@ impl SecCheck {
                         None => self.proven(target, "file")?,
                         Some(why) => {
                             self.store.proof_result(target, Err(why)).map_err(internal)?;
-                            return Err(Refusal::new("not_proven", why.clone()));
+                            return Err(Refusal::new("not_proven", second_look(why)));
                         }
                     }
                 }

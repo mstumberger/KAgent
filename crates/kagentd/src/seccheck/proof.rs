@@ -10,12 +10,15 @@ use async_trait::async_trait;
 use futures::StreamExt;
 use reqwest::Url;
 
+use super::site_cert;
 use crate::net::guard::clean;
 use crate::web::guard::{address_blocked, Guard, Refusal as Egress, Resolver};
 
 pub const PROOF_TIME: Duration = Duration::from_secs(10);
 pub const BODY_MAX: usize = 4096;
 pub const PATH: &str = "/.well-known/kagent-check.txt";
+/// What a problem starts with when the certificate was the reason; the reason follows.
+pub const BAD_CERTIFICATE: &str = "the certificate is not accepted: ";
 
 /// The answer of one GET.
 #[derive(Debug, Clone, Default)]
@@ -71,7 +74,7 @@ impl Fetcher for PinnedFetcher {
             .resolve_to_addrs(host, pinned)
             .build()
             .map_err(|_| "the HTTP client could not be made")?;
-        let response = client.get(url.clone()).send().await.map_err(|e| if e.is_timeout() { "the site did not answer in time" } else { "could not connect, or the certificate is not valid for this name" })?;
+        let response = client.get(url.clone()).send().await.map_err(|e| why_not(&e))?;
         let mut answer = Answer { status: response.status().as_u16(), location: response.headers().get("location").and_then(|v| v.to_str().ok()).map(str::to_string), ..Default::default() };
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
@@ -83,6 +86,16 @@ impl Fetcher for PinnedFetcher {
             answer.body.extend_from_slice(&chunk);
         }
         Ok(answer)
+    }
+}
+
+/// Why the proof file got no answer. A certificate that is not accepted is said apart: the owner has to fix it.
+fn why_not(error: &reqwest::Error) -> String {
+    let certificate = site_cert::tls_error(error).and_then(site_cert::why_refused);
+    match certificate {
+        _ if error.is_timeout() => "the site did not answer in time".into(),
+        Some(why) => format!("{BAD_CERTIFICATE}{why}"),
+        None => "could not connect, or the certificate is not valid for this name".into(),
     }
 }
 

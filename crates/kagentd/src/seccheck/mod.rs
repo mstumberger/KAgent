@@ -194,6 +194,8 @@ mod tests_site_files;
 #[cfg(test)]
 mod tests_site_runs;
 #[cfg(test)]
+mod tests_site_shake;
+#[cfg(test)]
 mod tests_site_checks;
 #[cfg(test)]
 mod tests_site_rig;

@@ -88,7 +88,7 @@ pub struct Cert {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Shake {
     Accepted(Cert),
-    /// The server did not complete a handshake of this version.
+    /// The server said no to this version, with an alert or by what it offered.
     Refused,
 }
 

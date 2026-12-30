@@ -546,7 +546,9 @@ Two handshakes, one offering only TLS 1.3 and one only TLS 1.2. Nothing is sent 
   an ended certificate is named once, as ended. Revocation is not looked at.
 - **Old versions are not checked.** The TLS library of the workspace speaks 1.2 and 1.3 only, so SSL 3, TLS 1.0 and TLS 1.1 cannot be asked
   for. The note of the run says "old TLS versions: not checked", and no second TLS library is added.
-- When neither handshake completes the check is `failed`.
+- A version counts as **not accepted** only when the server says so: a `protocol_version` or `handshake_failure` alert, or an answer the
+  TLS library calls incompatible. A dropped or reset connection, silence or anything else ends the check `failed`.
+- When neither version is accepted the check is `failed`.
 
 ### 17.4 `headers`: headers, cookies, redirects
 
@@ -645,3 +647,7 @@ header values and certificate names arrive cleaned.
 - A CDN is not detected (T-05): the origin behind it is a target of its own.
 - Only the answer of `/` is judged for headers; another page of the site can differ. A redirect on `/` leaves the page headers unjudged.
 - A certificate is judged with the roots the daemon trusts, not those of a visitor's browser; revocation is not looked at.
+- A proof older than a day is read again with the normal certificate checks, so a site whose certificate is not accepted is refused as
+  `not_proven` and `tls` cannot report the fault; the proof rule is not loosened for it. The refusal says: "The proof could not be read
+  again because the certificate is not accepted: <reason>. Fix the certificate or renew the proof." The reason is one of fixed words.
+  `tls` reports a bad certificate only within a day of a proof that was read.

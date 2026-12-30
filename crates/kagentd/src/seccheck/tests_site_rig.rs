@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use chrono::Datelike;
 use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_rustls::rustls::crypto::ring;
@@ -75,7 +75,7 @@ impl Default for CertSpec {
 
 pub struct Certs {
     pub root: Vec<u8>,
-    leaf: Vec<u8>,
+    pub leaf: Vec<u8>,
     key: Vec<u8>,
 }
 
@@ -209,8 +209,12 @@ async fn start(tls: Option<TlsAcceptor>, answer: Answer) -> Server {
     Server { port, connections, log, most, task }
 }
 
-/// Accepts and closes at once: a port that speaks nothing.
-pub async fn deaf() -> Server {
+/// A server that hands each connection to `each`.
+pub async fn raw<F, Fut>(each: F) -> Server
+where
+    F: Fn(TcpStream) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
     let listener = listener().await;
     let port = listener.local_addr().unwrap().port();
     let connections = Arc::new(AtomicUsize::new(0));
@@ -218,10 +222,15 @@ pub async fn deaf() -> Server {
     let task = tokio::spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
             count.fetch_add(1, Ordering::SeqCst);
-            drop(socket);
+            tokio::spawn(each(socket));
         }
     });
     Server { port, connections, log: Arc::default(), most: Arc::default(), task }
+}
+
+/// Accepts and closes at once: a port that speaks nothing.
+pub async fn deaf() -> Server {
+    raw(|socket| async move { drop(socket) }).await
 }
 
 pub async fn tls_server(certs: &Certs, versions: &[&'static SupportedProtocolVersion], answer: Answer) -> Server {

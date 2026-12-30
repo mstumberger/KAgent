@@ -14,6 +14,43 @@ use tokio_rustls::rustls::{self, DigitallySignedStruct, RootCertStore, Signature
 use super::site_fetch::Cert;
 use crate::net::guard::clean;
 
+/// The TLS library's own error behind a failed connection, if there is one.
+pub fn tls_error<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a rustls::Error> {
+    let mut cause = Some(error);
+    while let Some(e) = cause {
+        if let Some(tls) = e.downcast_ref::<rustls::Error>() {
+            return Some(tls);
+        }
+        // An io error hands out what it wraps only here, not as its source.
+        let inner = e.downcast_ref::<std::io::Error>().and_then(|io| io.get_ref());
+        cause = match inner {
+            Some(inner) => Some(inner),
+            None => e.source(),
+        };
+    }
+    None
+}
+
+/// Why a certificate was not accepted, in fixed words: nothing the site wrote is in them.
+pub fn why_refused(error: &rustls::Error) -> Option<&'static str> {
+    use rustls::CertificateError as E;
+    let rustls::Error::InvalidCertificate(why) = error else { return None };
+    Some(match why {
+        E::Expired | E::ExpiredContext { .. } => "it has ended",
+        E::NotValidYet | E::NotValidYetContext { .. } => "it is not valid yet",
+        E::UnknownIssuer => "its issuer is not trusted",
+        E::NotValidForName | E::NotValidForNameContext { .. } => "it is for another name",
+        E::Revoked => "it was revoked",
+        _ => "it is not valid",
+    })
+}
+
+/// Whether the server said no to the version that was offered. A dropped or broken connection says nothing about it.
+pub fn says_no(error: &rustls::Error) -> bool {
+    use rustls::AlertDescription as A;
+    matches!(error, rustls::Error::AlertReceived(A::ProtocolVersion | A::HandshakeFailure) | rustls::Error::PeerIncompatible(_))
+}
+
 /// The facts of the chain `chain` shown for `name`, judged against `roots` at `now`. Every word of it is cleaned (R5).
 pub fn read(chain: &[CertificateDer<'_>], name: &ServerName<'_>, roots: RootCertStore, now: i64, provider: &CryptoProvider) -> Result<Cert, String> {
     const BAD: &str = "the certificate cannot be read";
