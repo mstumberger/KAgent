@@ -31,11 +31,21 @@ pub fn waiting(count: usize) -> Option<Hit> {
     (count > 0).then(|| hit("updates", "medium", "Security updates are waiting", "security", format!("{count} security updates wait to be installed"), "Install the updates on the server."))
 }
 
+/// The version that runs and the newest one installed, when both are told as versions.
+fn kernels(text: &str) -> Option<(String, String)> {
+    let field = |name: &str| text.lines().find_map(|l| l.strip_prefix(name)).and_then(|v| word(v, "._+-~")).filter(|v| v.starts_with(|c: char| c.is_ascii_digit()));
+    field("running ").zip(field("newest "))
+}
+
+/// The numbers of a version, in order: what makes one kernel newer than another.
+fn numbers(version: &str) -> Vec<u64> {
+    version.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).map(|n| n.parse().unwrap_or(u64::MAX)).collect()
+}
+
 /// A marker of the system, or a kernel newer than the one that runs.
 pub fn restart(text: &str) -> Option<Hit> {
-    let field = |name: &str| text.lines().find_map(|l| l.strip_prefix(name)).and_then(|v| word(v, "._+-~")).filter(|v| v.starts_with(|c: char| c.is_ascii_digit()));
     let marked = text.lines().any(|l| l == "required");
-    let newer = field("running ").zip(field("newest ")).filter(|(running, newest)| running != newest);
+    let newer = kernels(text).filter(|(running, newest)| numbers(newest) > numbers(running));
     let place = match (marked, newer) {
         (true, _) => "the system says a restart is needed".to_string(),
         (false, Some((running, newest))) => format!("kernel {running} runs, {newest} is installed"),
@@ -74,7 +84,11 @@ pub fn updates(rows: &Rows, now: i64) -> Judged {
         out.not_checked("updates", "pending security updates", "no known package manager", "apt-get -s upgrade");
     }
     if let Some(text) = out.read(rows, "reboot", "reboot", "whether a restart waits", "ls /var/run/reboot-required /lib/modules") {
-        out.hits.extend(restart(text));
+        let found = restart(text);
+        if found.is_none() && kernels(text).is_none() {
+            out.not_checked("reboot", "whether a restart waits", "the kernel versions were not told", "ls /var/run/reboot-required /lib/modules");
+        }
+        out.hits.extend(found);
     }
     let what = "how old the package lists are";
     let command = "ls -ld /var/lib/apt/lists /var/cache/dnf /var/lib/pacman/sync";
@@ -115,30 +129,56 @@ pub fn no_firewall(units: &str, ufw: Option<&str>, nft: Option<&str>) -> Option<
     })
 }
 
-/// `name<TAB>ports` of `docker ps`: the ports of the private list that are published on every address.
-pub fn published(text: &str) -> Vec<Hit> {
+/// `80` or `5671-5672`.
+fn range(text: &str) -> Option<(u16, u16)> {
+    let (from, to) = text.split_once('-').unwrap_or((text, text));
+    let (from, to) = (from.parse::<u16>().ok()?, to.parse::<u16>().ok()?);
+    (from <= to).then_some((from, to))
+}
+
+/// The private ports one entry of the port list opens on every address; `None` when the entry is not understood.
+fn open_ports(entry: &str) -> Option<Vec<u16>> {
+    let Some((host, inside)) = entry.split_once("->") else {
+        // A port the image names and nothing publishes.
+        return range(entry.split_once('/')?.0).map(|_| Vec::new());
+    };
+    let (address, port) = host.rsplit_once(':')?;
+    let (host_from, host_to) = range(port)?;
+    let (from, to) = range(inside.split_once('/')?.0)?;
+    if to - from != host_to - host_from {
+        return None;
+    }
+    if !["0.0.0.0", "::", "[::]"].contains(&address) {
+        return Some(Vec::new());
+    }
+    // Every port of the range: the private one may be the published number or the one inside the container.
+    Some(PRIVATE_PORTS.iter().flat_map(|p| [(host_from..=host_to).contains(p).then_some(*p), (from..=to).contains(p).then(|| host_from + (p - from))]).flatten().collect())
+}
+
+/// `name<TAB>ports` of `docker ps`: the ports of the private list that are published on every address, and whether every line was
+/// understood.
+pub fn published(text: &str) -> (Vec<Hit>, bool) {
     let mut out: Vec<Hit> = Vec::new();
-    for line in text.lines() {
-        let Some((name, ports)) = line.split_once('\t') else { continue };
-        let Some(name) = word(name, "_.-") else { continue };
-        for one in ports.split(", ") {
-            let Some((host, inside)) = one.split_once("->") else { continue };
-            let Some((address, port)) = host.rsplit_once(':') else { continue };
-            if !["0.0.0.0", "::", "[::]"].contains(&address) {
+    let mut understood = true;
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let Some((name, ports)) = line.split_once('\t').and_then(|(name, ports)| Some((word(name, "_.-")?, ports))) else {
+            understood = false;
+            continue;
+        };
+        for one in ports.split(", ").filter(|p| !p.is_empty()) {
+            let Some(open) = open_ports(one) else {
+                understood = false;
                 continue;
-            }
-            let first = |p: &str| p.split(['-', '/']).next().and_then(|n| n.parse::<u16>().ok());
-            let (Some(port), inside) = (first(port), first(inside)) else { continue };
-            if !PRIVATE_PORTS.contains(&port) && !inside.is_some_and(|p| PRIVATE_PORTS.contains(&p)) {
-                continue;
-            }
-            let key = format!("{name}/{port}");
-            if out.iter().all(|h| h.key != key) {
-                out.push(hit("containers", "high", "A container publishes a private port to everyone", &key, format!("container {name} publishes port {port} on every address"), "Publish it on 127.0.0.1 only, or not at all."));
+            };
+            for port in open {
+                let key = format!("{name}/{port}");
+                if out.iter().all(|h| h.key != key) {
+                    out.push(hit("containers", "high", "A container publishes a private port to everyone", &key, format!("container {name} publishes port {port} on every address"), "Publish it on 127.0.0.1 only, or not at all."));
+                }
             }
         }
     }
-    out
+    (out, understood)
 }
 
 pub fn services(rows: &Rows) -> Judged {
@@ -162,7 +202,10 @@ pub fn services(rows: &Rows) -> Judged {
     }
     if let Some(text) = out.read(rows, "docker", "containers", "containers and their ports", "sudo docker ps") {
         out.counts.push(format!("{} containers", text.lines().filter(|l| !l.trim().is_empty()).count()));
-        let found = published(text);
+        let (found, understood) = published(text);
+        if !understood {
+            out.not_checked("containers", "containers and their ports", "not every line was understood", "sudo docker ps");
+        }
         if found.len() > LISTED {
             out.cut("containers", "containers and their ports", "sudo docker ps");
         }

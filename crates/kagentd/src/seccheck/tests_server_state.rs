@@ -56,7 +56,7 @@ fn a_firewall_is_seen_by_its_service_or_its_rules() {
 fn a_private_port_a_container_publishes_to_everyone_is_high() {
     // From documentation, not recorded.
     let text = "db\t0.0.0.0:5432->5432/tcp, :::5432->5432/tcp\ncache\t[::]:16379->6379/tcp\nweb\t0.0.0.0:80->80/tcp\nlocal\t127.0.0.1:3306->3306/tcp\nquiet\t9200/tcp";
-    let found: Vec<(&str, String)> = published(text).into_iter().map(|h| (h.severity, h.key)).collect();
+    let found: Vec<(&str, String)> = published(text).0.into_iter().map(|h| (h.severity, h.key)).collect();
     assert_eq!(found, [("high", "db/5432".to_string()), ("high", "cache/16379".to_string())]);
 }
 

@@ -741,6 +741,13 @@ Six checks of the table, version 1. Each rule is a function with a fixture it mu
 | | | a disk over 90 percent full; an nginx site file writable by everyone | medium |
 | `server-logs` | Do the logs reach back | login or web logs that reach back fewer than 30 days, or none | low |
 
+`KbdInteractiveAuthentication` (or its old name `ChallengeResponseAuthentication`; not set means yes) with `UsePAM yes` while
+`PasswordAuthentication no` is medium: "passwords are still accepted through keyboard-interactive", with the caveat that it depends on the
+PAM setup. A published port range of docker (`0.0.0.0:5671-5672->5671-5672/tcp`) is read port by port; a line that cannot be parsed is not
+checked. A restart is waiting when the system marks it, or when an installed kernel is greater (by the numbers of its version) than the one
+that runs; versions that are not told are not checked. With `sshd -T` the note also says how many `Match` blocks were not judged. Only the
+include of exactly the `sshd_config.d/*.conf` glob is followed: any other `Include` (a second pattern, one inside a drop-in) is not checked.
+
 `sshd -T` needs root on most systems; then the config files are read (`sshd_config` and `sshd_config.d/*.conf`, the first value wins, `Match`
 blocks are not judged, which the note says). pacman has no list of security updates: not judged, and said. nginx: only which site files exist
 and their modes; their content is not read (**nginx settings are a later part**). No package list is ever refreshed.

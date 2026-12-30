@@ -204,6 +204,8 @@ mod tests_server_net;
 #[cfg(test)]
 mod tests_server_proof;
 #[cfg(test)]
+mod tests_server_rules;
+#[cfg(test)]
 mod tests_server_rig;
 #[cfg(test)]
 mod tests_server_script;

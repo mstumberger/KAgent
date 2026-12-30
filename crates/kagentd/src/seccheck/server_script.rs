@@ -4,7 +4,7 @@
 //! server, 77 the login or the server lacks what the read needs, 124 and 143 the time limit, anything else a read that failed. A row is a read; a source scan holds that.
 
 /// Raised when a row changes; it is in the audit record.
-pub const SCRIPT_VERSION: u32 = 3;
+pub const SCRIPT_VERSION: u32 = 4;
 
 macro_rules! script {
     ($($id:literal => $command:literal),* $(,)?) => {
@@ -19,8 +19,8 @@ macro_rules! script {
 
 script! {
     "listen" => "command -v ss >/dev/null || exit 78\n$L ss -H -tlnup",
-    "sshd-t" => "command -v sshd >/dev/null || exit 78\no=$($L sshd -T) || exit\nprintf '%s\\n' \"$o\" | grep -iE '^(permitrootlogin|passwordauthentication|permitemptypasswords|x11forwarding|protocol|kexalgorithms|ciphers) '\nexit 0",
-    "sshd-files" => "[ -e /etc/ssh/sshd_config ] || exit 78\n[ -r /etc/ssh/sshd_config ] || exit 77\nset -- /etc/ssh/sshd_config\nfor f in /etc/ssh/sshd_config.d/*.conf; do\n[ -e \"$f\" ] || continue\n[ -r \"$f\" ] || exit 77\nset -- \"$@\" \"$f\"\ndone\n$L grep -iHE '^[[:space:]]*(PermitRootLogin|PasswordAuthentication|PermitEmptyPasswords|X11Forwarding|Protocol|KexAlgorithms|Ciphers|Match|Include)([[:space:]=]|$)' \"$@\"\n[ $? -le 1 ]",
+    "sshd-t" => "command -v sshd >/dev/null || exit 78\no=$($L sshd -T) || exit\nprintf '%s\\n' \"$o\" | grep -iE '^(permitrootlogin|passwordauthentication|permitemptypasswords|x11forwarding|protocol|kexalgorithms|ciphers|kbdinteractiveauthentication|challengeresponseauthentication|usepam) '\nexit 0",
+    "sshd-files" => "[ -e /etc/ssh/sshd_config ] || exit 78\n[ -r /etc/ssh/sshd_config ] || exit 77\nset -- /etc/ssh/sshd_config\nfor f in /etc/ssh/sshd_config.d/*.conf; do\n[ -e \"$f\" ] || continue\n[ -r \"$f\" ] || exit 77\nset -- \"$@\" \"$f\"\ndone\n$L grep -iHE '^[[:space:]]*(PermitRootLogin|PasswordAuthentication|PermitEmptyPasswords|X11Forwarding|Protocol|KexAlgorithms|Ciphers|KbdInteractiveAuthentication|ChallengeResponseAuthentication|UsePAM|Match|Include)([[:space:]=]|$)' \"$@\"\n[ $? -le 1 ]",
     "apt" => "command -v apt-get >/dev/null || exit 78\no=$($L apt-get -s -o Debug::NoLocking=1 -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= upgrade --with-new-pkgs) || exit\nprintf '%s\\n' \"$o\" | grep '^Inst '\nexit 0",
     "dnf" => "command -v dnf >/dev/null || exit 78\n$L dnf -C -q updateinfo list --security",
     "pacman" => "command -v pacman >/dev/null || exit 78\nexit 0",

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::net::IpAddr;
 
 use super::server_judged::{word, Hit, Judged};
-use super::server_rows::Rows;
+use super::server_rows::{Rows, Said};
 use crate::web::guard::address_blocked;
 
 /// Databases, caches, queues and admin interfaces: none belongs on an address anyone can reach.
@@ -90,7 +90,12 @@ pub fn listen(rows: &Rows) -> Judged {
 }
 
 /// The sshd options that are judged, by their names in lower case.
-const OPTIONS: [&str; 7] = ["permitrootlogin", "passwordauthentication", "permitemptypasswords", "x11forwarding", "protocol", "kexalgorithms", "ciphers"];
+const OPTIONS: [&str; 10] = [
+    "permitrootlogin", "passwordauthentication", "permitemptypasswords", "x11forwarding", "protocol", "kexalgorithms", "ciphers",
+    "kbdinteractiveauthentication", "challengeresponseauthentication", "usepam",
+];
+/// The one include that is followed: the drop-in folder, as the distributions write it.
+const DROP_INS: [&str; 2] = ["/etc/ssh/sshd_config.d/*.conf", "sshd_config.d/*.conf"];
 const WEAK_KEX: [&str; 3] = ["diffie-hellman-group1-sha1", "diffie-hellman-group14-sha1", "diffie-hellman-group-exchange-sha1"];
 const WEAK_CIPHERS: [&str; 9] = ["3des-cbc", "aes128-cbc", "aes192-cbc", "aes256-cbc", "blowfish-cbc", "cast128-cbc", "arcfour", "arcfour128", "arcfour256"];
 
@@ -105,6 +110,8 @@ pub struct Sshd {
 impl Sshd {
     /// The first value wins, as in sshd.
     fn take(&mut self, name: &str, value: &str) {
+        // The old name of the same option: the first of the two counts.
+        let name = if name.eq_ignore_ascii_case("challengeresponseauthentication") { "kbdinteractiveauthentication" } else { name };
         if let Some(option) = OPTIONS.iter().find(|o| o.eq_ignore_ascii_case(name)) {
             self.set.entry(option).or_insert_with(|| value.to_ascii_lowercase());
         }
@@ -117,6 +124,11 @@ fn setting(line: &str) -> Option<(&str, &str)> {
     let (name, value) = line.split_once(|c: char| c.is_whitespace() || c == '=')?;
     let value = value.split(" #").next()?.trim().trim_start_matches('=').trim().trim_matches('"');
     Some((name, value))
+}
+
+/// The `Match` lines of the config files.
+pub fn match_lines(text: &str) -> usize {
+    text.lines().filter_map(|l| setting(l.split_once(':')?.1)).filter(|(name, _)| name.eq_ignore_ascii_case("match")).count()
 }
 
 /// The lines of `sshd -T`.
@@ -148,15 +160,18 @@ pub fn configured(text: &str) -> Sshd {
         }
         if !name.eq_ignore_ascii_case("include") {
             out.take(name, value);
-        } else if !value.contains("sshd_config.d/") {
-            out.other_include = true;
-        } else if !std::mem::replace(&mut included, true) {
+            continue;
+        }
+        // Any other pattern beside or instead of the folder's is a file that is not read.
+        out.other_include |= !DROP_INS.contains(&value);
+        if value.split_whitespace().any(|v| DROP_INS.contains(&v.trim_matches('"'))) && !std::mem::replace(&mut included, true) {
             for lines in parts.values() {
                 for (name, value) in lines.iter().filter_map(|l| setting(l)) {
                     if name.eq_ignore_ascii_case("match") {
                         out.match_skipped = true;
                         break;
                     }
+                    out.other_include |= name.eq_ignore_ascii_case("include");
                     out.take(name, value);
                 }
             }
@@ -167,6 +182,8 @@ pub fn configured(text: &str) -> Sshd {
 
 const FROM_COMMAND: &str = "As `sshd -T` reports it.";
 const FROM_FILES: &str = "Read from the config files, not from the running service; Match blocks are not judged.";
+const PAM_COMMAND: &str = "As `sshd -T` reports it. Whether a password is really taken this way depends on the PAM setup.";
+const PAM_FILES: &str = "Read from the config files, not from the running service; Match blocks are not judged. Whether a password is taken this way depends on the PAM setup.";
 
 fn hit(severity: &'static str, title: &'static str, key: &str, shown: &str, fix: &'static str) -> Hit {
     Hit { part: "sshd", severity, title, key: key.to_string(), place: format!("sshd: {shown}"), caveat: FROM_FILES, fix }
@@ -188,6 +205,13 @@ pub fn password_login(s: &Sshd) -> Option<Hit> {
         Some(_) => return None,
     };
     Some(hit("medium", "ssh takes passwords, so they can be guessed", "passwordauthentication", shown, "Log in with keys and set PasswordAuthentication no."))
+}
+
+/// Passwords switched off, and PAM asks for them anyway. Keyboard-interactive not set means yes.
+pub fn keyboard_interactive(s: &Sshd) -> Option<Hit> {
+    let off = s.set.get("passwordauthentication").is_some_and(|v| v == "no");
+    let asks = s.set.get("kbdinteractiveauthentication").is_none_or(|v| v == "yes");
+    (off && asks && is_yes(s, "usepam")).then(|| hit("medium", "passwords are still accepted through keyboard-interactive", "kbdinteractive", "PasswordAuthentication no, keyboard-interactive on, UsePAM yes", "Set KbdInteractiveAuthentication no, unless PAM asks there for something else than the password."))
 }
 
 pub fn empty_passwords(s: &Sshd) -> Option<Hit> {
@@ -223,13 +247,19 @@ pub fn sshd(rows: &Rows) -> Judged {
     let (what, command) = ("the ssh settings", "sudo sshd -T");
     let mut out = Judged::default();
     let effective_text = match rows.said("sshd-t") {
-        super::server_rows::Said::Text(t) if !t.trim().is_empty() => Some(t),
+        Said::Text(t) if !t.trim().is_empty() => Some(t),
         _ => None,
     };
     let (read, caveat) = match effective_text {
         Some(text) => {
             out.answer();
             out.counts.push("ssh settings as sshd reports them".into());
+            // `sshd -T` answers for no user in particular: what a `Match` block changes is not in it.
+            match rows.said("sshd-files") {
+                Said::Text(files) if match_lines(files) > 0 => out.counts.push(format!("Match blocks not judged ({})", match_lines(files))),
+                Said::NotChecked => out.counts.push("Match blocks not judged (their number is not known)".into()),
+                _ => {}
+            }
             (effective(text), FROM_COMMAND)
         }
         None => {
@@ -250,7 +280,8 @@ pub fn sshd(rows: &Rows) -> Judged {
             (read, FROM_FILES)
         }
     };
-    let rules = [root_login, password_login, empty_passwords, x11, old_protocol, weak_kex, weak_ciphers];
-    out.hits = rules.iter().filter_map(|rule| rule(&read)).map(|h| Hit { caveat, ..h }).collect();
+    let rules = [root_login, password_login, keyboard_interactive, empty_passwords, x11, old_protocol, weak_kex, weak_ciphers];
+    let with_pam = if caveat == FROM_COMMAND { PAM_COMMAND } else { PAM_FILES };
+    out.hits = rules.iter().filter_map(|rule| rule(&read)).map(|h| Hit { caveat: if h.key == "kbdinteractive" { with_pam } else { caveat }, ..h }).collect();
     out
 }

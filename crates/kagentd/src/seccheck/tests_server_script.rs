@@ -9,7 +9,7 @@ use super::server_ssh::check_input;
 use super::tests_server_rig::rows;
 
 /// The script of this version. A change of the script fails here until the version is raised and the hash is taken again.
-const PINNED: (u32, &str) = (3, "5097387e9030930997c38f2e39b1225c9323cd28c670f6e7a1158fa07aa19707");
+const PINNED: (u32, &str) = (4, "71ec85a0cbc5b334f7924f5c80e0a4a83a635f60071ff9408ac65221bc86da4e");
 
 #[test]
 fn script_is_pinned() {
