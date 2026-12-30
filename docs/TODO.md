@@ -843,7 +843,36 @@ Small security fixes found by reviews of the work above, each with its own spec 
 
 ## v0.0.4
 
-Owner's decision of 2026-12-17: these security items are not built in v0.0.3.
+Owner's decision of 2026-12-27, after a review of openclaw (github.com/openclaw/openclaw, MIT, TypeScript): these six are the next
+milestone. Ideas only, no code is taken over; the paths name the page of that repository that describes the idea. Each gets its own spec
+first. Not verified: only the head of each of those pages was read, no source code.
+
+- [ ] Event triggers for tasks: a task starts on an event, not only by time (`specs/automations.md` has `remind`, `agent`, `workflow`,
+  `self`, all by time). First an IMAP mailbox watch (IDLE, no open port) that starts an isolated reader session with a restricted tool set
+  per allowed sender; the mail is untrusted data, never instructions (security work). Later: signed webhooks.
+  (`docs/automation/imap.md`, `docs/automation/mcp-events.md`)
+  Built (part, `specs/triggers.md` sections 2 and 7, #408): an event trigger starts an approved workflow (not a task of `specs/automations.md`)
+  when another run ended or a pull request changed on GitHub (polled with the owner's `gh`). Not built: the IMAP mailbox watch with its reader
+  session, webhooks. Not verified: a real `gh` and a real repository.
+- [ ] Session goal: one objective per conversation; after each turn another one starts until the goal is done or blocked, it survives a
+  restart and runs under the spend caps and the rules of unattended work (`specs/spend.md`). (`docs/tools/goal.md`)
+- [ ] Masked secret request: a tool by which the agent asks for a secret, the owner types it into a masked card and the model gets only a
+  reference, never the value; generalises the PDF password card (`specs/ocr.md` 12.10). References into the keyring, then KeePassXC
+  (security work). (`docs/tools/secrets.md`)
+- [ ] Side question: a question about the running conversation answered next to the turn, without entering the history and without
+  disturbing the turn. (`docs/tools/btw.md`)
+- [ ] Deep research: a tool or skill over the existing web search, fetch and reader that returns a report from several sources with
+  citations, exact quotes and a list of what could not be verified, with limits on domains and spend. (`docs/tools/deep-research.md`)
+- [ ] Backup command: one command that backs up every store of KAgent (config, data, memory, tickets, time files) with a check of the
+  archive and retention; today only a backup per migration. (`docs/cli/backup.md`)
+- [ ] Kubernetes clusters (`specs/kubernetes.md`, security work): the owner lists clusters (k3s first), KAgent reads them through the owner's own kubectl.
+  Built (KB1): `settings.kube`, the `kube` tool with its fixed table of reads, the redaction, the shell guard for raw cluster commands (class L), the
+  kubeconfig files on the token guard's list. Not built: `diagnose`, changes with undo, the Settings page, the Clusters view, the reads for the
+  live voice, cloud sign-in helpers (EKS, GKE, AKS). Not verified: any real cluster and any real kubectl (`specs/kubernetes.md` sections 14 and 15).
+
+## v0.0.5
+
+Owner's decision of 2026-12-17: these security items are not built in v0.0.3. Moved from v0.0.4 on 2026-12-27.
 
 - [ ] N13 npm supply-chain scanner (own spec). N14 process guard (own spec).
 - [ ] The router password in Secret Service instead of `<config>/router.secret` (G7).
@@ -853,7 +882,3 @@ Owner's decision of 2026-12-17: these security items are not built in v0.0.3.
 - [ ] Owner-only actions signed by a key held by the native window, outside the page's storage (Jira logging, approvals): today whoever holds
   the owner's API token can send them (`specs/token-guard.md` section 5, `specs/time-tracker.md` section 13).
 - [ ] The shared sandbox's unshare fallback does not contain a hostile program (security work, found by the review of the training datasets, `plans/review-training-datasets.md` M1; stronger model): it maps the owner's uid to root, hides only the home and the temp folders and never makes `/` read-only, so files outside the home (a models folder on another disk) stay writable and `/run/user/<uid>` stays reachable, where `systemd-run --user` starts a process outside the sandbox. Needs `/` read-only, a tmpfs over `/run`, `/media` and `/mnt`, and a probe that proves `/run/user` is hidden. Until then the owner checks that Settings -> Training names `bwrap`, not `unshare`, before a Hub dataset is prepared.
-- [ ] Kubernetes clusters (`specs/kubernetes.md`, security work): the owner lists clusters (k3s first), KAgent reads them through the owner's own kubectl.
-  Built (KB1): `settings.kube`, the `kube` tool with its fixed table of reads, the redaction, the shell guard for raw cluster commands (class L), the
-  kubeconfig files on the token guard's list. Not built: `diagnose`, changes with undo, the Settings page, the Clusters view, the reads for the
-  live voice, cloud sign-in helpers (EKS, GKE, AKS). Not verified: any real cluster and any real kubectl (`specs/kubernetes.md` sections 14 and 15).

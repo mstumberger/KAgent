@@ -244,7 +244,7 @@ random values from a loopback peer, not a compare; left as it is.
 ## 5. Known limits
 
 - The owner's actions on the page (an approval, logging the day to Jira, `time-tracker.md` section 13) are proved by the token only: a
-  program that holds it can send the same request, with any `Origin`. Signing them by a key of the native window is planned for v0.0.4.
+  program that holds it can send the same request, with any `Origin`. Signing them by a key of the native window is planned for v0.0.5.
 
 - What the reading of a command does not see and what the redactor does not recognise: sections 2 ("The limit") and 3.
 - The token is also in the local storage of the app's browser profiles on disk

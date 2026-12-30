@@ -6947,7 +6947,7 @@ Code: `skills_import/commands.rs`, `import/commands_http.rs` (`GET` and `POST /a
 - **The route**: overlapping rows on one issue in one request are refused; the day cap is the daemon's (the owner's worklogs Jira holds for
   the day, without those the request updates, plus the rows sent, all as elapsed time) and a tick over it counts only with the total the
   confirmation showed (`seenTotalSeconds`); an end of `24:00` is the next midnight. Known limit, in token-guard.md section 5: whoever holds
-  the owner's token can send the request; the signed owner action is a v0.0.4 item in `docs/TODO.md`.
+  the owner's token can send the request; the signed owner action is a v0.0.5 item in `docs/TODO.md`.
 - **The browser tool** reads the page's own address after every load and before a brief: a redirect into KAgent's page answers OWN_PAGE
   and nothing of it is read, searched, clicked or typed; `localhost.`, `[::ffff:127.0.0.1]` count as KAgent's host.
 - **Tests that prove the doors**: `crates/kagentd/tests/log_route.rs` runs the real daemon of this build against a recording fake Jira (from
