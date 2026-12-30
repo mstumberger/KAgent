@@ -9,7 +9,7 @@ use super::server_ssh::check_input;
 use super::tests_server_rig::rows;
 
 /// The script of this version. A change of the script fails here until the version is raised and the hash is taken again.
-const PINNED: (u32, &str) = (5, "f533f363fe5fa0926a88d37efd7976f55945442c48acd0ce5ae46d7de75b53cf");
+const PINNED: (u32, &str) = (6, "2647337548697a9ae96dbb644318f60ee905fb638efd519f4e028b1ebda9bcc0");
 
 #[test]
 fn script_is_pinned() {
@@ -126,4 +126,22 @@ fn row_reads_stdin() {
         assert!(read.status(id).is_some(), "{id}");
     }
     assert!(matches!(read.said("listen"), Said::Text(t) if t == "drained"));
+}
+
+/// The `envs` row against a fake `find`: its status 1 (a folder it could not search) is told apart from a full search.
+#[test]
+fn a_search_that_could_not_open_a_folder_has_its_own_status() {
+    let dir = tempfile::Builder::new().prefix("kagent-s4-").tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for (name, body) in [("stat", "exit 0"), ("head", "while read -r line; do printf '%s\\n' \"$line\"; done")] {
+        kagent_core::testkit::write_program(bin.join(name), format!("#!/bin/sh\n{body}\n"));
+    }
+    for (find, status) in [(0, 0), (1, 65), (124, 124)] {
+        let program = bin.join("find");
+        let _ = std::fs::remove_file(&program);
+        kagent_core::testkit::write_program(&program, format!("#!/bin/sh\necho '644 www 1 /srv/a/.env'\nexit {find}\n"));
+        let out = std::process::Command::new("/bin/sh").args(["-c", row("envs")]).env_clear().env("PATH", &bin).output().unwrap();
+        assert_eq!((out.status.code(), String::from_utf8_lossy(&out.stdout).contains("/srv/a/.env")), (Some(status), true), "find {find}");
+    }
 }

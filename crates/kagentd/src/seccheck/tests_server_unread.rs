@@ -121,3 +121,30 @@ fn more_findings_than_a_check_keeps_fail_it() {
     assert_eq!(report.outcome, Outcome::Failed(format!("too many findings: {}", FINDINGS_MAX + 1)));
     assert!(report.found.is_empty());
 }
+
+/// `find` that could not search a folder says so with its own status: what it did list is judged, and nothing of that row turns fixed.
+#[tokio::test]
+async fn a_folder_the_login_cannot_search_was_not_read() {
+    for (row, line, what) in [("envs", "644 www 10 /var/www/shop/.env", "the .env files of web folders"), ("nginx-keys", "644 root 90 /etc/nginx/ssl/site.key", "the key files of nginx")] {
+        let (r, f, t) = proven(&[(row, 0, line)]).await;
+        let token = r.sec.store.proof(&t).unwrap().token;
+        let open = |r: &super::test_rig::Rig| r.sec.store.findings(Some(&t.id), Some("open"), r.sec.now()).unwrap().len();
+        assert_eq!(ran(&r, &t, "server-files").await, Outcome::Ran);
+        assert_eq!(open(&r), 1, "{row}");
+        f.plays(&server_play(&token, &[(row, 65, "")]));
+        r.pass(1);
+        assert_eq!(ran(&r, &t, "server-files").await, Outcome::Ran);
+        assert_eq!(open(&r), 1, "{row}: an unsearched folder is not clean");
+        let note = r.sec.store.last_note(&t.id, "server-files").unwrap().unwrap();
+        assert!(note.contains(&format!("not checked (some folders could not be searched): {what}")), "{note}");
+        f.plays(&server_play(&token, &[(row, 0, "")]));
+        r.pass(1);
+        assert_eq!(ran(&r, &t, "server-files").await, Outcome::Ran);
+        assert_eq!(open(&r), 0, "{row}: a full answer without it fixes it");
+        // What a partial search did list is still found.
+        f.plays(&server_play(&token, &[(row, 65, line)]));
+        r.pass(1);
+        assert_eq!(ran(&r, &t, "server-files").await, Outcome::Ran);
+        assert_eq!(open(&r), 1, "{row}");
+    }
+}

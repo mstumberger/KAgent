@@ -165,7 +165,7 @@ async fn a_run_sends_the_check_script_only_to_a_server_proven_today_or_just_read
     assert!(calls[before + 1].input.ends_with(SCRIPT) && calls[before + 1].input.starts_with("T="));
     let records = r.records.kept.lock().unwrap();
     let start = records.iter().rev().find(|d| d["phase"] == "start").unwrap();
-    assert!(start["script"] == 5 && start["rows"].as_array().unwrap().len() > 10);
+    assert!(start["script"] == 6 && start["rows"].as_array().unwrap().len() > 10);
 }
 
 /// Stop while the proof is read again: ssh is killed, the check script is never sent and the proof is not judged.

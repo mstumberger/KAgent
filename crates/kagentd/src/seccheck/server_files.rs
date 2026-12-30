@@ -96,7 +96,18 @@ pub fn files(rows: &Rows) -> Judged {
         ("sites", "the nginx site files", "ls -lL /etc/nginx/sites-enabled /etc/nginx/conf.d"),
     ];
     for (row, what, command) in sets {
-        let Some(text) = out.read(rows, row, row, what, command) else { continue };
+        // Only the two rows that search folders give a part of an answer.
+        let text = match rows.partial(row).filter(|_| matches!(row, "nginx-keys" | "envs")) {
+            Some(text) => {
+                out.answer();
+                out.not_checked(row, what, "some folders could not be searched", command);
+                text
+            }
+            None => {
+                let Some(text) = out.read(rows, row, row, what, command) else { continue };
+                text
+            }
+        };
         let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
         // The password file is on every server: a row without one line was not read.
         if row == "secrets" && lines.is_empty() {

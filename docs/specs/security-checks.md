@@ -705,7 +705,10 @@ hostile data; a check never changes the server and never uses `sudo`.
   the server has `timeout`; 1 MiB of output read, more is `failed`, never a partial clean; 200 KiB a row. Stop and the time limit kill ssh
   and what it started. A row says why it was not read by its exit status: 124 and 143 (BusyBox `timeout`) "took too long"; 77 what that row
   lacks ("needs root"; "stat or find is not there" for the rows of secret files, sites and logs, which begin by asking for the program;
-  "docker is not running"); any other status "the read failed". Every list that is cut (50 findings of a kind, the 200 lines of a searching
+  "docker is not running"); 65 of the two rows that search folders (`nginx-keys`, `envs`: `find` ended with 1, as it does on a folder the
+  login may not search) "some folders could not be searched": what the row did list is judged, the part is unread and no older finding of
+  the row turns fixed, also one in a folder that was searched; any other status "the read failed". `envs` searches only those of `/srv`,
+  `/opt` and `/var/www` that exist. Every list that is cut (50 findings of a kind, the 200 lines of a searching
   row) is "not checked (too many to list)"; more than 1,000 findings end the check `failed`. A `secrets` row without a line, and a server
   without an sshd config, are not checked. A row that is missing, cut or ended with a failure is **not checked**, with the command for the owner to run, never
   clean: what an earlier run found there stays, marked "Not read this time". A check none of whose rows answered is `failed`.
@@ -767,6 +770,7 @@ The samples of Debian and Ubuntu, Fedora and Arch are written from documentation
 - Not verified: any real server, real ssh, the real output of each program on each distribution.
 - A firewall in front of the server, or at its provider, is not seen. A port that listens may be blocked by a firewall.
 - A server that is already taken over can answer what it likes.
-- Folders the ssh user cannot open are not searched.
+- Folders the ssh user cannot open are not searched. On a server with such a folder within reach of a search (a root-only folder under
+  `/opt` or `/etc/nginx`), findings of that row do not turn fixed by themselves.
 - A shell startup file that prints to a non-interactive ssh spoils the proof (it then does not match).
 - A `ProxyJump` host of the owner's config is connected to with the owner's own options for it, not those of V1.

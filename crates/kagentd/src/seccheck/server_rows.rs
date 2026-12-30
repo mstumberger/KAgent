@@ -8,6 +8,8 @@ use super::server_script::ROWS;
 pub const ROW_MAX: usize = 200 * 1024;
 /// The status of a row whose program or file the server does not have.
 pub const NOT_THERE: i32 = 78;
+/// The status of a searching row that could not open every folder: what it printed is true, and it is not all.
+pub const PARTIAL: i32 = 65;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
@@ -36,6 +38,11 @@ impl Rows {
 
     pub fn not_there(&self, id: &str) -> bool {
         self.said(id) == Said::NotThere
+    }
+
+    /// The text of a row that searched only part of what it is asked to.
+    pub fn partial(&self, id: &str) -> Option<&str> {
+        self.0.get(id).filter(|r| r.status == PARTIAL).map(|r| r.text.as_str())
     }
 
     pub fn said(&self, id: &str) -> Said<'_> {
