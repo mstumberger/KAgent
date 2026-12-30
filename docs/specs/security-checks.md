@@ -951,8 +951,9 @@ Finding: `<finding id>`
 
 - The evidence text is not in the ticket. A model that works on the ticket reads evidence only through the report of `security_check`, under its
   fence and its cloud rule (section 10).
-- One open ticket per finding: while the stored ticket is not `done` or `dropped`, a second click answers it with `created: false`. A ticket that
-  was moved (a new key) is found by the finding id in a ticket labelled `seccheck`. A closed or deleted one is replaced by a new one.
+- One open ticket per finding: while the stored ticket is not `done` or `dropped`, a second click answers it with `created: false`. In every
+  other case (none stored, closed, deleted, or moved out of the Inbox, which closes it and copies it under a new key) an open ticket labelled
+  `seccheck` with the finding's id line is looked for first; its key is stored and answered. Only without one is a new ticket made.
 - The finding keeps the ticket's key and nothing else of the ticket. A retest never changes a ticket.
 - One audit record `{phase: "ticket", finding, target}` is written before the ticket is made; when it cannot be written, nothing is made.
 - A click that returns an existing ticket writes none.

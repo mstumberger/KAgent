@@ -8,7 +8,8 @@ use super::test_rig::{rig, Rig};
 use super::tests_code::token;
 use super::tests_retest::{leaked, only};
 use super::ticket::{description, DONE_WHEN, LABEL};
-use crate::tickets::{Filter, State, Tickets, Update};
+use crate::tickets::out_of_inbox::MoveInput;
+use crate::tickets::{Filter, Kind, State, Tickets, Update};
 
 fn store(r: &Rig) -> Arc<Tickets> {
     let (tx, _) = tokio::sync::broadcast::channel(16);
@@ -123,4 +124,21 @@ async fn the_owner_s_route_makes_it_and_the_tool_has_no_action_for_it() {
     served.abort();
     let tool = crate::seccheck::tool::SecurityCheckTool::new(Default::default(), Arc::new(|_: &kagent_core::tool::ToolContext| false));
     assert_eq!(kagent_core::tool::Tool::contract(&tool).input_schema["properties"]["action"]["enum"], json!(["list", "report", "run", "selftest"]));
+}
+
+#[tokio::test]
+async fn a_ticket_moved_out_of_the_inbox_or_not_kept_is_found_again() {
+    let r = rig();
+    let (dir, f) = leaked(&r).await;
+    let tickets = store(&r);
+    let (first, _) = r.sec.make_ticket(&tickets, &f.id, Some("inbox"), "owner").await.unwrap();
+    let to = MoveInput { project: dir.display().to_string(), kind: Kind::Project, done_when: Vec::new() };
+    let (moved, old) = tickets.move_out(&first, to).unwrap();
+    assert_eq!(old.state, State::Dropped);
+    assert_eq!(r.sec.make_ticket(&tickets, &f.id, Some("inbox"), "owner").await.unwrap(), (moved.key.clone(), false));
+    assert_eq!((only(&r).ticket, all(&tickets).len()), (Some(moved.key.clone()), 2));
+    // The key was never stored (a ticket was made and keeping it failed).
+    r.sec.store.conn().execute("DELETE FROM finding_tickets", []).unwrap();
+    assert_eq!(r.sec.make_ticket(&tickets, &f.id, Some("inbox"), "owner").await.unwrap(), (moved.key.clone(), false));
+    assert_eq!((only(&r).ticket, all(&tickets).len()), (Some(moved.key), 2));
 }

@@ -46,12 +46,12 @@ pub fn description(finding: &Finding, label: &str) -> String {
 }
 
 impl SecCheck {
-    /// The open ticket of a finding: the one it keeps, or one of ours that was moved and so has another key.
+    /// The open ticket of a finding: the one it keeps, or one of ours with its id line. A move out of the Inbox closes the kept one and
+    /// copies it under a new key, and a key can fail to be kept.
     fn open_ticket(&self, tickets: &Tickets, finding: &str) -> Result<Option<String>, Refusal> {
         let kept: Option<String> = self.store.conn().query_row("SELECT ticket FROM finding_tickets WHERE finding=?1", [finding], |r| r.get(0)).optional().map_err(internal)?;
-        let Some(kept) = kept else { return Ok(None) };
-        if let Ok(t) = tickets.get(&kept) {
-            return Ok(open(&t).then_some(t.key));
+        if let Some(t) = kept.and_then(|k| tickets.get(&k).ok()).filter(open) {
+            return Ok(Some(t.key));
         }
         let line = id_line(finding);
         let moved = tickets.list(&Filter::default()).tickets.into_iter().find(|t| open(t) && t.labels.iter().any(|l| l == LABEL) && t.description.lines().any(|l| l == line));
