@@ -80,6 +80,11 @@ impl SecCheck {
 
     /// Removes the target with everything kept about it.
     pub fn remove_target(&self, id: &str) -> Result<(), Refusal> {
+        // Under the run map's lock, so no run starts on a target that is being removed.
+        let running = self.running();
+        if running.contains_key(id) {
+            return Err(Refusal::new("busy", "a run of this target is going on: stop it first"));
+        }
         self.edit(|section| {
             let at = section.targets.iter().position(|t| t.id == id).ok_or_else(no_target)?;
             self.store.forget(id).map_err(internal)?;

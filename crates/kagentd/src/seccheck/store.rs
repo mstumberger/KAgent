@@ -50,6 +50,8 @@ impl Proof {
 pub struct Store {
     conn: Mutex<Connection>,
     pub dir: PathBuf,
+    /// The most the evidence may hold; a test makes it small.
+    pub total_max: u64,
 }
 
 impl Store {
@@ -62,8 +64,16 @@ impl Store {
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS proofs(target TEXT PRIMARY KEY, kind TEXT NOT NULL, value TEXT NOT NULL, token TEXT NOT NULL,
                 last_success INTEGER, how TEXT, problem TEXT);
+             CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, target TEXT NOT NULL, at INTEGER NOT NULL, ended INTEGER, state TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS run_checks(run TEXT NOT NULL, check_id TEXT NOT NULL, version INTEGER NOT NULL, outcome TEXT NOT NULL, why TEXT, note TEXT);
+             CREATE TABLE IF NOT EXISTS findings(id TEXT PRIMARY KEY, target TEXT NOT NULL, check_id TEXT NOT NULL, severity TEXT NOT NULL, title TEXT NOT NULL,
+                place TEXT NOT NULL, asset TEXT, caveat TEXT NOT NULL, fix TEXT NOT NULL, state TEXT NOT NULL, accepted_reason TEXT, accepted_until INTEGER,
+                fixed_at INTEGER, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY, target TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, parent TEXT,
+                first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, in_scope INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS evidence(finding TEXT NOT NULL, sha256 TEXT NOT NULL, role TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY(finding, sha256, role));",
         )?;
-        Ok(Self { conn: Mutex::new(conn), dir: dir.to_path_buf() })
+        Ok(Self { conn: Mutex::new(conn), dir: dir.to_path_buf(), total_max: super::evidence::TOTAL_MAX })
     }
 
     pub fn conn(&self) -> MutexGuard<'_, Connection> {
@@ -103,7 +113,13 @@ impl Store {
 
     /// Everything kept about a removed target.
     pub fn forget(&self, target: &str) -> rusqlite::Result<()> {
-        self.conn().execute("DELETE FROM proofs WHERE target=?1", [target])?;
+        self.forget_evidence(target)?;
+        let c = self.conn();
+        c.execute("DELETE FROM run_checks WHERE run IN (SELECT id FROM runs WHERE target=?1)", [target])?;
+        for table in ["runs", "findings", "assets"] {
+            c.execute(&format!("DELETE FROM {table} WHERE target=?1"), [target])?;
+        }
+        c.execute("DELETE FROM proofs WHERE target=?1", [target])?;
         Ok(())
     }
 }

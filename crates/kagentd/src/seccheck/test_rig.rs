@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use reqwest::Url;
 
 use super::proof::{Answer, Fetcher};
+use super::runs::Auditor;
 use super::settings::{Kind, Target};
 use super::{Deps, SecCheck};
 use crate::settings::Settings;
@@ -63,7 +64,23 @@ impl Fetcher for Net {
     }
 }
 
+/// The audit records of the rig; `broken` makes every write fail.
+#[derive(Default)]
+pub struct Records {
+    pub broken: std::sync::atomic::AtomicBool,
+    pub kept: Mutex<Vec<serde_json::Value>>,
+}
+
+impl Auditor for Records {
+    fn record(&self, data: serde_json::Value) -> anyhow::Result<()> {
+        anyhow::ensure!(!self.broken.load(Ordering::SeqCst), "the disk is full");
+        self.kept.lock().unwrap().push(data);
+        Ok(())
+    }
+}
+
 pub struct Rig {
+    pub records: Arc<Records>,
     pub dir: tempfile::TempDir,
     pub home: PathBuf,
     pub net: Arc<Net>,
@@ -72,7 +89,7 @@ pub struct Rig {
     pub sec: Arc<SecCheck>,
 }
 
-pub fn deps(dir: &std::path::Path, net: &Arc<Net>, clock: &Arc<AtomicI64>, settings: &Arc<RwLock<Settings>>) -> Deps {
+pub fn deps(dir: &std::path::Path, net: &Arc<Net>, clock: &Arc<AtomicI64>, settings: &Arc<RwLock<Settings>>, records: &Arc<Records>) -> Deps {
     let c = clock.clone();
     Deps {
         settings: settings.clone(),
@@ -82,6 +99,7 @@ pub fn deps(dir: &std::path::Path, net: &Arc<Net>, clock: &Arc<AtomicI64>, setti
         resolver: net.clone(),
         fetcher: net.clone(),
         clock: Arc::new(move || c.load(Ordering::SeqCst)),
+        audit: records.clone(),
     }
 }
 
@@ -91,8 +109,9 @@ pub fn rig() -> Rig {
     std::fs::create_dir_all(&home).unwrap();
     let (net, clock, settings) = (Arc::new(Net::default()), Arc::new(AtomicI64::new(START)), Arc::new(RwLock::new(Settings::defaults())));
     settings.write().unwrap().patch(serde_json::json!({"seccheck": {"enabled": true}})).unwrap();
-    let sec = SecCheck::new(deps(dir.path(), &net, &clock, &settings)).unwrap();
-    Rig { dir, home, net, clock, settings, sec }
+    let records = Arc::new(Records::default());
+    let sec = SecCheck::new(deps(dir.path(), &net, &clock, &settings, &records)).unwrap();
+    Rig { records, dir, home, net, clock, settings, sec }
 }
 
 impl Rig {

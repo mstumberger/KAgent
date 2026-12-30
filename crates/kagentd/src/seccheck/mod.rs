@@ -2,14 +2,23 @@
 //! owner's list whose ownership is proven; no model, page or result supplies a target, an address or a command word; what a check reads
 //! is data, never instructions; a check that did not run never reads as clean.
 
+pub mod checks;
+pub mod evidence;
+pub mod findings;
 pub mod host;
 pub mod proof;
+pub mod report;
+pub mod runs;
 pub mod settings;
 pub mod store;
+pub mod store_runs;
 pub mod targets;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+
+use tokio_util::sync::CancellationToken;
 
 use axum::http::StatusCode;
 
@@ -59,17 +68,28 @@ pub struct Deps {
     pub resolver: Arc<dyn Resolver>,
     pub fetcher: Arc<dyn Fetcher>,
     pub clock: Clock,
+    pub audit: Arc<dyn runs::Auditor>,
 }
 
 pub struct SecCheck {
     pub deps: Deps,
     pub store: Store,
+    /// The one run of a target: target -> (run id, its Stop).
+    running: Mutex<HashMap<String, (String, CancellationToken)>>,
 }
 
 impl SecCheck {
     pub fn new(deps: Deps) -> anyhow::Result<Arc<Self>> {
         let store = Store::open(&deps.data)?;
-        Ok(Arc::new(Self { deps, store }))
+        // Nothing runs when the daemon starts: what was open has failed. Then what is old goes.
+        store.close_open_runs((deps.clock)())?;
+        let sec = Arc::new(Self { deps, store, running: Mutex::default() });
+        sec.sweep();
+        Ok(sec)
+    }
+
+    fn running(&self) -> MutexGuard<'_, HashMap<String, (String, CancellationToken)>> {
+        self.running.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn now(&self) -> i64 {
@@ -86,5 +106,7 @@ impl SecCheck {
 pub mod test_rig;
 #[cfg(test)]
 mod tests_proof;
+#[cfg(test)]
+mod tests_runs;
 #[cfg(test)]
 mod tests_targets;

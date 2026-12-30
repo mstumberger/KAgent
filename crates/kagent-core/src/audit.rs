@@ -36,6 +36,8 @@ pub enum AuditKind {
     Remote,
     /// The owner's click on Free GPU and memory, with what was let go (resources.md section 3).
     Resources,
+    /// A security check of the owner's own target: written before it starts and when it ends (security-checks.md section 7).
+    Seccheck,
 }
 
 impl AuditKind {
@@ -47,6 +49,7 @@ impl AuditKind {
             Self::Worklog => "worklog",
             Self::Remote => "remote",
             Self::Resources => "resources",
+            Self::Seccheck => "seccheck",
             Self::ToolCall => "toolCall",
             Self::ToolStart => "toolStart",
             Self::Approval => "approval",

@@ -1,0 +1,223 @@
+//! Runs (security-checks.md section 7): one check on one target, one run per target at a time, the audit record on disk before anything
+//! starts (T-13), Stop ends it at once.
+
+use std::sync::Arc;
+
+use serde_json::json;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+use super::checks::{self, Check, Outcome, Report, Resolved};
+use super::proof::{self, Look};
+use super::settings::{Kind, Target};
+use super::store::ProofState;
+use super::targets::repo_folder;
+use super::{internal, Refusal, SecCheck};
+
+/// A site proof older than this is checked again before a run.
+pub const PROOF_FRESH_SECS: i64 = 86_400;
+
+/// Where the audit record of a run goes; a record that cannot be written stops the run.
+pub trait Auditor: Send + Sync {
+    fn record(&self, data: serde_json::Value) -> anyhow::Result<()>;
+}
+
+impl Auditor for kagent_core::audit::AuditLog {
+    fn record(&self, data: serde_json::Value) -> anyhow::Result<()> {
+        self.append(kagent_core::audit::AuditKind::Seccheck, "", data).map(|_| ())
+    }
+}
+
+/// What an ended run gave.
+#[derive(Debug, Clone)]
+pub struct Ended {
+    pub outcome: Outcome,
+    pub look: Option<Look>,
+}
+
+pub struct Started {
+    pub run_id: String,
+    pub done: JoinHandle<Ended>,
+}
+
+/// Holds the one run slot of a target until it is dropped.
+struct Slot {
+    sec: Arc<SecCheck>,
+    target: String,
+    cancel: CancellationToken,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.sec.running().remove(&self.target);
+    }
+}
+
+impl SecCheck {
+    pub fn is_running(&self, target: &str) -> bool {
+        self.running().contains_key(target)
+    }
+
+    fn claim(self: &Arc<Self>, target: &str, run_id: &str) -> Result<Slot, Refusal> {
+        let mut running = self.running();
+        if running.contains_key(target) {
+            return Err(Refusal::new("busy", "a run of this target is going on"));
+        }
+        let cancel = CancellationToken::new();
+        running.insert(target.to_string(), (run_id.to_string(), cancel.clone()));
+        Ok(Slot { sec: self.clone(), target: target.to_string(), cancel })
+    }
+
+    fn audit(&self, data: serde_json::Value) -> Result<(), Refusal> {
+        self.deps.audit.record(data).map_err(|_| Refusal::new("audit_failed", "the audit record could not be written, so nothing was started"))
+    }
+
+    /// The target of the list that a check of the table may run on (T-01, T-16).
+    fn admitted(&self, target: &str, check: &str) -> Result<(Target, &'static Check), Refusal> {
+        let target = self.target(target)?;
+        let check = checks::check(check).ok_or_else(|| Refusal::new("unknown_check", "there is no such check"))?;
+        if target.kind == Kind::Server {
+            return Err(Refusal::new("not_built", "the server checks come in a later version"));
+        }
+        if !check.kinds.contains(&target.kind) {
+            return Err(Refusal::new("wrong_kind", format!("the check {} does not run on a {}", check.id, target.kind.word())));
+        }
+        Ok((target, check))
+    }
+
+    /// Proven, and looked at again (T-02): a repository folder before every run, a site proof older than a day. The check `proof`
+    /// is the one that runs without it.
+    pub async fn ready(&self, target: &Target, check: &Check) -> Result<Resolved, Refusal> {
+        let proof = self.store.proof(target).map_err(internal)?;
+        if check.id != checks::PROOF {
+            match proof.state(self.now()) {
+                ProofState::Unproven => return Err(Refusal::new("not_proven", "the ownership of this target is not proven")),
+                ProofState::Lapsed => return Err(Refusal::new("lapsed", "the proof of this target has lapsed: verify it again")),
+                ProofState::Proven => {}
+            }
+        }
+        match target.kind {
+            Kind::Repo => {
+                let now = repo_folder(&target.value, &self.deps.home).ok().filter(|p| p.to_str() == Some(target.value.as_str()));
+                now.map(Resolved::Repo).ok_or_else(|| Refusal::new("not_proven", "the folder is no longer the one that was registered"))
+            }
+            Kind::Site => {
+                if check.id != checks::PROOF && proof.last_success.is_none_or(|at| self.now() - at > PROOF_FRESH_SECS) {
+                    let look = proof::look(self.deps.resolver.clone(), self.deps.fetcher.as_ref(), &target.value, &proof.token).await;
+                    match &look.problem {
+                        None => self.store.proof_result(&target.id, Ok(("file", self.now()))).map_err(internal)?,
+                        Some(why) => {
+                            self.store.proof_result(&target.id, Err(why)).map_err(internal)?;
+                            return Err(Refusal::new("not_proven", why.clone()));
+                        }
+                    }
+                }
+                Ok(Resolved::Site { host: target.value.clone(), token: proof.token })
+            }
+            Kind::Server => Ok(Resolved::Nothing),
+        }
+    }
+
+    /// Starts one check on one target. `who` is for the audit record. Refused while the switch is off.
+    pub async fn start(self: &Arc<Self>, target: &str, check: &str, who: &str) -> Result<Started, Refusal> {
+        if !self.config().enabled {
+            return Err(Refusal::new("off", "security checks are switched off"));
+        }
+        let (target, check) = self.admitted(target, check)?;
+        self.launch(target, check, who).await
+    }
+
+    async fn launch(self: &Arc<Self>, target: Target, check: &'static Check, who: &str) -> Result<Started, Refusal> {
+        let run_id = format!("r_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+        let slot = self.claim(&target.id, &run_id)?;
+        self.audit(json!({"phase": "start", "run": run_id, "target": target.id, "check": check.id, "version": check.version, "at": self.now(), "who": who}))?;
+        let resolved = match self.ready(&target, check).await {
+            Ok(r) => r,
+            Err(refusal) => {
+                let _ = self.audit(json!({"phase": "end", "run": run_id, "target": target.id, "refused": refusal.code}));
+                return Err(refusal);
+            }
+        };
+        self.store.run_opened(&run_id, &target.id, check.id, check.version, self.now()).map_err(internal)?;
+        let (sec, id) = (self.clone(), run_id.clone());
+        let done = tokio::spawn(async move { sec.work(slot, id, target, check, resolved).await });
+        Ok(Started { run_id, done })
+    }
+
+    async fn work(self: Arc<Self>, slot: Slot, run_id: String, target: Target, check: &'static Check, resolved: Resolved) -> Ended {
+        let tools = checks::Tools { resolver: self.deps.resolver.clone(), fetcher: self.deps.fetcher.clone() };
+        let (report, stopped) = tokio::select! {
+            biased;
+            _ = slot.cancel.cancelled() => (Report::ended(Outcome::Skipped("stopped".into())), true),
+            report = checks::run(check, &resolved, &tools) => (report, false),
+        };
+        let now = self.now();
+        if let Some(look) = &report.look {
+            let result = look.problem.as_deref().map_or(Ok(("file", now)), Err);
+            if let Err(e) = self.store.proof_result(&target.id, result) {
+                tracing::warn!("security check: the proof could not be stored: {e}");
+            }
+        }
+        let outcome = self.store.apply(&target.id, check.id, &report, now).unwrap_or_else(|_| Outcome::Failed("the results could not be stored".into()));
+        let state = if stopped { "stopped" } else { "done" };
+        if let Err(e) = self.store.run_ended(&run_id, state, &outcome, report.note.as_deref(), now) {
+            tracing::warn!("security check: the end of a run could not be stored: {e}");
+        }
+        let findings = self.store.findings(Some(&target.id), Some("open"), now).map(|f| f.len()).unwrap_or(0);
+        if self.audit(json!({"phase": "end", "run": run_id, "target": target.id, "check": check.id, "outcome": outcome.word(), "openFindings": findings})).is_err() {
+            tracing::warn!("security check: the audit record of the end of run {run_id} could not be written");
+        }
+        self.sweep();
+        drop(slot);
+        Ended { outcome, look: report.look }
+    }
+
+    pub fn sweep(&self) {
+        let now = self.now();
+        if let Err(e) = self.store.sweep_evidence(now).and_then(|_| self.store.prune_runs(now)) {
+            tracing::warn!("security check: the sweep failed: {e}");
+        }
+    }
+
+    /// Ends a run at once; its check is `skipped (stopped)`.
+    pub fn stop(&self, run_id: &str) -> Result<&'static str, Refusal> {
+        if let Some((_, cancel)) = self.running().values().find(|(id, _)| id == run_id) {
+            cancel.cancel();
+            return Ok("stopped");
+        }
+        match self.store.run(run_id).map_err(internal)? {
+            Some(_) => Err(Refusal::new("not_running", "this run has ended")),
+            None => Err(Refusal::new("not_found", "no run has this id")),
+        }
+    }
+
+    /// The owner's Verify: the check `proof` for a site (also with the switch off), the folder again for a repository.
+    pub async fn verify(self: &Arc<Self>, target: &str, who: &str) -> Result<Target, Refusal> {
+        let target = self.target(target)?;
+        match target.kind {
+            Kind::Server => Err(Refusal::new("not_built", "the proof of a server comes with the server check")),
+            Kind::Repo => {
+                let _slot = self.claim(&target.id, "verify")?;
+                self.audit(json!({"phase": "verify", "target": target.id, "check": checks::PROOF, "at": self.now(), "who": who}))?;
+                let ok = repo_folder(&target.value, &self.deps.home).is_ok_and(|p| p.to_str() == Some(target.value.as_str()));
+                if !ok {
+                    let why = "the folder is no longer the one that was registered";
+                    self.store.proof_result(&target.id, Err(why)).map_err(internal)?;
+                    return Err(Refusal::new("not_proven", why));
+                }
+                self.store.proof_result(&target.id, Ok(("registered", self.now()))).map_err(internal)?;
+                Ok(target)
+            }
+            Kind::Site => {
+                let (target, check) = self.admitted(&target.id, checks::PROOF)?;
+                let started = self.launch(target.clone(), check, who).await?;
+                let ended = started.done.await.map_err(internal)?;
+                if ended.outcome == Outcome::Ran {
+                    return Ok(target);
+                }
+                let code = if ended.look.is_some_and(|l| l.address_refused) { "address_refused" } else { "not_proven" };
+                Err(Refusal::new(code, ended.outcome.why().unwrap_or("the proof was not found").to_string()))
+            }
+        }
+    }
+}

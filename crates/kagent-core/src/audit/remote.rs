@@ -130,7 +130,7 @@ pub fn answered(data: &mut Value, by: Option<RemoteOrigin>) {
 /// `data` with the device behind it, for the kinds that carry one.
 pub(super) fn stamp(kind: AuditKind, mut data: Value) -> Value {
     let carries = match kind {
-        AuditKind::ToolCall | AuditKind::ToolStart | AuditKind::Change | AuditKind::Undo | AuditKind::Worklog => true,
+        AuditKind::ToolCall | AuditKind::ToolStart | AuditKind::Change | AuditKind::Undo | AuditKind::Worklog | AuditKind::Seccheck => true,
         // The record of a card names who answered (`answered`), never who started the turn.
         AuditKind::Approval => data.get("requestId").is_none(),
         _ => false,
