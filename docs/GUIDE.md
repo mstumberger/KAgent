@@ -351,7 +351,7 @@ Each of these is a card on Settings, What's new, with the same steps.
   failures, probing for paths, walking records by number and the like. It only alerts: nothing is blocked and no line is kept. Tick **This
   server is behind a proxy** when the web log holds the proxy's address, and put your own addresses under **Trusted addresses**. No alert is not
   proof that nothing happened. When a log cannot be read for want of rights, the last pass says which group to add your user to; KAgent never
-  does that itself. A login server from OpenSSH 9.8 on logs under another name, and its logins are not read yet.
+  does that itself.
 
 ## When something goes wrong
 

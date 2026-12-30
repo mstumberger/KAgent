@@ -64,7 +64,8 @@ fn account_from(rest: &str, strict: bool, ssh2: bool) -> Option<(&str, IpAddr)> 
 fn closed_from(rest: &str) -> Option<(&str, IpAddr)> {
     let (rest, port) = rest.strip_suffix(" [preauth]").unwrap_or(rest).rsplit_once(" port ")?;
     let (name, source) = rest.rsplit_once(' ')?;
-    Some((name, address(source)?)).filter(|_| digits(port))
+    let found = (name, address(source)?);
+    digits(port).then_some(found)
 }
 
 /// What sshd's own message says: the outcome, the account and the address.

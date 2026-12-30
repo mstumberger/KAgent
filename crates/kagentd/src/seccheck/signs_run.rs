@@ -3,7 +3,6 @@
 //! alert and a slower pace. The bytes of a log live in this function only.
 
 use std::collections::HashMap;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -52,12 +51,8 @@ impl SecCheck {
         let config = self.config();
         self.stop_passes(|target| config.enabled && config.signs.server(target).is_some());
         let keep: Vec<&str> = if config.enabled { config.signs.servers.iter().map(|s| s.target.as_str()).collect() } else { Vec::new() };
-        match self.store.signs_keep_only(&keep) {
-            Ok(0) => {}
-            Ok(_) => {
-                self.signs_epoch.fetch_add(1, Ordering::SeqCst);
-            }
-            Err(e) => tracing::warn!("attack signs: the positions could not be dropped: {e}"),
+        if let Err(e) = self.store.signs_keep_only(&keep) {
+            tracing::warn!("attack signs: the positions could not be dropped: {e}");
         }
     }
 
@@ -165,7 +160,6 @@ impl Signs {
             tracing::warn!("attack signs: the audit record could not be written, so nothing was read");
             return;
         }
-        let epoch = self.sec.signs_epoch.load(Ordering::SeqCst);
         let seconds = u64::try_from(now).unwrap_or(0);
         let work = async {
             if let Err(refusal) = self.sec.server_reproved(target, &proof).await {
@@ -181,8 +175,8 @@ impl Signs {
         let cancel = slot.token();
         let answer = tokio::select! { biased; _ = cancel.cancelled() => None, answer = work => answer };
         let Some(answer) = answer else { return };
-        // Switched off while the server answered: nothing of this pass counts.
-        if epoch != self.sec.signs_epoch.load(Ordering::SeqCst) || !self.sec.watches(id) {
+        // Switched off while the server answered, by a way that stopped no pass (the settings changed outside): nothing of it counts.
+        if !self.sec.watches(id) {
             return;
         }
         match answer {

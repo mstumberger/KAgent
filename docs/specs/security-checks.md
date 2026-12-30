@@ -795,8 +795,8 @@ constant reads may travel; log lines are written by the attacker and are hostile
   which addresses are trusted. It cannot change them. A target that is not of kind
   `server`, not on the list or not proven is never read: the entry stays and the page says why. `seccheck.enabled = false` (also: the section
   was changed outside KAgent) stops every read. Switching a server off forgets where its logs were read up to.
-- **G2, two constant reads.** A second constant script with its own version, pinned by hash and held to the same forbidden words as the
-  check script (section 19.2). No other path, unit or rotated file, no `sudo`.
+- **G2, two constant reads** of the logs, and the server's time. A second constant script with its own version, pinned by hash and held to
+  the same forbidden words as the check script (section 19.2). No other path, unit or rotated file, no `sudo`.
 - **G3, the cursor** (section 19.2), in `seccheck.sqlite`, never in the settings. The first pass after switching on judges nothing.
 - **G4, one connection** per server and pass, at most one pass per server in 5 minutes, servers one after another, never two ssh children of
   this feature at once. The loop waits with `power::pace_idle` (consumer `server_signs`), so idle or on battery the passes are up to 4 times

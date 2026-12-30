@@ -321,10 +321,12 @@ async fn no_text_of_a_log_line_leaves_the_parser() {
     const MARK: &str = "planted-marker-77";
     let traced = Traced::default();
     let sink = traced.clone();
-    let subscriber = tracing_subscriber::fmt().with_max_level(tracing::Level::TRACE).with_writer(move || sink.clone()).finish();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_max_level(tracing::Level::TRACE).with_writer(move || sink.clone()).finish();
     // With one dispatcher only, a place first traced by another test's thread is cached as never wanted, and this test would see nothing.
     let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     let _trace = tracing::subscriber::set_default(subscriber);
+    // The control: what is traced does arrive here. Without it an empty capture would read as a clean one.
+    tracing::trace!("capture-control");
     let w = watch().await;
     w.switch(false, &[]);
     w.tick().await;
@@ -342,7 +344,13 @@ async fn no_text_of_a_log_line_leaves_the_parser() {
     let mut said = serde_json::to_string(&w.raised()).unwrap();
     said += &std::fs::read_to_string(w.file("alerts.json")).unwrap();
     said += &serde_json::to_string(&*w.r.records.kept.lock().unwrap()).unwrap();
-    said += &String::from_utf8_lossy(&traced.0.lock().unwrap());
+    let captured = String::from_utf8_lossy(&traced.0.lock().unwrap()).into_owned();
+    assert!(captured.contains("capture-control"), "nothing was captured: {captured:?}");
+    said += &captured;
+    let routes = serve_routes(w.r.sec.clone()).await;
+    let answer = reqwest::Client::new().get(format!("{routes}/seccheck")).send().await.unwrap().text().await.unwrap();
+    assert!(answer.contains("\"last\""), "the answer holds the signs state: {answer}");
+    said += &answer;
     let stored: Value = serde_json::to_value(w.r.sec.store.signs_record(&w.t.id).unwrap()).unwrap();
     said += &stored.to_string();
     assert!(said.contains("203.0.113.9"), "the check looks where the source is");

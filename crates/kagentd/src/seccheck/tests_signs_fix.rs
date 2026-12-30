@@ -169,7 +169,7 @@ impl Server {
         let dir = tempfile::Builder::new().prefix("kagent-s6-").tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("bin")).unwrap();
         std::fs::create_dir_all(dir.path().join("nginx")).unwrap();
-        write_program(dir.path().join("bin/journalctl"), &format!("#!/bin/sh\n{journalctl}\n"));
+        write_program(dir.path().join("bin/journalctl"), format!("#!/bin/sh\n{journalctl}\n"));
         write_program(dir.path().join("bin/id"), "#!/bin/sh\necho 0\n");
         Self { dir }
     }
@@ -368,4 +368,61 @@ async fn off_or_removed_during_the_read_stops_the_ssh() {
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         assert!(!w.file("finished").exists(), "the fake ssh was killed (remove: {remove})");
     }
+}
+
+/// The settings change while the server answers, by a way that stops no pass: the answer counts for nothing.
+#[tokio::test]
+async fn an_answer_that_arrives_after_off_is_not_kept() {
+    let w = watched().await;
+    let before = w.r.sec.store.signs_record(&w.t.id).unwrap();
+    w.web_log(&gone(&w, "203.0.113.9", 40));
+    std::fs::write(w.file("slowread"), "").unwrap();
+    during(&w, || w.r.owner_sets(serde_json::json!({"enabled": false}))).await;
+    assert!(w.file("finished").exists(), "the read ran to its end");
+    assert_eq!(rules(&w), Vec::<String>::new());
+    assert_eq!(w.r.sec.store.signs_record(&w.t.id).unwrap(), before);
+}
+
+/// G1: the kind decides, not the proof: a proven website is never connected to.
+#[tokio::test]
+async fn a_proven_site_is_never_read() {
+    let w = watch().await;
+    let (site, _) = w.r.site("example.org");
+    w.r.sec.store.proof_result(&site, Ok(("file", w.r.sec.now()))).unwrap();
+    assert_eq!(w.r.sec.store.proof(&site).unwrap().state(w.r.sec.now()), super::store::ProofState::Proven);
+    w.r.owner_sets(serde_json::json!({"signs": {"servers": [{"target": site.id}]}}));
+    let (calls, records) = (w.fake.calls().len(), w.r.records.kept.lock().unwrap().len());
+    w.tick().await;
+    assert_eq!((w.fake.calls().len(), w.r.records.kept.lock().unwrap().len()), (calls, records));
+}
+
+/// A first look starts with an empty window: what was counted before the server was switched off is gone.
+#[tokio::test]
+async fn a_first_look_empties_the_window() {
+    let w = watched().await;
+    let four = |w: &Watch, from: u8| (from..from + 4).map(|i| failed(w, "203.0.113.9", &format!("u{i}"))).collect::<String>();
+    w.says("auth", &four(&w, 0));
+    w.tick().await;
+    // Off and on between two looks: the loop never saw it off.
+    off(&w);
+    w.switch(false, &[]);
+    w.says("auth", "");
+    w.tick().await;
+    let (soon, _) = stamped(&w, -500);
+    w.says("auth", &(4..8).map(|i| format!("{soon} web1 sshd[5]: Failed password for u{i} from 203.0.113.9 port 22 ssh2\n")).collect::<String>());
+    w.tick().await;
+    assert_eq!(rules(&w), Vec::<String>::new(), "eight accounts only with the four from before");
+}
+
+/// G8: a window over its caps says that this was no clean look.
+#[tokio::test]
+async fn dropped_events_are_said() {
+    let w = watched().await;
+    let at = w.now().format("%d/%b/%Y:%H:%M:%S +0000").to_string();
+    let lines: String = (0..super::signs_window::SOURCES_MAX + 3).map(|i| format!("10.{}.{}.1 - - [{at}] \"G / HTTP/1.1\" 200 1 \"\" \"\"\n", i / 256, i % 256)).collect();
+    w.web_log(&lines);
+    w.tick().await;
+    let last = w.r.sec.store.signs_record(&w.t.id).unwrap().unwrap().last.unwrap();
+    assert_eq!(last.dropped, 3, "{last:?}");
+    assert!(last.notes.contains(&"3 events were dropped for the limits: this is not a clean look".to_string()), "{:?}", last.notes);
 }
