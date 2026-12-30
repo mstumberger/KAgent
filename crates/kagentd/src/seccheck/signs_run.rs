@@ -46,9 +46,16 @@ pub fn signs_wait() -> Duration {
 
 impl SecCheck {
     /// Forgets where the logs of every server that is not watched were read up to: switched on again, nothing written meanwhile is
-    /// judged. Called after each change of the settings and before each look.
+    /// judged, and removes the decoys of a server the owner switched off. Called after each change of the settings and before each look.
     pub fn signs_prune(&self) {
         let config = self.config();
+        // Decoys stay while the feature is off, and a section changed outside KAgent removes none (section 19.8 Y3).
+        if !self.changed_outside() {
+            let watched: Vec<&str> = config.signs.servers.iter().map(|s| s.target.as_str()).filter(|id| config.target(id).is_some()).collect();
+            if let Err(e) = self.store.decoys_keep_only(&watched) {
+                tracing::warn!("attack signs: the decoys of a server switched off could not be removed: {e}");
+            }
+        }
         self.stop_passes(|target| config.enabled && config.signs.server(target).is_some());
         let keep: Vec<&str> = if config.enabled { config.signs.servers.iter().map(|s| s.target.as_str()).collect() } else { Vec::new() };
         if let Err(e) = self.store.signs_keep_only(&keep) {

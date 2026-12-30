@@ -42,6 +42,7 @@ pub mod settings;
 pub mod signs_alert;
 pub mod signs_class;
 pub mod signs_cursor;
+pub mod signs_decoys;
 pub mod signs_event;
 pub mod signs_judge;
 pub mod signs_lines;
@@ -234,6 +235,8 @@ mod tests_code_limits;
 mod tests_code_runs;
 #[cfg(test)]
 mod tests_code_store;
+#[cfg(test)]
+mod tests_decoys;
 #[cfg(test)]
 mod tests_export;
 #[cfg(test)]
