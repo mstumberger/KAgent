@@ -1,0 +1,151 @@
+//! The walk over `<config>` and `<data>` (backup.md sections 3 and 4): what goes in, and what stays out and why. No link is followed.
+
+use std::collections::BTreeSet;
+use std::io::Read;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+use kagent_core::platform::open_flags::{O_NOFOLLOW, O_NONBLOCK};
+
+use super::manifest::{Left, Lists};
+use super::stores::{class, why, Class};
+use crate::paths::Paths;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Kind {
+    File,
+    Db,
+    Link(String),
+}
+
+/// One thing to put in. `path` is its name in the archive.
+#[derive(Debug, Clone)]
+pub struct Item {
+    pub path: String,
+    pub from: PathBuf,
+    pub kind: Kind,
+    pub size: u64,
+    pub mode: u32,
+    /// Seconds since 1970.
+    pub mtime: u64,
+}
+
+#[derive(Default)]
+pub struct Found {
+    pub items: Vec<Item>,
+    pub lists: Lists,
+    unknown: BTreeSet<String>,
+}
+
+/// Open a file of the owner to read: never through a link, never waiting on a pipe.
+pub fn open(path: &Path) -> std::io::Result<std::fs::File> {
+    let f = std::fs::OpenOptions::new().read(true).custom_flags(O_NOFOLLOW | O_NONBLOCK).open(path)?;
+    if !f.metadata()?.is_file() {
+        return Err(std::io::Error::other("not a plain file any more"));
+    }
+    Ok(f)
+}
+
+pub fn collect(paths: &Paths) -> Found {
+    let mut found = Found::default();
+    for (area, root) in [("config", &paths.config), ("data", &paths.data)] {
+        // The folder itself may be reached through a link (a home on another disk); nothing below it is.
+        match std::fs::canonicalize(root) {
+            Ok(real) => found.folder(area, &real, &roots(paths)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => found.lists.unreadable.push(Left::new(area, &e.to_string())),
+        }
+    }
+    found.lists.unknown = std::mem::take(&mut found.unknown).into_iter().collect();
+    found
+}
+
+fn roots(paths: &Paths) -> Vec<PathBuf> {
+    [&paths.config, &paths.data].into_iter().filter_map(|p| std::fs::canonicalize(p).ok()).collect()
+}
+
+impl Found {
+    fn folder(&mut self, at: &str, dir: &Path, roots: &[PathBuf]) {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(e) => e,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => return self.lists.unreadable.push(Left::new(at, &e.to_string())),
+        };
+        let mut names: Vec<_> = Vec::new();
+        for e in entries {
+            match e {
+                Ok(e) => names.push(e.file_name()),
+                Err(e) => self.lists.unreadable.push(Left::new(at, &e.to_string())),
+            }
+        }
+        names.sort();
+        for name in names {
+            let from = dir.join(&name);
+            let Some(name) = name.to_str().filter(|n| !n.contains(['\n', '\r'])) else {
+                self.lists.unreadable.push(Left::new(&format!("{at}/{}", name.to_string_lossy().escape_debug()), "its name cannot be stored"));
+                continue;
+            };
+            self.entry(format!("{at}/{name}"), from, roots);
+        }
+    }
+
+    fn entry(&mut self, path: String, from: PathBuf, roots: &[PathBuf]) {
+        let meta = match std::fs::symlink_metadata(&from) {
+            Ok(m) => m,
+            // Deleted while the folder was read.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => return self.lists.unreadable.push(Left::new(&path, &e.to_string())),
+        };
+        let kind = meta.file_type();
+        let judged = class(&path, (!kind.is_dir()).then_some(meta.len()));
+        match judged {
+            Some(c @ (Class::Key | Class::Fetch | Class::Drop)) => {
+                if c == Class::Fetch {
+                    self.lists.fetch_again.push(path.clone());
+                }
+                return self.lists.left_out.push(Left::new(&path, why(c)));
+            }
+            None => {
+                // The first name on the way that nobody listed, once for all that is in it.
+                let ends = path.match_indices('/').map(|(i, _)| i).skip(1).chain([path.len()]);
+                self.unknown.extend(ends.map(|i| &path[..i]).find(|p| class(p, None).is_none()).map(String::from));
+            }
+            _ => {}
+        }
+        if kind.is_dir() {
+            return self.folder(&path, &from, roots);
+        }
+        if kind.is_symlink() {
+            return self.link(path, from, &meta, roots);
+        }
+        if !kind.is_file() {
+            return self.lists.left_out.push(Left::new(&path, "not a file: a socket, a pipe or a device"));
+        }
+        let db = judged == Some(Class::Db) || (judged.is_none() && is_sqlite(&from));
+        self.items.push(Item { path, from, kind: if db { Kind::Db } else { Kind::File }, size: meta.len(), mode: meta.permissions().mode() & 0o777, mtime: meta.mtime().max(0) as u64 });
+    }
+
+    fn link(&mut self, path: String, from: PathBuf, meta: &std::fs::Metadata, roots: &[PathBuf]) {
+        let target = match std::fs::read_link(&from).map(|t| t.to_str().map(String::from)) {
+            Ok(Some(t)) => t,
+            Ok(None) => return self.lists.unreadable.push(Left::new(&path, "the name it links to cannot be stored")),
+            Err(e) => return self.lists.unreadable.push(Left::new(&path, &e.to_string())),
+        };
+        let inside = std::fs::canonicalize(&from).is_ok_and(|real| roots.iter().any(|r| real.starts_with(r)));
+        if !inside {
+            let said = Left::new(&path, &format!("a link to {target}: what it links to is not in the backup"));
+            // A whole store of KAgent behind a link is data that is missing; a linked skill belongs to another tool.
+            if path.split('/').count() == 2 {
+                self.lists.unreadable.push(said);
+            } else {
+                self.lists.links_out.push(said);
+            }
+        }
+        self.items.push(Item { path, from, kind: Kind::Link(target), size: 0, mode: 0o777, mtime: meta.mtime().max(0) as u64 });
+    }
+}
+
+fn is_sqlite(path: &Path) -> bool {
+    let mut head = [0u8; 16];
+    open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"SQLite format 3\0"
+}

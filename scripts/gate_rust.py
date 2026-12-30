@@ -41,6 +41,7 @@ ROOT_READERS = {
     "crates/kagentd/build.rs": "git status of crates/ and Cargo.*, the commit's name",
     "crates/kagentd/tests/no_token_address.rs": "web/src (SCANNED), scripts, plasmoid, extension, integrations, window/src, skills, workflows, config",
     "crates/kagentd/src/readiness/walk_tests.rs": "crates",
+    "crates/kagentd/src/backup/tests_stores.rs": "crates",
     "crates/kagent-core/tests/testprog_guard.rs": "crates, window",
     "crates/kagent-core/tests/open_flags_guard.rs": "crates, window",
     "crates/kagent-core/tests/self_test/gate.rs": "crates, window",

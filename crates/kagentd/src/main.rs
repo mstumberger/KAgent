@@ -4,6 +4,7 @@
 mod app_state;
 mod agent_api;
 mod audio;
+mod backup;
 mod boot;
 // The client of the agent routes, shared with the `kagent` binary (used here by `kagentd mcp`).
 #[allow(dead_code)]
