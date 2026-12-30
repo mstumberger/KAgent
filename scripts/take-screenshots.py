@@ -15,7 +15,7 @@ A test daemon on a free port and a temporary home answers the few routes the moc
 takes the pictures of Settings -> What's new instead (scripts/showcase/: web/public/whats-new/<id>-<n>.png, 1000x680, 256 colours, against
 the stand-in of the daemon; KAGENT_SHOTS names a few)."""
 import tempfile
-import asyncio, base64, importlib.util, json, os, shutil, subprocess, sys
+import argparse, asyncio, base64, importlib.util, json, os, shutil, subprocess, sys
 from datetime import datetime, timedelta, timezone
 import picker_web_lib as lib
 from picker_web_lib import FAKE_LIVE, Env, report
@@ -266,7 +266,9 @@ async def main():
 
 
 if __name__ == "__main__":
-    if "--showcase" in sys.argv[1:]:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--showcase", action="store_true", help="the pictures of Settings -> What's new instead of the README's")
+    if parser.parse_args().showcase:
         import showcase
         sys.exit(asyncio.run(showcase.run(ONLY)))
     sys.exit(asyncio.run(main()))

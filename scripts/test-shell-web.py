@@ -122,7 +122,7 @@ async def window_ready(env, results, theme):
     """W2 (shell.md section 10.8): the first paint is the theme's background before any script, the policy still holds, and the
     window's page says `ready` once after its first paint and again after a switch of layout; a browser tab says nothing."""
     t, page = theme, env.page
-    html = open(os.path.join(os.environ["KAGENT_DIST"], "index.html")).read()
+    html = open(os.path.join(lib.DIST, "index.html")).read()
     module = html.find('type="module"')
     results[f"{t}: index.html paints the dark background and reads the stored theme before any script of the app"] = 0 < html.replace(" ", "").find("html{background:#0b1020}") < module and 0 < html.find("kagent.theme") < module and "#eef2fa" in html
     results[f"{t}: the Content Security Policy still holds (inline allowed only as before, nothing remote)"] = "default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'" in html and "frame-src 'none'" in html and "connect-src 'self'" in html
@@ -209,4 +209,6 @@ async def main():
     return report(results)
 
 
+if not os.path.isfile(os.path.join(lib.DIST, "index.html")):
+    sys.exit(f"test-shell-web: no build of the window in {lib.DIST}. Make one (cd web && npx vite build --outDir /tmp/kagent-dist) and set KAGENT_DIST to its folder.")
 sys.exit(asyncio.run(main()))

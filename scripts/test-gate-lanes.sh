@@ -1,5 +1,7 @@
 # Sourced by scripts/test-gate.sh, whose helpers it uses (docs/specs/factory.md section 11.2.4): independent steps at the same time. Every step is a
 # stand-in that writes its start and its end into a log, so an overlap is read from the times and not from how long the run took.
+# Alone its folders are empty names, and its git commands would work on the repository it stands in.
+[ -n "${work:-}" ] && [ "$0" != "${BASH_SOURCE[0]}" ] || { echo "$(basename "${BASH_SOURCE[0]}") is a part of scripts/test-gate.sh: run that one" >&2; exit 2; }
 printf 'MemTotal: 64000000 kB\nMemAvailable: 48000000 kB\n' >"$work/mem-plenty"; printf 'MemTotal: 64000000 kB\nMemAvailable: 20000000 kB\n' >"$work/mem-little"
 export KAGENT_GATE_MEMINFO="$work/mem-plenty" KAGENT_GATE_STOP_SECONDS=2 # 10 for real; a step that hears no SIGTERM costs all of them
 cat >"$work/act" <<'EOF'

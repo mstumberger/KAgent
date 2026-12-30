@@ -1,6 +1,8 @@
 # Sourced by scripts/test-gate.sh, whose helpers it uses (docs/specs/factory.md section 11.2.1): which changes leave the Rust steps out, and
 # that every doubt runs them. The stand-ins of the four steps write their name into a file, so "ran" is seen, not read off a line. The sweep has its
 # own tests and is slow (it reads every process), so it is left out here; the long table of paths asks the script that decides, not the gate.
+# Alone its folders are empty names, and its git commands would work on the repository it stands in.
+[ -n "${work:-}" ] && [ "$0" != "${BASH_SOURCE[0]}" ] || { echo "$(basename "${BASH_SOURCE[0]}") is a part of scripts/test-gate.sh: run that one" >&2; exit 2; }
 ran="$work/ran"
 rust() { # rust DIR ARGS: the gate with stand-ins that note that they ran; $out, $rc and $did (the Rust steps that ran, in order)
   : >"$ran"
@@ -104,3 +106,23 @@ echo 'p = Popen([ROOT + "/target/debug/kagentd"])' >"$k/scripts/test-own-web.py"
 echo 'import fake_lib' >"$k/scripts/test-fake-web.py"; echo 'subprocess.run([PROGRAM])' >"$k/scripts/test-odd-web.py"; echo 'true' >"$k/scripts/test-plasmoid.sh"
 out=$(python3 -B "$repo/scripts/gate_suite_kinds.py" --root "$k" 2>&1 | tr -s ' ' | tr '\n' ';')
 check "a suite's kind: real by itself or by a library, none with a fake one, unknown when it cannot be told" "$([ "$out" = "none test-fake-web.py;real test-lib-web.py;unknown test-odd-web.py;real test-own-web.py;unknown test-plasmoid.sh;KINDS 2 real, 1 none, 2 unknown;" ] && echo 0 || echo 1)" "$out"
+
+# Which suites --fast picks (scripts/gate_suites.py): through a chain of four libraries, two of which import each other.
+c="$work/chain"; mkdir -p "$c/scripts"
+echo 'import a_lib' >"$c/scripts/test-deep-web.py"; echo 'import b_lib' >"$c/scripts/a_lib.py"; echo 'from c_lib import x' >"$c/scripts/b_lib.py"
+printf 'import b_lib\nimport d_lib\n' >"$c/scripts/c_lib.py"; echo 'x = 1' >"$c/scripts/d_lib.py"; echo 'import json' >"$c/scripts/test-other-web.py"
+out=$(cd "$repo/scripts" && python3 -B -c 'import sys, gate_suites as g; print(*g.touched(sys.argv[1], g.suites(sys.argv[1]), {"scripts/d_lib.py"}))' "$c" 2>&1)
+check "--fast picks a suite whose library is reached through a longer chain, and no other" "$([ "$out" = "test-deep-web.py" ] && echo 0 || echo 1)" "$out"
+
+# The parts of this test, started alone (from an empty folder that is no repository): they stop before their first command.
+mkdir -p "$work/alone"
+for part in test-gate-rust.sh test-gate-lanes.sh; do
+  out=$(cd "$work/alone" && env -u work bash "$repo/scripts/$part" 2>&1); rc=$?
+  check "$part alone names the script to run and does nothing" "$([ $rc = 2 ] && has "$out" 'run that one' && [ -z "$(ls -A "$work/alone")" ] && echo 0 || echo 1)" "$out"
+done
+
+# Two scripts that say what they need before they start anything.
+out=$(cd "$repo" && KAGENT_DIST="$c/none" timeout 30 python3 -B scripts/test-shell-web.py 2>&1); rc=$?
+check "test-shell-web.py without a build names the folder and KAGENT_DIST" "$([ $rc = 1 ] && has "$out" "no build of the window in $c/none" && has "$out" 'KAGENT_DIST' && ! has "$out" 'Traceback' && echo 0 || echo 1)" "$out"
+out=$(cd "$repo" && KAGENT_DIST="$c/none" timeout 30 python3 -B scripts/take-screenshots.py --help 2>&1); rc=$?
+check "take-screenshots.py --help prints its use and takes nothing" "$([ $rc = 0 ] && has "$out" 'usage: take-screenshots.py' && has "$out" '--showcase' && echo 0 || echo 1)" "$out"
