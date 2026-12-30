@@ -7,12 +7,14 @@ use std::sync::Mutex;
 use serde_json::Value;
 
 use super::Agent;
-use crate::protocol::AgentEvent;
+use crate::protocol::{AgentEvent, ToolCall};
 use crate::session::context_off::ContextOff;
 use crate::session::SessionMeta;
+use crate::tool::ToolSpec;
+use crate::util::normalize_input;
 
 /// What a call of something left out is answered with.
-pub const LEFT_OUT: &str = "This tool is left out of this conversation by the owner.";
+pub const LEFT_OUT: &str = "This tool is left out of this conversation by the owner. Do not call it again: use another tool or tell the owner.";
 
 tokio::task_local! {
     /// What the conversation of the running tool call leaves out, its parents' too: for a tool that starts or stores work which no longer
@@ -95,6 +97,21 @@ impl Agent {
         let off = self.left_out(session_id);
         let skill = (tool == "load_skill").then(|| input.get("name").and_then(Value::as_str)).flatten();
         (off.hides_tool(tool) || skill.is_some_and(|name| off.hides_skill(name.trim()))).then_some(LEFT_OUT)
+    }
+
+    /// Why this call is not run, before anything is looked up or asked for it: the one check every way to a tool makes first (the loop,
+    /// live voice before its questions, a lookup). It reads the list when it is not known yet.
+    pub async fn left_out_check(&self, session_id: &str, call: &ToolCall) -> Option<&'static str> {
+        self.load_left_out(session_id).await;
+        let input = self.tools.get(&call.name).map(|t| normalize_input(&t.contract().input_schema, call.input.clone()));
+        self.left_out_refusal(session_id, &call.name, input.as_ref().unwrap_or(&call.input))
+    }
+
+    /// The tools live voice may declare in `session_id` (voice.md section 3): none that is left out.
+    pub async fn voice_specs(&self, session_id: &str) -> Vec<ToolSpec> {
+        self.load_left_out(session_id).await;
+        let off = self.left_out(session_id);
+        self.advertised_specs().into_iter().filter(|t| !off.hides_tool(&t.name)).collect()
     }
 
     /// Leave `more` out of a conversation too, beside what it leaves out already (a run of a scheduled task, automations.md section 1).

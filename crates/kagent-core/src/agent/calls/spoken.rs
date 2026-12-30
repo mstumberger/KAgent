@@ -19,8 +19,7 @@ impl Agent {
     pub async fn prime_call_as(&self, session_id: &str, call: &ToolCall, privilege: PrivilegeMethod) {
         let Some(tool) = self.tools.get(&call.name) else { return };
         // Nothing is looked up for a call that will be refused.
-        self.load_left_out(session_id).await;
-        if self.left_out_refusal(session_id, &call.name, &call.input).is_some() {
+        if self.left_out_check(session_id, call).await.is_some() {
             return;
         }
         // Not behind a project's door before the owner's click (routes.md section 12.12).

@@ -187,7 +187,7 @@ pub(crate) async fn run_session(st: Arc<AppState>, session: Option<String>, peer
     let (section, mode, detail) = brain::mode(&st);
     let routed = mode == VoiceBrain::Routed;
     let instruction = instruction::of(&st, mode);
-    let tools = brain::tools(&st, mode, &section.tool_groups);
+    let tools = brain::tools(&st.agent, &session, mode, &section.tool_groups).await;
     let vocabulary = if section.vocabulary { context::vocabulary(&st).await } else { Vec::new() };
     let calls = Arc::new(brain::Calls::default());
     calls.declare(&tools);
