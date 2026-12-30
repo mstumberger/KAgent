@@ -20,7 +20,7 @@ pub mod report;
 pub mod runs;
 pub mod seal;
 pub mod selftest;
-pub mod server;
+pub mod server_check;
 pub mod server_files;
 pub mod server_judged;
 pub mod server_net;

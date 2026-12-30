@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::checks::{self, Check, Outcome, Report, Resolved};
 use super::proof::{self, Look};
-use super::server;
+use super::server_check;
 use super::server_script::{ROWS, SCRIPT_VERSION};
 use super::settings::{Kind, Target};
 use super::{site, site_fetch};
@@ -144,7 +144,7 @@ impl SecCheck {
                 // Without ssh nothing can be read, and the check says so itself: nothing is sent either way.
                 let stale = proof.last_success.is_none_or(|at| self.now() - at > PROOF_FRESH_SECS);
                 if check.id != checks::PROOF && stale && self.deps.ssh.program().is_some() {
-                    match server::prove(&self.deps.ssh, &target.value, &proof.token).await {
+                    match server_check::prove(&self.deps.ssh, &target.value, &proof.token).await {
                         Ok(()) => self.proven(target, "file")?,
                         Err(gone) => {
                             self.store.proof_result(target, Err(gone.why())).map_err(internal)?;

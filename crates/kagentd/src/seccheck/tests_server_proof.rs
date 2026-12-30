@@ -1,7 +1,7 @@
 //! The proof of a server (security-checks.md sections 5.3 and 18.2): through the fake ssh only.
 
 use super::checks;
-use super::server::{same, NO_MATCH};
+use super::server_check::{same, NO_MATCH};
 use super::server_script::{PROOF_SCRIPT, SCRIPT};
 use super::server_ssh::{NOT_INSTALLED, UNKNOWN_HOST};
 use super::settings::{Kind, Target};

@@ -13,7 +13,7 @@ use super::checks::{self, Outcome, Resolved, Tools};
 use super::code::{CodeEnv, Limits, SandboxProbe};
 use super::code_patterns;
 use super::proof::{Answer, Fetcher};
-use super::server;
+use super::server_check;
 use super::server_rows;
 use super::server_ssh::Ssh;
 use crate::web::guard::Resolver;
@@ -176,7 +176,7 @@ const NOW: i64 = 1_800_000_000;
 /// The rows of a made-up server: nothing is started and no server is asked.
 fn server_found(id: &str, given: &[(&str, &str)]) -> usize {
     let answer: String = given.iter().map(|(row, text)| format!("@t b {row}\n{text}\n@t e {row} 0\n")).collect();
-    server::judge(id, &server_rows::parse(&answer, "t"), NOW).map_or(0, |j| j.hits.len())
+    server_check::judge(id, &server_rows::parse(&answer, "t"), NOW).map_or(0, |j| j.hits.len())
 }
 
 /// The rows each server check must find something in, and those it must not.

@@ -11,7 +11,7 @@ use super::code_history;
 use super::code_tree;
 use super::git::Runner;
 use super::proof::{self, Fetcher, Look};
-use super::server;
+use super::server_check;
 use super::server_ssh::{Gone, Ssh};
 use super::settings::Kind;
 use crate::net::guard::clean;
@@ -172,7 +172,7 @@ pub async fn run(check: &Check, target: &Resolved, tools: &Tools) -> Report {
     match (check.id, target) {
         (PROOF, Resolved::Site { host, token }) => prove(host, token, tools).await,
         (PROOF, Resolved::Server { alias, token }) => prove_server(alias, token, tools).await,
-        (id, Resolved::Server { alias, .. }) => server::check(id, alias, &tools.ssh, tools.now).await,
+        (id, Resolved::Server { alias, .. }) => server_check::check(id, alias, &tools.ssh, tools.now).await,
         (INVENTORY, Resolved::Repo(dir)) => inventory(dir).await,
         (SECRETS, Resolved::Repo(dir)) => code_tree::secrets(dir, &tools.code).await,
         (HISTORY, Resolved::Repo(dir)) => code_history::history(dir, &tools.code).await,
@@ -194,7 +194,7 @@ async fn prove(host: &str, token: &str, tools: &Tools) -> Report {
 }
 
 async fn prove_server(alias: &str, token: &str, tools: &Tools) -> Report {
-    let problem = server::prove(&tools.ssh, alias, token).await.err();
+    let problem = server_check::prove(&tools.ssh, alias, token).await.err();
     let outcome = match problem {
         None => Outcome::Ran,
         Some(Gone::NotInstalled) => Outcome::Skipped(Gone::NotInstalled.why().into()),
