@@ -1028,11 +1028,16 @@ per evidence snapshot named by its sha256, and `manifest.json`:
 ```
 
 Entry names are those four or 64 hex characters, never text of a finding. Before the bytes are handed over the archive is read back from memory:
-every header, CRC, size and sha256 must match the manifest, and the set of names must be the manifest's. A mismatch is an error and nothing is
-sent. A stored evidence piece that does not match its hash is 500 `evidence_mismatch` for every format that holds evidence (`md`, `json`, `zip`);
+every header, CRC, size and sha256 must match the manifest, and the set of names must be the manifest's. Only the layout that was written is
+accepted: the entries follow one another from the first byte, then the directory, which ends where the end record starts; both entry counts
+are equal; the two headers of an entry hold the same version, flags (0), method (0), time, date, CRC, sizes and name; a name of 64 hex
+characters is the sha256 of its entry. A mismatch is an error and nothing is sent. A stored evidence piece that does not match its hash is 500 `evidence_mismatch` for every format that holds evidence (`md`, `json`, `zip`);
 it is never an empty file.
 
-Caps: 2 000 findings and 20 MiB for an export (the archive, or the file). Over a cap the export is 409 `too_large` with a sentence.
+Caps: 2 000 findings and 20 MiB for an export (the archive, or the file). Over a cap the export is 409 `too_large` with a sentence. The
+files of an archive are added up as they are made, and over the cap nothing further is built. One export is made at a time: a second one
+meanwhile is 409 `busy` ("another export is being made: try again when it has finished"), and on the page the four buttons are disabled
+while their download runs.
 
 **The download** (E7): `Content-Disposition: attachment; filename="kagent-security-<target id>-<date>.<ext>"`, `X-Content-Type-Options: nosniff`,
 `Cache-Control: no-store`, and `text/markdown; charset=utf-8`, `application/json`, `text/csv; charset=utf-8` or `application/zip`. One audit

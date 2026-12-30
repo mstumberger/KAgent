@@ -3,6 +3,7 @@
 //! browser only.
 
 use std::collections::HashSet;
+use std::sync::TryLockError;
 
 use serde::Serialize;
 use serde_json::json;
@@ -210,6 +211,12 @@ impl SecCheck {
     /// The owner's download. Nothing is sent without its audit record, which holds ids and counts and no word of a finding.
     pub fn export(&self, of: &Of, format: &str, who: &str) -> Result<Download, Refusal> {
         let format = Format::of(format)?;
+        let _one = match self.exporting.try_lock() {
+            Ok(one) => one,
+            // It guards no data: a panic while it was held leaves nothing half done.
+            Err(TryLockError::Poisoned(one)) => one.into_inner(),
+            Err(TryLockError::WouldBlock) => return Err(Refusal::new("busy", "another export is being made: try again when it has finished")),
+        };
         let bundle = self.bundle(of, format != Format::Csv)?;
         let one = matches!(of, Of::Finding(_));
         let bytes = match format {
@@ -230,18 +237,25 @@ impl SecCheck {
     }
 }
 
-/// The three files, one file per snapshot named by its hash, and the manifest (E6).
+/// The three files, one file per snapshot named by its hash, and the manifest (E6). The size is added up part by part, so a set that is
+/// over the cap stops before the next part and the archive are built.
 fn archived(b: &Bundle, one: bool) -> Result<Vec<u8>, Refusal> {
-    let part = |name: &str, role: &str, bytes: Vec<u8>| Part { name: name.into(), role: role.into(), bytes };
-    let mut parts = vec![
-        part("report.md", "report", export_text::markdown(b, one).into_bytes()),
-        part("findings.json", "findings", serde_json::to_vec_pretty(b).map_err(internal)?),
-        part("findings.csv", "findings", export_text::csv(b).into_bytes()),
-    ];
+    let (mut parts, mut total) = (Vec::new(), 0);
+    let mut add = |name: &str, role: &str, bytes: Vec<u8>| {
+        total += bytes.len();
+        if total > BYTES_MAX {
+            return Err(too_large("the files of the export would be larger than 20 MiB together: export single findings instead"));
+        }
+        parts.push(Part { name: name.into(), role: role.into(), bytes });
+        Ok(())
+    };
+    add("report.md", "report", export_text::markdown(b, one).into_bytes())?;
+    add("findings.json", "findings", serde_json::to_vec_pretty(b).map_err(internal)?)?;
+    add("findings.csv", "findings", export_text::csv(b).into_bytes())?;
     let mut seen = HashSet::new();
     for piece in b.findings.iter().flat_map(|f| &f.evidence) {
         if seen.insert(piece.sha256.as_str()) {
-            parts.push(part(&piece.sha256, &piece.role, piece.text.clone().into_bytes()));
+            add(&piece.sha256, &piece.role, piece.text.clone().into_bytes())?;
         }
     }
     zip::archive(&parts, b.made_at, b.tool_version).map_err(|why| Refusal::new("internal", format!("the archive could not be made: {why}")))

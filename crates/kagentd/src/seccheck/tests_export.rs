@@ -294,3 +294,42 @@ async fn an_export_holds_nothing_of_another_target_and_no_more_than_the_report()
     let json: Value = serde_json::from_str(&text_of(&r, &Of::Target(site.id), "json")).unwrap();
     assert_eq!((json["run"]["checks"][0]["why"].as_str(), json["otherAssets"].as_u64()), (Some("the proof was not found; why is on the page"), Some(on_page.iter().filter(|a| !a.in_scope).count() as u64)));
 }
+
+/// Pieces of evidence of one kind of byte, about `total` bytes in all.
+fn fill(r: &Rig, finding: &str, byte: char, total: usize) {
+    r.sec.store.conn().execute("DELETE FROM evidence", []).unwrap();
+    let piece = 60 * 1024;
+    for i in 0..total / piece {
+        r.sec.store.put_evidence(finding, "supporting", &format!("{i:05}{}", byte.to_string().repeat(piece - 5))).unwrap();
+    }
+}
+
+fn refused(r: &Rig, finding: &str, format: &str) -> String {
+    let refusal = r.sec.export(&Of::Finding(finding.to_string()), format, "owner").err().unwrap();
+    assert_eq!(refusal.code, "too_large", "{refusal:?}");
+    refusal.message
+}
+
+#[tokio::test]
+async fn a_cap_is_checked_part_by_part_before_the_archive_and_again_after() {
+    let r = rig();
+    let (_, f) = leaked(&r).await;
+    // Under the cap as evidence, six times as long as JSON writes it.
+    fill(&r, &f.id, '\u{2}', BYTES_MAX - 1024 * 1024);
+    assert!(refused(&r, &f.id, "zip").starts_with("the files of the export would be larger than 20 MiB"));
+    // A single file has no parts: the check of the finished bytes refuses it.
+    assert!(refused(&r, &f.id, "json").starts_with("the export would be larger than 20 MiB"));
+}
+
+#[tokio::test]
+async fn one_export_at_a_time() {
+    let r = rig();
+    let (_, f) = leaked(&r).await;
+    let of = Of::Finding(f.id.clone());
+    let one = r.sec.exporting.lock().unwrap();
+    let second = r.sec.export(&of, "csv", "owner").err().unwrap();
+    assert_eq!((second.code, second.status().as_u16()), ("busy", 409));
+    assert_eq!(second.message, "another export is being made: try again when it has finished");
+    drop(one);
+    assert!(r.sec.export(&of, "csv", "owner").is_ok());
+}

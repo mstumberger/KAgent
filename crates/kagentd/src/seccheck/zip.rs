@@ -129,23 +129,36 @@ fn get32(bytes: &[u8], at: usize) -> Result<u32, &'static str> {
     Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
-/// Every entry by the central directory, each checked against its local header and its CRC.
+/// Every entry by the central directory. Only the layout `write` makes is taken: entries one after the other from the first byte, the
+/// directory after them, the end record last, and in both headers of an entry the same values, none that we do not write.
 fn read(zip: &[u8]) -> Result<BTreeMap<&str, &[u8]>, &'static str> {
     let end = zip.len().checked_sub(END_LEN).ok_or("the archive has no end")?;
     if get32(zip, end)? != END {
         return Err("the archive has no end");
     }
-    let (count, mut at) = (get16(zip, end + 10)?, get32(zip, end + 16)? as usize);
+    let (count, size, start) = (get16(zip, end + 10)?, get32(zip, end + 12)? as usize, get32(zip, end + 16)? as usize);
+    if get16(zip, end + 4)? != 0 || get16(zip, end + 6)? != 0 || get16(zip, end + 8)? != count || start.checked_add(size) != Some(end) || get16(zip, end + 20)? != 0 {
+        return Err("the end of the archive is damaged");
+    }
+    let (mut at, mut next) = (start, 0);
     let mut files = BTreeMap::new();
     for _ in 0..count {
         if get32(zip, at)? != CENTRAL {
             return Err("an entry of the directory is damaged");
         }
-        let (method, sum, len, size) = (get16(zip, at + 10)?, get32(zip, at + 16)?, get32(zip, at + 20)? as usize, get32(zip, at + 24)? as usize);
-        let (name_len, extra, comment, offset) = (get16(zip, at + 28)?, get16(zip, at + 30)?, get16(zip, at + 32)?, get32(zip, at + 42)? as usize);
+        // Version needed, flags, method, time, date, CRC, both sizes, the lengths of the name and of the extra field.
+        let shared = take(zip, at + 6, 26)?;
+        let (sum, len, name_len, offset) = (get32(zip, at + 16)?, get32(zip, at + 20)? as usize, get16(zip, at + 28)?, get32(zip, at + 42)? as usize);
+        // Version made by and needed, flags, method, then extra, comment, disk and attributes.
+        let fixed = get16(zip, at + 4)? == 20 && get16(zip, at + 6)? == 20 && get16(zip, at + 8)? == 0 && get16(zip, at + 10)? == 0;
+        if !fixed || get32(zip, at + 24)? as usize != len || take(zip, at + 30, 12)?.iter().any(|b| *b != 0) {
+            return Err("an entry of the directory is damaged");
+        }
         let name = std::str::from_utf8(take(zip, at + 46, name_len)?).map_err(|_| "a name is not text")?;
-        let local = get32(zip, offset)? == LOCAL && get32(zip, offset + 14)? == sum && get32(zip, offset + 18)? as usize == len && get32(zip, offset + 22)? as usize == size;
-        if !local || method != 0 || len != size || take(zip, offset + 30, get16(zip, offset + 26)?)? != name.as_bytes() || get16(zip, offset + 28)? != 0 {
+        if offset != next {
+            return Err("the entries do not follow one another");
+        }
+        if get32(zip, offset)? != LOCAL || take(zip, offset + 4, 26)? != shared || take(zip, offset + 30, name_len)? != name.as_bytes() {
             return Err("the two headers of an entry differ");
         }
         let data = take(zip, offset + 30 + name_len, len)?;
@@ -155,7 +168,14 @@ fn read(zip: &[u8]) -> Result<BTreeMap<&str, &[u8]>, &'static str> {
         if !ours(name) || files.insert(name, data).is_some() {
             return Err("an entry has a name that is not ours");
         }
-        at += 46 + name_len + extra + comment;
+        if name.len() == 64 && sha(data) != name {
+            return Err("an entry is not named by its hash");
+        }
+        next = offset + 30 + name_len + len;
+        at += 46 + name_len;
+    }
+    if next != start || at != end {
+        return Err("the entries do not follow one another");
     }
     Ok(files)
 }
@@ -180,6 +200,11 @@ pub fn check(zip: &[u8]) -> Result<(), &'static str> {
 
 /// The archive of `parts` with its manifest, read back before it is returned: a mismatch is an error and no bytes.
 pub fn archive(parts: &[Part], made_at: i64, tool_version: &str) -> Result<Vec<u8>, &'static str> {
+    archive_through(parts, made_at, tool_version, |_| {})
+}
+
+/// `between` is where a test damages the bytes: whatever happens to them between the writing and the reading back is seen.
+fn archive_through(parts: &[Part], made_at: i64, tool_version: &str, between: impl FnOnce(&mut Vec<u8>)) -> Result<Vec<u8>, &'static str> {
     if parts.len() >= usize::from(u16::MAX) {
         return Err("too many files for one archive");
     }
@@ -187,7 +212,8 @@ pub fn archive(parts: &[Part], made_at: i64, tool_version: &str) -> Result<Vec<u
     let manifest = serde_json::to_vec_pretty(&Manifest { format_version: 1, tool_version: tool_version.into(), made_at, entries }).map_err(|_| "the manifest could not be written")?;
     let mut files: Vec<(&str, &[u8])> = parts.iter().map(|p| (p.name.as_str(), p.bytes.as_slice())).collect();
     files.push((MANIFEST, &manifest));
-    let zip = write(&files, made_at);
+    let mut zip = write(&files, made_at);
+    between(&mut zip);
     check(&zip)?;
     Ok(zip)
 }
@@ -225,6 +251,50 @@ mod tests {
         for cut in [0, 10, zip.len() - 1] {
             assert!(check(&zip[..cut]).is_err(), "{cut}");
         }
+    }
+
+    /// Where the headers are: a local one before each entry, the directory and the end record.
+    fn header_bytes(zip: &[u8]) -> Vec<usize> {
+        let end = zip.len() - END_LEN;
+        let (count, mut at) = (get16(zip, end + 10).unwrap(), get32(zip, end + 16).unwrap() as usize);
+        let mut out: Vec<usize> = (at..zip.len()).collect();
+        for _ in 0..count {
+            let (name, offset) = (get16(zip, at + 28).unwrap(), get32(zip, at + 42).unwrap() as usize);
+            out.extend(offset..offset + 30 + name);
+            at += 46 + name;
+        }
+        out
+    }
+
+    #[test]
+    fn a_flipped_bit_in_any_header_byte_is_seen() {
+        let zip = built();
+        let headers = header_bytes(&zip);
+        assert!(headers.len() > 4 * (30 + 46) + END_LEN, "{}", headers.len());
+        let unseen: Vec<usize> = headers.into_iter().filter(|&i| {
+            let mut bad = zip.clone();
+            bad[i] ^= 1;
+            check(&bad).is_ok()
+        }).collect();
+        assert_eq!(unseen, Vec::<usize>::new());
+        let mut longer = zip.clone();
+        longer.push(0);
+        assert!(check(&longer).is_err());
+    }
+
+    #[test]
+    fn a_name_of_hex_is_the_hash_of_its_entry() {
+        let name = sha(b"something else");
+        let listed = Listed { name: name.clone(), bytes: 1, sha256: sha(b"x"), role: "proof".into() };
+        let manifest = serde_json::to_vec(&Manifest { format_version: 1, tool_version: "x".into(), made_at: 0, entries: vec![listed] }).unwrap();
+        assert_eq!(check(&write(&[(name.as_str(), b"x"), (MANIFEST, &manifest)], 0)), Err("an entry is not named by its hash"));
+    }
+
+    #[test]
+    fn what_is_damaged_between_writing_and_reading_back_is_not_handed_over() {
+        let parts = [part("report.md", b"# the report\n")];
+        assert!(archive_through(&parts, 0, "x", |_| {}).is_ok());
+        assert_eq!(archive_through(&parts, 0, "x", |zip| zip[40] ^= 1), Err("the CRC of an entry does not match its bytes"));
     }
 
     #[test]

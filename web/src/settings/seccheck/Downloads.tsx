@@ -12,18 +12,27 @@ const FORMATS = [
 
 export default function Downloads({ of, id, label }: { of: "findings" | "targets"; id: string; label: string }) {
   const [said, setSaid] = useState<{ text: string; bad: boolean } | null>(null);
+  // The daemon makes one export at a time.
+  const [busy, setBusy] = useState(false);
   const get = (format: string) => {
     setSaid(null);
+    setBusy(true);
     download(`/api/seccheck/${of}/${encodeURIComponent(id)}/export?format=${format}`).then(
-      (name) => setSaid({ text: `Downloaded ${name}`, bad: false }),
-      (e: unknown) => setSaid({ text: why(e), bad: true }),
+      (name) => {
+        setBusy(false);
+        setSaid({ text: `Downloaded ${name}`, bad: false });
+      },
+      (e: unknown) => {
+        setBusy(false);
+        setSaid({ text: why(e), bad: true });
+      },
     );
   };
   return (
     <div className="sc-actions sc-downloads" role="group" aria-label={label}>
       <span className="hint">{label}:</span>
       {FORMATS.map(([format, name]) => (
-        <button key={format} type="button" aria-label={`${label} as ${name}`} onClick={() => get(format)}>
+        <button key={format} type="button" disabled={busy} aria-label={`${label} as ${name}`} onClick={() => get(format)}>
           {name}
         </button>
       ))}

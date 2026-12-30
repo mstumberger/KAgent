@@ -138,6 +138,8 @@ pub struct SecCheck {
     running: Mutex<HashMap<String, (String, CancellationToken)>>,
     /// Held while a ticket is made, so two clicks make one (section 20.2).
     ticketing: tokio::sync::Mutex<()>,
+    /// Held while an export is made: each one holds its bytes in memory, up to the cap several times over (section 20.4).
+    exporting: Mutex<()>,
     /// The most a check may take, in ms (section 7); a test makes it small.
     pub limit_ms: AtomicU64,
 }
@@ -153,7 +155,7 @@ impl SecCheck {
         if let Err(e) = &key {
             tracing::warn!("security check: the fingerprint key cannot be read, so no secret is looked for: {e}");
         }
-        let sec = Arc::new(Self { deps, store, key: key.ok(), running: Mutex::default(), ticketing: Default::default(), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
+        let sec = Arc::new(Self { deps, store, key: key.ok(), running: Mutex::default(), ticketing: Default::default(), exporting: Mutex::default(), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
         if fresh && sec.deps.settings.read().unwrap().seccheck_section().is_ok_and(|s| s == SeccheckSection::default()) {
             sec.seal_current();
         }
