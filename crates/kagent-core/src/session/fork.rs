@@ -56,6 +56,7 @@ pub fn fork_meta(src: &SessionMeta, id: String, title: &str, index: usize, copie
     meta.reasoning_level = src.reasoning_level.clone();
     meta.project = src.project.clone();
     meta.imported = src.imported.clone();
+    meta.context_off = src.context_off.clone();
     if src.summary_upto.is_some_and(|upto| upto <= copied) {
         meta.summary = src.summary.clone();
         meta.summary_upto = src.summary_upto;

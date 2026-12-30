@@ -32,6 +32,7 @@ fn state() -> SessionState {
             last_turn: None,
             tokens: None,
             forked_from: None,
+            context_off: None,
         },
         vec![],
     )
