@@ -20,7 +20,7 @@ pub const GOOD: &[&str] = &[
     "set-cookie: sid=1; Secure; HttpOnly; SameSite=Lax",
 ];
 
-fn titles(r: &Report) -> Vec<(&'static str, &'static str)> {
+pub fn titles(r: &Report) -> Vec<(&'static str, &'static str)> {
     r.found.iter().map(|f| (f.severity, f.title)).collect()
 }
 
@@ -102,7 +102,7 @@ async fn a_hostile_certificate_name_is_cleaned() {
 }
 
 /// `/` over https with `secure`, and port 80 with `plain`.
-async fn headers(secure: Answer, plain: Option<Answer>) -> (Report, usize) {
+pub async fn headers(secure: Answer, plain: Option<Answer>) -> (Report, usize) {
     let c = certs(&CertSpec::default());
     let s = https(&c, secure).await;
     let p = match plain {
@@ -114,11 +114,11 @@ async fn headers(secure: Answer, plain: Option<Answer>) -> (Report, usize) {
     (report, s.requests().len() + p.map_or(0, |p| p.requests().len()))
 }
 
-fn to_https() -> Answer {
+pub fn to_https() -> Answer {
     always(301, &["location: https://shop.example/"], b"")
 }
 
-fn with(headers: &'static [&'static str]) -> Answer {
+pub fn with(headers: &'static [&'static str]) -> Answer {
     always(200, headers, b"<html></html>")
 }
 
@@ -130,7 +130,7 @@ async fn a_site_with_every_header_gives_nothing() {
     // Port 80 closed is no finding.
     let (r, _) = headers(with(GOOD), None).await;
     assert_eq!((r.outcome.clone(), titles(&r)), (Outcome::Ran, vec![]));
-    assert!(r.note.unwrap().contains("did not answer"));
+    assert!(r.note.unwrap().contains("is closed"));
 }
 
 #[tokio::test]

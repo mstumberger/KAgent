@@ -130,13 +130,15 @@ pub struct Report {
     pub found: Vec<Found>,
     pub assets: Vec<NewAsset>,
     pub unread: Vec<Unread>,
+    /// What identifies the findings of places this run could not look at: they stay as they are.
+    pub unjudged: Vec<Vec<u8>>,
     /// Of the check `proof`.
     pub look: Option<Look>,
 }
 
 impl Report {
     pub fn ended(outcome: Outcome) -> Self {
-        Self { outcome, note: None, found: Vec::new(), assets: Vec::new(), unread: Vec::new(), look: None }
+        Self { outcome, note: None, found: Vec::new(), assets: Vec::new(), unread: Vec::new(), unjudged: Vec::new(), look: None }
     }
 }
 

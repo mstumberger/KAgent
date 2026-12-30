@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use super::checks::Report;
 use super::site::{Seen, Words};
-use super::site_fetch::{Page, Request, Session, FOREIGN_ORIGIN};
+use super::site_fetch::{Page, Request, Session, FOREIGN_ORIGIN, REFUSED};
 
 /// 180 days.
 const HSTS_MIN: u64 = 15_552_000;
@@ -16,6 +16,11 @@ const HOW: &str = "Set the header in the web server or the application, for ever
 const COOKIE: &str = "Set the flag where the cookie is made.";
 const ORIGINS: &str = "Allow only the origins of your own list, and never together with credentials for any other.";
 const NOT_FOLLOWED: &str = "/ answers with a redirect, which is not followed: the page headers were not judged";
+
+/// An answer that is not the page: a refusal, pushback, a server error or a challenge.
+fn unjudged(page: &Page) -> bool {
+    matches!(page.status, 403 | 429) || page.status >= 500 || page.challenged()
+}
 
 /// Whether a banner names a version: a digit after `/`, or two digits around a dot.
 fn names_version(value: &str) -> bool {
@@ -145,12 +150,15 @@ pub async fn check(session: &Session) -> Report {
     seen.report(failed)
 }
 
+/// Three requests. An answer that cannot be judged gives no finding and ends the check `failed`; what the others said is kept.
 async fn ask(session: &Session, seen: &mut Seen) -> Result<(), String> {
+    let mut missed: Option<String> = None;
     let page = session.send(Request::get("/")).await.map_err(|f| f.why)?;
     let redirected = (300..400).contains(&page.status);
     seen.elsewhere.extend(page.redirect.iter().map(|to| to.host.clone()));
-    let broken = page.status >= 500;
-    if !broken {
+    if unjudged(&page) {
+        missed = Some(format!("/ answered {}: it was not judged", page.status));
+    } else {
         let mut judge = Judge { seen, page: &page };
         judge.every_answer();
         if !redirected {
@@ -158,15 +166,25 @@ async fn ask(session: &Session, seen: &mut Seen) -> Result<(), String> {
         }
     }
     let foreign = session.send(Request { foreign_origin: true, ..Request::get("/") }).await.map_err(|f| f.why)?;
-    cross_origin(&foreign, seen);
+    if unjudged(&foreign) || (!redirected && foreign.moved_to(&seen.host).is_some()) {
+        missed.get_or_insert(format!("/ with a foreign Origin answered {}: it was not judged", foreign.status));
+    } else {
+        cross_origin(&foreign, seen);
+    }
     match session.send(Request { plain: true, ..Request::get("/") }).await {
+        Ok(answer) if unjudged(&answer) => {
+            missed.get_or_insert(format!("port 80 answered {}: it was not judged", answer.status));
+        }
         Ok(answer) => plain(&answer, seen),
         Err(fail) if fail.limit => return Err(fail.why),
-        Err(_) => seen.note = Some("plain http on port 80 did not answer".into()),
+        Err(fail) if fail.why == REFUSED => seen.note = Some("plain http on port 80 is closed".into()),
+        Err(fail) => {
+            missed.get_or_insert(format!("port 80 could not be judged: {}", fail.why));
+        }
     }
-    match () {
-        _ if broken => Err(format!("/ answered {}: its headers were not judged", page.status)),
-        _ if redirected => Err(NOT_FOLLOWED.into()),
-        _ => Ok(()),
+    match missed {
+        Some(why) => Err(why),
+        None if redirected => Err(NOT_FOLLOWED.into()),
+        None => Ok(()),
     }
 }

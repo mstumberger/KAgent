@@ -20,6 +20,8 @@ use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
 use tokio_rustls::rustls::{self, ClientConfig, RootCertStore};
 use tokio_rustls::TlsConnector;
 
+pub use super::site_answer::{Cert, Fail, Marker, Page, Redirect, Request, Shake, Version};
+use super::site_answer::{cookie, limit};
 use super::site_cert;
 use crate::net::guard::clean;
 use crate::web::guard::{address_blocked, Resolver};
@@ -27,6 +29,8 @@ use crate::web::guard::{address_blocked, Resolver};
 pub const AGENT: &str = "kagent-security-check";
 /// The one foreign origin that is ever sent.
 pub const FOREIGN_ORIGIN: &str = "https://kagent-check.invalid";
+/// The one reason that means nothing listens on the port.
+pub const REFUSED: &str = "nothing listens on this port";
 /// The header values that are read, and no others (section 17.2).
 const READ: [&str; 10] = [
     "strict-transport-security", "content-security-policy", "x-frame-options", "x-content-type-options", "referrer-policy", "server",
@@ -92,96 +96,6 @@ pub struct Env {
     pub resolver: Arc<dyn Resolver>,
     pub net: Arc<Net>,
     pub now: i64,
-}
-
-/// A marker of a file's kind: tested on the first bytes in memory, which are then dropped.
-pub type Marker = fn(&[u8]) -> bool;
-
-/// One request. It names no host: that is the session's. There is no method but GET and HEAD, no body and no header but the origin.
-pub struct Request<'a> {
-    /// Plain http on port 80.
-    pub plain: bool,
-    pub head: bool,
-    pub path: &'a str,
-    pub foreign_origin: bool,
-    pub markers: &'a [Marker],
-}
-
-impl<'a> Request<'a> {
-    pub fn get(path: &'a str) -> Self {
-        Self { plain: false, head: false, path, foreign_origin: false, markers: &[] }
-    }
-}
-
-/// A cookie's name and flags; its value is never read.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Cookie {
-    pub name: String,
-    pub secure: bool,
-    pub http_only: bool,
-    pub same_site: bool,
-}
-
-/// Where a redirect points; nothing else of its address is kept.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Redirect {
-    pub https: bool,
-    pub host: String,
-}
-
-/// What is kept of an answer (R4). There is no body here.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Page {
-    pub status: u16,
-    pub values: Vec<(&'static str, String)>,
-    pub cookies: Vec<Cookie>,
-    pub redirect: Option<Redirect>,
-    pub length: Option<u64>,
-    pub content_type: String,
-    /// One per marker of the request.
-    pub hits: Vec<bool>,
-}
-
-impl Page {
-    pub fn header(&self, name: &str) -> Option<&str> {
-        self.values.iter().find(|v| v.0 == name).map(|v| v.1.as_str())
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Version {
-    V12,
-    V13,
-}
-
-/// What a certificate says, read at the handshake.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Cert {
-    pub subject: String,
-    pub issuer: String,
-    pub not_before: i64,
-    pub not_after: i64,
-    pub name_matches: bool,
-    pub self_signed: bool,
-    pub trusted: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Shake {
-    Accepted(Cert),
-    /// The server did not complete a handshake of this version.
-    Refused,
-}
-
-/// Why a request gave nothing. `limit`: a rule of the budget ended it, which ends the check.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Fail {
-    pub limit: bool,
-    pub why: String,
-}
-
-fn limit(why: impl Into<String>) -> Fail {
-    Fail { limit: true, why: why.into() }
 }
 
 /// What carries a request: the network, or the built answers of the self test.
@@ -255,7 +169,7 @@ impl Session {
         let _slot = self.turn().await?;
         let answer = tokio::time::timeout(self.net.limits.time, self.wire.http(&request)).await;
         let page = answer.map_err(|_| Fail { limit: false, why: "the site did not answer in time".into() })?.map_err(|why| Fail { limit: false, why })?;
-        let pushing = matches!(page.status, 403 | 429) || page.header("cf-mitigated").is_some_and(|v| v.eq_ignore_ascii_case("challenge"));
+        let pushing = matches!(page.status, 403 | 429) || page.challenged();
         if !pushing {
             self.pushed.store(0, Ordering::SeqCst);
         } else if self.pushed.fetch_add(1, Ordering::SeqCst) + 1 >= PUSH_STOP {
@@ -290,19 +204,15 @@ impl Real {
     }
 }
 
-/// A cookie's name and flags. A part with no `=` could be a value, so it names nothing.
-fn cookie(header: &[u8]) -> Cookie {
-    let mut parts = header.split(|b| *b == b';');
-    let first = parts.next().unwrap_or_default();
-    let name = first.iter().position(|b| *b == b'=').map(|at| clean::line(&String::from_utf8_lossy(&first[..at]), 64)).filter(|n| !n.is_empty());
-    let mut out = Cookie { name: name.unwrap_or_else(|| "(unnamed)".into()), secure: false, http_only: false, same_site: false };
-    for part in parts {
-        let key = part.split(|b| *b == b'=').next().unwrap_or_default().trim_ascii();
-        out.secure |= key.eq_ignore_ascii_case(b"secure");
-        out.http_only |= key.eq_ignore_ascii_case(b"httponly");
-        out.same_site |= key.eq_ignore_ascii_case(b"samesite");
+/// Why a request got no answer, in fixed words.
+fn why_not(error: &reqwest::Error) -> &'static str {
+    let causes = std::iter::successors(Some(error as &(dyn std::error::Error + 'static)), |e| e.source());
+    let refused = causes.filter_map(|e| e.downcast_ref::<std::io::Error>()).any(|e| e.kind() == std::io::ErrorKind::ConnectionRefused);
+    match () {
+        _ if error.is_timeout() => "the site did not answer in time",
+        _ if refused => REFUSED,
+        _ => "could not connect, or the certificate is not valid for this name",
     }
-    out
 }
 
 #[async_trait]
@@ -326,7 +236,7 @@ impl Wire for Real {
         if request.foreign_origin {
             send = send.header("origin", FOREIGN_ORIGIN);
         }
-        let response = send.send().await.map_err(|e| if e.is_timeout() { "the site did not answer in time" } else { "could not connect, or the certificate is not valid for this name" })?;
+        let response = send.send().await.map_err(|e| why_not(&e))?;
         let headers = response.headers();
         let text = |bytes: &[u8], max: usize| clean::line(&String::from_utf8_lossy(bytes), max);
         let mut page = Page { status: response.status().as_u16(), ..Default::default() };

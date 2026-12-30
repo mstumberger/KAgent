@@ -60,7 +60,7 @@ fn the_table_holds_plain_paths_only() {
     }
 }
 
-async fn files(answer: Answer) -> (super::checks::Report, Vec<Got>) {
+pub async fn files(answer: Answer) -> (super::checks::Report, Vec<Got>) {
     let c = certs(&CertSpec::default());
     let s = https(&c, answer).await;
     let report = site::run(PUBLIC_FILES, HOST, &env(&Arc::default(), s.port, 1, &c, quick(), chrono::Utc::now().timestamp())).await;

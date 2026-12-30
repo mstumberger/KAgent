@@ -509,7 +509,7 @@ schedule starts them. The rules of the core hold: a proven target, one run per t
 |---|---|
 | R1 | Requests go only to the host of a registered target whose proof holds at the time of the run (section 5.2), on port 443 and, for the one plain request of `headers`, port 80. The name is resolved once for the run, every address is judged by the rule of section 5.2 (one refused address refuses the name), and every connection of the run goes to those addresses. A redirect is never followed, to any host or path: it is a fact of the answer |
 | R2 | Only `GET` and `HEAD`, no body, no query string, no cookie, no credential, no `Authorization`. The User-Agent is `kagent-security-check`. No proxy of the environment. No script is run, no form sent, nobody logs in |
-| R3 | A budget per run and target: at most 60 requests (a TLS handshake counts as one), at most 2 at a time, at least 500 ms between the starts of two requests to one host, also across runs; 10 s a request; 120 s a check; 256 KiB read per answer and the rest dropped. A request over the budget, a request that fails or takes too long ends the check as `failed` with its reason, never as a clean `ran`; what was found until then is kept, and nothing is marked `fixed` |
+| R3 | A budget per run and target: at most 60 requests (a TLS handshake counts as one), at most 2 at a time, at least 500 ms between the starts of two requests to one host, also across runs; 10 s a request; 120 s a check; 256 KiB read per answer and the rest dropped. A request over the budget, a request that fails or takes too long ends the check as `failed` with its reason, never as a clean `ran`; what was found until then is kept, and nothing is marked `fixed`. At the 120 s limit of a check it ends `failed` and its findings of that run are not kept: a failed check changes no finding |
 | R4 | Of an answer only the status, the header names, the values of the headers of section 17.2, the names and flags of its cookies, the announced length, the content type and whether a fixed type marker matched leave the fetcher. A body is never stored, logged, audited, shown or given to a model. The value of a cookie is never read out of its header |
 | R5 | Every string from the site (header values, cookie names, certificate names, the host of a redirect) is cleaned to one line with no control, bidirectional or hidden character and cut, before it is stored or shown, and stands under the fence of section 10 when a model reads it. It is data, never an instruction |
 | R6 | The checks are started like every check: the owner's click or a card, the audit record first, never unattended, never from a model alone, never against a target without a valid proof. No route and no tool input carries a host or an address: only the id of a registered target |
@@ -570,9 +570,13 @@ No body is read.
 | plain http answers without a redirect to https | medium |
 | plain http redirects to https on another host | info |
 
-- A port 80 that does not answer is no finding (the note says so).
+- A port 80 that refuses the connection is no finding (the note says so). A port 80 that does not answer in time, or fails in any
+  other way, ends the check `failed`.
+- An answer with status 403, 429 or 500 and higher, or with `cf-mitigated: challenge`, is not the page: this holds for each of the
+  three answers. Nothing is judged on it, and the check is `failed`, saying which answer could not be judged. The same when `/`
+  answers the foreign origin, and only it, with a redirect to another host.
 - When `/` answers with a redirect, the headers of a page (policy, framing, content type, referrer) cannot be judged, because the redirect is
-  not followed (R1). The rest is judged and the check is `failed`, saying so. The same when `/` answers 500 or higher.
+  not followed (R1). The rest is judged and the check is `failed`, saying so.
 - One finding per rule, per cookie name for the cookie rules. The evidence is the request, the status and the header value; never a cookie's value.
 
 ### 17.5 `public-files`: files a site must not serve
@@ -608,7 +612,11 @@ site that answers 200 with one page to everything gives no finding. The content 
 
 `/.well-known/security.txt` is the file that SHOULD exist: one `HEAD`; a 404 or 410 is an `info` finding. Any other answer is no finding.
 
-A row answered 429 or 500 and higher was not judged: the check is `failed` at its end. A status is judged alone nowhere.
+A row is **not judged** when its answer is 429, 500 or higher, a challenge (`cf-mitigated: challenge`) or a redirect to a host other
+than the target's. A plain 403, and a redirect on the same host, are "not public". A row that was not judged fixes no older finding of
+it. The check is `failed` at its end when the random path was not judged, when more than half of the rows were not judged, or when any
+answer was 429 or 500 and higher. When an answer redirected to another host the reason is "the site redirects to <host>: register
+that name as a target", and the host is an asset that is never asked. A status is judged alone nowhere.
 
 ### 17.6 Not built: DNS records
 

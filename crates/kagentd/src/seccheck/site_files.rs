@@ -171,15 +171,45 @@ pub const FILES: [Row; 24] = [
     row("/metrics", "low", "The application's metrics are public", PAGE, metrics),
 ];
 
-/// An answer that says nothing about the path.
-fn unjudged(page: &Page) -> bool {
-    page.status == 429 || page.status >= 500
-}
-
 pub async fn check(session: &Session) -> Report {
     let mut seen = Seen::new(session.host());
     let failed = ask(session, &mut seen).await.err();
     seen.report(failed)
+}
+
+/// The answers of a run that say nothing about their path.
+#[derive(Default)]
+struct Unjudged {
+    count: usize,
+    /// Of them, those answered 429 or a server error.
+    errors: usize,
+    /// The other host the first redirect named.
+    moved: Option<String>,
+}
+
+impl Unjudged {
+    /// Whether `page` says nothing: 429, a server error, a challenge or a redirect to another host. A plain 403 is an answer.
+    fn takes(&mut self, page: &Page, seen: &mut Seen) -> bool {
+        let error = page.status == 429 || page.status >= 500;
+        let moved = page.moved_to(&seen.host).map(str::to_string);
+        if !error && moved.is_none() && !page.challenged() {
+            return false;
+        }
+        if let Some(to) = moved {
+            seen.elsewhere.push(to.clone());
+            self.moved.get_or_insert(to);
+        }
+        self.count += 1;
+        self.errors += usize::from(error);
+        true
+    }
+
+    fn why(&self) -> String {
+        match &self.moved {
+            Some(host) => format!("the site redirects to {host}: register that name as a target"),
+            None => format!("{} paths were not judged: the site answered them with a challenge, 429 or a server error", self.count),
+        }
+    }
 }
 
 async fn ask(session: &Session, seen: &mut Seen) -> Result<(), String> {
@@ -187,12 +217,15 @@ async fn ask(session: &Session, seen: &mut Seen) -> Result<(), String> {
     let markers: Vec<Marker> = FILES.iter().map(|f| f.marker).collect();
     let random = format!("/kagent-check-{}", uuid::Uuid::new_v4().simple());
     let base = session.send(Request { markers: &markers, ..Request::get(&random) }).await.map_err(|f| f.why)?;
-    let mut not_judged = 0;
+    let mut unjudged = Unjudged::default();
+    let blind = unjudged.takes(&base, seen);
+    let mut rows = 0;
     for (i, file) in FILES.iter().enumerate() {
         let one = [file.marker];
         let page = session.send(Request { markers: &one, ..Request::get(file.path) }).await.map_err(|f| f.why)?;
-        if unjudged(&page) {
-            not_judged += 1;
+        if unjudged.takes(&page, seen) {
+            seen.skip(file.path);
+            rows += 1;
             continue;
         }
         let as_anything = base.status == 200 && base.hits.get(i) == Some(&true);
@@ -207,14 +240,19 @@ async fn ask(session: &Session, seen: &mut Seen) -> Result<(), String> {
         seen.add(Words(file.severity, file.title, CAVEAT, file.fix), file.path, file.path, evidence);
     }
     let page = session.send(Request { head: true, ..Request::get(SECURITY_TXT) }).await.map_err(|f| f.why)?;
-    if matches!(page.status, 404 | 410) {
+    if unjudged.takes(&page, seen) {
+        seen.skip(SECURITY_TXT);
+    } else if matches!(page.status, 404 | 410) {
         let words = Words("info", "No security.txt: nobody is told where to report a weakness", "It is a convention, not a fault.", "Add /.well-known/security.txt with a Contact line (RFC 9116).");
         seen.add(words, SECURITY_TXT, SECURITY_TXT, format!("HEAD https://{}{SECURITY_TXT} answered {}", seen.host, page.status));
     }
-    not_judged += usize::from(unjudged(&page));
-    seen.note = Some(format!("{} fixed paths asked", FILES.len() + 1));
-    match not_judged {
-        0 => Ok(()),
-        n => Err(format!("{n} paths were not judged: the site answered them with 429 or a server error")),
+    let note = format!("{} fixed paths asked", FILES.len() + 1);
+    seen.note = Some(match unjudged.count {
+        0 => note,
+        n => format!("{note}, {n} not judged"),
+    });
+    if blind || rows * 2 > FILES.len() || unjudged.errors > 0 {
+        return Err(unjudged.why());
     }
+    Ok(())
 }

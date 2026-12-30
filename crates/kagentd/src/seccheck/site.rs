@@ -33,20 +33,32 @@ pub struct Seen {
     pub found: Vec<Found>,
     /// Hosts a redirect named: assets, never checked (T-14).
     pub elsewhere: Vec<String>,
+    /// The places that could not be looked at.
+    unjudged: Vec<Vec<u8>>,
     pub note: Option<String>,
 }
 
 impl Seen {
     pub fn new(host: &str) -> Self {
-        Self { host: host.to_string(), found: Vec::new(), elsewhere: Vec::new(), note: None }
+        Self { host: host.to_string(), found: Vec::new(), elsewhere: Vec::new(), unjudged: Vec::new(), note: None }
     }
 
     /// `rule` tells the finding apart on this host; `what` is how the place is shown.
     pub fn add(&mut self, words: Words, rule: &str, what: &str, evidence: String) {
         let place = format!("{}: {what}", self.host);
-        let raw = [self.host.as_str(), rule].join("\0").into_bytes();
+        let raw = self.raw(rule);
         let Words(severity, title, caveat, fix) = words;
         self.found.push(Found { severity, title, place, raw, caveat, fix, evidence, asset: "host" });
+    }
+
+    fn raw(&self, rule: &str) -> Vec<u8> {
+        [self.host.as_str(), rule].join("\0").into_bytes()
+    }
+
+    /// What `rule` would find was not looked at: an older finding of it is not fixed.
+    pub fn skip(&mut self, rule: &str) {
+        let raw = self.raw(rule);
+        self.unjudged.push(raw);
     }
 
     /// `failed` keeps what was found and fixes nothing.
@@ -56,6 +68,7 @@ impl Seen {
         let under = Some(("host", self.host.clone()));
         report.assets.extend(self.elsewhere.into_iter().filter(|h| *h != self.host).map(|h| NewAsset { kind: "host", value: h, raw: None, parent: under.clone(), in_scope: false }));
         report.found = self.found;
+        report.unjudged = self.unjudged;
         report.note = self.note;
         report
     }

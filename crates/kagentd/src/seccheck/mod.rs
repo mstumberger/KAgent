@@ -22,6 +22,7 @@ pub mod seal;
 pub mod selftest;
 pub mod settings;
 pub mod site;
+pub mod site_answer;
 pub mod site_cert;
 pub mod site_fetch;
 pub mod site_files;
@@ -196,6 +197,8 @@ mod tests_site_runs;
 mod tests_site_checks;
 #[cfg(test)]
 mod tests_site_rig;
+#[cfg(test)]
+mod tests_site_unjudged;
 #[cfg(test)]
 mod tests_targets;
 #[cfg(test)]
