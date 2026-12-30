@@ -44,6 +44,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sessions/{id}/todo", put(crate::todo_api::put_todo))
         .route("/sessions/{id}/task", get(crate::task_api::get_task))
         .route("/sessions/{id}/context", get(crate::context_api::get_context))
+        .route("/sessions/{id}/context/off", get(crate::context_off_api::get_off).put(crate::context_off_api::put_off))
         .route("/sessions/{id}/recording", get(crate::recording_api::get_recording).put(crate::recording_api::put_recording))
         .route("/sessions/{id}/background", get(crate::background_api::get_list))
         .route("/background/{task_id}/output", get(crate::background_api::get_output))

@@ -31,6 +31,7 @@
 /sessions/{id}/todo | PUT |
 /sessions/{id}/task | GET |
 /sessions/{id}/context | GET |
+/sessions/{id}/context/off | GET | PUT
 /sessions/{id}/answer | GET |
 /sessions/{id}/answer/extract | POST |
 /sessions/{id}/recording | GET PUT |

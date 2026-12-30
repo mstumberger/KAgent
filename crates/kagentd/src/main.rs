@@ -37,6 +37,7 @@ mod tool_catalog;
 mod background_api;
 mod compact_api;
 mod context_api;
+mod context_off_api;
 mod credentials_api;
 mod rounded;
 mod root_api;
