@@ -80,7 +80,11 @@ def stored(env):
                     f.write("{not json" if d == "junk" else json.dumps(d))
 
 
-CFG = dict(sessions={sid: {"title": sid} for sid in SESSIONS}, messages={**{sid: [{"role": "user", "content": "show me"}, {"role": "assistant", "content": answer(sid, d)}] for sid, d in SESSIONS.items()},
+# A local model made both diagrams and lost the first marker's colons (seen in the runs of 2026-12-30): the page draws it under the answer.
+LOST = [{"role": "user", "content": "show me"}, {"role": "assistant", "content": "", "toolCalls": [{"id": "c1", "name": "diagram_show", "input": {}}]},
+        {"role": "tool", "toolCallId": "c1", "toolName": "diagram_show", "content": '::diagram{id="small/1"}\nPut this line on its own line in your answer.'},
+        {"role": "assistant", "content": 'Here it is:\n\ndiagram{id="small/1"}\n\nThat is all.'}, {"role": "user", "content": "thanks"}, {"role": "assistant", "content": "Welcome."}]
+CFG = dict(sessions={sid: {"title": sid} for sid in [*SESSIONS, "lost"]}, messages={"lost": LOST, **{sid: [{"role": "user", "content": "show me"}, {"role": "assistant", "content": answer(sid, d)}] for sid, d in SESSIONS.items()},
                                                              "s1": [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "no diagram here"}]})
 
 # Every pair of texts of one drawing that cover each other by more than a pixel.
@@ -182,6 +186,16 @@ async def hostile(env, results, theme, t):
     await shot_of(env, f"missing-{t.replace(' ', '-')}", "document.querySelector('.dg-note')")
 
 
+async def lost(env, results, theme, t):
+    page = env.page
+    await open_chat(env, theme, "lost", 1)
+    results[f"{t}: a diagram whose marker the answer lost is drawn once, under that answer and before the next message"] = await page.js(
+        "(() => { const f = document.querySelectorAll('figure[data-diagram=\"small/1\"]'), b = [...document.querySelectorAll('.bubble')]; const at = (s) => b.find(e => e.textContent.includes(s)); "
+        "return f.length === 1 && !!(at('That is all.').compareDocumentPosition(f[0]) & 4) && !!(f[0].compareDocumentPosition(at('thanks')) & 4); })()")
+    results[f"{t}: the page never scrolls sideways (lost)"] = await page.js("document.documentElement.scrollWidth <= innerWidth + 1")
+    await shot_of(env, f"lost-{t.replace(' ', '-')}", "document.querySelector('figure[data-diagram]')")
+
+
 async def main():
     results = {}
     diagram_layout_web.run(results, lib.ROOT)
@@ -195,6 +209,7 @@ async def main():
                 await limits(env, results, theme, t)
                 await full_size(env, results, theme, t)
                 await hostile(env, results, theme, t)
+                await lost(env, results, theme, t)
         # The missing diagram is a 404 by design, which the browser logs.
         errors = [e for e in env.page.errors if not ("status of 404" in e and "/api/diagrams/hostile/5" in e)]
         results["no other console errors"] = not errors

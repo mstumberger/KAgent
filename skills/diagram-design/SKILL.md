@@ -32,10 +32,10 @@ only some numbers are measured, it is `illustrative`.
 
 1. Read the data first (logs, `trace`, a file), then choose the type and evidence.
 2. Short labels: a few words, at most 60 characters; put detail in the text.
-3. Call `diagram_show` once. If it is refused, correct every problem it names and
-   call again.
-4. Put the marker line on its own line where the diagram belongs; do not repeat the
-   data in the text, say what it shows.
+3. Make a tool call to `diagram_show`: its name or data typed into your answer draws
+   nothing. If it is refused, correct every problem it names and call again.
+4. Copy the marker line whole, with its two colons, on its own line where the diagram
+   belongs; do not repeat the data in the text, say what it shows.
 
 ## A sequence
 

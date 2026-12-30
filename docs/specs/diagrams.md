@@ -60,6 +60,8 @@ The model's own text in a refusal is cut to 60 characters.
     Put this line on its own line in your answer, exactly as it is, where the diagram belongs.
 
 - The UI draws the marker (`markdownParse.tsx`) under the rules of the widget marker: alone on the line, a plain session id, 1 to 200.
+- A diagram that a turn made and no answer of it placed (a local model drops the line, or writes it without its colons) is drawn by the page
+  under the turn's last answer, once the turn has ended. A marker inside a code block or inside a sentence does not count as placed.
 - Voice and Telegram drop the line, as every directive. The session export writes `[diagram <n>]`.
 
 ## 4. Store and route

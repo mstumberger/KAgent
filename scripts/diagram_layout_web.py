@@ -7,6 +7,7 @@ import { parseDiagram, type Sequence, type Waterfall } from "../src/components/d
 import { describeSequence, layoutSequence } from "../src/components/diagram/sequence";
 import { describeWaterfall, formatTime, layoutWaterfall, niceStep, order } from "../src/components/diagram/waterfall";
 import { cells, fit, widthOf, wrap } from "../src/components/diagram/text";
+import { forgottenDiagrams } from "../src/components/diagram/forgotten";
 
 let failed = 0;
 const check = (name: string, ok: boolean) => console.log((ok ? "PASS " : "FAIL ") + "layout: " + name);
@@ -76,6 +77,19 @@ const bad: unknown[] = [null, "x", [], {}, { ...raw, version: 2 }, { ...raw, typ
   { ...raw, messages: [{ ...raw.messages[0], to: "zz" }] }, { ...raw, messages: [{ ...raw.messages[0], kind: "x\" onload=\"y" }] }, { ...raw, messages: [] },
   { ...rawFalls, unit: "h" }, { ...rawFalls, spans: [{ ...rawFalls.spans[0], parent: "a" }] }, { ...rawFalls, spans: [{ ...rawFalls.spans[0], end: -1 }] }, { ...rawFalls, spans: [{ ...rawFalls.spans[0], end: 1.7e308 }] },
   { ...rawFalls, spans: [{ ...rawFalls.spans[0], end: undefined }] }, { ...rawFalls, spans: [{ ...rawFalls.spans[0], status: "evil" }] }];
+const mark = (n: number) => `::diagram{id="s/${n}"}`;
+const u = (content = "draw", via?: string) => ({ role: "user" as const, content, via });
+const made = (n: number, isError = false) => ({ role: "tool" as const, toolName: "diagram_show", content: isError ? "not done" : mark(n) + "\nPut this line", isError });
+const says = (content: string) => ({ role: "assistant" as const, content });
+const lost = (list: object[], running = false) => JSON.stringify([...forgottenDiagrams(list as never, running)]);
+check("a diagram its answer places is not drawn twice", lost([u(), made(1), says(`Here:\n\n${mark(1)}\n\nDone.`)]) === "[]");
+check("a marker that lost its colons, is missing, stands in a sentence or in a code block: drawn under the answer", [mark(1).slice(2), "Done.", `see ${mark(1)} here`, "```\n" + mark(1) + "\n```"].every((t) => lost([u(), made(1), says(t)]) === '[[2,["s/1"]]]'));
+check("while the turn runs nothing is added, and it is once it ended", lost([u(), made(1), says("wait")], true) === "[]" && lost([u(), made(1), says("wait")]) !== "[]");
+check("an earlier turn keeps its own while a new one runs", lost([u(), made(1), says("one"), u(), made(2)], true) === '[[2,["s/1"]]]');
+check("a note of the daemon does not end the turn", lost([u(), made(1), u("n", "note"), says(mark(1))]) === "[]");
+check("only the one left out is added; a refused call and another tool's text add nothing", lost([u(), made(1), made(2), made(3, true), { ...made(4), toolName: "shell" }, says(mark(2))]) === '[[5,["s/1"]]]');
+check("a turn without an answer shows it after its last message", lost([u(), made(1)]) === '[[1,["s/1"]]]');
+
 check("anything else is refused", bad.every((b) => parseDiagram(b) === null));
 """
 
