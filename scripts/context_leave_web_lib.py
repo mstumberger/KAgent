@@ -7,7 +7,7 @@ from context_web_lib import DETAIL_STATE, item, open_card, close_card, part_row,
 LISTS = {"toolGroup": "toolGroups", "mcpServer": "mcpServers", "tool": "tools", "skill": "skills", "memory": "memories"}
 # `off`: what the daemon holds; `puts`: the bodies of the PUTs; `refuse`: the reason the next PUTs are refused with.
 LEAVE = {"off": {}, "puts": [], "refuse": ""}
-LABEL = {"web": "web", "docs": "MCP: docs", "web_fetch": "web_fetch", "tea": "tea", "printer": "printer"}
+LABEL = {"web": "web", "docs": "docs (label)", "web_fetch": "web_fetch", "tea": "tea", "printer": "printer"}
 
 
 def entry(kind, name):
@@ -131,7 +131,8 @@ async def leave_checks(env, results, theme, state, view, part, emit):
     results[f"{t}: the count line and that it applies to the next request"] = got["count"] == "3 left out of this conversation · Applies to the next request"
     await press(page, ".cx-card [data-not-sent] > button")
     got = await page.js(LEFT)
-    results[f"{t}: Left out by you lists them"] = got["block"] == [["toolGroup:web", "web"], ["mcpServer:docs", "MCP: docs"], ["memory:printer", "printer"]]
+    results[f"{t}: Left out by you lists them, a group by its name as under Tools"] = got["block"] == [["toolGroup:web", "Web"], ["mcpServer:docs", "MCP: docs"], ["memory:printer", "printer"]]
+    results[f"{t}: Put back says the same name"] = await page.js("[...document.querySelectorAll('.cx-card [data-leftout] .cx-leave')].map(b => b.getAttribute('aria-label'))") == ["Put back: Web", "Put back: MCP: docs", "Put back: printer"]
     await page.js("(() => { const l = document.querySelector('.cx-card .cx-list'); l.scrollTop = l.scrollHeight; })()")
     await page.shot(f"{t}-left-out")
     await page.js("document.querySelector('.cx-card .cx-list').scrollTop = 0")

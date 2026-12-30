@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { markNextRequest, readContext, tokenText, useAppliesNext, type ContextUsage, type Leave, type LeftOutEntry } from "../contextUsage";
+import { groupName } from "../settings/groups";
 
 /** The list of `contextOff` each kind goes into. */
 const LISTS = { toolGroup: "toolGroups", mcpServer: "mcpServers", tool: "tools", skill: "skills", memory: "memories" } as const;
@@ -110,6 +111,12 @@ export function Leavable({ leave, row, label, indent, children }: { leave?: Leav
   );
 }
 
+/** The name of an entry as the rows under Tools show it: a group and a server by `groupName`, the rest as the daemon names it. */
+function entryName(e: LeftOutEntry): string {
+  if (e.kind === "toolGroup") return groupName(e.name, e.label);
+  return e.kind === "mcpServer" ? groupName(`mcp__${e.name}`) : e.label;
+}
+
 /** "Left out by you": what is no longer in the request, each with "Put back". */
 export function LeftOutBlock({ entries }: { entries: LeftOutEntry[] }) {
   const actions = useContext(Actions);
@@ -122,9 +129,9 @@ export function LeftOutBlock({ entries }: { entries: LeftOutEntry[] }) {
           <Confirm key={row} leave={e} out={false} indent={0} />
         ) : (
           <div key={row} className="cx-line cx-item cx-leftout" data-leftout={`${e.kind}:${e.name}`}>
-            <span className="cx-iname">{e.label}</span>
+            <span className="cx-iname">{entryName(e)}</span>
             <span className="cx-note">{KINDS[e.kind]}</span>
-            <Ask row={row} word="Put back" label={e.label} />
+            <Ask row={row} word="Put back" label={entryName(e)} />
           </div>
         );
       })}
