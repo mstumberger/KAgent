@@ -234,3 +234,12 @@ fn only_the_fetcher_opens_a_connection() {
     }
     assert!(read >= 3, "{read}");
 }
+
+/// Section 17.7: the self test of the three, on built answers.
+#[tokio::test]
+async fn the_self_test_of_the_site_checks() {
+    for check in [TLS, HEADERS, super::checks::PUBLIC_FILES] {
+        let said = super::selftest::run(Some(check), super::test_rig::sandbox()).await.unwrap();
+        assert!(said.ends_with(&format!("{check}: positive ok, negative ok")), "{said}");
+    }
+}

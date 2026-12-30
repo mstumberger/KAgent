@@ -1081,6 +1081,21 @@
      "notTried": true
     },
     {
+     "id": "site-check",
+     "area": "Settings and safety",
+     "title": "Check what a stranger sees on your website",
+     "text": "Three new checks for a website you have proven yours: its certificate, its security headers and cookies, and files that must not be public. KAgent only reads what any visitor could ask for, slowly and in small number. No page content is kept.",
+     "steps": [
+      "Open Settings, then Security checks, and switch it on.",
+      "Add your website, put the line it shows into the file and press Verify.",
+      "Press Run next to Certificate and TLS.",
+      "Press Run next to Security headers, cookies and redirects, then next to Files that must not be public.",
+      "Read each finding and what to do, and fix high ones first."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "subagent-overwrite",
      "area": "Settings and safety",
      "title": "A subagent that replaces existing files says so",

@@ -26,6 +26,7 @@ pub mod site_cert;
 pub mod site_fetch;
 pub mod site_files;
 pub mod site_headers;
+pub mod site_selftest;
 pub mod site_tls;
 pub mod store;
 pub mod store_runs;
