@@ -1,11 +1,12 @@
 // The context ring of the composer and its card (context.md section 3): how much of the model's window the last request used,
 // split into its parts (system prompt, tools, summary, messages, tool calls and results, reasoning, notes), the conversation's
 // tokens, the plan's tightest limit, and "Compact conversation". Hover opens the card, a click pins it, Escape closes it.
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { chargeText, contextLevel, percentText, readContext, spentText, tokenText, useContextUsage, type ContextUsage } from "../contextUsage";
 import { amount, dollars, percent, providerOfRef, usageOf, useUsage } from "../usage";
 import { showView } from "../store";
+import { PartList, useContextDetail } from "./ContextDetail";
 import "./context.css";
 
 const R = 6.5;
@@ -41,6 +42,16 @@ export function ContextCard({ view, running, onCompacted }: { view: ContextUsage
   // The owner's choice of what the bar is a share of; null follows the view (context.md section 3).
   const [scale, setScale] = useState<"window" | "used" | null>(null);
   const shown = scale ?? (view.used < view.window * 0.15 ? "used" : "window");
+  const [again, setAgain] = useState(0);
+  const detail = useContextDetail(view.sessionId, again);
+  // The open rows, by part and item id: they stay open across a re-read.
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (key: string) =>
+    setOpen((was) => {
+      const next = new Set(was);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   const t = view.total;
   const whole = view.window > 0 ? view.window : view.used;
   const barWhole = view.window > 0 && shown === "used" ? view.used : whole;
@@ -50,6 +61,7 @@ export function ContextCard({ view, running, onCompacted }: { view: ContextUsage
     try {
       await api.post(`/api/sessions/${encodeURIComponent(view.sessionId)}/compact`, {});
       onCompacted();
+      setAgain((n) => n + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -108,21 +120,12 @@ export function ContextCard({ view, running, onCompacted }: { view: ContextUsage
         <b data-total>{view.window > 0 ? percentText(view.used, view.window) : tokenText(view.used)}</b>
         <span className="cx-dim">{view.window > 0 ? tokenText(view.window) : "window not known"}</span>
       </div>
-      <ul className="cx-legend">
-        {view.parts.map((p) => (
-          <li key={p.id} data-part={p.id} title={`${p.chars.toLocaleString()} characters`}>
-            <i className={`cx-dot cx-${p.id}`} aria-hidden="true" />
-            <span className="cx-name">
-              {p.label}
-              {p.id === "tools" && view.tools > 0 ? ` (${view.tools})` : ""}
-            </span>
-            <span className="cx-pct">{percentText(p.tokens, whole)}</span>
-            <span className="cx-num">{tokenText(p.tokens)}</span>
-          </li>
-        ))}
-      </ul>
-      {view.compactAt > 0 && <div className="cx-meta" data-compact-at>Compacts at {tokenText(view.compactAt)}</div>}
-      {!view.measured && <div className="cx-meta" data-estimated>Estimated: no answer measured yet</div>}
+      <div className="cx-list">
+        <PartList parts={view.parts} tools={view.tools} detail={detail} whole={whole} open={open} toggle={toggle} />
+        {(detail?.groups?.length ?? 0) > 0 && <div className="cx-meta" data-estimates>Sizes of items are estimates by characters.</div>}
+        {view.compactAt > 0 && <div className="cx-meta" data-compact-at>Compacts at {tokenText(view.compactAt)}</div>}
+        {!view.measured && <div className="cx-meta" data-estimated>Estimated: no answer measured yet</div>}
+      </div>
       {error && (
         <div className="cx-error" role="alert">
           {error}
@@ -145,7 +148,25 @@ export default function ContextRing({ sessionId, running }: { sessionId: string 
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   const id = useId();
+
+  // The card hangs from the ring's right edge; in a narrow window it is moved right until it is inside.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const el = card.current;
+      if (!el) return;
+      el.style.right = "0px";
+      const left = el.getBoundingClientRect().left;
+      if (left < 12) el.style.right = `${left - 12}px`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("resize", place);
+    };
+  }, [open]);
 
   // A conversation that opens shows its view; the card reads it again when it opens.
   useEffect(() => {
@@ -178,6 +199,7 @@ export default function ContextRing({ sessionId, running }: { sessionId: string 
   const f = view && view.window > 0 ? Math.min(1, view.used / view.window) : 0;
   const level = view ? contextLevel(view) : "fine";
   const label = !view ? "Context" : view.window > 0 ? `Context: ${percentText(view.used, view.window)} of ${tokenText(view.window)}` : `Context: ${tokenText(view.used)} tokens`;
+  // A click inside the card pins it: a part that closes makes the card shorter, and it must not close under the pointer.
   return (
     <span
       ref={root}
@@ -208,7 +230,7 @@ export default function ContextRing({ sessionId, running }: { sessionId: string 
         </svg>
       </button>
       {open && (
-        <div id={id} className="cx-card" role="dialog" aria-label="Context usage">
+        <div ref={card} id={id} className="cx-card" role="dialog" aria-label="Context usage" onClick={() => setPinned(true)}>
           {view ? <ContextCard view={view} running={running} onCompacted={() => void readContext(sessionId)} /> : <div className="cx-meta">Reading the context...</div>}
         </div>
       )}

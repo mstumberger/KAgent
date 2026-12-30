@@ -40,7 +40,7 @@
   z-index: 40;
   right: 0;
   bottom: calc(100% + 6px);
-  width: 300px;
+  width: 380px;
   max-width: calc(100vw - 24px);
   padding: 10px 12px;
   text-align: left;
@@ -55,7 +55,20 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  max-height: 70vh;
   font-size: 12.5px;
+}
+.cx > * {
+  flex: 0 0 auto;
+}
+/* Only the list scrolls: the rows above it and the two actions stay. */
+.cx > .cx-list {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 60px;
+  overflow: hidden auto;
 }
 .cx-row {
   display: flex;
@@ -140,29 +153,77 @@
   flex-direction: column;
   gap: 3px;
 }
-.cx-legend li {
+.cx-card .cx button.cx-line:not(.mic-btn),
+.cx-line {
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
+  height: 22px;
+  padding: 0 4px 0 0;
+  text-align: left;
+}
+.cx-card .cx button.cx-line:not(.mic-btn) {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 400;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.cx-card .cx button.cx-line:not(.mic-btn):hover {
+  background: color-mix(in srgb, var(--dim) 15%, transparent);
+}
+.cx-chev {
+  flex: 0 0 8px;
+  display: flex;
+  justify-content: center;
+}
+button > .cx-chev::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border: solid var(--dim);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+button[aria-expanded="true"] > .cx-chev::before {
+  transform: rotate(135deg);
 }
 .cx-dot {
   flex: 0 0 8px;
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: 2px;
 }
-.cx-name {
+.cx-name,
+.cx-iname {
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.cx-pct {
-  color: var(--dim);
-  font-variant-numeric: tabular-nums;
-}
-.cx-num {
+.cx-num,
+.cx-inum {
   flex: 0 0 48px;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+.cx-pct,
+.cx-ipct {
+  flex: 0 0 34px;
+  text-align: right;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.cx-note,
+.cx-more {
+  color: var(--dim);
+}
+.cx-item {
+  font-size: 12px;
 }
 .cx-system {
   background: var(--cx-system);
@@ -193,9 +254,10 @@
   font-size: 11.5px;
   color: var(--bad);
 }
-.cx .cx-action {
-  height: auto;
-  padding: 4px 2px;
+/* Their own height: the composer bar's buttons are 32 px high (model-menu.css). */
+.cx-card .cx button.cx-action:not(.mic-btn) {
+  height: 24px;
+  padding: 0 2px;
   text-align: left;
   font-size: 12.5px;
   color: var(--ink);
@@ -204,10 +266,10 @@
   border-radius: 6px;
   cursor: pointer;
 }
-.cx .cx-action:hover:not(:disabled) {
+.cx-card .cx button.cx-action:not(.mic-btn):hover:not(:disabled) {
   background: color-mix(in srgb, var(--dim) 15%, transparent);
 }
-.cx .cx-action:disabled {
+.cx-card .cx button.cx-action:not(.mic-btn):disabled {
   color: var(--dim);
   cursor: default;
 }

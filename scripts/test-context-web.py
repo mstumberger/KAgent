@@ -6,11 +6,14 @@ fake event socket. Checks: the ring's fill and level (under where compaction run
 rows (plan, session, tokens with the cache parts and reasoning), the bar's segments and the legend (percentages of the window, "<1 %",
 the number format), the compaction line and the estimate line, an event that updates the open card, "Compact conversation" (its
 POST and the read after it), Escape. Dark and light, 1200x820. On a large window the bar shows the share of what is used (under 15 %),
-with the two-way switch under it. Screenshots go to /tmp/kagent-context-shots/. Run from the repo root
+with the two-way switch under it. The detail (every part opens
+into its items) is in context_web_lib.py. Screenshots go to /tmp/kagent-context-shots/. Run from the repo root
 after a build of web/ (KAGENT_DIST=<dir> names a build elsewhere; KAGENT_TEST_STUB=1 answers the daemon routes with the stand-in)."""
 import tempfile
 import asyncio, json, sys
 from picker_web_lib import ROUTES, Env, report
+from picker_fixtures_web_lib import QUERY
+from context_web_lib import DETAIL_STATE, detail_checks, detail_of
 
 SHOTS = tempfile.gettempdir() + "/kagent-context-shots"
 STATE = {"view": None, "compacts": 0, "reads": 0}
@@ -31,6 +34,9 @@ def view(used=82_500, window=200_000, compact_at=160_000, measured=True, parts=N
 
 def route(method, path, body):
     if path == "/api/sessions/s1/context" and method == "GET":
+        if "detail=1" in QUERY["v"]:
+            DETAIL_STATE["reads"] += 1
+            return 200, dict(STATE["view"], **detail_of(DETAIL_STATE["kind"]))
         STATE["reads"] += 1
         return 200, STATE["view"]
     if path == "/api/sessions/s1/compact" and method == "POST":
@@ -158,6 +164,8 @@ async def checks(env, results, theme):
     await page.key("Escape", "Escape", 27)
     await page.until("!document.querySelector('.cx-card')", "the card closed")
     results[f"{t}: Escape closes the card"] = True
+
+    await detail_checks(env, results, theme, STATE, view, part, emit)
 
 
 async def main():
