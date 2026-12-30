@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use super::beneath::{self, Beneath};
-use super::checks::{Outcome, Report};
+use super::checks::{Outcome, Report, Unread};
 use super::code::{self, go_on, CodeEnv, Looked, Skipped};
 use super::code_findings::{Judged, Sightings, CAVEAT, CAVEAT_EXAMPLE};
 use super::git::Runner;
@@ -33,8 +33,14 @@ fn read(dir: &Path, names: &[Vec<u8>], env: &CodeEnv, key: &[u8], stop: &AtomicB
                 skipped.read += 1;
                 seen.add(key, name, &text, 1, false, stop)?;
             }
-            Looked::Binary => skipped.binary += 1,
-            Looked::Large => skipped.large += 1,
+            Looked::Binary => {
+                skipped.binary += 1;
+                skipped.unread.push(name.clone());
+            }
+            Looked::Large => {
+                skipped.large += 1;
+                skipped.unread.push(name.clone());
+            }
             Looked::NotAFile => skipped.not_files += 1,
             Looked::Gone => skipped.gone += 1,
             Looked::Unreadable => return Err("a tracked file could not be read"),
@@ -63,10 +69,12 @@ pub async fn secrets(dir: &Path, env: &CodeEnv) -> Report {
     let (dir, env) = (dir.to_path_buf(), env.clone());
     let done = code::blocking(move |stop| {
         let (seen, skipped) = read(&dir, &names, &env, &key, stop)?;
-        seen.report(&dir.to_string_lossy(), skipped.note(), FIX, stop, |_, s| {
+        let mut report = seen.report(&dir.to_string_lossy(), skipped.note(), FIX, stop, |_, s| {
             let (severity, caveat) = if s.example { ("low", CAVEAT_EXAMPLE) } else { ("high", CAVEAT) };
             Judged { commit: None, severity, title: TITLE, caveat }
-        })
+        })?;
+        report.unread = skipped.unread.into_iter().map(Unread::File).collect();
+        Ok(report)
     });
     done.await.unwrap_or_else(Report::ended)
 }

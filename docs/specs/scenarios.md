@@ -2884,5 +2884,5 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
    program and reads nothing outside itself; a `.git/info` that is a link is refused.
 5. **[auto]** Without a working sandbox the three checks are `skipped (no sandbox on this system)`; over a limit they are `failed`; a
    1 MiB line of keys ends within seconds, and Stop in the middle of a scan ends it as `skipped (stopped)`.
-6. **[auto]** `files` finds each rule's positive fixture and not its negative one.
+6. **[auto]** A file with a finding that became binary or over 1 MiB keeps it open, marked "Not read this time". `files` finds each rule's positive fixture and not its negative one.
 7. **[owner]** Run the three checks on a repository of your own and look at what was found.

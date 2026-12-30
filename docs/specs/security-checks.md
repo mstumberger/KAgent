@@ -431,7 +431,7 @@ The redaction of the evidence store keeps these markers: only a marker of a know
 The same patterns over the added lines of `git log --all -p --root --no-color --no-renames --no-decorate --no-notes --unified=0
 --inter-hunk-context=0 --diff-merges=dense-combined --src-prefix=a/ --dst-prefix=b/ -O/dev/null --format=%x01%H` (the flags of `gitsafe`
 on top), read as a stream. In a merge only lines that neither side had are added lines. Commit messages are not read, nor commits that no
-ref and no `HEAD` reaches.
+ref and no `HEAD` reaches. A repository with SHA-256 object names is read in the same way (the empty tree has another name there).
 
 - At most **200 MB** of patch text; more, or 120 s, is `failed`, never a partial clean result. A line over 1 MiB is cut and counted; a path over 16 KiB as git writes it is `failed`.
 - A finding is `path:line (commit <12 hex>) [kind #fingerprint]`, one per path and fingerprint, naming the oldest commit that added it.
@@ -463,7 +463,8 @@ Lines that are comments are not judged, nor `.md`, `.txt` and `.rst` files for t
 ### 16.5 Stored and said
 
 As section 8: the id hashes the target, the check and the path with the fingerprint or the rule (never a value); a complete run fixes what it
-no longer sees. The note of a run holds counts only. The self test (section 10) has a positive and a negative fixture for each of the three.
+no longer sees. A file that is there and was not read this time (it became binary or over 1 MiB) is not seen and not gone: what `secrets` found
+in it, and what the line rules of `files` found, stays as it is, and its caveat says "Not read this time" until a run reads the file again. The note of a run holds counts only. The self test (section 10) has a positive and a negative fixture for each of the three.
 
 ### 16.6 Tests
 
@@ -486,5 +487,5 @@ and KAgent installs neither: the program `osv-scanner` and its offline database 
 - The patterns judge text: an example can be listed as a secret, and a real one as an example (by its path).
 - Without a systemd user scope the memory limit counts address space of each process, not what the call uses in all.
 - A repository can change while it is read.
-- A file that became binary or over 1 MiB is not seen any more, so its finding reads `fixed`.
-- A repository with SHA-256 object names fails the history check.
+- A file that became binary or over 1 MiB keeps its old findings open, and nothing closes them but a run that can read it, or the file
+  leaving git; the owner can accept them.

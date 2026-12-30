@@ -13,6 +13,8 @@ use crate::gitsafe;
 const PRE: [&str; 9] = ["--no-replace-objects", "-c", "core.attributesFile=/dev/null", "-c", "core.bigFileThreshold=512m", "-c", "core.commitGraph=false", "-c", "core.packedGitLimit=1g"];
 /// The object id of the empty tree: as the source of attributes, no `.gitattributes` of the repository is read.
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+/// The same tree in a repository with SHA-256 object names; git refuses the name of the other kind.
+const EMPTY_TREE_SHA256: &str = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
 /// The cpu seconds of one call.
 const CPU_SECONDS: u64 = 125;
 /// The memory and the processes of one call, by its own systemd scope.
@@ -34,6 +36,8 @@ pub enum Refused {
 pub struct Boxed {
     pub probe: Probe,
     pub prlimit: Option<PathBuf>,
+    /// The repository names its objects by SHA-256.
+    pub sha256: bool,
 }
 
 /// `prlimit` of this machine, by absolute path.
@@ -71,7 +75,7 @@ fn folders(dir: &Path) -> Result<(Vec<PathBuf>, Vec<PathBuf>), Refused> {
 
 /// The whole command line (pure but for the look at the git folders): `bwrap ... -- prlimit ... -- git -C <dir> ...`. Without a
 /// `scope` around it, `prlimit` bounds the memory.
-pub fn command_line(dir: &Path, prlimit: &Path, scope: bool, git: &[String]) -> Result<Vec<String>, Refused> {
+pub fn command_line(dir: &Path, prlimit: &Path, scope: bool, sha256: bool, git: &[String]) -> Result<Vec<String>, Refused> {
     let s = |x: &str| x.to_string();
     let mut a: Vec<String> = ["bwrap", "--unshare-user", "--unshare-ipc", "--unshare-pid", "--unshare-net", "--unshare-uts", "--unshare-cgroup-try", "--die-with-parent", "--new-session", "--clearenv"].iter().map(|x| s(x)).collect();
     a.extend(system_args());
@@ -87,7 +91,7 @@ pub fn command_line(dir: &Path, prlimit: &Path, scope: bool, git: &[String]) -> 
     }
     a.extend([s("--remount-ro"), s("/"), s("--chdir"), s("/")]);
     let ceiling = dir.parent().unwrap_or(dir).display().to_string();
-    let env = [("PATH", "/usr/bin:/bin"), ("HOME", "/tmp"), ("LANG", "C.UTF-8"), ("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_CONFIG_NOSYSTEM", "1"), ("GIT_ATTR_NOSYSTEM", "1"), ("GIT_ATTR_SOURCE", EMPTY_TREE), ("GIT_OPTIONAL_LOCKS", "0"), ("GIT_TERMINAL_PROMPT", "0"), ("GIT_NO_LAZY_FETCH", "1"), ("GIT_CEILING_DIRECTORIES", ceiling.as_str())];
+    let env = [("PATH", "/usr/bin:/bin"), ("HOME", "/tmp"), ("LANG", "C.UTF-8"), ("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_CONFIG_NOSYSTEM", "1"), ("GIT_ATTR_NOSYSTEM", "1"), ("GIT_ATTR_SOURCE", if sha256 { EMPTY_TREE_SHA256 } else { EMPTY_TREE }), ("GIT_OPTIONAL_LOCKS", "0"), ("GIT_TERMINAL_PROMPT", "0"), ("GIT_NO_LAZY_FETCH", "1"), ("GIT_CEILING_DIRECTORIES", ceiling.as_str())];
     for (k, v) in env {
         a.extend([s("--setenv"), s(k), s(v)]);
     }
@@ -108,7 +112,7 @@ pub fn command(boxed: &Boxed, dir: &Path, sub: &str, args: &[&str]) -> Result<to
     let prlimit = boxed.prlimit.as_deref().ok_or(Refused::NoSandbox)?;
     let git = gitsafe::argv(dir, &PRE, sub, args).map_err(|_| Refused::Repository)?;
     let scope = boxed.probe.scope;
-    let mut argv = command_line(dir, prlimit, scope, &git)?;
+    let mut argv = command_line(dir, prlimit, scope, boxed.sha256, &git)?;
     if scope {
         argv = scoped_as(argv, &format!("kagent-seccheck-{}", short_id()), "KAgent code check", MEMORY_MB, TASKS_MAX);
     }

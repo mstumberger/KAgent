@@ -105,6 +105,15 @@ pub struct Found {
     pub asset: &'static str,
 }
 
+/// What a check did not read this time though it is there: what it said of it before is neither seen nor gone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unread {
+    /// Every finding of the file with this path.
+    File(Vec<u8>),
+    /// The one finding with these `raw` bytes.
+    Finding(Vec<u8>),
+}
+
 #[derive(Debug, Clone)]
 pub struct Report {
     pub outcome: Outcome,
@@ -112,13 +121,14 @@ pub struct Report {
     pub note: Option<String>,
     pub found: Vec<Found>,
     pub assets: Vec<NewAsset>,
+    pub unread: Vec<Unread>,
     /// Of the check `proof`.
     pub look: Option<Look>,
 }
 
 impl Report {
     pub fn ended(outcome: Outcome) -> Self {
-        Self { outcome, note: None, found: Vec::new(), assets: Vec::new(), look: None }
+        Self { outcome, note: None, found: Vec::new(), assets: Vec::new(), unread: Vec::new(), look: None }
     }
 }
 

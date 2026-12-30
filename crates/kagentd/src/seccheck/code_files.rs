@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 use super::beneath::{self, Beneath};
-use super::checks::{Found, NewAsset, Outcome, Report, FINDINGS_MAX};
+use super::checks::{Found, NewAsset, Outcome, Report, Unread, FINDINGS_MAX};
 use super::code::{self, go_on, CodeEnv, Looked, Skipped};
 use super::code_tree::listed;
 use crate::net::guard::clean;
@@ -206,8 +206,14 @@ fn read(dir: &Path, names: &[Vec<u8>], env: &CodeEnv, stop: &AtomicBool) -> Resu
                 skipped.read += 1;
                 hits.extend(RULES.iter().filter_map(|(rule, found)| found(&shown, &text).map(|line| Hit { path: name.clone(), rule, line: Some(line) })));
             }
-            Looked::Binary => skipped.binary += 1,
-            Looked::Large => skipped.large += 1,
+            Looked::Binary => {
+                skipped.binary += 1;
+                skipped.unread.push(name.clone());
+            }
+            Looked::Large => {
+                skipped.large += 1;
+                skipped.unread.push(name.clone());
+            }
             Looked::NotAFile => skipped.not_files += 1,
             Looked::Gone => skipped.gone += 1,
             Looked::Unreadable => return Err("a tracked file could not be read"),
@@ -247,6 +253,8 @@ pub async fn files(dir: &Path, env: &CodeEnv) -> Report {
     let repo = dir.to_string_lossy().to_string();
     let mut report = Report::ended(Outcome::Ran);
     report.note = Some(skipped.note());
+    // Only the rules that read lines: the name and the mode were looked at.
+    report.unread = skipped.unread.iter().flat_map(|path| RULES.iter().map(|(rule, _)| Unread::Finding([path.as_slice(), rule.id.as_bytes()].join(&0)))).collect();
     report.assets.push(NewAsset { kind: "repo", value: repo.clone(), raw: None, parent: None, in_scope: true });
     for hit in &hits {
         let value = String::from_utf8_lossy(&hit.path).into_owned();

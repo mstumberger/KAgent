@@ -177,3 +177,23 @@ async fn the_history_is_read_without_a_scope_too() {
     let report = direct(&r, &t, "secrets-history", |c| c.sandbox = std::sync::Arc::new(NoScope)).await;
     assert_eq!((report.outcome, report.found.len()), (Outcome::Ran, 1));
 }
+
+#[tokio::test]
+async fn a_sha256_repository_is_read() {
+    let r = rig();
+    let dir = r.home.join("work");
+    std::fs::create_dir_all(&dir).unwrap();
+    git(&dir, "init", &["-q", "--object-format=sha256"]);
+    put(&dir, ".gitattributes", "*.py -diff\n");
+    put(&dir, "a.py", &format!("key = \"{}\"\n", token()));
+    commit(&dir);
+    let added = head(&dir);
+    put(&dir, "a.py", "key = None\n");
+    commit(&dir);
+    let t = r.sec.add_target(super::settings::Kind::Repo, dir.to_str().unwrap(), None).unwrap();
+    for (check, found) in [("secrets", 0), ("files", 0), ("secrets-history", 1)] {
+        let report = direct(&r, &t, check, |_| {}).await;
+        assert_eq!((report.outcome, report.found.len()), (Outcome::Ran, found), "{check}");
+        assert!(report.found.iter().all(|f| f.place.starts_with(&format!("a.py:1 (commit {added})"))));
+    }
+}

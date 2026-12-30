@@ -10,7 +10,7 @@ fn without_bwrap_nothing_is_started() {
     let dir = tempfile::tempdir().unwrap();
     for mechanism in [None, Some(Mechanism::Unshare)] {
         let probe = Probe { mechanism, scope: false, tried: Vec::new(), missing: None };
-        let boxed = Boxed { probe, prlimit: prlimit() };
+        let boxed = Boxed { probe, prlimit: prlimit(), sha256: false };
         assert_eq!(command(&boxed, dir.path(), "ls-files", &["-z"]).err(), Some(Refused::NoSandbox));
     }
 }
@@ -19,7 +19,7 @@ fn without_bwrap_nothing_is_started() {
 fn the_line_cuts_the_network_binds_the_repository_read_only_and_hides_its_info_folder() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git/info")).unwrap();
-    let line = command_line(dir.path(), Path::new("/usr/bin/prlimit"), true, &["git".into(), "log".into()]).unwrap();
+    let line = command_line(dir.path(), Path::new("/usr/bin/prlimit"), true, false, &["git".into(), "log".into()]).unwrap();
     let repo = dir.path().display().to_string();
     let has = |w: &[&str]| line.windows(w.len()).any(|x| x.iter().zip(w).all(|(a, b)| a == b));
     assert!(line[0] == "bwrap" && line.iter().any(|a| a == "--unshare-net") && line.iter().any(|a| a == "--clearenv"));
@@ -33,7 +33,7 @@ fn git_memory_is_capped() {
     let dir = tempfile::tempdir().unwrap();
     for scope in [true, false] {
         let probe = Probe { mechanism: Some(Mechanism::Bwrap), scope, tried: Vec::new(), missing: None };
-        let boxed = Boxed { probe, prlimit: Some("/usr/bin/prlimit".into()) };
+        let boxed = Boxed { probe, prlimit: Some("/usr/bin/prlimit".into()), sha256: false };
         let command = command(&boxed, dir.path(), "log", &["--all"]).unwrap();
         let command = command.as_std();
         let mut line = vec![command.get_program().to_string_lossy().into_owned()];
@@ -47,7 +47,7 @@ fn git_memory_is_capped() {
 
 #[test]
 fn an_info_that_is_no_folder_is_refused() {
-    let boxed = Boxed { probe: Probe { mechanism: Some(Mechanism::Bwrap), scope: false, tried: Vec::new(), missing: None }, prlimit: Some("/usr/bin/prlimit".into()) };
+    let boxed = Boxed { probe: Probe { mechanism: Some(Mechanism::Bwrap), scope: false, tried: Vec::new(), missing: None }, prlimit: Some("/usr/bin/prlimit".into()), sha256: false };
     for kind in ["link", "dangling", "file"] {
         let dir = tempfile::tempdir().unwrap();
         let (git, info) = (dir.path().join(".git"), dir.path().join(".git/info"));

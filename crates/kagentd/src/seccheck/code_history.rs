@@ -225,12 +225,14 @@ pub async fn history(dir: &Path, env: &CodeEnv) -> Report {
         Err(outcome) => return Report::ended(outcome),
     };
     let fail = |why: &str| Report::ended(Outcome::Failed(why.into()));
-    match git.output(dir, "rev-parse", &["--is-shallow-repository"]).await {
-        Ok((true, out)) if out.starts_with(b"false") => {}
+    let git = match git.output(dir, "rev-parse", &["--is-shallow-repository", "--show-object-format"]).await {
+        Ok((true, out)) if out == b"false\nsha1\n" => git,
+        Ok((true, out)) if out == b"false\nsha256\n" => git.sha256(),
+        Ok((true, out)) if out.starts_with(b"false") => return fail("the names of its objects are of an unknown kind"),
         Ok((true, _)) => return fail("the clone is shallow: its history is not all here"),
         Ok(_) => return fail(FAILED),
         Err(why) => return Report::ended(Runner::ended(why)),
-    }
+    };
     // What the files hold now is the finding of `secrets`. When they cannot be judged, nothing counts as current.
     let current = code_tree::fingerprints(dir, env).await.unwrap_or_default();
     let read = match read(dir, env, key, &git).await {

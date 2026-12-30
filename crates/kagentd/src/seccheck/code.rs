@@ -132,6 +132,8 @@ pub struct Skipped {
     pub large: usize,
     pub not_files: usize,
     pub gone: usize,
+    /// The binary and the too large ones by their path.
+    pub unread: Vec<Vec<u8>>,
 }
 
 impl Skipped {

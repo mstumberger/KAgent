@@ -64,9 +64,17 @@ impl Runner {
     pub async fn boxed(env: &CodeEnv) -> Result<Self, Outcome> {
         let probe = env.sandbox.probe().await;
         match kagent_core::sandbox::strict(&probe) {
-            Ok(_) => Ok(Self::Boxed(gitread::Boxed { probe, prlimit: env.prlimit.clone() })),
+            Ok(_) => Ok(Self::Boxed(gitread::Boxed { probe, prlimit: env.prlimit.clone(), sha256: false })),
             Err(_) => Err(Outcome::Skipped(NO_SANDBOX.into())),
         }
+    }
+
+    /// For a repository whose objects are named by SHA-256.
+    pub fn sha256(mut self) -> Self {
+        if let Self::Boxed(boxed) = &mut self {
+            boxed.sha256 = true;
+        }
+        self
     }
 
     /// How a check ends when git could not do its work: without a sandbox it is skipped, else it failed (section 16.1).
