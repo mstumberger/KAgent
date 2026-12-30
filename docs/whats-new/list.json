@@ -1021,6 +1021,19 @@
      "notTried": true
     },
     {
+     "id": "self-test-fixes",
+     "area": "Settings and safety",
+     "title": "A misspelt guard is said, and holds",
+     "text": "A spelling mistake in a settings file written by hand no longer switches a guard off in silence: the stricter reading holds, and a notice names the file, the entry and the likely spelling. Full control shows a card for writes to KAgent's own files, and no change runs without a record.",
+     "steps": [
+      "Read the notice that appears when you open KAgent.",
+      "Correct the entry it names in the file.",
+      "Restart KAgent; the notice does not come again."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "settings-subpages",
      "area": "Settings and safety",
      "title": "Settings with sub-pages and search",
