@@ -332,12 +332,14 @@ async fn no_text_of_a_log_line_leaves_the_parser() {
     let mut said = serde_json::to_string(&w.raised()).unwrap();
     said += &std::fs::read_to_string(w.file("alerts.json")).unwrap();
     said += &serde_json::to_string(&*w.r.records.kept.lock().unwrap()).unwrap();
-    said += &String::from_utf8_lossy(&std::fs::read(w.r.sec.store.dir.join("seccheck.sqlite")).unwrap());
     said += &String::from_utf8_lossy(&traced.0.lock().unwrap());
     let stored: Value = serde_json::to_value(w.r.sec.store.signs_record(&w.t.id).unwrap()).unwrap();
     said += &stored.to_string();
     assert!(said.contains("203.0.113.9"), "the check looks where the source is");
     assert!(!said.contains(MARK) && !said.contains('\u{1b}'), "{said}");
+    // The database is binary: a number in it may be the byte of an escape, so only the planted text is looked for.
+    let database = std::fs::read(w.r.sec.store.dir.join("seccheck.sqlite")).unwrap();
+    assert!(!database.windows(MARK.len()).any(|bytes| bytes == MARK.as_bytes()));
 }
 
 #[test]

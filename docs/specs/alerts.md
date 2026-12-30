@@ -224,11 +224,15 @@ health rule, so acknowledging one through the agent asks every time (section 1.1
 | rule | sign | severity | window | threshold |
 |---|---|---|---|---|
 | `srv-probe-burst` | one source asks for sensitive paths or gets 404 | review | 5 min | 30 requests |
-| `srv-login-spray` | one source fails for many accounts, or one account from many sources | high | 10 min | 8 |
+| `srv-login-spray` | one source fails for many accounts (high), or one account from many sources (review) | high, review | 10 min | 8 |
 | `srv-login-after-failures` | a login after many failures from the same source | high | 10 min | 10 failures |
 | `srv-object-walk` | numbered paths walked, mostly refused or missing | high | 5 min | 20 paths |
 | `srv-multi-stage` | looking, listing, probing and logging in from one source | high | 10 min | 3 of 4 stages |
 | `srv-persists-after-refusal` | goes on after being refused | review | 10 min | 20 refusals, then 20 more requests |
+| `srv-signs-more` | further sources past the 5 alerts of one pass of one server, counted | review | - | 5 alerts |
 | `srv-signs-unread` | the logs of a server could not be read 3 times in a row | info | - | 3 passes |
+
+An IPv6 source is its /64. The half of `srv-login-spray` about one account has the dedupe key `signs:srv-login-spray:<target>:spread-<n>`,
+`n` a number held in memory for that account (never its name or hash). `srv-signs-more` has `signs-more:<target>`.
 
 `srv-signs-unread` has the dedupe key `signs-unread:<target>` and the fixed reason of the connection as its cause.

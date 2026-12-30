@@ -1,8 +1,9 @@
 //! The events of the last 10 minutes of one server (security-checks.md section 19.1 G7 and G8), in memory only and capped. The rules run
 //! over them after each pass and raise only what holds a new event.
 
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::net::IpAddr;
+use std::net::{IpAddr, Ipv6Addr};
 
 use super::signs_event::{LoginEvent, WebEvent};
 use super::signs_judge::{self, Sign, Timed};
@@ -13,6 +14,16 @@ pub const SOURCES_MAX: usize = 5_000;
 pub const KEEP_SECS: u64 = 600;
 /// One alert per rule and source (and account) in this time.
 pub const COOLDOWN_SECS: i64 = 3600;
+/// The alerts of one pass of one server that are told one by one.
+pub const ALERTS_MAX: usize = 5;
+
+/// An IPv6 source is its /64: one machine has that many addresses of its own. The loopback address stays as it is.
+pub fn source_of(address: IpAddr) -> IpAddr {
+    match address {
+        IpAddr::V6(a) if !a.is_loopback() => IpAddr::V6(Ipv6Addr::from(u128::from(a) >> 64 << 64)),
+        other => other,
+    }
+}
 
 /// The logins and the web requests of one source.
 type OfOne = (Vec<Timed<LoginEvent>>, Vec<Timed<WebEvent>>);
@@ -25,6 +36,11 @@ pub struct Window {
     pub dropped: u64,
     dropped_at: u64,
     raised: HashMap<(&'static str, Option<IpAddr>, u64), i64>,
+    /// The sources that got no alert of their own in the last look.
+    pub further: usize,
+    /// A number for each account that many addresses failed for, to tell its alert from another account's without naming it.
+    ordinals: HashMap<u64, u64>,
+    last_ordinal: u64,
 }
 
 impl Window {
@@ -49,8 +65,8 @@ impl Window {
 
     /// Adds the events of one pass as new ones, then holds the caps: the oldest go.
     pub fn add(&mut self, logins: impl IntoIterator<Item = LoginEvent>, web: impl IntoIterator<Item = WebEvent>) {
-        self.logins.extend(logins.into_iter().map(|event| Timed { at: event.at, event, fresh: true }));
-        self.web.extend(web.into_iter().map(|event| Timed { at: event.at, event, fresh: true }));
+        self.logins.extend(logins.into_iter().map(|e| Timed { at: e.at, event: LoginEvent { source: source_of(e.source), ..e }, fresh: true }));
+        self.web.extend(web.into_iter().map(|e| Timed { at: e.at, event: WebEvent { source: source_of(e.source), ..e }, fresh: true }));
         self.logins.sort_by_key(|e| e.at);
         self.web.sort_by_key(|e| e.at);
         let over = self.len().saturating_sub(EVENTS_MAX);
@@ -100,12 +116,19 @@ impl Window {
         let logins: Vec<Timed<LoginEvent>> = self.logins.iter().filter(|e| !trusted(e.event.source)).copied().collect();
         found.extend(signs_judge::spread_accounts(&logins));
         self.raised.retain(|_, at| now - *at < COOLDOWN_SECS && now >= *at);
-        found.retain(|s| {
-            let key = (s.rule, s.source, s.account);
-            let new = !self.raised.contains_key(&key);
-            self.raised.entry(key).or_insert(now);
-            new
-        });
+        found.retain(|s| !self.raised.contains_key(&(s.rule, s.source, s.account)));
+        // The highest severity first; only what is told is quiet for an hour.
+        found.sort_by_key(|s| (Reverse(s.severity()), Reverse(s.count)));
+        let rest = found.split_off(found.len().min(ALERTS_MAX));
+        self.further = rest.iter().map(|s| (s.source, s.account)).collect::<HashSet<_>>().len();
+        for sign in &mut found {
+            self.raised.insert((sign.rule, sign.source, sign.account), now);
+            if sign.source.is_none() {
+                let next = (self.last_ordinal + 1).max(u64::try_from(now).unwrap_or(0));
+                sign.ordinal = *self.ordinals.entry(sign.account).or_insert(next);
+                self.last_ordinal = self.last_ordinal.max(sign.ordinal);
+            }
+        }
         self.age();
         found
     }

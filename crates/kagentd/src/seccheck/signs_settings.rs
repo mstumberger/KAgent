@@ -55,10 +55,12 @@ impl Network {
         (bits <= width).then_some(Self { base, bits })
     }
 
+    /// An IPv6 source is its /64 (`signs_window::source_of`), so an entry never reaches less than that.
     pub fn holds(&self, address: IpAddr) -> bool {
         let ((a, width), (b, other)) = (number(self.base), number(address));
+        let bits = if width == 128 { self.bits.min(64) } else { self.bits };
         // Every bit past the network's own is shifted away.
-        width == other && a.checked_shr(width - self.bits).unwrap_or(0) == b.checked_shr(width - self.bits).unwrap_or(0)
+        width == other && a.checked_shr(width - bits).unwrap_or(0) == b.checked_shr(width - bits).unwrap_or(0)
     }
 }
 

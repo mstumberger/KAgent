@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::server_script::{SIGNS_ROWS, SIGNS_VERSION};
 use super::settings::{Kind, Target};
-use super::signs_alert::hit;
+use super::signs_alert::{hit, more};
 use super::signs_class::Keys;
 use super::signs_cursor::{Cursor, LOGINS_BEHIND, WEB_BEHIND};
 use super::signs_lines::{self, Parsed, LINE_MAX};
@@ -214,6 +214,9 @@ impl Signs {
         let trusted = config.signs.networks();
         for sign in window.judge(server.behind_proxy, &|a| trusted.iter().any(|n| n.holds(a)), now) {
             self.alerts.hit(hit(&sign, target));
+        }
+        if window.further > 0 {
+            self.alerts.hit(more(window.further, target));
         }
         if window.dropped > 0 {
             notes.push(format!("{} events were dropped for the limits: this is not a clean look", window.dropped));

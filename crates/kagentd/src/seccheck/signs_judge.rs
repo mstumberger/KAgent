@@ -7,6 +7,7 @@ use std::net::IpAddr;
 
 use super::signs_event::{Login, LoginEvent, Method, PathClass, WebEvent};
 use super::signs_rules::*;
+use crate::watch::Severity;
 
 /// An event of the window; `fresh`: it came with the pass that is judged.
 #[derive(Debug, Clone, Copy)]
@@ -25,6 +26,8 @@ pub struct Sign {
     pub sources: Vec<IpAddr>,
     /// The hash of that account, for the cooldown only.
     pub account: u64,
+    /// Given by the window to a sign without a source.
+    pub ordinal: u64,
     pub count: u64,
     /// The second number of the rule: refused paths, or refusals.
     pub other: u64,
@@ -37,7 +40,16 @@ pub struct Sign {
 
 impl Sign {
     fn new(rule: &'static str, source: Option<IpAddr>, count: usize, from: u64, to: u64) -> Self {
-        Self { rule, source, sources: Vec::new(), account: 0, count: count as u64, other: 0, from, to, statuses: BTreeSet::new(), classes: BTreeSet::new(), bytes: 0 }
+        Self { rule, source, sources: Vec::new(), account: 0, ordinal: 0, count: count as u64, other: 0, from, to, statuses: BTreeSet::new(), classes: BTreeSet::new(), bytes: 0 }
+    }
+
+    /// One account failing from many addresses happens to every server that has a `root`: that half of the spray is for review.
+    pub fn severity(&self) -> Severity {
+        if self.rule == LOGIN_SPRAY && self.source.is_none() {
+            Severity::Review
+        } else {
+            rule_of(self.rule).severity
+        }
     }
 
     fn with_web<'a>(mut self, events: impl Iterator<Item = &'a Timed<WebEvent>>) -> Self {

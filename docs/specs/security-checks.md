@@ -809,6 +809,10 @@ constant reads may travel; log lines are written by the attacker and are hostile
 - **G7, fairness.** A source on the trusted list never alerts. For a server marked "behind a proxy" the web rules are not judged (the log
   holds the proxy's address); the login rules stay. A private, loopback or link-local source is judged like any other and its alert says "an
   address inside your network". One alert per rule, server and source in an hour. No rule proposes a change.
+  An IPv6 source is its /64 everywhere: in the window, against the trusted list (an entry covers at least the whole /64), in the cooldown and
+  in the alert, which shows `2001:db8:1:2::/64`.
+- **G7a, a cap on alerts.** A pass of one server raises at most 5 alerts, the highest severity first, then one `srv-signs-more` (review) with a
+  fixed sentence and the number of further sources. A source that was only counted stays free to be told by a later pass.
 - **G8, caps**, in memory only, per server: the events of the last 10 minutes, at most 20,000 events and 5,000 sources. Over a cap the oldest
   go, the page says how many, and such a pass is not said to be clean. Nothing of the window is stored: a restart of the daemon empties it,
   so a restart can hide a slow attack for 10 minutes.
@@ -857,7 +861,7 @@ Thresholds are constants of one table in code. The ATT&CK ids are our mapping, n
 | id | A source (an address) that, in the window | window | threshold | severity | ATT&CK |
 |---|---|---|---|---|---|
 | `srv-probe-burst` | asks for `sensitive` paths or gets 404 | 5 min | 30 requests | review | T1595.003 |
-| `srv-login-spray` | fails for many accounts; or one account fails from many sources | 10 min | 8 | high | T1110.003 |
+| `srv-login-spray` | fails for many accounts (high); or one account fails from many sources (review: every server with a `root` sees this) | 10 min | 8 | high or review | T1110.003 |
 | `srv-login-after-failures` | logs in after many failures | 10 min | 10 failures | high | T1110, T1078 |
 | `srv-object-walk` | asks for numbered paths under one path, numbers within 200 of each other, more than half answered 401, 403 or 404 | 5 min | 20 paths | high | T1190 |
 | `srv-multi-stage` | shows 3 of 4 stages: looking (5 `other` GETs answered 200), listing (3 `listing`), probing (5 `sensitive`), logging in (3 `login` POSTs or 3 failed ssh logins) | 10 min | 3 stages | high | T1595, T1110 |
