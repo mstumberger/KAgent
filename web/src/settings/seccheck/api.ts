@@ -59,6 +59,8 @@ export interface Overview {
 export interface ThisPc {
   on: boolean;
   trustedPrograms: string[];
+  /** The look that is going on has not finished in time. */
+  stuck?: boolean;
   last?: { at: number; processes: number; beyond: number; unread: number; found: number };
 }
 export interface EvidenceRow {

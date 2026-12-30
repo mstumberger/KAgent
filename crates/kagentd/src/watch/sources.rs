@@ -79,37 +79,61 @@ async fn journal(alerts: Arc<AlertManager>, cancel: CancellationToken) -> anyhow
     }
 }
 
-async fn periodic(alerts: Arc<AlertManager>, cancel: CancellationToken, priv_ok: bool, data_dir: std::path::PathBuf, this_pc: Arc<ThisPc>) -> anyhow::Result<()> {
-    let mut hot: HashMap<String, u32> = HashMap::new();
-    let mut seen_failed: HashSet<String> = HashSet::new();
-    let mut units = units::FailedUnits::default();
-    let mut first_units = true;
-    startup_checks(&alerts, &data_dir).await;
-    let t0 = Instant::now();
+/// What a round of the periodic checks looks at, apart from the signs on this PC.
+#[async_trait::async_trait]
+pub(crate) trait Checks: Send {
+    async fn round(&mut self, now: Instant);
+}
+
+/// The checks of the machine, with what each remembers between rounds.
+struct Machine {
+    alerts: Arc<AlertManager>,
+    priv_ok: bool,
+    hot: HashMap<String, u32>,
+    seen_failed: HashSet<String>,
+    units: units::FailedUnits,
+    first_units: bool,
+    gpu: Cadence,
+    failed: Cadence,
+    disks: Cadence,
+    daily: Cadence,
+}
+
+impl Machine {
     // Temperatures every round; the GPU every 2 minutes and only while the card is awake (nvidia-smi would wake it); failed units
     // every minute (a D-Bus call, no program); disks every 5 minutes; updates daily. The round is 30 s, 4x that while idle.
-    let (mut gpu, mut failed, mut disks, mut daily) = (
-        Cadence::new(Duration::from_secs(120), t0 + Duration::from_secs(60)),
-        Cadence::new(Duration::from_secs(60), t0),
-        Cadence::new(Duration::from_secs(300), t0 + Duration::from_secs(150)),
-        Cadence::new(Duration::from_secs(24 * 3600), t0 + Duration::from_secs(150)),
-    );
-    // The signs on this PC (security-checks.md section 19.7): the first look waits one full period, and reads nothing while switched off.
-    let mut signs = host_pass::cadence(t0);
-    loop {
-        let now = Instant::now();
+    fn new(alerts: Arc<AlertManager>, priv_ok: bool, t0: Instant) -> Self {
+        Self {
+            alerts,
+            priv_ok,
+            hot: HashMap::new(),
+            seen_failed: HashSet::new(),
+            units: units::FailedUnits::default(),
+            first_units: true,
+            gpu: Cadence::new(Duration::from_secs(120), t0 + Duration::from_secs(60)),
+            failed: Cadence::new(Duration::from_secs(60), t0),
+            disks: Cadence::new(Duration::from_secs(300), t0 + Duration::from_secs(150)),
+            daily: Cadence::new(Duration::from_secs(24 * 3600), t0 + Duration::from_secs(150)),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl Checks for Machine {
+    async fn round(&mut self, now: Instant) {
+        let alerts = self.alerts.clone();
         for (label, t, high) in hwmon::read(Path::new("/sys/class/hwmon")) {
-            let c = hot.entry(label.clone()).or_default();
+            let c = self.hot.entry(label.clone()).or_default();
             *c = if t >= high { *c + 1 } else { 0 };
             if *c == 4 {
                 alerts.hit(rules::thermal_hit(&label, t, high));
             }
         }
-        if gpu.due(now) && hwmon::nvidia_awake(Path::new("/sys/bus/pci/devices")) == Some(true) {
+        if self.gpu.due(now) && hwmon::nvidia_awake(Path::new("/sys/bus/pci/devices")) == Some(true) {
             if let Some(g) = sh(&["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"]).await {
                 if let Ok(t) = g.trim().parse::<f64>() {
                     // Every 2 minutes now (it was every 30 s): two readings in a row, a sustained heat of 2 to 4 minutes (it was 2).
-                    let c = hot.entry("gpu".into()).or_default();
+                    let c = self.hot.entry("gpu".into()).or_default();
                     *c = if t >= 85.0 { *c + 1 } else { 0 };
                     if *c == 2 {
                         alerts.hit(rules::thermal_hit("NVIDIA GPU", t, 85.0));
@@ -117,17 +141,17 @@ async fn periodic(alerts: Arc<AlertManager>, cancel: CancellationToken, priv_ok:
                 }
             }
         }
-        if failed.due(now) {
+        if self.failed.due(now) {
             for user in [false, true] {
-                let names = match units.list(user).await {
+                let names = match self.units.list(user).await {
                     Some(n) => n,
                     None => rules::failed_units(&sh(if user { &["systemctl", "--user", "--failed", "--output=json"][..] } else { &["systemctl", "--failed", "--output=json"][..] }).await.unwrap_or_default()),
                 };
-                failed_alerts(&alerts, &mut seen_failed, &names, user, first_units);
+                failed_alerts(&alerts, &mut self.seen_failed, &names, user, self.first_units);
             }
-            first_units = false;
+            self.first_units = false;
         }
-        if disks.due(now) {
+        if self.disks.due(now) {
             let df = sh(&kagent_core::health::disk::DF_ARGV).await.unwrap_or_default();
             for (mount, pct) in kagent_core::health::disk::usage_rows(&kagent_core::health::disk::parse_df(&df)) {
                 if let Some(h) = rules::disk_hit(&mount, pct) {
@@ -135,16 +159,28 @@ async fn periodic(alerts: Arc<AlertManager>, cancel: CancellationToken, priv_ok:
                 }
             }
         }
-        if signs.due(now) {
-            // Files are read, so not on the threads that serve.
-            let look = this_pc.clone();
-            tokio::task::spawn_blocking(move || look.pass()).await?;
+        if self.daily.due(now) {
+            daily_checks(&alerts, self.priv_ok).await;
         }
-        if daily.due(now) {
-            daily_checks(&alerts, priv_ok).await;
-        }
-        tokio::select! { _ = tokio::time::sleep(periodic_wait()) => {}, _ = cancel.cancelled() => return Ok(()) }
     }
+}
+
+/// The periodic rounds, until cancelled: the checks, then the signs on this PC (security-checks.md section 19.7 H7). Their first look
+/// waits one full period, and it is never waited for: a file of a dead mount cannot hold the other checks.
+pub(crate) async fn rounds(mut checks: impl Checks, this_pc: Arc<ThisPc>, clock: impl Fn() -> Instant + Send, wait: impl Fn() -> Duration + Send, cancel: CancellationToken) {
+    let mut signs = host_pass::cadence(clock());
+    loop {
+        let now = clock();
+        checks.round(now).await;
+        this_pc.round(now, &mut signs);
+        tokio::select! { _ = tokio::time::sleep(wait()) => {}, _ = cancel.cancelled() => return }
+    }
+}
+
+async fn periodic(alerts: Arc<AlertManager>, cancel: CancellationToken, priv_ok: bool, data_dir: std::path::PathBuf, this_pc: Arc<ThisPc>) -> anyhow::Result<()> {
+    startup_checks(&alerts, &data_dir).await;
+    rounds(Machine::new(alerts, priv_ok, Instant::now()), this_pc, Instant::now, periodic_wait, cancel).await;
+    Ok(())
 }
 
 /// The alerts for the failed units of one bus: one per template and count, once.

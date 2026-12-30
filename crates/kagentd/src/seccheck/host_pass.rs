@@ -2,7 +2,7 @@
 //! 5 minutes from the watcher's periodic checks. It alerts and does nothing else: no process is stopped, nothing is changed and nothing
 //! is sent to any port.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -10,7 +10,7 @@ use serde::Serialize;
 use super::host_judge::{proxy_ca, Find};
 use super::host_read::Root;
 use super::host_tools::{tool_signs, TOOLS};
-use super::signs_rules::{rule_of, HOST_MORE, HOST_MORE_SAYS, HOST_MORE_TITLE};
+use super::signs_rules::{rule_of, HOST_MORE, HOST_MORE_SAYS, HOST_MORE_TITLE, HOST_STUCK, HOST_STUCK_SAYS, HOST_STUCK_TITLE};
 use super::SecCheck;
 use crate::watch::cadence::Cadence;
 use crate::watch::{AlertManager, AlertStatus, Hit, Severity};
@@ -22,6 +22,8 @@ pub const ALERTS_MAX: usize = 3;
 const COOLDOWN: Duration = Duration::from_secs(24 * 3600);
 /// More than the alerts that are kept.
 const EVERY_ALERT: usize = 1000;
+/// A look that is still going on after this is said to be stuck.
+pub const STUCK_AFTER: Duration = Duration::from_secs(60);
 
 /// The first look is one full period after `start`.
 pub fn cadence(start: Instant) -> Cadence {
@@ -46,6 +48,19 @@ pub struct ThisPc {
     sec: Arc<SecCheck>,
     alerts: Arc<AlertManager>,
     root: Root,
+    /// Since when the look that is going on has run.
+    flight: Mutex<Option<Instant>>,
+}
+
+/// Ends the flight when the look ends, also by a panic.
+struct Landing(Arc<ThisPc>);
+
+impl Drop for Landing {
+    fn drop(&mut self) {
+        let mut flight = self.0.flight();
+        *flight = None;
+        self.0.sec.set_host_stuck(false);
+    }
 }
 
 fn hit(find: &Find) -> Hit {
@@ -57,6 +72,20 @@ fn hit(find: &Find) -> Hit {
         title: rule.title.to_string(),
         cause: rule.says.to_string(),
         evidence: find.evidence.join("\n"),
+        proposal: String::new(),
+        threshold: None,
+        cooldown: COOLDOWN,
+    }
+}
+
+fn stuck() -> Hit {
+    Hit {
+        rule: HOST_STUCK,
+        key: "signs-stuck:this-pc".into(),
+        severity: Severity::Review,
+        title: HOST_STUCK_TITLE.into(),
+        cause: HOST_STUCK_SAYS.into(),
+        evidence: String::new(),
         proposal: String::new(),
         threshold: None,
         cooldown: COOLDOWN,
@@ -79,7 +108,7 @@ fn more(further: usize) -> Hit {
 
 impl ThisPc {
     pub fn new(sec: Arc<SecCheck>, alerts: Arc<AlertManager>, root: Root) -> Arc<Self> {
-        Arc::new(Self { sec, alerts, root })
+        Arc::new(Self { sec, alerts, root, flight: Mutex::default() })
     }
 
     #[cfg(test)]
@@ -90,6 +119,39 @@ impl ThisPc {
     fn on(&self) -> bool {
         let config = self.sec.config();
         config.enabled && config.signs.this_pc
+    }
+
+    fn flight(&self) -> MutexGuard<'_, Option<Instant>> {
+        self.flight.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// One round of the periodic checks: starts a look when one is due and none is going on. The look runs on a thread of its own that
+    /// nothing joins, neither a round nor the shutdown.
+    pub fn round(self: &Arc<Self>, now: Instant, due: &mut Cadence) {
+        let mut flight = self.flight();
+        if let Some(since) = *flight {
+            if now.saturating_duration_since(since) >= STUCK_AFTER && !self.sec.host_stuck() && self.on() {
+                self.sec.set_host_stuck(true);
+                self.alerts.hit_standing(stuck(), "");
+            }
+            return;
+        }
+        if !due.due(now) {
+            return;
+        }
+        *flight = Some(now);
+        let landing = Landing(self.clone());
+        let runtime = tokio::runtime::Handle::try_current().ok();
+        let started = std::thread::Builder::new().name("kagent-this-pc".into()).spawn(move || {
+            // An alert's push and hooks start tasks.
+            let _entered = runtime.as_ref().map(|r| r.enter());
+            landing.0.pass();
+        });
+        // Dropping the closure lands the flight, which takes the lock.
+        drop(flight);
+        if let Err(e) = started {
+            tracing::warn!("signs on this PC: the thread could not be started: {e}");
+        }
     }
 
     /// One look. With the switch off nothing is read.

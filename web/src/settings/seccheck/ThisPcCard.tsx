@@ -35,6 +35,8 @@ export default function ThisPcCard({ thisPc, enabled, saving, onSigns }: Props) 
         <div role="status">
           {!enabled ? (
             <p className="hint">Not looked at: security checks are off.</p>
+          ) : thisPc.stuck ? (
+            <p className="hint">The last look did not finish. No other starts until it does.</p>
           ) : !last ? (
             <p className="hint">No look yet. The first one comes within a few minutes. With the background watchers switched off there is none.</p>
           ) : (

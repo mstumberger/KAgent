@@ -945,8 +945,11 @@ instructions); and a wrong alert costs trust.
   a process id, variable names of the fixed lists, the certificate path (cleaned, at most 160 characters, quoted and called data), port
   numbers, the tool's name in the table and counts. Nothing is proposed. Acknowledging through the agent always asks. A pass raises at most 3
   new alerts, the highest severity first, then one `host-signs-more`; what was only counted stays free to be told by a later pass.
-- **H7, schedule.** A cadence of 300 s in the watcher's periodic checks: no new task and no new consumer. The first pass after the daemon
-  starts waits one full cadence. With the watchers switched off (`watchers.enabled = false`) there is no pass.
+- **H7, schedule.** A cadence of 300 s in the watcher's periodic checks: no new consumer. The first pass after the daemon starts waits one
+  full cadence. With the watchers switched off (`watchers.enabled = false`) there is no pass. A pass runs on a thread of its own that neither
+  the checks nor the shutdown wait for (a file of a mount that does not answer can hold it for ever), and no second pass starts while one is
+  going on. One that is still going on after 60 s raises `host-signs-stuck` once (a standing state, fixed words, nothing proposed) and the page
+  says that the last look did not finish, until it does.
 - **H8, a server.** The check `server-listen` already reads the loopback listeners: when 8787 and 8788 both listen on loopback there is one
   finding (medium) with the same "a lead, not proof" sentence. The script and its version are unchanged.
 - **H9, the rules.**
@@ -957,6 +960,7 @@ instructions); and a wrong alert costs trust.
 | `host-attack-tool` | two or more kinds of the defaults of a known attack tool | Review | T1588.002 |
 | `tool-artex-marker` | one kind of them | Info | T1588.002 |
 | `host-signs-more` | further finds past the 3 alerts of one pass, counted | Review | - |
+| `host-signs-stuck` | a pass has not finished after 60 s | Review | - |
 
 The names: T1557 Adversary-in-the-Middle, T1553.004 Subvert Trust Controls: Install Root Certificate, T1588.002 Obtain Capabilities: Tool.
 

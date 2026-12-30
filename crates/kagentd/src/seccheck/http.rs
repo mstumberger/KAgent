@@ -68,6 +68,9 @@ impl SecCheck {
         if let Some(last) = self.host_report().filter(|_| signs.this_pc) {
             v["last"] = json!(last);
         }
+        if signs.this_pc && self.host_stuck() {
+            v["stuck"] = json!(true);
+        }
         v
     }
 

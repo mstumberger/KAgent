@@ -40,6 +40,9 @@ const fn rule(id: &'static str, severity: Severity, window: u64, threshold: usiz
 pub const HOST_PROXY_CA: &str = "host-proxy-ca";
 pub const HOST_ATTACK_TOOL: &str = "host-attack-tool";
 pub const TOOL_LEAD: &str = "tool-artex-marker";
+pub const HOST_STUCK: &str = "host-signs-stuck";
+pub const HOST_STUCK_TITLE: &str = "This PC: a look for attack signs did not finish";
+pub const HOST_STUCK_SAYS: &str = "A look at this computer for attack signs did not finish within a minute, perhaps at a file of a mount that does not answer. No other look starts until it does.";
 pub const HOST_MORE: &str = "host-signs-more";
 pub const HOST_MORE_TITLE: &str = "This PC: more finds than are told one by one";
 pub const HOST_MORE_SAYS: &str = "More things of this kind were found than are told one by one.";

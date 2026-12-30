@@ -214,7 +214,7 @@ fn acknowledging_a_sign_always_asks() {
     let dir = tempfile::Builder::new().prefix("kagent-s6-").tempdir().unwrap();
     let (events, _rx) = tokio::sync::broadcast::channel(8);
     let alerts = crate::watch::AlertManager::new(dir.path().join("alerts.json"), events, None, false);
-    for rule in RULES.iter().chain(&HOST_RULES).map(|r| r.id).chain([HOST_MORE]) {
+    for rule in RULES.iter().chain(&HOST_RULES).map(|r| r.id).chain([HOST_MORE, HOST_STUCK]) {
         let mut h = hit(&judged(sprayed(8, 1, |_| ip(1)), vec![])[0], &server());
         (h.rule, h.key, h.severity) = (rule, rule.to_string(), Severity::Info);
         assert!(crate::watch::ack::always_asks(&alerts.hit(h).unwrap()), "{rule}");
