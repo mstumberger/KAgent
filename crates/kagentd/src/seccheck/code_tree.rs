@@ -41,8 +41,14 @@ fn read(dir: &Path, names: &[Vec<u8>], env: &CodeEnv, key: &[u8], stop: &AtomicB
                 skipped.large += 1;
                 skipped.unread.push(name.clone());
             }
-            Looked::NotAFile => skipped.not_files += 1,
-            Looked::Gone => skipped.gone += 1,
+            Looked::NotAFile => {
+                skipped.not_files += 1;
+                skipped.unread.push(name.clone());
+            }
+            Looked::Gone => {
+                skipped.gone += 1;
+                skipped.unread.push(name.clone());
+            }
             Looked::Unreadable => return Err("a tracked file could not be read"),
         }
     }

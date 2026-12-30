@@ -187,8 +187,11 @@ struct Hit {
     line: Option<usize>,
 }
 
-fn read(dir: &Path, names: &[Vec<u8>], env: &CodeEnv, stop: &AtomicBool) -> Result<(Vec<Hit>, Skipped), &'static str> {
-    let (mut hits, mut skipped) = (Vec::new(), Skipped::default());
+/// The hits, the counts, and the names that are tracked but are no file to open: of those the mode was not looked at either.
+type Read = (Vec<Hit>, Skipped, Vec<Vec<u8>>);
+
+fn read(dir: &Path, names: &[Vec<u8>], env: &CodeEnv, stop: &AtomicBool) -> Result<Read, &'static str> {
+    let (mut hits, mut skipped, mut unopened) = (Vec::new(), Skipped::default(), Vec::new());
     let folder = Beneath::open(dir)?;
     for name in names {
         go_on(stop)?;
@@ -214,15 +217,23 @@ fn read(dir: &Path, names: &[Vec<u8>], env: &CodeEnv, stop: &AtomicBool) -> Resu
                 skipped.large += 1;
                 skipped.unread.push(name.clone());
             }
-            Looked::NotAFile => skipped.not_files += 1,
-            Looked::Gone => skipped.gone += 1,
+            Looked::NotAFile => {
+                skipped.not_files += 1;
+                skipped.unread.push(name.clone());
+                unopened.push(name.clone());
+            }
+            Looked::Gone => {
+                skipped.gone += 1;
+                skipped.unread.push(name.clone());
+                unopened.push(name.clone());
+            }
             Looked::Unreadable => return Err("a tracked file could not be read"),
         }
         if hits.len() > FINDINGS_MAX {
             break;
         }
     }
-    Ok((hits, skipped))
+    Ok((hits, skipped, unopened))
 }
 
 fn found(hit: &Hit) -> Found {
@@ -242,7 +253,7 @@ pub async fn files(dir: &Path, env: &CodeEnv) -> Report {
         Err(outcome) => return Report::ended(outcome),
     };
     let (folder, env) = (dir.to_path_buf(), env.clone());
-    let (hits, skipped) = match code::blocking(move |stop| read(&folder, &names, &env, stop)).await {
+    let (hits, skipped, unopened) = match code::blocking(move |stop| read(&folder, &names, &env, stop)).await {
         Ok(x) => x,
         Err(outcome) => return Report::ended(outcome),
     };
@@ -253,8 +264,9 @@ pub async fn files(dir: &Path, env: &CodeEnv) -> Report {
     let repo = dir.to_string_lossy().to_string();
     let mut report = Report::ended(Outcome::Ran);
     report.note = Some(skipped.note());
-    // Only the rules that read lines: the name and the mode were looked at.
-    report.unread = skipped.unread.iter().flat_map(|path| RULES.iter().map(|(rule, _)| Unread::Finding([path.as_slice(), rule.id.as_bytes()].join(&0)))).collect();
+    // The rules that read lines, and the mode of a name with no file to open. The name itself was looked at.
+    let of = |path: &[u8], rule: &Rule| Unread::Finding([path, rule.id.as_bytes()].join(&0));
+    report.unread = skipped.unread.iter().flat_map(|path| RULES.iter().map(move |(rule, _)| of(path, rule))).chain(unopened.iter().map(|path| of(path, &KEY_OPEN))).collect();
     report.assets.push(NewAsset { kind: "repo", value: repo.clone(), raw: None, parent: None, in_scope: true });
     for hit in &hits {
         let value = String::from_utf8_lossy(&hit.path).into_owned();

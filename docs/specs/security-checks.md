@@ -463,8 +463,11 @@ Lines that are comments are not judged, nor `.md`, `.txt` and `.rst` files for t
 ### 16.5 Stored and said
 
 As section 8: the id hashes the target, the check and the path with the fingerprint or the rule (never a value); a complete run fixes what it
-no longer sees. A file that is there and was not read this time (it became binary or over 1 MiB) is not seen and not gone: what `secrets` found
-in it, and what the line rules of `files` found, stays as it is, and its caveat says "Not read this time" until a run reads the file again. The note of a run holds counts only. The self test (section 10) has a positive and a negative fixture for each of the three.
+no longer sees. A tracked file that was not read this time (it became binary or over 1 MiB, it is missing from the working tree, as in a
+sparse checkout or after an `rm` without `git rm`, or a link or something else that is no regular file stands in its place) is not seen and
+not gone: what `secrets` found in it, and what the line rules of `files` found (for a missing or replaced one also the finding about the
+mode of a key file), stays as it is, and its caveat says "Not read this time" until a run reads the file again. A file that left git is not
+in the list of tracked files any more: what was found in it is fixed. The note of a run holds counts only. The self test (section 10) has a positive and a negative fixture for each of the three.
 
 ### 16.6 Tests
 

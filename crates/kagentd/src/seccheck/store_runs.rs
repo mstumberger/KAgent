@@ -79,6 +79,12 @@ impl Store {
         self.conn().query_row(sql, [target, check], |r| r.get(0)).optional()
     }
 
+    /// The note of the latest run of one check of a target.
+    pub fn last_note(&self, target: &str, check: &str) -> rusqlite::Result<Option<String>> {
+        let sql = "SELECT c.note FROM runs r JOIN run_checks c ON c.run=r.id WHERE r.target=?1 AND c.check_id=?2 ORDER BY r.at DESC, r.rowid DESC LIMIT 1";
+        Ok(self.conn().query_row(sql, [target, check], |r| r.get::<_, Option<String>>(0)).optional()?.flatten())
+    }
+
     /// Whether any run of the target ran to the end with its check done.
     pub fn has_complete_run(&self, target: &str) -> rusqlite::Result<bool> {
         self.conn().query_row(
