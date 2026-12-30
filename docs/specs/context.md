@@ -78,16 +78,38 @@ Context
 [ segmented bar, 8 px: one segment per part; its width the part's share of the window, or of what is used ]
 (of the window) (of what is used)     (two-way switch; only with a known window)
 41 %                                    200K
-● System prompt   13 %    25.6K
-● Tools           28 %    55.3K
-● Messages        <1 %     1.6K
+> ■ System prompt                25.6K   13 %
+v ■ Tools (17)                   55.3K   28 %
+      > files (6)                12.0K    6 %
+        and 3 more                1.2K   <1 %
+  ■ Messages                      1.6K   <1 %
 ...
+Free                                     118K       (window - used; not shown with an unknown window)
+Before it compacts                        78K       (compactAt - used, when compactAt > used)
+Sizes of items are estimates by characters.        (once, when any part has a group)
+> Not sent now                                      (collapsed; only when there is something in it)
 Compacts at 160K                       (when compactAt > 0)
 Estimated: no answer measured yet      (when measured is false)
 Compact conversation                   (POST /api/sessions/:id/compact, then the view is read again)
 View usage...                          (Settings -> Usage)
 ```
 
+- The card is 380 px wide (`max-width: calc(100vw - 24px)`) and stays inside the window: near the left edge it is moved to the
+  right. It is at most 70 % of the window's height: the list scrolls inside it, the rows above the list and the two actions stay.
+  A click inside the card pins it, so a card that shrinks under the pointer does not close.
+- A row is a square colour dot, the name, the tokens (right-aligned) and the percentage. A part with a group has a chevron and
+  opens in place (a button with `aria-expanded`); an item with `children` opens one level more; what is not listed (`more`) is the
+  last, dim row ("and 212 more, 18.4K"). `count` stands after the name ("Assistant (41)"), `note` is dim text after it. An item's
+  percentage is of the window like its part's (of `used` with an unknown window).
+- "Not sent now" says what exists but was not sent, with no share of the bar: "Tools not declared" (per group: name, count, size),
+  "Skills listed by name only" (the names), "Old results shortened" (how many, characters left out).
+- A row of a stored message (`index`) is a button: it closes the card, scrolls the conversation to that message and marks it for
+  about two seconds.
+- Reading: the card reads `GET /api/sessions/:id/context?detail=1` when it opens, again on a `contextUsage` event of the open
+  conversation while it is open, and after a compaction. The ring and the store keep using the plain view (the event carries no
+  detail). Open rows stay open across a re-read (by part and item id). An answer without `groups` and `notSent` (an older daemon)
+  draws the card without chevrons and without "Not sent now", never an error. The card only shows: nothing in it removes anything.
+  The fields of the detail are section 8.
 - The bar's widths are each part's tokens over the window, or over `used` (the bar is then full). Under 15 % of the window the
   switch starts on "of what is used" (on a large window the share of the window is a sliver that reads as a grey line), from
   15 % on "of the window". The owner's click holds while the card is open. With an unknown window the bar is the share of
