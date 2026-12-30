@@ -23,7 +23,7 @@ async fn the_command_line_is_the_fixed_one() {
     let answer = f.ssh.run("web-1.example", check_input(TOKEN).unwrap(), ANSWER_MAX).await.unwrap();
     assert_eq!((answer.status, answer.out.as_slice()), (0, b"ok".as_slice()));
     let mut expected = vec!["-T"];
-    for o in ["BatchMode=yes", "StrictHostKeyChecking=yes", "ForwardAgent=no", "ForwardX11=no", "ClearAllForwardings=yes", "PermitLocalCommand=no", "ControlMaster=no", "ControlPath=none", "RequestTTY=no", "RemoteCommand=none", "ConnectTimeout=10", "ServerAliveInterval=15", "ServerAliveCountMax=2", "PasswordAuthentication=no", "KbdInteractiveAuthentication=no", "NumberOfPasswordPrompts=0", "UpdateHostKeys=no", "LogLevel=ERROR"] {
+    for o in ["BatchMode=yes", "StrictHostKeyChecking=yes", "ForwardAgent=no", "ForwardX11=no", "ClearAllForwardings=yes", "PermitLocalCommand=no", "ControlMaster=no", "ControlPath=none", "RequestTTY=no", "RemoteCommand=none", "ConnectTimeout=10", "ServerAliveInterval=15", "ServerAliveCountMax=2", "PasswordAuthentication=no", "KbdInteractiveAuthentication=no", "NumberOfPasswordPrompts=0", "UpdateHostKeys=no", "ForkAfterAuthentication=no", "SessionType=default", "StdinNull=no", "Tunnel=no", "GSSAPIDelegateCredentials=no", "AddKeysToAgent=no", "VerifyHostKeyDNS=no", "LogLevel=ERROR"] {
         expected.extend(["-o", o]);
     }
     expected.extend(["--", "web-1.example", "sh"]);
@@ -176,6 +176,26 @@ async fn what_ssh_says_of_its_own_failure_is_a_fixed_sentence() {
     assert_eq!(run(&f).await, Err(Gone::Failed(CHANGED_HOST)));
     f.plays("echo 'secret words from the server' >&2; exit 255");
     assert_eq!(run(&f).await, Err(Gone::Failed("ssh could not connect to the server")));
+}
+
+/// ssh says which option of the command line it does not know: then it is too old. The same words about a file of the owner's config say
+/// nothing about its age, and nothing of either line is passed on.
+#[tokio::test]
+async fn old_ssh_is_named() {
+    let (_dir, f) = fake("echo 'command-line: line 0: Bad configuration option: forkafterauthentication' >&2; exit 255");
+    let refused = f.ssh.run("web1", check_input(TOKEN).unwrap(), ANSWER_MAX).await.unwrap_err();
+    assert_eq!(refused.why(), "this ssh is older than 8.7");
+    f.plays("echo '/home/owner/.ssh/config: line 3: Bad configuration option: colour' >&2; exit 255");
+    let refused = f.ssh.run("web1", check_input(TOKEN).unwrap(), ANSWER_MAX).await.unwrap_err();
+    assert_eq!(refused.why(), "ssh could not connect to the server");
+}
+
+/// What is printed of the runner holds nothing of the daemon's environment but the three names it needs.
+#[test]
+fn ssh_debug_hides_environment() {
+    let printed = format!("{:?}", Ssh::system());
+    // Set by cargo for this test process, as a key would be for the daemon's.
+    assert!(!printed.contains(env!("CARGO_MANIFEST_DIR")) && !printed.contains("CARGO"), "{printed}");
 }
 
 #[tokio::test]

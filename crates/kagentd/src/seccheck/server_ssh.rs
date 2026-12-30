@@ -24,11 +24,15 @@ pub const UNKNOWN_HOST: &str = "the host key is not known: connect once yourself
 pub const CHANGED_HOST: &str = "the host key is not the one ssh knows: check the server yourself before anything else";
 pub const TOOK_TOO_LONG: &str = "took too long";
 pub const TOO_BIG: &str = "the server answered with more than 1 MiB";
+pub const OLD_SSH: &str = "this ssh is older than 8.7";
 
-const OPTIONS: [&str; 17] = [
+const OPTIONS: [&str; 24] = [
     "BatchMode=yes", "StrictHostKeyChecking=yes", "ForwardAgent=no", "ForwardX11=no", "ClearAllForwardings=yes", "PermitLocalCommand=no",
     "ControlMaster=no", "ControlPath=none", "RequestTTY=no", "RemoteCommand=none", "ConnectTimeout=10", "ServerAliveInterval=15",
     "ServerAliveCountMax=2", "PasswordAuthentication=no", "KbdInteractiveAuthentication=no", "NumberOfPasswordPrompts=0", "UpdateHostKeys=no",
+    // What the owner's config could otherwise switch on. The first three need OpenSSH 8.7.
+    "ForkAfterAuthentication=no", "SessionType=default", "StdinNull=no", "Tunnel=no", "GSSAPIDelegateCredentials=no", "AddKeysToAgent=no",
+    "VerifyHostKeyDNS=no",
 ];
 const LOG_LEVEL: &str = "LogLevel=ERROR";
 
@@ -37,8 +41,8 @@ const LOG_LEVEL: &str = "LogLevel=ERROR";
 pub struct Ssh {
     /// Tried in order; never `PATH`.
     pub programs: Vec<PathBuf>,
-    /// The daemon's environment, of which `environment` takes three names.
-    pub daemon_env: Vec<(OsString, OsString)>,
+    /// The three names of the daemon's environment the child gets, and no other: the rest of it is never held.
+    kept: Vec<(&'static str, OsString)>,
     pub time: Duration,
 }
 
@@ -115,7 +119,10 @@ async fn read_capped(from: &mut (impl AsyncRead + Unpin), max: usize) -> std::io
 /// The sentence for ssh's own failure (exit 255). Nothing of what it wrote is passed on.
 fn said_by_ssh(error: &[u8]) -> &'static str {
     let text = String::from_utf8_lossy(error);
-    if text.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
+    // Only about the command line of this file: a bad line of the owner's config is named with its path.
+    if text.lines().any(|l| l.starts_with("command-line") && l.contains("Bad configuration option")) {
+        OLD_SSH
+    } else if text.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
         CHANGED_HOST
     } else if text.contains("Host key verification failed") {
         UNKNOWN_HOST
@@ -130,12 +137,18 @@ fn said_by_ssh(error: &[u8]) -> &'static str {
 
 impl Ssh {
     pub fn system() -> Self {
-        Self { programs: ["/usr/bin/ssh", "/bin/ssh", "/usr/local/bin/ssh"].map(PathBuf::from).to_vec(), daemon_env: std::env::vars_os().collect(), time: SSH_TIME }
+        Self::new(["/usr/bin/ssh", "/bin/ssh", "/usr/local/bin/ssh"].map(PathBuf::from).to_vec(), std::env::vars_os(), SSH_TIME)
+    }
+
+    /// Of `daemon_env` only `HOME`, `USER` and `SSH_AUTH_SOCK` are taken.
+    pub fn new(programs: Vec<PathBuf>, daemon_env: impl IntoIterator<Item = (OsString, OsString)>, time: Duration) -> Self {
+        let kept = daemon_env.into_iter().filter_map(|(k, v)| ["HOME", "USER", "SSH_AUTH_SOCK"].into_iter().find(|name| k == *name).map(|name| (name, v))).collect();
+        Self { programs, kept, time }
     }
 
     /// For what must start no ssh at all (the self test).
     pub fn none() -> Self {
-        Self { programs: Vec::new(), daemon_env: Vec::new(), time: SSH_TIME }
+        Self::new(Vec::new(), [], SSH_TIME)
     }
 
     pub fn program(&self) -> Option<&PathBuf> {
@@ -145,11 +158,7 @@ impl Ssh {
     /// All the child gets (V2).
     pub fn environment(&self) -> Vec<(&'static str, OsString)> {
         let mut out = vec![("PATH", OsString::from(PATH)), ("LANG", OsString::from("C"))];
-        for name in ["HOME", "USER", "SSH_AUTH_SOCK"] {
-            if let Some((_, value)) = self.daemon_env.iter().find(|(k, _)| k == name) {
-                out.push((name, value.clone()));
-            }
-        }
+        out.extend(self.kept.iter().cloned());
         out
     }
 

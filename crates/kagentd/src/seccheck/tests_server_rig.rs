@@ -42,7 +42,7 @@ pub fn ssh_in(dir: &Path) -> Ssh {
         env("HOME", home.to_str().unwrap()), env("USER", "owner"), env("SSH_AUTH_SOCK", "/nonexistent/agent.sock"), env("PATH", "/nonexistent/bin"),
         env("SSH_ASKPASS", "/nonexistent/askpass"), env("LD_PRELOAD", "/nonexistent/evil.so"), env("GIT_SSH", "/nonexistent/git-ssh"), env("DISPLAY", ":0"), env("LANG", "de_DE.UTF-8"),
     ];
-    Ssh { programs: vec![dir.join("bin/ssh")], daemon_env, time: Duration::from_secs(20) }
+    Ssh::new(vec![dir.join("bin/ssh")], daemon_env, Duration::from_secs(20))
 }
 
 impl Fake {

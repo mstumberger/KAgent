@@ -673,9 +673,16 @@ hostile data; a check never changes the server and never uses `sudo`.
   5.3) and placed after `--`: `ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ForwardX11=no
   -o ClearAllForwardings=yes -o PermitLocalCommand=no -o ControlMaster=no -o ControlPath=none -o RequestTTY=no -o RemoteCommand=none
   -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=2 -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no
-  -o NumberOfPasswordPrompts=0 -o UpdateHostKeys=no -o LogLevel=ERROR -- <alias> sh`. The script goes over stdin. KAgent never accepts or
-  adds a host key: an unknown one is `failed (the host key is not known: connect once yourself with ssh)`.
-- **V2, a cleared environment**: `HOME`, `USER` and `SSH_AUTH_SOCK` as the daemon has them, `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG=C`,
+  -o NumberOfPasswordPrompts=0 -o UpdateHostKeys=no -o ForkAfterAuthentication=no -o SessionType=default -o StdinNull=no
+  -o Tunnel=no -o GSSAPIDelegateCredentials=no -o AddKeysToAgent=no -o VerifyHostKeyDNS=no -o LogLevel=ERROR -- <alias> sh`.
+  `ForkAfterAuthentication`, `SessionType` and `StdinNull` need OpenSSH 8.7 or newer: an ssh that answers "Bad configuration option" about
+  the command line ends the check `failed (this ssh is older than 8.7)`. The script goes over stdin.
+  These options are for the target only: a `ProxyJump` host of the owner's config is reached by an ssh of its own that does not get them.
+  So the promise is "KAgent never accepts or adds a host key for the target". `ProxyCommand`, `Match exec`, `Include`, `SetEnv`,
+  `IdentityAgent` and `UserKnownHostsFile` of the owner's ssh config are the owner's own configuration and apply. KAgent never accepts or
+  adds a host key for the target: an unknown one is `failed (the host key is not known: connect once yourself with ssh)`.
+- **V2, a cleared environment**: `HOME`, `USER` and `SSH_AUTH_SOCK` as the daemon has them (the runner holds no other name of the daemon's
+  environment), `PATH=/usr/local/bin:/usr/bin:/bin`, `LANG=C`,
   nothing else. No terminal, so no password or passphrase can be asked.
 - **V3, a constant script**, one file of the source, made of a table of rows `{id, command}`. No row holds `sudo`, `su`, a redirect to a
   file, `rm`, `mv`, `cp`, `chmod`, `chown`, `kill`, `systemctl` with anything but `--failed` or `is-active`, a package manager verb other than
@@ -744,3 +751,4 @@ The samples of Debian and Ubuntu, Fedora and Arch are written from documentation
 - A server that is already taken over can answer what it likes.
 - Folders the ssh user cannot open are not searched.
 - A shell startup file that prints to a non-interactive ssh spoils the proof (it then does not match).
+- A `ProxyJump` host of the owner's config is connected to with the owner's own options for it, not those of V1.
