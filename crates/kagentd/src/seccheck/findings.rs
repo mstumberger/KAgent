@@ -1,5 +1,5 @@
 //! Findings and assets (security-checks.md section 8): the id is a hash of target, check and place, so the same run twice updates. Only a
-//! check that ran can make a finding `fixed`; `fixed` is never set by hand.
+//! check that ran can make a finding `fixed` (of a deep audit only a retest); `fixed` is never set by hand.
 
 use std::collections::HashSet;
 
@@ -8,6 +8,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use super::checks::{NewAsset, Outcome, Report, Unread};
+use super::deep_run::DEEP_AUDIT;
 use super::evidence::{evidence_total, EvidenceRow, ROLE_PROOF};
 use super::retest::Retest;
 use super::store::Store;
@@ -22,6 +23,8 @@ const VALUE_MAX: usize = 300;
 const NOT_READ: &str = " Not read this time: its file is binary or over 1 MiB now.";
 /// The same for a part of a server that did not answer.
 const NOT_ANSWERED: &str = " Not read this time: the server did not answer this part, or not all of it.";
+
+const FIXED: &str = "UPDATE findings SET state='fixed', fixed_at=?2, accepted_reason=NULL, accepted_until=NULL WHERE id=?1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -45,6 +48,9 @@ pub struct Finding {
     pub first_seen: i64,
     pub last_seen: i64,
     pub evidence: Vec<EvidenceRow>,
+    /// Of a deep audit: what a model wrote about it, cleaned (section 21.5). Shown as a model's words, never given to another model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claim: Option<String>,
     /// The key of the ticket made from it (section 20.2).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ticket: Option<String>,
@@ -140,8 +146,16 @@ impl Store {
             }
             seen.insert(id);
         }
+        for r in &report.reviews {
+            c.prepare_cached("INSERT INTO reviews(finding,claim,raw,lines) VALUES(?1,?2,?3,?4) ON CONFLICT(finding) DO UPDATE SET claim=?2")?
+                .execute(params![finding_id(target, check, &r.raw), r.claim, r.raw, i64::try_from(r.lines).unwrap_or(0)])?;
+        }
+        for raw in &report.closed {
+            c.execute(FIXED, params![finding_id(target, check, raw), now])?;
+        }
         seen.extend(report.unjudged.iter().map(|raw| finding_id(target, check, raw)));
-        if outcome == Outcome::Ran {
+        // A review sees something else each time: what a deep audit did not name again is not gone (section 21.5).
+        if outcome == Outcome::Ran && check != DEEP_AUDIT.id {
             let mut st = c.prepare("SELECT id FROM findings WHERE target=?1 AND check_id=?2 AND state<>'fixed'")?;
             let known: Vec<String> = st.query_map(params![target, check], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             let unread = self.unread(&c, target, check, report)?;
@@ -150,7 +164,7 @@ impl Store {
                 c.execute("UPDATE findings SET caveat=caveat || ?2 WHERE id=?1 AND instr(caveat, ?2)=0", params![id, said])?;
             }
             for id in known.iter().filter(|id| !seen.contains(*id) && !unread.contains(*id)) {
-                c.execute("UPDATE findings SET state='fixed', fixed_at=?2, accepted_reason=NULL, accepted_until=NULL WHERE id=?1", params![id, now])?;
+                c.execute(FIXED, params![id, now])?;
             }
         }
         c.commit()?;
@@ -185,8 +199,8 @@ impl Store {
         let c = self.conn();
         // One query: a finding's rows are next to each other, one for each piece of its evidence.
         let mut st = c.prepare(
-            "SELECT f.id,target,check_id,severity,title,place,asset,caveat,fix,state,accepted_reason,accepted_until,first_seen,last_seen,e.sha256,e.role,e.size,k.ticket
-             FROM findings f LEFT JOIN evidence e ON e.finding=f.id LEFT JOIN finding_tickets k ON k.finding=f.id
+            "SELECT f.id,target,check_id,severity,title,place,asset,caveat,fix,state,accepted_reason,accepted_until,first_seen,last_seen,e.sha256,e.role,e.size,k.ticket,w.claim
+             FROM findings f LEFT JOIN evidence e ON e.finding=f.id LEFT JOIN finding_tickets k ON k.finding=f.id LEFT JOIN reviews w ON w.finding=f.id
              WHERE (?1 IS NULL OR target=?1) AND (?2 IS NULL OR state=?2)
              ORDER BY CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END, first_seen, place, f.id, e.role, e.sha256",
         )?;
@@ -198,7 +212,7 @@ impl Store {
                 all.push(Finding {
                     id, target: r.get(1)?, check: r.get(2)?, severity: r.get(3)?, title: r.get(4)?, place: r.get(5)?, asset: r.get(6)?,
                     caveat: r.get(7)?, fix: r.get(8)?, state: r.get(9)?, accepted_reason: r.get(10)?, accepted_until: r.get(11)?, first_seen: r.get(12)?, last_seen: r.get(13)?,
-                    evidence: Vec::new(), ticket: r.get(17)?, retests: Vec::new(), retests_total: 0,
+                    evidence: Vec::new(), claim: r.get(18)?, ticket: r.get(17)?, retests: Vec::new(), retests_total: 0,
                 });
             }
             if let (Some(sha256), Some(f)) = (r.get::<_, Option<String>>(14)?, all.last_mut()) {

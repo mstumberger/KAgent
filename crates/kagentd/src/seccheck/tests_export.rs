@@ -103,6 +103,7 @@ async fn planted_all(r: &Rig, text: &str) -> String {
     r.sec.store.put_evidence(&f.id, "supporting", text).unwrap();
     r.sec.store.conn().execute("INSERT INTO retests(id,finding,at,tool_version,check_version,run,result,reason) VALUES('v_1',?1,?2,?3,1,?3,?3,?3)", rusqlite::params![f.id, START, text]).unwrap();
     r.sec.store.conn().execute("INSERT INTO finding_tickets(finding,ticket) VALUES(?1,?2)", rusqlite::params![f.id, text]).unwrap();
+    r.sec.store.conn().execute("INSERT INTO reviews(finding,claim,raw,lines) VALUES(?1,?2,x'00',1)", rusqlite::params![f.id, text]).unwrap();
     f.id
 }
 
@@ -125,7 +126,7 @@ async fn a_planted_text_in_every_field_is_inert_in_every_format() {
             assert!(live.lines().filter(|l| l.starts_with('#')).all(|l| ["# KAgent", "## Last run", "## Findings", "## Assets", "## Not checked", "### Finding"].iter().any(|h| l.starts_with(h))), "{md}");
             let csv = text_of(&r, &of, "csv");
             let rows = rows(&csv);
-            assert_eq!((rows.len(), rows[0].len(), rows[1].len()), (2, 17, 17), "{csv}");
+            assert_eq!((rows.len(), rows[0].len(), rows[1].len()), (2, 18, 18), "{csv}");
             assert!(rows[1].iter().all(|c| !c.starts_with(['=', '+', '-', '@', '\t', '\r', '\n'])), "{csv}");
             assert!(rows[1].iter().any(|c| c.replace('\'', "") == text), "the word is kept whole: {csv}");
             no_cell_is_a_formula(&csv);

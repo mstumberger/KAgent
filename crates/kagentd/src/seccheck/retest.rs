@@ -8,6 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use super::checks::{Outcome, Report, Unread};
+use super::deep_run::DEEP_AUDIT;
 use super::findings::{asset_id, finding_id, Finding};
 use super::runs::Started;
 use super::store::Store;
@@ -42,6 +43,10 @@ fn verdict<'a>(finding: &Finding, report: &'a Report, outcome: Option<&Outcome>)
         Some(Outcome::Ran) => {}
         Some(other) => return (NOT_CHECKED, format!("the check was {}: {}", other.word(), other.why().unwrap_or("")), evidence),
         None => return (NOT_CHECKED, "the results of the check could not be stored".into(), evidence),
+    }
+    if check == DEEP_AUDIT.id {
+        let (result, reason) = if found.is_some() { (STILL_THERE, "the same lines are still in the file") } else { (GONE, "the lines this is about are gone or were changed") };
+        return (result, reason.into(), evidence);
     }
     if found.is_some() {
         return (STILL_THERE, "the check found it again".into(), evidence);
@@ -110,6 +115,9 @@ impl SecCheck {
     /// The owner's Retest: refused as a run is (the switch, proof, one run per target), and 202 once the run is under way.
     pub async fn retest(self: &Arc<Self>, finding: &str, who: &str) -> Result<Started, Refusal> {
         let finding = self.store.finding(finding, self.now())?;
+        if finding.check == DEEP_AUDIT.id {
+            return self.deep_retest(finding, who).await;
+        }
         let (target, check) = (finding.target.clone(), finding.check.clone());
         self.start_for(&target, &check, who, Some(finding)).await
     }

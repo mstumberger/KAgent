@@ -83,6 +83,7 @@ impl Store {
              CREATE INDEX IF NOT EXISTS retests_finding ON retests(finding);
              CREATE TABLE IF NOT EXISTS finding_tickets(finding TEXT PRIMARY KEY, ticket TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS retest_totals(finding TEXT PRIMARY KEY, total INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS reviews(finding TEXT PRIMARY KEY, claim TEXT NOT NULL, raw BLOB NOT NULL, lines INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS seal(id INTEGER PRIMARY KEY CHECK(id = 1), sha256 TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS signs(target TEXT PRIMARY KEY, data TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS decoys(target TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY(target, path));
@@ -164,7 +165,7 @@ impl Store {
         self.forget_evidence(target)?;
         let c = self.conn();
         c.execute("DELETE FROM run_checks WHERE run IN (SELECT id FROM runs WHERE target=?1)", [target])?;
-        for table in ["retests", "retest_totals", "finding_tickets"] {
+        for table in ["retests", "retest_totals", "finding_tickets", "reviews"] {
             c.execute(&format!("DELETE FROM {table} WHERE finding IN (SELECT id FROM findings WHERE target=?1)"), [target])?;
         }
         for table in ["runs", "findings", "assets", "signs", "decoys"] {

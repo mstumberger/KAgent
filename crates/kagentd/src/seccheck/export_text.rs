@@ -14,6 +14,9 @@ fn finding(n: usize, f: &Entry, out: &mut Vec<String>) {
     for (name, value) in [("Title", &f.title), ("Id", &f.id), ("Check", &f.check), ("Severity", &f.severity), ("State", &f.state), ("Where", &f.place), ("How sure", &f.caveat), ("What to do", &f.fix)] {
         out.push(format!("- {name}: {}", code(value)));
     }
+    if let Some(claim) = &f.claim {
+        out.push(format!("- Written by a model, not checked: {}", code(claim)));
+    }
     if let (Some(reason), Some(until)) = (&f.accepted_reason, f.accepted_until) {
         out.push(format!("- Accepted until {}: {}", date(until), code(reason)));
     }
@@ -104,7 +107,7 @@ pub fn cell(text: &str) -> String {
     format!("\"{}\"", out.replace('"', "\"\""))
 }
 
-pub const COLUMNS: [&str; 16] = ["id", "target", "check", "severity", "title", "where", "caveat", "fix", "state", "acceptedReason", "acceptedUntil", "firstSeen", "lastSeen", "ticket", "retests", "lastRetest"];
+pub const COLUMNS: [&str; 17] = ["id", "target", "check", "severity", "title", "where", "caveat", "fix", "state", "acceptedReason", "acceptedUntil", "firstSeen", "lastSeen", "ticket", "retests", "lastRetest", "modelClaim"];
 
 pub fn csv(b: &Bundle) -> String {
     // The last column carries the sentence in its head, so a file with no finding carries it too.
@@ -116,7 +119,7 @@ pub fn csv(b: &Bundle) -> String {
         let values = [
             &f.id, &b.target.label, &f.check, &f.severity, &f.title, &f.place, &f.caveat, &f.fix, &f.state,
             f.accepted_reason.as_ref().unwrap_or(&String::new()), &until, &date(f.first_seen), &date(f.last_seen),
-            f.ticket.as_ref().unwrap_or(&String::new()), &f.retests_total.to_string(), &last,
+            f.ticket.as_ref().unwrap_or(&String::new()), &f.retests_total.to_string(), &last, f.claim.as_ref().unwrap_or(&String::new()),
         ]
         .map(|v| cell(v));
         out.push_str(&values.join(","));
