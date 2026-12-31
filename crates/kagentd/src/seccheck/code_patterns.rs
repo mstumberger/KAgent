@@ -142,7 +142,7 @@ fn lockfile(name: &str) -> bool {
 }
 
 /// A configuration file, where a value stands without quotes.
-fn configuration(name: &str) -> bool {
+pub(super) fn configuration(name: &str) -> bool {
     name.starts_with(".env") || [".env", ".ini", ".conf", ".cfg", ".properties", ".yml", ".yaml", ".toml", ".sh"].iter().any(|e| name.ends_with(e))
 }
 

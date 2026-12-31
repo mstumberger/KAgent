@@ -10,6 +10,10 @@ pub mod code_findings;
 pub mod code_history;
 pub mod code_patterns;
 pub mod code_tree;
+#[cfg(test)]
+pub mod deep_files;
+#[cfg(test)]
+pub mod deep_tools;
 pub mod evidence;
 pub mod export;
 pub mod export_text;
@@ -241,6 +245,8 @@ mod tests_decoys;
 mod tests_decoys_drill;
 #[cfg(test)]
 mod tests_decoys_passes;
+#[cfg(test)]
+mod tests_deep_files;
 #[cfg(test)]
 mod tests_export;
 #[cfg(test)]
