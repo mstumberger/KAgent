@@ -116,7 +116,7 @@ export default function TargetItem({ target, checks, watched, saving, onSigns, e
       )}
       <Downloads of="targets" id={target.id} label="Download the report" />
       {kind === "server" && (proven || target.signs?.on) && <SignsBox target={target} watched={watched} enabled={enabled} saving={saving} onSigns={onSigns} />}
-      {kind === "server" && target.signs?.on && <DecoyBox target={target} busy={busy || saving} onMake={() => onDecoys(true)} onRemove={() => onDecoys(false)} />}
+      {kind === "server" && target.signs?.on && <DecoyBox target={target} enabled={enabled} busy={busy || saving} onMake={() => onDecoys(true)} onRemove={() => onDecoys(false)} />}
     </article>
   );
 }

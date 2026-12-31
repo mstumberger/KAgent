@@ -811,7 +811,7 @@ constant reads may travel; log lines are written by the attacker and are hostile
 - **G6, what an alert holds**: the rule id, the server's label, a source address as parsed, counts, the window's start and end, status
   numbers, names of path classes and ATT&CK ids. Never a byte of a log line. Titles and causes are fixed sentences with those values.
 - **G7, fairness.** A source on the trusted list never alerts. For a server marked "behind a proxy" the web rules are not judged (the log
-  holds the proxy's address); the login rules stay. A private, loopback or link-local source (also carrier-grade NAT and unique-local) is judged like any other and its alert says "an
+  holds the proxy's address), but for decoy paths (section 19.8), which are told without a source; the login rules stay. A private, loopback or link-local source (also carrier-grade NAT and unique-local) is judged like any other and its alert says "an
   address inside your network". A trusted network is at least /8 (IPv4) or /16 (IPv6): a wider one would silence attacks from anyone. An
   IPv4-mapped entry (`::ffff:10.0.0.0/104`) is the IPv4 network. One alert per rule, server and source in an hour. No rule proposes a change.
   An IPv6 source is its /64 everywhere: in the window, against the trusted list (an entry covers at least the whole /64), in the cooldown and
@@ -866,7 +866,8 @@ removing it or switching the feature off stops a pass that is going on: nothing 
 - A web line, nginx `combined` only: time, peer address, method (`GET HEAD POST PUT DELETE OPTIONS PATCH`, else `other`), status, bytes and
   a **path class**: `sensitive` (the paths of the site check, section 17.5, and a short list of admin and configuration probes), `login` (a
   short list of path ends), `numbered` (the last segment is digits: the number and a keyed hash of the path before it), `listing` (an
-  Apache listing sort query, or a path other than `/` that ends in `/` and was answered 403 or 404; a page view is none), `other`. Path, query, referrer and user agent are dropped.
+  Apache listing sort query, or a path other than `/` that ends in `/` and was answered 403 or 404; a page view is none), `decoy` (one of the
+  server's decoy paths, section 19.8; looked at before every other class), `other`. Path, query, referrer and user agent are dropped.
 - Of a web line over 8 KiB (nginx writes each non-ASCII byte of the referrer and agent as `\xNN`) the address, time, request and status are
   read and the rest up to the line's end is not looked at: a long line does not hide its sender.
 - A line that does not fit is counted as not understood and dropped. When more than half of a pass's web lines of at most 8 KiB are not
@@ -892,7 +893,7 @@ Accounts, T1190 Exploit Public-Facing Application.
 ### 19.5 What is not judged, and limits
 
 - Only nginx `combined` at `/var/log/nginx/access.log`, and only sshd lines the journal holds under the identifiers `sshd` and `sshd-session`.
-- Behind a proxy no web rules. No client address header is read.
+- Behind a proxy no web rules but the decoy paths of section 19.8, and that alert has no source. No client address header is read.
 - The "source" of a web line is what nginx wrote first. A custom log format that begins with a forwarded-for value, or `real_ip` that trusts
   every address, lets the client choose it: such a server's web alerts may name anyone.
 - An `Accepted publickey` line whose certificate id holds ` from ` is not read, so that login is not seen.
@@ -1045,7 +1046,10 @@ alerts.
     for these, and someone who reads it to find hidden things does.
   - optional nginx lines for each path: `location = <path> { default_type text/plain; return 403 "Automated testing of this site is not
     authorised. Stop.\n"; }` (one line in the page). The notice is free, harmless and never counted as a protection.
-  - how to try it: ask for one decoy path from an address that is not trusted; the next look (5 minutes) raises the alert.
+  - how to try it: the first look after switching on reads nothing, so wait until the logs were read once; then ask for one decoy path from
+    an address that is not trusted; the alert comes at the next look (5 to 20 minutes).
+  - one line when nothing is being read (the feature off, or the server's proof has lapsed).
+  - for a server behind a proxy: one open alert covers every later touch until it is acknowledged (there is one key without a source).
 - **Y7, off means off.** Without decoys the pass judges as before. With the feature off decoys are kept and nothing is read.
 
 ## 20. Tickets, retests, export and the hardening guide (S8; security work)

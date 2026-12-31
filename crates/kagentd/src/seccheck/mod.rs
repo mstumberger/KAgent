@@ -240,6 +240,8 @@ mod tests_decoys;
 #[cfg(test)]
 mod tests_decoys_drill;
 #[cfg(test)]
+mod tests_decoys_passes;
+#[cfg(test)]
 mod tests_export;
 #[cfg(test)]
 mod tests_guide;

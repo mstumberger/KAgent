@@ -7,15 +7,18 @@ import CopyLine from "./CopyLine";
 
 interface Props {
   target: Target;
+  /** The feature is on. */
+  enabled: boolean;
   busy: boolean;
   onMake: () => void;
   onRemove: () => void;
 }
 
-export default function DecoyBox({ target, busy, onMake, onRemove }: Props) {
+export default function DecoyBox({ target, enabled, busy, onMake, onRemove }: Props) {
   const [asking, setAsking] = useState<"replace" | "remove" | null>(null);
   const decoys = target.decoys;
   const behindProxy = !!target.signs?.behindProxy;
+  const unread = !enabled ? "security checks are off" : target.proof.state !== "proven" ? "the ownership of this server is not proven" : "";
   return (
     <section className="sc-decoys" aria-label={`Decoy paths of ${target.label}`}>
       <h5>Decoy paths</h5>
@@ -23,6 +26,7 @@ export default function DecoyBox({ target, busy, onMake, onRemove }: Props) {
         Addresses that nothing links to and no honest visitor asks for. A request for one is a high alert at once. KAgent changes nothing on the server: you put the lines there yourself. Keep them to
         yourself. Switching off the watching of this server removes them.
       </p>
+      {unread && <p className="hint">Nothing is being read right now, so a request raises no alert: {unread}.</p>}
       {!decoys ? (
         <div className="sc-actions">
           <button type="button" disabled={busy} onClick={onMake}>
@@ -43,10 +47,12 @@ export default function DecoyBox({ target, busy, onMake, onRemove }: Props) {
             <CopyLine label="Lines for nginx" text={decoys.nginx.join("\n")} />
           </div>
           <p className="hint">
-            {behindProxy
-              ? "To try it, ask for one of these addresses: the next look, within a few minutes, raises the alert. Behind a proxy the source is not known, so your trusted addresses alert too."
-              : "To try it, ask for one of these addresses from an address that is not trusted: the next look, within a few minutes, raises the alert."}
+            To try it: the first look after switching on reads nothing, so wait until the logs were read once. Then ask for one of these addresses{behindProxy ? "" : " from an address that is not trusted"}.
+            The alert comes at the next look (5 to 20 minutes).
           </p>
+          {behindProxy && (
+            <p className="hint">Behind a proxy the source is not known, so your trusted addresses alert too. One open alert covers every later touch until you acknowledge it.</p>
+          )}
           <div className="sc-actions">
             <button type="button" disabled={busy} onClick={() => setAsking("replace")}>
               Make new ones

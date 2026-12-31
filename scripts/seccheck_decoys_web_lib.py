@@ -41,7 +41,12 @@ async def run(page, results, press, server):
     nginx = await lines(page, box, "Lines for nginx")
     want = [f'location = {p} {{ default_type text/plain; return 403 "Automated testing of this site is not authorised. Stop.\\n"; }}' for p in paths]
     results["one nginx line for each, with the notice"] = nginx == want
-    results["the page says how to try it and that the lines were not tried"] = await page.js(f"({box}).innerText.includes('To try it') && ({box}).innerText.includes('not tried on a')")
+    said = await page.js(f"({box}).innerText")
+    results["the page says how to try it and that the lines were not tried"] = "To try it" in said and "not tried on a" in said
+    results["the page says the first look reads nothing and when the alert comes"] = "the first look after switching on reads nothing" in said and "at the next look (5 to 20 minutes)" in said
+    # The suite has the feature off and the server behind a proxy here.
+    results["the box says that nothing is being read, and why"] = "Nothing is being read right now" in said and "security checks are off" in said
+    results["behind a proxy: one open alert covers later touches"] = "One open alert covers every later touch until you acknowledge it." in said
     text = await snapshot(page)
     results["a snapshot of the page holds the box and no decoy path"] = "Decoy paths" in text and not any(p.strip("/") in text for p in paths) and "Disallow" not in text
     results["the lines stay on the page after a snapshot"] = await lines(page, box, "Lines for robots.txt") == robots

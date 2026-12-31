@@ -278,3 +278,24 @@ async fn only_the_window_is_told_the_addresses() {
     assert_eq!(refused.0, 401);
     assert!(refused.1.get("candidates").is_none());
 }
+
+/// security-checks.md section 19.8 Y1: a phone reaches neither route of the decoy paths, through the real door.
+#[tokio::test]
+async fn a_phone_is_refused_both_decoy_routes_at_the_door() {
+    let r = rig();
+    let key = auth(&r.issue());
+    let sec = crate::seccheck::test_rig::rig();
+    let api = crate::server::guard_api(crate::seccheck::http::routes::<()>(sec.sec.clone()), (Arc::new(OWNER.to_string()), r.remote.clone()));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let served = tokio::spawn(async move { axum::serve(listener, Router::new().nest("/api", api)).await });
+    let client = reqwest::Client::new();
+    for method in [reqwest::Method::POST, reqwest::Method::DELETE] {
+        let url = format!("{base}/api/seccheck/targets/t_0a1b2c3d/decoys");
+        let res = client.request(method.clone(), url).header("authorization", key.as_str()).header("x-kagent-device", PHONE).send().await.unwrap();
+        assert_eq!(res.status().as_u16(), 403, "{method}");
+        let body: Value = res.json().await.unwrap();
+        assert_eq!((body["error"]["code"].as_str(), body["error"]["message"].as_str()), (Some("machine_only"), Some("at the machine only: security checks are used at the machine only")), "{method}");
+    }
+    served.abort();
+}

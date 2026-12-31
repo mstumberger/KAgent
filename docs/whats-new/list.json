@@ -1004,7 +1004,8 @@
       "Under Decoy paths, press Make decoy paths.",
       "Copy the first block of lines into the file of the site that tells search engines what not to visit.",
       "If you use nginx, you can add the other lines to answer these addresses with a plain notice.",
-      "Ask for one address from a place that is not trusted and wait a few minutes for the alert under Alerts."
+      "The first look after switching on reads nothing, so wait until the logs were read once before you try it.",
+      "Ask for one address from a place that is not trusted. The alert comes under Alerts at the next look (5 to 20 minutes)."
      ],
      "pictures": [],
      "notTried": true
