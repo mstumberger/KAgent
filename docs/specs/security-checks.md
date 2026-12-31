@@ -902,7 +902,8 @@ Accounts, T1190 Exploit Public-Facing Application.
 - Paths are not decoded (`%2e`). A folder listing that is answered 200 without a sort query is not told from a page. A login form that
   answers 200 to a wrong password does not count as a refused login. `srv-multi-stage` is raised only with probing among its stages.
 - A server that is already taken over writes what it likes into its logs, or nothing. No finding is not proof of safety.
-- Decoy paths (section 19.8) are found only as written: a percent-encoded, upper-case or doubled-slash variant does not match. No false alert
+- Decoy paths (section 19.8) are found only as written. Missed: a request target in the absolute form (`http://host/path`), a request line
+  with extra spaces or without its protocol, `/./` and `/../` forms, percent-encoding, upper case and a doubled slash. No false alert
   is worth more than a clever miss. Whoever reads `robots.txt` and stays away from what it lists is not seen, and whoever reads it can ask for
   a decoy from many addresses to make alerts. There is no decoy account, login name or API key: those need the application's own login log,
   which KAgent does not read.
@@ -1016,7 +1017,8 @@ alerts.
   `settings.json`, the signs record, an export, a ticket, a report, an alert, an audit record, a log line or a model request. The page's
   snapshot that the `ui` tool can ask for leaves the decoy block out.
 - **Y4, matching.** While a web line is parsed: the request target before `?`, compared byte for byte (no decoding, no change of case) with
-  the server's decoy paths; a decoy that ends in `/` also matches without that last `/`. A match is the path class `decoy`; the text is dropped
+  the server's decoy paths; a decoy that ends in `/` also matches without that last `/`, and matches every path that begins with it (the
+  folder's name holds 12 random characters, so whatever is asked for below it was asked for by somebody who read it). A match is the path class `decoy`; the text is dropped
   as every path is. A request line that is not `METHOD target HTTP/x` matches nothing. Status and method do not matter.
 - **Y5, the rule `srv-decoy-touch`, High, ATT&CK T1595** (our mapping). One sign per source with one or more such requests in the window, a
   new one among them; the count is the number of requests. No threshold.
@@ -1028,7 +1030,9 @@ alerts.
     rule (every visitor can read `robots.txt`, and an alert per address without an end would push out every other alert). That counted
     alert keeps the number it was first raised with while it is open, and counts the later passes. The budget is held in memory: a restart,
     or switching the watching off and on, starts it again.
-  - Decoy requests are also held apart from the caps of G8, so a flood of other requests cannot push one out of the window.
+  - Once read, decoy requests are also held apart from the caps of G8, so a flood of other requests cannot push one out of the window. A
+    log that grows faster than it is read, or is rotated between two looks, can still lose one before it is read: with decoys the state of
+    such a pass (a jump after 3 full reads, or a rotated log) says "a request for a decoy path may be in what was not read".
   - Cooldown 1 hour per source, as for every rule.
   - Title and cause are fixed words; the cause says "most likely" someone is looking. Evidence: the time span, the count, the source when
     known, and for a known address one fixed line to refuse it in nginx, `deny <address>;` (an IPv6 source is called "this network" and the

@@ -15,7 +15,7 @@ use super::signs_alert::{hit, more, more_decoys};
 use super::signs_class::Keys;
 use super::signs_decoys::Decoys;
 use super::signs_event::PathClass;
-use super::signs_cursor::{Cursor, LOGINS_BEHIND, WEB_BEHIND, WEB_SHORT};
+use super::signs_cursor::{Cursor, LOGINS_BEHIND, ROTATED, WEB_BEHIND, WEB_SHORT, WEB_SKIPPED};
 use super::signs_lines::{self, Parsed, LINE_MAX};
 use super::signs_read::{read, Read, Row};
 use super::signs_store::{Record, Report};
@@ -38,6 +38,8 @@ pub const PARTLY: &str = "not everything could be read";
 /// A line stamped further ahead of the server's clock than this is not judged.
 pub const AHEAD_SECS: u64 = 120;
 pub const BEHIND: &str = "behind";
+/// Said of a pass that did not read everything of a server with decoys.
+pub const DECOY_MISSED: &str = "a request for a decoy path may be in what was not read";
 pub const NOT_COMBINED: &str = "most lines of the web log are not in the combined format: those were not judged";
 pub const PROXY: &str = "behind a proxy the log holds the proxy's address: web rules are off, but for decoy paths";
 
@@ -215,6 +217,9 @@ impl Signs {
         let mut notes = Vec::new();
         let logins = record.cursor.take_logins(&answer.logins, answer.clock, &mut notes);
         let web = record.cursor.take_web(&answer.web, &mut notes);
+        if !decoys.is_empty() && notes.iter().any(|n| n == ROTATED || n.ends_with(WEB_SKIPPED)) {
+            notes.push(DECOY_MISSED.to_string());
+        }
         let logins = parsed(&logins, |l| signs_lines::login(l, &self.keys));
         let web = parsed(&web, |l| signs_lines::web(l, &self.keys, decoys));
         let unparsed = logins.unparsed + web.unparsed;

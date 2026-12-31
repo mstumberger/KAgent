@@ -90,13 +90,12 @@ fn status_method_and_a_missing_last_slash_do_not_matter() {
 #[test]
 fn a_near_miss_is_nothing() {
     let long = format!("{FILE}.old");
-    let under = format!("{SLASH}index.php");
     let encoded = SLASH.replacen('o', "%6f", 1);
     let query = format!("/search?q={FILE}");
     let doubled = format!("/{FILE}");
     let absolute = format!("http://example.org{FILE}");
     let no_slash_added = format!("{FILE}/");
-    let paths = [SLASH.to_uppercase(), FILE.to_uppercase(), encoded, long, under, query, doubled, absolute, no_slash_added];
+    let paths = [SLASH.to_uppercase(), FILE.to_uppercase(), encoded, long, query, doubled, absolute, no_slash_added];
     for path in &paths {
         assert!(rules(&[get(1, "203.0.113.9", path)]).is_empty(), "{path}");
     }
@@ -385,5 +384,62 @@ fn the_line_that_refuses_warns_and_is_left_out_for_an_inside_address() {
     for source in ["203.0.113.9", "192.168.1.9", "2001:db8::1"] {
         let (evidence, _) = evidence_of(source, true);
         assert!(!evidence.contains("deny") && !evidence.contains(source) && !evidence.contains(WARNING), "{evidence}");
+    }
+}
+
+/// R5: the folder's name is 12 random characters, so whatever is asked for below it was asked for by somebody who read it.
+#[test]
+fn a_path_below_a_decoy_folder_is_a_touch_too() {
+    let under = format!("{SLASH}index.php");
+    let deeper = format!("{SLASH}a/b?c=d");
+    for path in [under.as_str(), deeper.as_str()] {
+        assert_eq!(rules(&[get(1, "203.0.113.9", path)]), [DECOY], "{path}");
+    }
+    let short = SLASH.trim_end_matches('/');
+    let beside = format!("{short}x");
+    let beside_under = format!("{short}x/index.php");
+    let prefix = &short[..short.len() - 1];
+    let file_under = format!("{FILE}/index.php");
+    for path in [beside.as_str(), beside_under.as_str(), prefix, "/old-", "/", file_under.as_str()] {
+        assert!(rules(&[get(1, "203.0.113.9", path)]).is_empty(), "{path}");
+    }
+}
+
+const MISSED: &str = "a request for a decoy path may be in what was not read";
+
+fn notes(w: &Watch) -> Vec<String> {
+    w.r.sec.store.signs_record(&w.t.id).unwrap().unwrap().last.unwrap().notes
+}
+
+/// R4: what was not read may hold a touch, and the pass says so where there are decoys.
+#[tokio::test]
+async fn a_pass_that_skipped_bytes_says_a_touch_may_be_among_them() {
+    for with_decoys in [true, false] {
+        let (w, _) = drilled(false, &[]).await;
+        if !with_decoys {
+            w.r.sec.remove_decoys(&w.t.id).unwrap();
+        }
+        let full = "a\n".repeat(super::signs_cursor::ACCESS_CAP / 2);
+        for pass in 1..=3 {
+            w.says("access", &format!("7 {}\n{full}", 100_000_000));
+            w.tick().await;
+            let said = notes(&w);
+            assert_eq!(said.iter().any(|n| n == MISSED), with_decoys && pass == 3, "{pass} {said:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_rotated_log_says_a_touch_may_be_in_the_lines_between() {
+    for with_decoys in [true, false] {
+        let (w, _) = drilled(false, &[]).await;
+        if !with_decoys {
+            w.r.sec.remove_decoys(&w.t.id).unwrap();
+        }
+        w.tick().await;
+        assert!(!notes(&w).iter().any(|n| n == MISSED));
+        w.says("access", "8 0\n");
+        w.tick().await;
+        assert_eq!(notes(&w).iter().any(|n| n == MISSED), with_decoys, "{:?}", notes(&w));
     }
 }

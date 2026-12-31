@@ -66,9 +66,9 @@ impl Decoys {
     }
 
     /// Whether this is a decoy path, byte for byte as it was asked for: nothing is decoded and the case counts. A decoy that ends in
-    /// `/` is also found without that last `/`.
+    /// `/` is also found without that last `/`, and in every path below it: its name is random, so nobody asks there by chance.
     pub fn matches(&self, path: &str) -> bool {
-        self.0.iter().any(|d| d == path || d.strip_suffix('/').is_some_and(|short| short == path))
+        self.0.iter().any(|d| d == path || d.strip_suffix('/').is_some_and(|short| short == path || path.starts_with(d.as_str())))
     }
 
     /// The lines for `robots.txt`: fixed words and the paths.
