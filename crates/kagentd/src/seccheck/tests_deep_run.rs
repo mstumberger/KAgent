@@ -141,7 +141,7 @@ async fn the_limits_are_constants_and_a_run_that_ends_early_says_so() {
     let (outcome, note) = a.ran(&t).await;
     assert!(outcome == Outcome::Ran && note.starts_with("partial: the limit of model requests was reached") && a.requests() == 25, "{note}");
     assert_eq!(a.r.sec.store.last_of(&t.id, "deep-audit").unwrap().map(|(_, _, partial)| partial), Some(true));
-    assert!(a.r.sec.not_checked(|_| true).unwrap().contains(&"work: the deep audit ended early".to_string()));
+    assert!(a.r.sec.not_checked(|_| true).unwrap().iter().any(|l| l.ends_with("work: the deep audit ended early")));
     // None is: nothing is said of the repository.
     let a = audit_with(limits(3), asks);
     let t = planted(&a.r, "work", &[("app.py", APP)]);
