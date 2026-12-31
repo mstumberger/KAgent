@@ -87,6 +87,11 @@ pub(super) fn found(class: &'static plan::Class, file: &str, first: usize, lines
     }
 }
 
+/// The model's name with its provider's: a name can come from a provider's own list.
+fn shown_name(r: &Reader) -> String {
+    crate::net::guard::clean::line(&r.name, 120)
+}
+
 /// What a run gathers. It stands outside the future that works, so what survived is there when the run ends early.
 #[derive(Default)]
 struct Gathered {
@@ -97,6 +102,7 @@ struct Gathered {
     finished: usize,
     unreadable: usize,
     dropped: usize,
+    twins: usize,
     over: usize,
 }
 
@@ -130,9 +136,13 @@ impl SecCheck {
     /// What the page shows of a repository's audit: the switch, the model that would be used or why there is none, and how far it is.
     pub fn deep_view(&self, t: &Target) -> Result<serde_json::Value, Refusal> {
         let mut v = serde_json::json!({"cloudCode": t.cloud_code, "requestsMax": AUDIT_REQUESTS_MAX, "minutesMax": AUDIT_MINUTES_MAX});
+        let shown = |r: Reader| serde_json::json!({"name": shown_name(&r), "local": r.local});
         match self.deep_reader(t) {
-            Ok(r) => v["model"] = serde_json::json!({"name": crate::net::guard::clean::line(&r.name, 120), "local": r.local}),
+            Ok(r) => v["model"] = shown(r),
             Err(why) => v["problem"] = why.message.into(),
+        }
+        if let Some(r) = Some(t).filter(|t| !t.cloud_code).and_then(|t| self.reader_if(t, true).ok()) {
+            v["modelIfCloud"] = shown(r);
         }
         if let Some(g) = self.going().get(&t.id) {
             let view = GoingView { run: g.run.clone(), since: g.since, requests: g.used.requests.load(Ordering::SeqCst), area: g.used.area.load(Ordering::SeqCst), areas: AREAS.len() };
@@ -214,7 +224,12 @@ impl SecCheck {
             return Ok(());
         };
         let raw = raw_of(&c.file, c.class.id, &hash);
-        if got.raws.contains(&raw) || asker.files.holds_value(&c.claim) {
+        // Kept as one finding, and said: the same lines can stand at a second place of the file.
+        if got.raws.contains(&raw) {
+            got.twins += 1;
+            return Ok(());
+        }
+        if !text.says_something(c.from, lines) || asker.files.holds_value(&c.claim) {
             got.dropped += 1;
             return Ok(());
         }
@@ -240,10 +255,11 @@ impl SecCheck {
             note.push(format!("partial: {} of {} areas gave no usable answer", got.unreadable, AREAS.len()));
         }
         note.push(format!("{} of {} areas read, {requests} of at most {} model requests used", got.finished, AREAS.len(), asker.brain.limits.requests.min(AUDIT_REQUESTS_MAX)));
+        note.push(format!("read by {}", shown_name(asker.reader)));
         note.extend(asker.files.told());
         note.push(format!("{} kept, {} dropped", got.found.len(), got.dropped));
         let refused = asker.used.refused.load(Ordering::SeqCst);
-        for (n, what) in [(got.over, "more candidates than are looked at"), (refused as usize, "calls of a tool that does not exist, refused")] {
+        for (n, what) in [(got.twins, "with the same lines as another finding"), (got.over, "more candidates than are looked at"), (refused as usize, "calls of a tool that does not exist, refused")] {
             if n > 0 {
                 note.push(format!("{n} {what}"));
             }

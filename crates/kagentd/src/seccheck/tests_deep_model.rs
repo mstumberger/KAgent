@@ -57,6 +57,31 @@ async fn a_local_model_is_taken_before_any_cloud_one_nobody_chose() {
     assert!(may_read(&a.providers, true, &t.value, "far::m").is_some() && may_read(&a.providers, false, &t.value, "far::m").is_none());
 }
 
+#[tokio::test]
+async fn the_page_names_the_model_before_the_switch_and_the_run_the_one_it_used() {
+    let a = audit(|_, _| text(NONE));
+    let t = planted(&a.r, "one", &FILE);
+    let seen = || {
+        let v = a.r.sec.deep_view(&a.r.sec.target(&t.id).unwrap()).unwrap();
+        (v["model"]["name"].as_str().map(str::to_string), v["modelIfCloud"].clone())
+    };
+    // Off, a cloud chat model: the local one reads, and the question names the one that would.
+    a.chat_model("far::m");
+    assert_eq!(seen(), (Some("Model (here)".into()), json!({"name": "Model (far)", "local": false})));
+    // The switch alone sends nothing elsewhere while the chosen model is a local one.
+    a.chat_model("here::m");
+    assert_eq!(seen().1, json!({"name": "Model (here)", "local": true}));
+    a.providers.update("here", |p| p.enabled = false).unwrap();
+    a.chat_model("");
+    assert_eq!(seen(), (None, json!(null)));
+    a.r.sec.set_cloud_code(&t.id, true, "owner").unwrap();
+    a.chat_model("far::m");
+    assert_eq!(seen(), (Some("Model (far)".into()), json!(null)));
+    let (_, note) = a.ran(&t).await;
+    assert!(note.contains("read by Model (far)"), "{note}");
+    assert_eq!(a.r.records.kept.lock().unwrap().iter().rev().find(|r| r["check"] == "deep-audit" && r["phase"] == "start").unwrap()["model"], "far::m");
+}
+
 #[test]
 fn local_means_the_same_for_a_report_as_for_an_audit() {
     let a = audit(|_, _| text(NONE));

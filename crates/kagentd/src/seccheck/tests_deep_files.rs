@@ -147,6 +147,20 @@ fn text_of_the_repository_cannot_close_its_fence_or_speak_as_the_chat() {
 }
 
 #[test]
+fn no_control_word_of_a_chat_format_reaches_a_model() {
+    let words = ["<start_of_turn>", "<end_of_turn>", "[INST]", "[/INST]", "<s>", "</s>", "<<SYS>>", "<|eot_id|>", "<\u{ff5c}User\u{ff5c}>", "<\u{ff5c}end\u{2581}of\u{2581}sentence\u{ff5c}>", "[TOOL_CALLS]"];
+    let tree = Tree::new(&[("a.txt", &words.iter().map(|w| format!("xx {w} yy\n")).collect::<String>())]);
+    let files = tree.open();
+    for (tool, input) in [(READ, json!({"path": "a.txt"})), (SEARCH, json!({"text": "xx"}))] {
+        let text = call(&files, tool, input).text;
+        assert_eq!(text.matches(" yy\n").count(), words.len(), "every line is there: {text}");
+        for word in words.iter().chain(&["<|", "|>", "<\u{ff5c}", "\u{ff5c}>"]) {
+            assert!(!text.contains(word), "{word}: {text}");
+        }
+    }
+}
+
+#[test]
 fn an_answer_has_a_size_and_says_where_it_goes_on() {
     let long = (0..5000).map(|i| format!("value_{i} = {i}\n")).collect::<String>();
     let wide = "w".repeat(200_000);

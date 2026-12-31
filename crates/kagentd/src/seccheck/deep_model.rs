@@ -64,11 +64,15 @@ impl SecCheck {
         self.config().target(target).is_some_and(|t| t.cloud_code)
     }
 
-    /// The model a deep audit of `target` would use: the owner's own choices first, then any local one.
+    /// The model a deep audit of `target` would use now.
     pub fn deep_reader(&self, target: &Target) -> Result<Reader, Refusal> {
+        self.reader_if(target, self.cloud_allowed(&target.id))
+    }
+
+    /// The same if the switch were at `cloud`, for the question the page asks: the owner's own choices first, then any local one.
+    pub(super) fn reader_if(&self, target: &Target, cloud: bool) -> Result<Reader, Refusal> {
         let none = || Refusal::new("no_model", NO_MODEL);
         let brain = self.deep.brain.get().ok_or_else(none)?;
-        let cloud = self.cloud_allowed(&target.id);
         let chosen = {
             let s = self.deps.settings.read().unwrap();
             [s.chat_model.clone(), s.fast_model.clone(), s.fallback_model.clone()]

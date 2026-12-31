@@ -55,6 +55,11 @@ impl Text {
         Some(hmac(key, lines.join("\n").as_bytes()).iter().take(16).map(|b| format!("{b:02x}")).collect())
     }
 
+    /// Whether these lines hold a letter or a digit: a weakness is not in an empty line or a bracket.
+    pub fn says_something(&self, first: usize, count: usize) -> bool {
+        self.raw.iter().skip(first.saturating_sub(1)).take(count).any(|l| l.chars().any(char::is_alphanumeric))
+    }
+
     /// The first line at which `count` lines have this hash.
     pub fn find(&self, key: &[u8], hash: &str, count: usize) -> Option<usize> {
         (1..=self.len()).find(|first| self.hash(key, *first, count).as_deref() == Some(hash))

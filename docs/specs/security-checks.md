@@ -1231,7 +1231,7 @@ agent, no phone. Nothing is written to the repository and nothing of it is run.
 | A1 | The model has exactly three tools, `audit_list`, `audit_read` and `audit_search`. They read tracked files of this repository only, through `Beneath` (section 16.1). Any other name in an answer is refused at execution and counted; no other tool is ever shown |
 | A2 | No secret reaches a model. Before any text leaves the reader, each line that holds a secret is replaced by a fixed marker; files of key material cannot be read at all (21.3) |
 | A3 | A local model only, unless the owner switched `cloudCode` on for this very repository. Without it and with no local model the audit is refused; it never falls back to a cloud model. One function decides, before the run and before every request |
-| A4 | Text of the repository, and text a model wrote, goes into a prompt only between a fence line and an end marker that the text cannot forge (`kagent-core/src/fence.rs`). It changes no tool, no target, no budget and no stored text but the claim of 21.5 |
+| A4 | Text of the repository, and text a model wrote, goes into a prompt only between a fence line and an end marker that the text cannot forge (`kagent-core/src/fence.rs`), with the control words of chat formats defused (`<|`, `<start_of_turn>`, `[INST]`, `</s>` and their like). It changes no tool, no target, no budget and no stored text but the claim of 21.5 |
 | A5 | At most **200 model requests** and **30 minutes** a run, constants in code. The spend caps and the ask line hold too, as for unattended work (`spend.md` section 4): there is no card, the run ends |
 | A6 | More than **2,000 tracked text files**: refused before any request. No sampling |
 | A7 | Five areas, one worker each; then one worker per candidate that tries to disprove it. Only an answer `keep` with a reason stores it. A candidate whose file or lines do not exist is dropped by code |
@@ -1253,7 +1253,9 @@ before every request, so switching `cloudCode` off, or a provider that is no lon
 
 `no_model` is the refusal: "No model on this computer can read this code. Add a local model, or allow a cloud model for this repository."
 
-`cloudCode` is set by its route only (section 11), with an audit record first. It goes with its target.
+`cloudCode` is set by its route only (section 11), with an audit record first. It goes with its target. The switch allows a cloud model, it does not name one: the
+model follows the model settings. So the page always shows the model and provider the next run would use, its question before switching on names the one it would
+be then, and the audit record and the note of a run name the one it used.
 
 ### 21.3 What the model can read
 
@@ -1302,7 +1304,9 @@ One run per target, in the run slot of every check (section 7); the 120 s of a c
 2. **Areas**, one after another, each in a conversation of its own with at most 20 requests: the exposed surface; side doors of the login (recovery,
    invitations, partner access); who owns a record; passwords; sessions and secrets. The answer is JSON with at most 5 candidates
    `{file, from, to, class, claim}`. More are counted and not looked at.
-3. By code: the file is one of the readable ones, the lines exist, there are at most 60, the class is of the list. Else the candidate is dropped.
+3. By code: the file is one of the readable ones, the lines exist, there are at most 60, the class is of the list, and
+   a letter or digit stands in them. Else the candidate is dropped. One with the class and the lines of a finding of this run (a second place with
+   the same lines) is not looked at again; the note counts it as "with the same lines as another finding".
 4. **Disprove**, right after its area: a fresh conversation per candidate with at most 4 requests, which gets the lines, the candidate and the tools, and is told
    to find why it is wrong. Only `{"verdict": "keep", "reason": "..."}` with a reason keeps it. Anything else drops it.
 

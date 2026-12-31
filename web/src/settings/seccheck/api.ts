@@ -38,6 +38,8 @@ export interface Audit {
   /** The model that would read it; absent: `problem` says why there is none. */
   model?: { name: string; local: boolean };
   problem?: string;
+  /** While the switch is off: the model that would read it with the switch on. */
+  modelIfCloud?: { name: string; local: boolean };
   requestsMax: number;
   minutesMax: number;
   going?: { run: string; since: number; requests: number; area: number; areas: number };

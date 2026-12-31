@@ -22,6 +22,13 @@ export default function AuditBox({ target, audit, enabled, busy, running, onStar
   const [asking, setAsking] = useState(false);
   const { going, model } = audit;
   const last = audit.last?.state === "running" ? undefined : audit.last;
+  const then = audit.modelIfCloud;
+  // What switching it on would change now. The model settings decide it, today and later.
+  const would = !then
+    ? "No model you have chosen could read it now."
+    : then.local
+      ? `The model you have chosen now is ${then.name}, on this computer or your network, so nothing would be sent until you choose a cloud model.`
+      : `Now that would be ${then.name}.`;
   const blocked = !enabled ? "Switch on security checks above to start one." : target.proof.state !== "proven" ? "Prove it is yours to start one." : (audit.problem ?? "");
   return (
     <section className="sc-audit" aria-label={`Deep audit of ${target.label}`}>
@@ -72,7 +79,7 @@ export default function AuditBox({ target, audit, enabled, busy, running, onStar
         <Confirm
           danger
           title="Let a cloud model read this code?"
-          body="The code of this repository would then be sent to the provider of the model you chat with, and kept there under its rules. Lines that look like a secret are left out, but a secret that does not look like one is sent."
+          body={`The code of this repository would then be sent to the provider of the model in your model settings, and kept there under its rules. ${would} When you change your model settings, the next audit uses the new model. Lines that look like a secret are left out, but a secret that does not look like one is sent.`}
           confirmLabel="Allow for this repository"
           onCancel={() => setAsking(false)}
           onConfirm={() => {

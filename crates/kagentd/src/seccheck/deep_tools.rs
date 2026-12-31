@@ -43,10 +43,27 @@ pub struct Answered {
     pub error: bool,
 }
 
+/// The control words of local models' chat formats and what stands there instead: a server can read one in a text as the real one.
+const CONTROL: [(&str, &str); 14] = [
+    ("<|", "< |"),
+    ("|>", "| >"),
+    ("<\u{ff5c}", "< \u{ff5c}"),
+    ("\u{ff5c}>", "\u{ff5c} >"),
+    ("<tool_call", "(tool_call"),
+    ("</tool_call", "(/tool_call"),
+    ("[TOOL_CALLS]", "(TOOL_CALLS)"),
+    ("<start_of_turn>", "(start_of_turn)"),
+    ("<end_of_turn>", "(end_of_turn)"),
+    ("[INST]", "(INST)"),
+    ("[/INST]", "(/INST)"),
+    ("<s>", "(s)"),
+    ("</s>", "(/s)"),
+    ("<<SYS>>", "(SYS)"),
+];
+
 /// Text of the repository, or of a model, between the fence and its end marker.
 pub fn fenced(body: &str) -> String {
-    // `<|` begins the control words of local models' chat formats.
-    wrap(FENCE, &defuse_marks(body).replace("<|", "< |").replace("|>", "| >").replace("<tool_call", "(tool_call").replace("</tool_call", "(/tool_call").replace("[TOOL_CALLS]", "(TOOL_CALLS)"))
+    wrap(FENCE, &CONTROL.iter().fold(defuse_marks(body), |text, (word, with)| text.replace(word, with)))
 }
 
 fn cut(line: &str) -> String {
