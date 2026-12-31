@@ -33,8 +33,9 @@ pub struct Reader {
     pub window: u64,
 }
 
-/// A provider on this machine or network, and not a model that Ollama passes on to its cloud.
-fn stays_here(r: &ResolvedModel) -> bool {
+/// A provider on this machine or network, and not a model that Ollama passes on to its cloud. By the model's name: that it is passed on
+/// stands only in Ollama's own files (`remote_host`), which are not here when the Ollama is on another machine.
+pub(super) fn stays_here(r: &ResolvedModel) -> bool {
     let id = r.model.id.to_ascii_lowercase();
     is_local(&r.provider) && !id.ends_with("-cloud") && !id.ends_with(":cloud")
 }

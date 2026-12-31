@@ -63,7 +63,7 @@ pub type SecCell = Arc<OnceLock<Arc<SecCheck>>>;
 /// Whether every model this turn may reach is local (T-11).
 pub type LocalModel = Arc<dyn Fn(&ToolContext) -> bool + Send + Sync>;
 
-/// Local only when a turn's scope names models and every one of them (a route: every entry) is on a local provider. Nothing to tell: no.
+/// Local only when a turn's scope names models and every one of them (a route: every entry) stays here, by the rule of the deep audit. Nothing to tell: no.
 pub fn all_local(providers: &ProviderStore, scope: Option<&TurnScope>) -> bool {
     let Some(scope) = scope else { return false };
     let mut any = false;
@@ -73,7 +73,7 @@ pub fn all_local(providers: &ProviderStore, scope: Option<&TurnScope>) -> bool {
             _ => vec![model.clone()],
         };
         for entry in entries {
-            if !providers.resolve(&entry).is_ok_and(|r| kagent_providers::is_local(&r.provider)) {
+            if !providers.resolve(&entry).is_ok_and(|r| super::deep_model::stays_here(&r)) {
                 return false;
             }
             any = true;

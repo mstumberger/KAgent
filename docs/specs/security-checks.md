@@ -1244,8 +1244,9 @@ agent, no phone. Nothing is written to the repository and nothing of it is run.
 The first of these that may read the code: `chatModel`, `fastModel`, `fallbackModel`, then the first enabled chat model on a local provider. A
 model may read it when `cloudCode` of the target is true, or when it is **local**: `is_local` of its provider (`chooser.md` section 2), for a
 route every entry of it, and not a model that an Ollama only passes on to its cloud (a name ending in `-cloud` or `:cloud`). A model on the
-owner's own network counts as local, as everywhere in KAgent. A project rule that forbids the provider for this folder holds as well
-(`routes.md` section 12).
+owner's own network counts as local, as everywhere in KAgent; the tool `security_check` uses the same rule for who may read a report (section 10). A
+request to a local provider follows no redirect: a server that answers with one ends the request, so it cannot pass the code on. A project rule
+that forbids the provider for this folder holds as well (`routes.md` section 12).
 
 Of a route the first usable entry is taken and kept for the whole run: an audit does not move on to another model. The decision is made again
 before every request, so switching `cloudCode` off, or a provider that is no longer local, ends the run at the next request.
@@ -1339,5 +1340,7 @@ that does not exist; keep, drop and nonsense from the second reader; a second au
   (a YAML block, `name:` over `value:`), one shorter than 4 characters, and one without quotes in source code.
 - 20 requests an area is a sample of a large repository: the note says how many files there are, not that each was read.
 - A provider's own error text can hold a part of a request, and the provider layer may log it when it asks a busy server again.
+- An Ollama can pass a model on to its cloud under a name that does not say so (an alias made with `ollama cp`, or a model made from one). Only its own
+  file (`remote_host`) tells, which KAgent does not read here, so such a model counts as local. What a local server does with a text it was sent is not seen either.
 - A model without a price is not held by the spend caps (`spend.md` section 3.4); the 200 requests still hold.
 - Not done by the audit: the git history, packages, running anything.

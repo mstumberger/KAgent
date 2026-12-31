@@ -57,6 +57,16 @@ async fn a_local_model_is_taken_before_any_cloud_one_nobody_chose() {
     assert!(may_read(&a.providers, true, &t.value, "far::m").is_some() && may_read(&a.providers, false, &t.value, "far::m").is_none());
 }
 
+#[test]
+fn local_means_the_same_for_a_report_as_for_an_audit() {
+    let a = audit(|_, _| text(NONE));
+    let local = |model: &str| super::tool::all_local(&a.providers, Some(&kagent_core::content_rule::TurnScope { project: None, refs: vec![model.into()] }));
+    assert!(local("here::m") && local("route::inner"));
+    for model in ["here::big:cloud", "far::m", "route::mixed"] {
+        assert!(!local(model) && may_read(&a.providers, false, "/x", model).is_none(), "{model}");
+    }
+}
+
 #[tokio::test]
 async fn a_rule_of_the_project_holds_over_the_switch() {
     let a = audit(|_, _| text(NONE));
