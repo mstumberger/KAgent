@@ -18,7 +18,7 @@ pub const KEEP_SECS: u64 = 600;
 pub const COOLDOWN_SECS: i64 = 3600;
 /// The alerts of one pass of one server that are told one by one.
 pub const ALERTS_MAX: usize = 5;
-/// The addresses that asked for a decoy and are told one by one in a pass; `ALERTS_MAX` never cuts one.
+/// The addresses that asked for a decoy and are told one by one in one hour (`COOLDOWN_SECS`), apart from `ALERTS_MAX`.
 pub const DECOYS_MAX: usize = 20;
 
 /// An IPv6 source is its /64: one machine has that many addresses of its own. The loopback address stays as it is.
@@ -136,11 +136,13 @@ impl Window {
         let mut decoys = signs_decoys::signs(&self.decoys, behind_proxy, trusted);
         decoys.retain(|s| !self.raised.contains_key(&(s.rule, s.source, s.account)));
         decoys.sort_by_key(|s| Reverse(s.count));
-        self.further_decoys = decoys.split_off(decoys.len().min(DECOYS_MAX)).len();
+        // A budget of the hour: what was told in it is in `raised`.
+        let told = self.raised.keys().filter(|k| k.0 == DECOY).count();
+        self.further_decoys = decoys.split_off(decoys.len().min(DECOYS_MAX.saturating_sub(told))).len();
         // The highest severity first; only what is told is quiet for an hour.
         found.sort_by_key(|s| (Reverse(s.severity()), Reverse(s.count)));
-        // Decoys come first and take their places of the cap; the cap never cuts one.
-        let rest = found.split_off(found.len().min(ALERTS_MAX.saturating_sub(decoys.len())));
+        // Decoys come first, and take no place of the other rules: else anyone who read robots.txt could silence those.
+        let rest = found.split_off(found.len().min(ALERTS_MAX));
         self.further = rest.iter().map(|s| (s.source, s.account)).collect::<HashSet<_>>().len();
         let mut found: Vec<Sign> = decoys.into_iter().chain(found).collect();
         for sign in &mut found {

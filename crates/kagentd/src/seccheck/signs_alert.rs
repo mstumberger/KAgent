@@ -109,7 +109,7 @@ pub fn more_decoys(further: usize, target: &Target) -> Hit {
         severity: rule.severity,
         title: format!("{}: decoy paths were asked for from {further} further addresses", target.label),
         cause: rule.says.to_string(),
-        evidence: format!("{DECOYS_MAX} addresses of this pass are told one by one."),
+        evidence: format!("At most {DECOYS_MAX} addresses an hour are told one by one."),
         proposal: String::new(),
         threshold: None,
         cooldown: Duration::from_secs(COOLDOWN_SECS.unsigned_abs()),

@@ -10,7 +10,7 @@ use super::settings::{Kind, Target};
 use super::signs_alert::{hit, SOURCE_UNKNOWN};
 use super::signs_class::Keys;
 use super::signs_decoys::Decoys;
-use super::signs_event::{PathClass, WebEvent};
+use super::signs_event::{Login, LoginEvent, PathClass, WebEvent};
 use super::signs_judge::Sign;
 use super::signs_lines::{self, Parsed};
 use super::signs_rules::*;
@@ -124,14 +124,14 @@ fn inside_a_probe_burst_the_decoy_comes_first_and_the_cap_never_cuts_it() {
     let mut window = Window::default();
     window.add([], parsed(&lines, &decoys()));
     let found = window.judge(false, &|_| false, NOW);
-    assert_eq!((found[0].rule, found.len(), window.further), (DECOY, ALERTS_MAX, 2));
-    // More decoy sources than the cap: all of them are told.
+    assert_eq!((found[0].rule, found.len(), window.further), (DECOY, ALERTS_MAX + 1, 1));
+    // More decoy sources than the cap: all of them are told, beside the others.
     let many: Vec<String> = (1..=8).map(|n| get(1, &format!("198.51.100.{n}"), SLASH)).chain(lines).collect();
     let mut window = Window::default();
     window.add([], parsed(&many, &decoys()));
     let found = window.judge(false, &|_| false, NOW);
-    assert_eq!((found.iter().filter(|s| s.rule == DECOY).count(), found.len(), window.further, window.further_decoys), (9, 9, 6, 0));
-    // Without an end it would push out every other alert: past 20 addresses they are counted in one more decoy alert.
+    assert_eq!((found.iter().filter(|s| s.rule == DECOY).count(), found.len(), window.further, window.further_decoys), (9, 9 + ALERTS_MAX, 1, 0));
+    // Without an end it would push out every other alert: past 20 addresses an hour they are counted in one more decoy alert.
     let flood: Vec<String> = (1..=DECOYS_MAX + 7).map(|n| get(1, &format!("198.51.100.{n}"), SLASH)).collect();
     let mut window = Window::default();
     window.add([], parsed(&flood, &decoys()));
@@ -327,4 +327,34 @@ async fn a_planted_decoy_is_in_no_file_record_trace_export_ticket_or_report() {
     // Off and on again changes no settings file for them either.
     w.r.owner_sets(json!({"enabled": false}));
     assert_eq!(w.r.sec.store.decoys(&w.t.id).unwrap().paths(), [path]);
+}
+
+/// R1: decoy alerts are apart from the cap, so they never push out what another rule found.
+#[test]
+fn five_decoy_sources_leave_the_other_rules_their_places() {
+    let mut window = Window::default();
+    let touches: Vec<String> = (1..=5).map(|n| get(1, &format!("198.51.100.{n}"), SLASH)).collect();
+    let guesser: IpAddr = "203.0.113.9".parse().unwrap();
+    let attempt = |at: u64, outcome| LoginEvent { at: 1_800_000_000 + at, source: guesser, outcome, account: 1 };
+    let logins: Vec<LoginEvent> = (0..10).map(|i| attempt(i, Login::Failed)).chain([attempt(20, Login::Accepted)]).collect();
+    window.add(logins, parsed(&touches, &decoys()));
+    let found: Vec<&str> = window.judge(false, &|_| false, NOW).iter().map(|s| s.rule).collect();
+    assert_eq!(found, [DECOY, DECOY, DECOY, DECOY, DECOY, LOGIN_AFTER]);
+}
+
+/// R2: every visitor can read robots.txt, so the addresses told one by one are a budget of one hour, not of one pass.
+#[test]
+fn twenty_addresses_an_hour_are_named_and_the_rest_counted() {
+    let mut window = Window::default();
+    let mut told = Vec::new();
+    for pass in 0..4u64 {
+        let lines: Vec<String> = (1..=20).map(|n| get(pass + 1, &format!("10.{pass}.0.{n}"), SLASH)).collect();
+        window.add([], parsed(&lines, &decoys()));
+        let found = window.judge(false, &|_| false, NOW + i64::try_from(pass).unwrap() * 300);
+        told.push((found.len(), window.further_decoys));
+    }
+    assert_eq!(told, [(20, 0), (0, 20), (0, 20), (0, 20)]);
+    // An hour after the first ones the budget is free again.
+    window.add([], parsed(&[get(9, "10.9.0.1", SLASH)], &decoys()));
+    assert_eq!(window.judge(false, &|_| false, NOW + COOLDOWN_SECS).len(), 1);
 }

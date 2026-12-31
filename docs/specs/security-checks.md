@@ -817,7 +817,9 @@ constant reads may travel; log lines are written by the attacker and are hostile
   An IPv6 source is its /64 everywhere: in the window, against the trusted list (an entry covers at least the whole /64), in the cooldown and
   in the alert, which shows `2001:db8:1:2::/64`.
 - **G7a, a cap on alerts.** A pass of one server raises at most 5 alerts, the highest severity first, then one `srv-signs-more` (review) with a
-  fixed sentence and the number of further sources. A source that was only counted stays free to be told by a later pass.
+  fixed sentence and the number of further sources. A source that was only counted stays free to be told by a later pass. Decoy alerts
+  (section 19.8) are apart: they take none of these 5 places and are not cut by this cap; at most 20 addresses per server and hour are told
+  one by one.
 - **G8, caps**, in memory only, per server: the events of the last 10 minutes, at most 20,000 events and 5,000 sources. Over a cap the oldest
   go, the page says how many, and such a pass is not said to be clean. Nothing of the window is stored: a restart of the daemon empties it,
   so a restart can hide a slow attack for 10 minutes.
@@ -1019,9 +1021,11 @@ alerts.
   - A trusted source is not judged, so the owner can try his decoys from a trusted address without an alert.
   - Behind a proxy the other web rules are off, but decoy requests are kept without their source: one alert that says the server is behind a
     proxy and the source is not known, and shows no address. The trusted list cannot apply there (the log holds the proxy's address).
-  - Decoy signs come before every other sign of a pass and the cap of 5 (G7a) never cuts one: they take its places first. More than 20
-    addresses in one pass: 20 are told one by one and one further alert of this rule says how many more there are (every visitor can read
-    `robots.txt`, and an alert per address without an end would push out every other alert).
+  - Decoy signs come before every other sign of a pass and are apart from the cap of 5 (G7a): the other rules keep their 5 places beside
+    them. Per server at most 20 addresses in one hour (3600 s) are told one by one; the further ones of a pass are counted in one alert of this
+    rule (every visitor can read `robots.txt`, and an alert per address without an end would push out every other alert). That counted
+    alert keeps the number it was first raised with while it is open, and counts the later passes. The budget is held in memory: a restart,
+    or switching the watching off and on, starts it again.
   - Decoy requests are also held apart from the caps of G8, so a flood of other requests cannot push one out of the window.
   - Cooldown 1 hour per source, as for every rule.
   - Title and cause are fixed words. Evidence: the time span, the count, the source when known, and for a known address one fixed line to
