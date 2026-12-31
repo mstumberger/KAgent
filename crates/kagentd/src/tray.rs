@@ -239,7 +239,8 @@ async fn run_action(st: &Arc<AppState>, a: Action) {
         }
         Action::Quit => {
             tracing::info!("tray: quit");
-            st.windows.close();
+            // The window ends first: without the daemon nothing could close it (footprint.md section 8.1).
+            st.windows.close_for_quit().await;
             // Same path as a service stop: SIGTERM -> graceful shutdown + audit stop record.
             let _ = kagent_core::footprint::tokio_command("kill").args(["-TERM", &std::process::id().to_string()]).status().await;
         }

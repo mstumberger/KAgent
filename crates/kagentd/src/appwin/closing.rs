@@ -8,7 +8,7 @@ use kagent_core::tools::exec::exec;
 use tokio::time::Instant;
 
 use super::lifecycle::{self, Fut, Host, Policy};
-use super::{ctx, layout, AppWindows, Mode};
+use super::{browser_procs, ctx, layout, AppWindows, Mode};
 
 /// How long the browser has to end after the window manager asked it to close; after that it is told to end, then killed.
 const GRACE: Duration = Duration::from_secs(5);
@@ -66,8 +66,22 @@ impl AppWindows {
     /// `window.json` stored when the window was hidden.
     pub async fn close_browser(&self) {
         self.closing.send_replace(true);
-        self.close_browser_inner().await;
+        self.close_browser_inner("it was hidden").await;
         self.closing.send_replace(false);
+    }
+
+    /// The owner quit KAgent (the tray's Quit): the window ends with the daemon, shown or hidden, in the same steps. A window left
+    /// on the screen has no border and no daemon behind its page: nothing the owner can close it with (footprint.md section 8.1).
+    pub async fn close_for_quit(&self) {
+        self.closing.send_replace(true);
+        self.close_browser_inner("the owner quit KAgent").await;
+        self.closing.send_replace(false);
+    }
+
+    /// The browser of this daemon's window and its launcher, by the profile (`browser_procs.rs`): also one this daemon did not
+    /// start (a window adopted after a restart), and the browser a launcher script started as its own child.
+    fn browser_pids(&self) -> Vec<u32> {
+        browser_procs::running(&super::profile::path(&self.data))
     }
 
     /// Wait for a running `close_browser` to end (at most `CLOSE_WAIT`), so a show starts a new browser instead of using the dying one.
@@ -83,7 +97,7 @@ impl AppWindows {
         .await;
     }
 
-    async fn close_browser_inner(&self) {
+    async fn close_browser_inner(&self, why: &str) {
         // The Tauri host ends when told to (and when its input ends); the window manager is not asked (shell.md section 10.11).
         let tauri = self.quit_host().await;
         let c = ctx();
@@ -105,14 +119,15 @@ impl AppWindows {
         } else if let Some(id) = &id {
             let _ = exec(&c, &["wmctrl", "-i", "-c", id]).run().await;
         }
-        let ended = |this: &Self| this.child_ended();
+        let ended = |this: &Self| this.child_ended() && this.browser_pids().is_empty();
         let mut waited = Duration::ZERO;
         while !ended(self) && waited < GRACE && self.window_id().await.is_some() {
             tokio::time::sleep(Duration::from_millis(250)).await;
             waited += Duration::from_millis(250);
         }
-        if let Some(pid) = self.pid().filter(|_| !ended(self)) {
-            let _ = kagent_core::footprint::tokio_command("kill").args(["-TERM", &pid.to_string()]).status().await;
+        if !ended(self) {
+            // The child may be a launcher script: the signal goes to the browser itself too.
+            signal("-TERM", self.pid().into_iter().chain(self.browser_pids())).await;
             for _ in 0..12 {
                 if ended(self) {
                     break;
@@ -121,8 +136,9 @@ impl AppWindows {
             }
         }
         self.close();
+        signal("-KILL", self.browser_pids()).await;
         *self.hidden_since.lock().unwrap() = None;
-        tracing::info!("window: closed after it was hidden");
+        tracing::info!("window: closed ({why})");
     }
 
     /// Whether the browser this daemon started has ended (or none was started by it).
@@ -132,6 +148,16 @@ impl AppWindows {
             Some(c) => !matches!(c.try_wait(), Ok(None)),
             None => true,
         }
+    }
+}
+
+/// Send `how` (`-TERM`, `-KILL`) to `pids`; nothing is started for none.
+async fn signal(how: &str, pids: impl IntoIterator<Item = u32>) {
+    let mut pids: Vec<String> = pids.into_iter().map(|p| p.to_string()).collect();
+    pids.sort();
+    pids.dedup();
+    if !pids.is_empty() {
+        let _ = kagent_core::footprint::tokio_command("kill").arg(how).args(&pids).status().await;
     }
 }
 
@@ -192,6 +218,36 @@ pub fn start(windows: Arc<AppWindows>, ui: Arc<crate::ui::UiHub>, cards: Arc<dyn
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The browsers on PATH are launcher scripts (`/usr/bin/brave-browser`, `google-chrome`): the browser is the script's child and
+    /// the script waits for it. Found 2026-12-31: Quit ended the script only, and the widget stayed on the desktop with no daemon.
+    #[tokio::test]
+    async fn closing_ends_the_browser_behind_its_launcher_script() {
+        let d = tempfile::tempdir().unwrap();
+        let profile = super::super::profile::path(d.path());
+        let browser = d.path().join("browser");
+        // It ends when it is told to; its short sleeps end by themselves.
+        kagent_core::testkit::write_program(&browser, "#!/bin/bash\ntrap 'exit 0' TERM\nwhile :; do sleep 0.1; done\n");
+        let launcher = d.path().join("launcher");
+        kagent_core::testkit::write_program(&launcher, "#!/bin/bash\n\"$@\"\nexit 0\n");
+        let w = AppWindows::new(d.path(), 7878);
+        let child = kagent_core::footprint::tokio_command(&launcher).arg(&browser).arg(format!("--user-data-dir={}", profile.display())).spawn().unwrap();
+        *w.child.lock().unwrap() = Some(child);
+        for _ in 0..100 {
+            if browser_procs::running(&profile).len() == 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert_eq!(browser_procs::running(&profile).len(), 2, "the launcher and the browser run");
+        w.close_for_quit().await;
+        let left = browser_procs::running(&profile);
+        for pid in &left {
+            let _ = std::process::Command::new("kill").args(["-KILL", &pid.to_string()]).status();
+        }
+        assert!(left.is_empty(), "the browser itself is ended, not only its launcher: {left:?}");
+        assert!(w.child_ended());
+    }
 
     #[test]
     fn the_page_is_needed_for_a_voice_session_and_for_a_waiting_card_of_the_tauri_host_only() {

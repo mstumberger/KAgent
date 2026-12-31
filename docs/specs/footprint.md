@@ -346,7 +346,17 @@ the router's remembered place.
   `localStorage` (`kagent.draft`) 300 ms after the last key and when the page is hidden or ends (`draft.ts`); it is put back when the
   composer opens and cleared by a send. The token is in the same storage as before.
 - **A pending approval** (section 8.6) is never answered by the closing of a window.
-- Not closed: the widget or the main window while shown; a window of an older daemon that this daemon adopts is closed by the same
+- **The browser behind its launcher** (`appwin/browser_procs.rs`). The daemon's child is not always the browser: `/usr/bin/brave-browser`
+  and `google-chrome` are shell scripts that start the browser as their own child and wait for it, and a Chromium of today moves itself
+  into a scope of its own. A signal to the child alone ends the script and leaves the window. So the close waits for, and signals, the
+  browser itself too: every process of this user with the argument `--user-data-dir=<data>/app-profile` and no `--type=` (the helpers end
+  with their browser), read from `/proc` (no program is started). The owner's own browser and the reader's have another profile and are
+  never matched (`main_pids`, pure, tested). What is left after the 3 s is killed.
+- **Quit ends the window** (the tray's Quit, `AppWindows::close_for_quit`): shown or hidden, by the steps of the "closed" row, before the
+  daemon stops itself. A window left behind has no border and no daemon behind its page, so nothing the owner could close it with
+  (found 2026-12-31: Quit ended the launcher script only and the widget stayed on the desktop). A stop of the unit (`systemctl stop`,
+  a restart, an update) still leaves the window for the next daemon to adopt (`scope.rs`).
+- Not closed: the widget or the main window while shown (Quit apart); a window of an older daemon that this daemon adopts is closed by the same
   rule once it is hidden (the count starts at the adoption).
 
 ### 8.2 Settings (`settings.footprint`, protected keys of the `settings` tool)
