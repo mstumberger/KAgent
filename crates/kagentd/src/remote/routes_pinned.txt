@@ -62,6 +62,7 @@ stepUp POST /runs/{id}/export
 stepUp PUT /sessions/{id}/context/off
 pass GET /seccheck
 stepUp POST /seccheck/settings/confirm
+stepUp POST /seccheck/selftest
 stepUp POST /seccheck/targets
 stepUp DELETE /seccheck/targets/{id}
 stepUp GET /seccheck/targets/{id}/secrets

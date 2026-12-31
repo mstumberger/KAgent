@@ -369,6 +369,14 @@ Each of these is a card on Settings, What's new, with the same steps.
   proof that nothing happened. When a log cannot be read for want of rights, the last pass says which group to add your user to; KAgent never
   does that itself.
 
+- **Security checks from your phone**: a paired phone reads the list, the runs and the findings, and can stop a run. Everything else asks for your
+  fingerprint or face each time: to add or remove a target, start any check, accept a finding, turn a switch, and to see decoy paths, proof
+  tokens, evidence and downloads. The audit log names the phone. Revoke a lost phone under Settings, **Remote access**: a check it
+  started stops too. The phone app needs a version that has the security checks.
+
+- **Self test of the checks**: on the page Security checks, press **Run the self test**. Each check is tried on built examples; nothing on your
+  list is touched.
+
 - **Hardening guide**: on the page Security checks, press **Hardening guide**. Each point says why it matters, which check covers it (with that
   check's last result for each of your targets) or that you check it by hand, and how. A check that found nothing is not proof of safety.
 

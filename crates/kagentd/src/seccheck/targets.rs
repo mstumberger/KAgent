@@ -75,7 +75,13 @@ impl SecCheck {
         })
     }
 
+    #[cfg(test)]
     pub fn add_target(&self, kind: Kind, value: &str, label: Option<&str>) -> Result<Target, Refusal> {
+        self.add_target_as(new_id(), kind, value, label)
+    }
+
+    /// Adds a target under an id that was made before (`new_id`), so the audit record can name it first.
+    pub fn add_target_as(&self, id: String, kind: Kind, value: &str, label: Option<&str>) -> Result<Target, Refusal> {
         let bad = |why: String| Refusal::new("bad_target", why);
         let value = match kind {
             Kind::Repo => repo_folder(value, &self.deps.home).map_err(bad)?.to_string_lossy().to_string(),
@@ -89,7 +95,6 @@ impl SecCheck {
         };
         let now = self.now();
         let added_at = chrono::DateTime::from_timestamp(now, 0).unwrap_or_default().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-        let id = format!("t_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
         let target = Target { id, kind, value, label, added_at, cloud_code: false };
         self.edit(false, |section| {
             if section.targets.iter().any(|t| t.kind == target.kind && t.value == target.value) {
@@ -127,7 +132,7 @@ impl SecCheck {
         let running = self.running();
         // A pass of the attack signs is not a run the owner started: it is stopped, not waited for.
         match running.get(id) {
-            Some((holder, cancel)) if holder == signs_run::SLOT => cancel.cancel(),
+            Some(going) if going.run == signs_run::SLOT => going.stop.cancel(),
             Some(_) => return Err(Refusal::new("busy", "a run of this target is going on: stop it first")),
             None => {}
         }
@@ -144,6 +149,10 @@ impl SecCheck {
     pub fn target(&self, id: &str) -> Result<Target, Refusal> {
         self.config().target(id).cloned().ok_or_else(no_target)
     }
+}
+
+pub fn new_id() -> String {
+    format!("t_{}", &uuid::Uuid::new_v4().simple().to_string()[..8])
 }
 
 fn no_target() -> Refusal {

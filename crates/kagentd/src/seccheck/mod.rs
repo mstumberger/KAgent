@@ -70,6 +70,7 @@ pub mod site_files;
 pub mod site_headers;
 pub mod site_selftest;
 pub mod site_tls;
+mod slot;
 pub mod store;
 pub mod store_runs;
 pub mod targets;
@@ -81,8 +82,6 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
-
-use tokio_util::sync::CancellationToken;
 
 use axum::http::StatusCode;
 
@@ -108,7 +107,7 @@ impl Refusal {
         match self.code {
             "bad_target" | "bad_state" | "bad_project" | "bad_format" | "unknown_check" | "wrong_kind" => StatusCode::BAD_REQUEST,
             "not_found" => StatusCode::NOT_FOUND,
-            "audit_failed" | "evidence_mismatch" | "internal" => StatusCode::INTERNAL_SERVER_ERROR,
+            "audit_failed" | "selftest_failed" | "evidence_mismatch" | "internal" => StatusCode::INTERNAL_SERVER_ERROR,
             _ => StatusCode::CONFLICT,
         }
     }
@@ -149,12 +148,14 @@ pub struct SecCheck {
     pub store: Store,
     /// The key of the secret fingerprints; `None` when the stored one is damaged: the two checks that need it then fail.
     key: Option<[u8; 32]>,
-    /// The one run of a target: target -> (run id, its Stop).
-    running: Mutex<HashMap<String, (String, CancellationToken)>>,
+    /// The one run of a target, by the target.
+    running: Mutex<HashMap<String, slot::Going>>,
     /// Held while a ticket is made, so two clicks make one (section 20.2).
     ticketing: tokio::sync::Mutex<()>,
     /// Held while an export is made: each one holds its bytes in memory, up to the cap several times over (section 20.4).
     exporting: Mutex<()>,
+    /// Held while the self test runs from a route (section 22.3 P8).
+    selftesting: tokio::sync::Mutex<()>,
     /// The deep audits (section 21): the model they are lent, and the ones that are going on.
     deep: deep_run::Deep,
     /// The last look at this PC (section 19.7): counts, in memory only.
@@ -176,7 +177,7 @@ impl SecCheck {
         if let Err(e) = &key {
             tracing::warn!("security check: the fingerprint key cannot be read, so no secret is looked for: {e}");
         }
-        let sec = Arc::new(Self { deps, store, key: key.ok(), running: Mutex::default(), ticketing: Default::default(), exporting: Mutex::default(), deep: Default::default(), this_pc: Mutex::default(), this_pc_stuck: AtomicBool::new(false), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
+        let sec = Arc::new(Self { deps, store, key: key.ok(), running: Mutex::default(), ticketing: Default::default(), exporting: Mutex::default(), selftesting: Default::default(), deep: Default::default(), this_pc: Mutex::default(), this_pc_stuck: AtomicBool::new(false), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
         if fresh && sec.deps.settings.read().unwrap().seccheck_section().is_ok_and(|s| s == SeccheckSection::default()) {
             sec.seal_current();
         }
@@ -184,7 +185,7 @@ impl SecCheck {
         Ok(sec)
     }
 
-    fn running(&self) -> MutexGuard<'_, HashMap<String, (String, CancellationToken)>> {
+    fn running(&self) -> MutexGuard<'_, HashMap<String, slot::Going>> {
         self.running.lock().unwrap_or_else(|e| e.into_inner())
     }
 

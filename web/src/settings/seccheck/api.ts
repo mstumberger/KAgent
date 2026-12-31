@@ -128,6 +128,7 @@ const id = encodeURIComponent;
 export const secApi = {
   overview: () => api.get<Overview>("/api/seccheck"),
   findings: () => api.get<{ findings: Finding[] }>("/api/seccheck/findings"),
+  selftest: () => api.post<{ lines: string[] }>("/api/seccheck/selftest", {}),
   confirm: () => api.post("/api/seccheck/settings/confirm"),
   add: (body: { kind: Kind; value: string; label: string }) => api.post<Target>("/api/seccheck/targets", body),
   remove: (target: string) => api.del(`/api/seccheck/targets/${id(target)}`),

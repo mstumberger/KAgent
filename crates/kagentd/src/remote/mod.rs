@@ -39,6 +39,8 @@ mod tests_routes;
 #[cfg(test)]
 mod tests_seccheck;
 #[cfg(test)]
+mod tests_seccheck_records;
+#[cfg(test)]
 mod tests_seccheck_secrets;
 #[cfg(test)]
 mod tests_sessions;

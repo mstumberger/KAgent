@@ -119,6 +119,11 @@ pub async fn scope<F: Future>(origin: Option<RemoteOrigin>, f: F) -> F::Output {
     BEHIND.scope(origin, f).await
 }
 
+/// `scope` for code that does not wait: a task of a blocking thread inherits no scope either.
+pub fn scope_blocking<T>(origin: Option<RemoteOrigin>, f: impl FnOnce() -> T) -> T {
+    BEHIND.sync_scope(origin, f)
+}
+
 /// Name on the record of an approval card the device that answered it (`by`), which may be another than the one behind the turn.
 pub fn answered(data: &mut Value, by: Option<RemoteOrigin>) {
     if let Some(by) = by {
@@ -165,6 +170,8 @@ mod tests {
             assert_eq!(stamp(AuditKind::Alert, record()), record());
             assert_eq!(stamp(AuditKind::Approval, record())["stepUp"], false);
             assert!(tokio::spawn(async { current() }).await.unwrap().is_none(), "a task of its own does not inherit it");
+            let by = current();
+            assert_eq!(tokio::task::spawn_blocking(move || scope_blocking(by, current)).await.unwrap(), Some(phone()));
         })
         .await;
         assert!(current().is_none());

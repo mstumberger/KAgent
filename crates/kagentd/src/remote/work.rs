@@ -34,7 +34,7 @@ impl Work for Daemon {
             // Before the runs: a plan of the desk's queue that is stopped below is not tried again.
             st.desk.withdraw_started_by(&pick);
             // Runs before turns: a run stops its workers itself, so their turns are not counted again.
-            let mut runs = st.runs.engine.stop_started_by(&pick).await + st.training.stop_started_by(&pick) + st.screen_watch.stop_started_by(&pick);
+            let mut runs = st.runs.engine.stop_started_by(&pick).await + st.training.stop_started_by(&pick) + st.screen_watch.stop_started_by(&pick) + st.seccheck.stop_started_by(&pick);
             // Named before the turns stop: a task's run ends by itself when its turn does.
             let tasks = st.tasks.runs_started_by(&pick);
             let work = st.agent.stop_started_by(&pick).await;

@@ -110,6 +110,8 @@ impl Daemon {
         Command::new(env!("CARGO_BIN_EXE_kagentd"))
             .arg("serve")
             .env("KAGENT_HOME", home)
+            // The owner's home is not the test's: a repository of a security check lies inside this one.
+            .env("HOME", home)
             .env("KAGENT_PORT", port.to_string())
             .env("KAGENT_NO_TRAY", "1")
             .env("KAGENT_NO_NOTIFY", "1")

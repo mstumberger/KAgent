@@ -431,6 +431,7 @@
 /remote/step-up/challenge | POST |
 /seccheck | GET |
 /seccheck/settings/confirm |  | POST
+/seccheck/selftest |  | POST
 /seccheck/targets |  | POST
 /seccheck/targets/{id} |  | DELETE
 /seccheck/targets/{id}/secrets |  | GET

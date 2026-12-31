@@ -1174,6 +1174,21 @@
      "notTried": true
     },
     {
+     "id": "seccheck-phone",
+     "area": "Settings and safety",
+     "title": "Security checks from your phone",
+     "text": "A paired phone can now use the security checks. It can look and stop a run at once. Every other action, and everything secret, asks for your fingerprint or face each time. The audit log names the phone. New on the page: a self test that tries the checks on built examples.",
+     "steps": [
+      "On this computer, open Settings, then Security checks, and switch them on.",
+      "Open the KAgent app on your paired phone, once its version has the security checks.",
+      "Start a check there and confirm it with your fingerprint or face.",
+      "If you lose the phone, revoke it under Settings, Remote access: a check it started stops too.",
+      "To see that the checks work, press Run the self test on the page Security checks."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "security-checks",
      "area": "Settings and safety",
      "title": "Security checks of your own things",
