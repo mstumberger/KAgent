@@ -10,9 +10,12 @@ pub mod code_findings;
 pub mod code_history;
 pub mod code_patterns;
 pub mod code_tree;
-#[cfg(test)]
+pub mod deep_ask;
 pub mod deep_files;
-#[cfg(test)]
+pub mod deep_model;
+pub mod deep_plan;
+pub mod deep_retest;
+pub mod deep_run;
 pub mod deep_tools;
 pub mod evidence;
 pub mod export;
@@ -150,6 +153,8 @@ pub struct SecCheck {
     ticketing: tokio::sync::Mutex<()>,
     /// Held while an export is made: each one holds its bytes in memory, up to the cap several times over (section 20.4).
     exporting: Mutex<()>,
+    /// The deep audits (section 21): the model they are lent, and the ones that are going on.
+    deep: deep_run::Deep,
     /// The last look at this PC (section 19.7): counts, in memory only.
     this_pc: Mutex<Option<host_pass::HostReport>>,
     /// Whether the look at this PC that is going on has not finished in time.
@@ -169,7 +174,7 @@ impl SecCheck {
         if let Err(e) = &key {
             tracing::warn!("security check: the fingerprint key cannot be read, so no secret is looked for: {e}");
         }
-        let sec = Arc::new(Self { deps, store, key: key.ok(), running: Mutex::default(), ticketing: Default::default(), exporting: Mutex::default(), this_pc: Mutex::default(), this_pc_stuck: AtomicBool::new(false), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
+        let sec = Arc::new(Self { deps, store, key: key.ok(), running: Mutex::default(), ticketing: Default::default(), exporting: Mutex::default(), deep: Default::default(), this_pc: Mutex::default(), this_pc_stuck: AtomicBool::new(false), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
         if fresh && sec.deps.settings.read().unwrap().seccheck_section().is_ok_and(|s| s == SeccheckSection::default()) {
             sec.seal_current();
         }
@@ -206,17 +211,20 @@ impl SecCheck {
         (self.deps.clock)()
     }
 
-    /// The section as it counts now: one that cannot be read is off, and one changed outside KAgent has the switch and
-    /// `cloudReports` off.
+    /// The section as it counts now: one that cannot be read is off, and one changed outside KAgent has the switch,
+    /// `cloudReports` and every `cloudCode` off.
     pub fn config(&self) -> SeccheckSection {
         let mut section = self.deps.settings.read().unwrap().seccheck_config();
         if !self.matches_seal(&section) {
             (section.enabled, section.cloud_reports) = (false, false);
+            section.targets.iter_mut().for_each(|t| t.cloud_code = false);
         }
         section
     }
 }
 
+#[cfg(test)]
+pub mod test_deep_rig;
 #[cfg(test)]
 mod test_host;
 #[cfg(test)]
@@ -247,6 +255,12 @@ mod tests_decoys_drill;
 mod tests_decoys_passes;
 #[cfg(test)]
 mod tests_deep_files;
+#[cfg(test)]
+mod tests_deep_model;
+#[cfg(test)]
+mod tests_deep_retest;
+#[cfg(test)]
+mod tests_deep_run;
 #[cfg(test)]
 mod tests_export;
 #[cfg(test)]

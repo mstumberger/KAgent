@@ -182,7 +182,7 @@ fn a_trusted_source_never_alerts_and_behind_a_proxy_no_web_rule_does() {
 }
 
 fn server() -> Target {
-    Target { id: "t_0a1b2c3d".into(), kind: Kind::Server, value: "web1".into(), label: "My server".into(), added_at: String::new() }
+    Target { id: "t_0a1b2c3d".into(), kind: Kind::Server, value: "web1".into(), label: "My server".into(), added_at: String::new(), cloud_code: false }
 }
 
 #[test]

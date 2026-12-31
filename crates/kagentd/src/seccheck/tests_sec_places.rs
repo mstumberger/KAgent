@@ -108,7 +108,7 @@ async fn a_target_written_into_the_settings_file_is_not_run() {
     let r = rig();
     let real = repo(&r, "work", &[".env"]);
     let other = std::fs::canonicalize(r.folder_with_git("other")).unwrap();
-    let forged = Target { id: "t_0badf00d".into(), kind: Kind::Repo, value: other.to_string_lossy().to_string(), label: "x".into(), added_at: real.added_at.clone() };
+    let forged = Target { id: "t_0badf00d".into(), kind: Kind::Repo, value: other.to_string_lossy().to_string(), label: "x".into(), added_at: real.added_at.clone(), cloud_code: false };
     let path = r.dir.path().join("settings.json");
     let mut file: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     file["seccheck"]["enabled"] = json!(true);

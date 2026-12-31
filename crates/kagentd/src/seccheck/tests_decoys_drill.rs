@@ -23,7 +23,7 @@ pub(super) fn decoys() -> Decoys {
 }
 
 fn server() -> Target {
-    Target { id: "t_0a1b2c3d".into(), kind: Kind::Server, value: "web1".into(), label: "My server".into(), added_at: String::new() }
+    Target { id: "t_0a1b2c3d".into(), kind: Kind::Server, value: "web1".into(), label: "My server".into(), added_at: String::new(), cloud_code: false }
 }
 
 /// One line as nginx writes it, `at` seconds into the hour.

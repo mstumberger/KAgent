@@ -129,6 +129,14 @@ impl Text {
     }
 }
 
+/// One tracked file for a retest: only its hashes are used, no model is asked.
+pub fn one(dir: &Path, path: &str, file_max: u64) -> Result<Text, &'static str> {
+    match Beneath::open(dir)?.file(path.as_bytes()).map_or_else(|what| what, |file| beneath::text(file, file_max)) {
+        Looked::Text(text) => Ok(Text { raw: plain(&text).split('\n').map(str::to_string).collect(), shown: Vec::new() }),
+        _ => Err("the file cannot be read now"),
+    }
+}
+
 /// The readable files of one repository, held for one run.
 pub struct Files {
     folder: Beneath,

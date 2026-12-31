@@ -79,6 +79,13 @@ impl Store {
         id.map_or(Ok(None), |id| self.run(&id))
     }
 
+    /// The latest run of one check of a target.
+    pub fn last_run_of(&self, target: &str, check: &str) -> rusqlite::Result<Option<Run>> {
+        let sql = "SELECT r.id FROM runs r JOIN run_checks c ON c.run=r.id WHERE r.target=?1 AND c.check_id=?2 ORDER BY r.at DESC, r.rowid DESC LIMIT 1";
+        let id: Option<String> = self.conn().query_row(sql, [target, check], |r| r.get(0)).optional()?;
+        id.map_or(Ok(None), |id| self.run(&id))
+    }
+
     /// The outcome of the latest run of one check of a target.
     pub fn last_outcome(&self, target: &str, check: &str) -> rusqlite::Result<Option<String>> {
         let sql = "SELECT c.outcome FROM runs r JOIN run_checks c ON c.run=r.id WHERE r.target=?1 AND c.check_id=?2 ORDER BY r.at DESC, r.rowid DESC LIMIT 1";
@@ -97,10 +104,10 @@ impl Store {
         Ok(self.conn().query_row(sql, [target, check], |r| r.get::<_, Option<String>>(0)).optional()?.flatten())
     }
 
-    /// Whether any run of the target ran to the end with its check done.
+    /// Whether any run of a check of the table ran to the end on the target; a model's review is not one (section 21).
     pub fn has_complete_run(&self, target: &str) -> rusqlite::Result<bool> {
         self.conn().query_row(
-            "SELECT EXISTS(SELECT 1 FROM runs r JOIN run_checks c ON c.run=r.id WHERE r.target=?1 AND c.outcome='ran' AND c.check_id<>'proof')",
+            "SELECT EXISTS(SELECT 1 FROM runs r JOIN run_checks c ON c.run=r.id WHERE r.target=?1 AND c.outcome='ran' AND c.check_id NOT IN ('proof', 'deep-audit', 'deep-audit-retest'))",
             [target],
             |r| r.get(0),
         )

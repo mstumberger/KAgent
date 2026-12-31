@@ -88,7 +88,7 @@ fn a_target_written_into_the_settings_by_hand_is_unproven() {
     let r = rig();
     r.folder_with_git("work");
     let value = std::fs::canonicalize(r.home.join("work")).unwrap().to_string_lossy().to_string();
-    let forged = super::settings::Target { id: "t_0badf00d".into(), kind: Kind::Repo, value, label: "x".into(), added_at: "2026-01-01T00:00:00Z".into() };
+    let forged = super::settings::Target { id: "t_0badf00d".into(), kind: Kind::Repo, value, label: "x".into(), added_at: "2026-01-01T00:00:00Z".into(), cloud_code: false };
     assert_eq!(r.sec.store.proof(&forged).unwrap().last_success, None);
 }
 

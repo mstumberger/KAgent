@@ -53,6 +53,9 @@ impl SecCheck {
         if let Some(run) = self.store.last_run(&t.id).map_err(internal)? {
             v["lastRun"] = serde_json::to_value(run).map_err(internal)?;
         }
+        if t.kind == Kind::Repo {
+            v["audit"] = self.deep_view(t)?;
+        }
         if t.kind == Kind::Server {
             v["signs"] = self.signs_view(&t.id)?;
             // The owner's page is the one place the decoys are shown (section 19.8 Y3).
@@ -129,6 +132,17 @@ async fn verify(State(s): Sec, Path(id): Path<String>) -> Answer {
 async fn run(State(s): Sec, Path(id): Path<String>, Json(body): Json<Value>) -> Answer {
     let started = s.start(&id, text(&body, "check").unwrap_or(""), WHO).await?;
     Ok((StatusCode::ACCEPTED, Json(json!({"runId": started.run_id}))).into_response())
+}
+
+async fn deep_audit(State(s): Sec, Path(id): Path<String>) -> Answer {
+    let started = s.start_deep_audit(&id, WHO).await?;
+    Ok((StatusCode::ACCEPTED, Json(json!({"runId": started.run_id}))).into_response())
+}
+
+async fn cloud_code(State(s): Sec, Path(id): Path<String>, Json(body): Json<Value>) -> Answer {
+    let on = body.get("on").and_then(Value::as_bool).ok_or_else(|| Refusal::new("bad_state", "on is true or false"))?;
+    let target = s.set_cloud_code(&id, on, WHO)?;
+    ok(s.view(&target)?)
 }
 
 async fn stop(State(s): Sec, Path(id): Path<String>) -> Answer {
@@ -214,6 +228,8 @@ pub fn routes<S: Clone + Send + Sync + 'static>(sec: Arc<SecCheck>) -> Router<S>
         .route("/seccheck/targets/{id}/verify", post(verify))
         .route("/seccheck/targets/{id}/run", post(run))
         .route("/seccheck/targets/{id}/decoys", post(make_decoys).delete(remove_decoys))
+        .route("/seccheck/targets/{id}/audit", post(deep_audit))
+        .route("/seccheck/targets/{id}/cloud-code", post(cloud_code))
         .route("/seccheck/runs/{id}/stop", post(stop))
         .route("/seccheck/runs/{id}", get(one_run))
         .route("/seccheck/findings", get(findings))

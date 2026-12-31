@@ -63,7 +63,9 @@ impl SecCheck {
     pub fn confirm_settings(&self) -> Result<(), Refusal> {
         self.edit(true, |section| {
             let mut kept = Vec::new();
-            for t in std::mem::take(&mut section.targets) {
+            for mut t in std::mem::take(&mut section.targets) {
+                // Confirming a list is no yes to sending code away (section 21.2).
+                t.cloud_code = false;
                 if self.store.has_proof_row(&t).map_err(internal)? {
                     kept.push(t);
                 }
@@ -88,7 +90,7 @@ impl SecCheck {
         let now = self.now();
         let added_at = chrono::DateTime::from_timestamp(now, 0).unwrap_or_default().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let id = format!("t_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
-        let target = Target { id, kind, value, label, added_at };
+        let target = Target { id, kind, value, label, added_at, cloud_code: false };
         self.edit(false, |section| {
             if section.targets.iter().any(|t| t.kind == target.kind && t.value == target.value) {
                 return Err(Refusal::new("duplicate", "this target is already on the list"));
@@ -103,6 +105,20 @@ impl SecCheck {
             Ok(())
         })?;
         Ok(target)
+    }
+
+    /// The owner's switch of one repository: a deep audit may send its code to a cloud model (section 21.2). Recorded first.
+    pub fn set_cloud_code(&self, id: &str, on: bool, who: &str) -> Result<Target, Refusal> {
+        self.confirmed()?;
+        if self.target(id)?.kind != Kind::Repo {
+            return Err(Refusal::new("wrong_kind", "only a repository has this switch"));
+        }
+        self.audit(serde_json::json!({"phase": "cloud-code", "target": id, "on": on, "at": self.now(), "who": who}))?;
+        self.edit(false, |section| {
+            let target = section.targets.iter_mut().find(|t| t.id == id).ok_or_else(no_target)?;
+            target.cloud_code = on;
+            Ok(target.clone())
+        })
     }
 
     /// Removes the target with everything kept about it.
