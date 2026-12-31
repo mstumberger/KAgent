@@ -61,6 +61,7 @@ export default function FindingItem({ finding, target, projects, onChanged, onRe
         In {target}: <code>{finding.where}</code>
       </p>
       <p className="hint">How sure: {finding.caveat}</p>
+      {finding.claim && <p className="sc-claim">Written by a model, not checked: {finding.claim}</p>}
       <p>What to do: {finding.fix}</p>
       {finding.state === "accepted" && (
         <p className="hint">

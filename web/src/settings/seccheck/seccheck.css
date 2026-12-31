@@ -99,6 +99,7 @@
   margin-top: 10px;
 }
 
+.sc-audit,
 .sc-signs {
   border-top: 1px solid var(--rim);
   margin-top: 10px;
@@ -134,4 +135,10 @@
 
 .sc-guide-switch {
   margin: 0 0 12px;
+}
+
+/* A model's words stand apart from the daemon's. */
+.sc-claim {
+  border-left: 2px solid var(--rim-strong);
+  padding-left: 8px;
 }

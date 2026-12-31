@@ -346,6 +346,12 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![Findings of a code folder](../web/public/whats-new/security-checks-1.png)
 
+- **Deep audit of a repository**: on a code folder of your list, press **Start a deep audit**. A model on this computer reads the code, area by
+  area, and a second reading tries to prove each point wrong. It uses at most 200 model requests and 30 minutes and changes nothing. Lines that
+  look like a secret are left out before the model sees them. A cloud model reads the code only after you switch that on for this very folder. A
+  repository with more than 2,000 text files is refused. What it finds was read, not tested: look at the lines yourself. **Retest** says whether
+  the same lines are still there.
+
 - **Watch a server for attack signs**: on a proven server, switch on **Watch this server's logs for attack signs**. About every 5 minutes
   KAgent reads the new lines of its login log and its nginx access log over SSH and raises an alert for password guessing, a login after many
   failures, probing for paths, walking records by number and the like. It only alerts: nothing is blocked and no line is kept. Tick **This

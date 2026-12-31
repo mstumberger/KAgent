@@ -35,4 +35,6 @@ export const RETEST: Record<string, { word: string; tone: BadgeTone }> = {
 export const day = (at: number) => new Date(at * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 export const moment = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-export const checkTitle = (checks: Check[], id: string) => checks.find((c) => c.id === id)?.title ?? id;
+/** The deep audit is not in the list of checks: it has a box of its own. */
+const DEEP: Record<string, string> = { "deep-audit": "Deep audit", "deep-audit-retest": "Deep audit, one finding again" };
+export const checkTitle = (checks: Check[], id: string) => checks.find((c) => c.id === id)?.title ?? DEEP[id] ?? id;

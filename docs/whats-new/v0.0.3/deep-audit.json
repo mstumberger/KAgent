@@ -1,0 +1,15 @@
+{
+  "area": "Settings and safety",
+  "title": "Deep audit: a model reads your code for weak spots",
+  "text": "A model on this computer can read a code folder of yours and say where it looks weak. A second reading tries to prove each point wrong, and only the rest is shown. Lines that look like a secret are left out first. A cloud model reads the code only if you allow it for that folder.",
+  "steps": [
+    "Open Settings, then Security checks, and switch on security checks.",
+    "Add a code folder of yours, or use one that is on the list.",
+    "Under Deep audit, look at which model would read the code. If there is none on this computer, add one under Models.",
+    "Press Start a deep audit. It takes up to 30 minutes, and you can stop it.",
+    "Read what it found under Findings. It was read, not tested, so look at the lines yourself.",
+    "After a change, press Retest on a finding to see whether the same lines are still there."
+  ],
+  "pictures": [],
+  "notTried": true
+}

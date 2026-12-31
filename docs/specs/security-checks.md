@@ -192,7 +192,7 @@ A run is one or more checks on one target (S1: one check).
 
 ## 8. Findings and assets
 
-A finding is `{id, target, check, severity, title, where, asset?, caveat, fix, state, acceptedReason?, acceptedUntil?, firstSeen, lastSeen}`.
+A finding is `{id, target, check, severity, title, where, asset?, caveat, fix, state, acceptedReason?, acceptedUntil?, firstSeen, lastSeen}`; one of a deep audit also has `claim`, a model's words (section 21.5).
 
 - `severity`: `info`, `low`, `medium`, `high`. `state`: `open`, `fixed`, `accepted`.
 - `id` is a hash of target, check and place (`where`), so the same run twice updates and does not duplicate. The hash takes the bytes of a
@@ -295,7 +295,7 @@ can be added, verified and removed and findings read and accepted; only `run` an
 | S1 | this spec: targets, proof, runs, findings, assets, evidence, the tool, the page, `proof` and `inventory` |
 | S2 | code check: leaked secrets (tree and history) and unsafe files, git in the sandbox (section 16). Built |
 | S2 next part | vulnerable packages, offline (`osv-scanner --offline`). Not built: the program and its database must first be installed by the owner (section 16.7) |
-| S2b | deep audit: a read-only review of one repository by workers, each finding argued and cross-checked. Not built, own sections later |
+| S2b | deep audit: a read-only review of one repository by workers, each finding argued and cross-checked. Section 21. Built |
 | S3 | site check: what a stranger sees (TLS, headers, cookies, files left public), section 17. Built |
 | S3 next part | DNS records of a site (CAA, SPF, DMARC, a CNAME that leads nowhere). Not built: section 17.6 |
 | S4 | server check over the owner's ssh, fixed reads only, and the proof of a `server` (sections 5.3 and 18). Built |
@@ -1166,7 +1166,7 @@ the page"): an address it resolved to or a host it redirected to is in no format
 **Markdown** (E5): our own headings and words. Every value that is not ours is one cleaned line in a code span (backticks in it become `'`), so it
 makes no link, image, HTML, table or heading. Evidence text is an indented code block, every line of it indented.
 
-**CSV** (E5): one row per finding; `id,target,check,severity,title,where,caveat,fix,state,acceptedReason,acceptedUntil,firstSeen,lastSeen,ticket,retests,lastRetest`
+**CSV** (E5): one row per finding; `id,target,check,severity,title,where,caveat,fix,state,acceptedReason,acceptedUntil,firstSeen,lastSeen,ticket,retests,lastRetest,modelClaim`
 and a last column whose header is the sentence that no findings is not proof of safety. Every cell is quoted, quotes are doubled, line breaks
 stay inside the quotes, rows end with CR LF. A cell that starts with a tab, a CR or a LF, or whose first character after spaces and quote
 marks is `=`, `+`, `-`, `@` or one of their full-width forms `＝ ＋ － ＠`, gets a leading `'`. A spreadsheet set to another separator (`;`,
@@ -1295,7 +1295,7 @@ provider layer's own retries of a busy server are not counted.
 
 A run that ends early (requests, time, spending, the model, the switch) stores what survived and its note starts with `partial:` and why. It is
 `failed` when no area was finished. Stop stores nothing, as for every run. A repository over the limit of A6 ends as `refused`. Nothing of a
-conversation is kept.
+conversation is kept. "Not checked" names the last deep audit when it failed, was skipped or ended early.
 
 ### 21.5 Findings
 

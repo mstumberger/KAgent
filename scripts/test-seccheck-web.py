@@ -3,7 +3,7 @@
 kagentd on a temporary KAGENT_HOME (its own port, never 7878), in headless Chrome. No mock and no real host: the repository is made
 by the suite in the daemon's temporary home, and the website is a name under `.invalid`, so its Verify is refused.
 
-It covers: this computer's switch and trusted programs (seccheck_this_pc_web_lib.py), retests, a ticket, the downloads and the hardening guide (seccheck_s8_web_lib.py); the empty state (off), add and check a repository (finding with its caveat, accept, evidence, a changed evidence file,
+It covers: the deep audit with a model of the suite's own (seccheck_audit_web_lib.py); this computer's switch and trusted programs (seccheck_this_pc_web_lib.py), retests, a ticket, the downloads and the hardening guide (seccheck_s8_web_lib.py); the empty state (off), add and check a repository (finding with its caveat, accept, evidence, a changed evidence file,
 a failed check, "Not checked"), the secrets check on a made-up value that must be nowhere in the page, a website with its proof instruction and a refused Verify, a server with its proof instruction (its Verify is never pressed: no ssh is started), hostile names as
 plain text, Stop on a check that waits, the question after the settings were changed outside, removing with a question, keyboard and labels, no sideways scroll at 360 px, no page error.
 Screenshots (360 and 1280 px, dark and light) go to KAGENT_SC_SHOTS, else a temporary folder that a clean run removes.
@@ -13,6 +13,7 @@ import asyncio, glob, json, os, shutil, sqlite3, subprocess, sys, tempfile, time
 import daemon_lib
 from picker_page_web_lib import dd_set
 from picker_web_lib import launch_chrome, open_page, remove_profile, report
+import seccheck_audit_web_lib as audit
 import seccheck_decoys_web_lib as decoys
 import seccheck_s8_web_lib as s8
 import seccheck_this_pc_web_lib as this_pc
@@ -212,13 +213,16 @@ async def run(page, home, results):
     wide += await shots(page, "guide")
     await s8.leave_guide(page, press)
 
+    await audit.run(page, results, press, mine, BASE, token, SECRET)
+    wide += await shots(page, "audit")
+
     # A check that fails: git cannot read its index.
     with open(f"{repo}/.git/index", "wb") as f:
         f.write(b"broken")
     await press(page, mine, "Run: Unsafe files and settings")
     await page.until(f"({mine}).innerText.includes('Failed')", "the failed run", 30)
     results["a failed check says why and is styled as bad"] = await page.js(f"({mine}).innerText.includes('Why: ') && ({mine}).querySelector('.sc-run .ui-badge').classList.contains('ui-bad')")
-    results["a failed check fixes no finding"] = await page.js("document.querySelectorAll('.sc-finding').length === 3 && !document.querySelector('.settings-detail').innerText.includes('Fixed')")
+    results["a failed check fixes no finding"] = await page.js("document.querySelectorAll('.sc-finding').length === 4 && !document.querySelector('.settings-detail').innerText.includes('Fixed')")
     await wait_text(page, 'the check "Unsafe files and settings" failed')
     results["Not checked lists the failed check by name"] = await has(page, 'My <b>shop</b>: the check "Unsafe files and settings" failed')
 
@@ -228,7 +232,7 @@ async def run(page, home, results):
     await press(page, mine, "Run: Unsafe files and settings")
     await press(page, mine, "Stop")
     await page.until(f"({mine}).innerText.includes('Skipped')", "the stopped run", 30)
-    results["Stop ends a check that waits and it reads as skipped"] = await page.js(f"({mine}).innerText.includes('stopped') && !({mine}).innerText.includes('Ran to the end')")
+    results["Stop ends a check that waits and it reads as skipped"] = await page.js(f"({mine}).querySelector('.sc-run').innerText.includes('stopped') && !({mine}).querySelector('.sc-run').innerText.includes('Ran to the end')")
     await wait_text(page, 'the check "Unsafe files and settings" was skipped')
 
     # The seal no longer matches, as after an edit of the settings file.
