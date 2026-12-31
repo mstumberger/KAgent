@@ -1346,7 +1346,8 @@ The Run's JSON has `trigger {id, key, depth}` and `event` when a trigger started
 
 ## 36. Security checks (`security-checks.md` section 11)
 
-Owner's UI token only (an agent token gets 403); every route answers 403 to a paired phone. Errors are `{error: {code, message}}`.
+Owner's UI token only (an agent token gets 403). A paired phone passes to `GET /api/seccheck`, `GET .../runs/:id`, `GET .../findings`, `GET .../guide` and `POST .../runs/:id/stop`; every other route needs a Step-up
+(`security-checks.md` section 22). For a phone a target leaves out `token` and `decoys` and has `withheld: ["token", "decoys"]` with what it left out. Errors are `{error: {code, message}}`.
 
 | Method and path | Body | Answer and errors |
 |---|---|---|
@@ -1354,8 +1355,10 @@ Owner's UI token only (an agent token gets 403); every route answers 403 to a pa
 | POST `/api/seccheck/settings/confirm` | | 204: the list is validated, targets without a proof row go, the section is sealed (`security-checks.md` section 4); 409 `unreadable` |
 | POST `/api/seccheck/targets` | `{kind, value, label?}` | 201, the target; 400 `bad_target`; 409 `duplicate`, `too_many` |
 | DELETE `/api/seccheck/targets/:id` | | 204; 404 `not_found`; 409 `busy` |
-| POST `/api/seccheck/targets/:id/decoys` | | the target, with `decoys {paths, robots, nginx}` (`security-checks.md` section 19.8): made, or replaced by new ones; 404; 400 `wrong_kind`; 409 `off`. Only the owner's page reads the decoys: a server target of `GET /api/seccheck` holds them too |
+| POST `/api/seccheck/targets/:id/decoys` | | the target, with `decoys {paths, robots, nginx}` (`security-checks.md` section 19.8): made, or replaced by new ones; 404; 400 `wrong_kind`; 409 `off`. For the owner's page a server target of `GET /api/seccheck` holds them too |
 | DELETE `/api/seccheck/targets/:id/decoys` | | 204; 404 |
+| GET `/api/seccheck/targets/:id/secrets` | | `{id, token?, decoys? {paths, robots, nginx}}`, `no-store`; 404; 500 `audit_failed` (`security-checks.md` section 22.2) |
+| POST `/api/seccheck/selftest` | `{check?}` | `{lines: [text]}`: the self test on built fixtures, one line per check after the first; 400 `unknown_check`; 409 `off`, `busy`; 500 `audit_failed`, `selftest_failed` |
 | POST `/api/seccheck/targets/:id/audit` | | 202 `{runId}`: a deep audit of a repository (`security-checks.md` section 21); 404; 400 `wrong_kind`; 409 `off`, `changed_outside`, `no_model`, `not_proven`, `lapsed`, `busy`; 500 `audit_failed` |
 | POST `/api/seccheck/targets/:id/cloud-code` | `{on}` | the target. A target of kind `repo` has `audit {cloudCode, model? {name, local}, problem?, modelIfCloud? {name, local} (while the switch is off: the model with it on), requestsMax, minutesMax, going? {run, requests, area, areas, since}, last?: a run}`; 404; 400 `wrong_kind`, `bad_state`; 409 `changed_outside`; 500 `audit_failed` |
 | POST `/api/seccheck/targets/:id/verify` | | the target; 404; 409 `not_proven`, `address_refused`, `changed_outside`; 500 `audit_failed` |

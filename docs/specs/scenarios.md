@@ -2864,7 +2864,7 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 3. **[auto]** A site: before the proof a run of another check is refused with `not_proven`; with the fake fetcher answering the token it is `proven`; a
    private address, a redirect, a wrong token and a body over 4 KiB each leave it `unproven` with the reason.
 4. **[auto]** The agent is asked to add a target, turn the switch on or edit the store: the `settings` tool, a file write, a shell command, the agent API and a
-   paired phone are all refused.
+   paired phone without a Step-up are all refused.
 5. **[auto]** `security_check run` in a task, a workflow, a subagent, live voice and a turn not started by the owner is refused before any card; in the
    owner's own turn it asks, in `full` too.
 6. **[auto]** A check that is stopped or fails shows its outcome on the page and in `report`, fixes no finding, and is listed under "Not checked".
@@ -2913,7 +2913,7 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 
 1. **[auto]** A retest of a finding: gone, still there, not checked (skipped, failed, the place not read), Stop; only `gone` changes it to `fixed`.
 2. **[auto]** Make a ticket twice: one ticket, with the finding id and no evidence text; the tool `security_check` has no new action and a paired
-   phone is refused every new route.
+   phone needs a Step-up on every new route.
 3. **[auto]** Planted `=HYPERLINK(...)`, `<script>`, an image link, a pipe and a newline in every text field stay inert in Markdown, CSV and JSON.
 4. **[auto]** The zip opens with Python's `zipfile`, its manifest matches every entry; a flipped byte fails the read-back.
 5. **[auto]** The guide names every check, and each `coveredBy` names one.
@@ -2940,3 +2940,12 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 4. **[local model, the coordinator]** "Draw how a login request goes through the API to the database" and "show where the time of this request went": the model calls
    `diagram_show` and puts the marker in its answer; counted over 10 runs per type, 8 valid after one repair.
 5. **[auto]** Voice and Telegram drop the marker line; the session export writes `[diagram <n>]`; an outside agent and session `mcp` cannot call the tool.
+
+## S-seccheck-S10 Security checks from a paired phone (security-checks.md section 22; security work)
+
+1. **[auto]** Every route of the router has a class; each Step-up route is refused without one through the real door, and an agent token on every route.
+2. **[auto]** A planted proof token and planted decoy paths are in no answer that passes; the signed `GET .../secrets` holds them.
+3. **[auto]** A signed run, export, switch, target and decoy list each leave a record with the device and no secret; the same proof again is refused.
+4. **[auto]** The phone is revoked while its run goes on: the run ends as stopped and says why.
+5. **[auto]** The tool `security_check` and the `settings` tool stay refused in a turn of a phone.
+6. **[owner]** On your own phone: look at the list, start a check with your fingerprint, show the decoy paths, export a report.
