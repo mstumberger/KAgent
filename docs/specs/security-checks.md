@@ -811,7 +811,7 @@ constant reads may travel; log lines are written by the attacker and are hostile
 - **G6, what an alert holds**: the rule id, the server's label, a source address as parsed, counts, the window's start and end, status
   numbers, names of path classes and ATT&CK ids. Never a byte of a log line. Titles and causes are fixed sentences with those values.
 - **G7, fairness.** A source on the trusted list never alerts. For a server marked "behind a proxy" the web rules are not judged (the log
-  holds the proxy's address); the login rules stay. A private, loopback or link-local source is judged like any other and its alert says "an
+  holds the proxy's address); the login rules stay. A private, loopback or link-local source (also carrier-grade NAT and unique-local) is judged like any other and its alert says "an
   address inside your network". A trusted network is at least /8 (IPv4) or /16 (IPv6): a wider one would silence attacks from anyone. An
   IPv4-mapped entry (`::ffff:10.0.0.0/104`) is the IPv4 network. One alert per rule, server and source in an hour. No rule proposes a change.
   An IPv6 source is its /64 everywhere: in the window, against the trusted list (an entry covers at least the whole /64), in the cooldown and
@@ -906,6 +906,8 @@ Accounts, T1190 Exploit Public-Facing Application.
   is worth more than a clever miss. Whoever reads `robots.txt` and stays away from what it lists is not seen, and whoever reads it can ask for
   a decoy from many addresses to make alerts. There is no decoy account, login name or API key: those need the application's own login log,
   which KAgent does not read.
+- Somebody else can make visitors' browsers ask for a decoy (a link or an image on another page), so a source may be an honest visitor:
+  read the alert before refusing an address. That `deny` takes an IPv6 network is from an example in the nginx page and was not tried.
 - The nginx and `robots.txt` lines are from documentation, not tried on a server. That nginx logs a request answered by `return` like any
   other is inferred, not read.
 - A decoy is on the owner's page and in what is copied from it, so a picture of the screen (screen watch, "look at my screen") or a tool
@@ -1028,9 +1030,12 @@ alerts.
     or switching the watching off and on, starts it again.
   - Decoy requests are also held apart from the caps of G8, so a flood of other requests cannot push one out of the window.
   - Cooldown 1 hour per source, as for every rule.
-  - Title and cause are fixed words. Evidence: the time span, the count, the source when known, and for a known address one fixed line to
-    refuse it in nginx, `deny <address>;` (an IPv6 source: its /64), made from the parsed address, never from log text. Nothing is proposed
-    and KAgent offers no action; acknowledging through the agent asks every time.
+  - Title and cause are fixed words; the cause says "most likely" someone is looking. Evidence: the time span, the count, the source when
+    known, and for a known address one fixed line to refuse it in nginx, `deny <address>;` (an IPv6 source is called "this network" and the
+    line holds its /64), made from the parsed address, never from log text, followed by the fixed sentence "Not if this is your own address,
+    a proxy or a shared network: a link on another page can make anyone's browser ask for the path." For an inside address (loopback,
+    private, link-local, carrier-grade NAT, unique-local) there is no line. Nothing is proposed and KAgent offers no action; acknowledging
+    through the agent asks every time.
 - **Y6, what the page gives the owner**, all of it fixed text and the generated paths:
   - `robots.txt` lines: `User-agent: *` and `Disallow: <path>` for each decoy. The file is public: a crawler that keeps its rules never asks
     for these, and someone who reads it to find hidden things does.

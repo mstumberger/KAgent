@@ -70,7 +70,7 @@ fn a_touch_alone_is_one_high_alert_in_fixed_words() {
     assert_eq!(h.cause, rule_of(DECOY).says);
     assert_eq!(
         h.evidence,
-        "from 2027-01-15 08:00:01 UTC to 2027-01-15 08:00:09 UTC\ncount: 2\nsource: 203.0.113.9\nto refuse this address in nginx: `deny 203.0.113.9;`\nATT&CK (our mapping): T1595 Active Scanning"
+        "from 2027-01-15 08:00:01 UTC to 2027-01-15 08:00:09 UTC\ncount: 2\nsource: 203.0.113.9\nto refuse this address in nginx: `deny 203.0.113.9;`\nNot if this is your own address, a proxy or a shared network: a link on another page can make anyone's browser ask for the path.\nATT&CK (our mapping): T1595 Active Scanning"
     );
     assert_eq!(h.proposal, "");
     // An IPv6 source is its /64, printed from the parsed address.
@@ -357,4 +357,33 @@ fn twenty_addresses_an_hour_are_named_and_the_rest_counted() {
     // An hour after the first ones the budget is free again.
     window.add([], parsed(&[get(9, "10.9.0.1", SLASH)], &decoys()));
     assert_eq!(window.judge(false, &|_| false, NOW + COOLDOWN_SECS).len(), 1);
+}
+
+/// The evidence of one touch from `source`.
+fn evidence_of(source: &str, behind_proxy: bool) -> (String, String) {
+    let found = judged(&[get(1, source, SLASH)], behind_proxy, &|_| false);
+    let h = hit(&found[0], &server());
+    (h.evidence, h.cause)
+}
+
+/// R3: a line to paste that would refuse the owner, a proxy or the inside of a network is not offered, and an offered one warns.
+#[test]
+fn the_line_that_refuses_warns_and_is_left_out_for_an_inside_address() {
+    const WARNING: &str = "Not if this is your own address, a proxy or a shared network: a link on another page can make anyone's browser ask for the path.";
+    for inside in ["127.0.0.1", "10.0.0.1", "172.16.1.1", "192.168.1.9", "169.254.1.1", "100.64.0.1", "100.127.255.254", "::1", "fd00::1", "fe80::1", "::ffff:192.168.1.9"] {
+        let (evidence, cause) = evidence_of(inside, false);
+        assert!(!evidence.contains("deny") && !evidence.contains(WARNING), "{inside}: {evidence}");
+        assert!(cause.ends_with(super::signs_alert::INSIDE), "{inside}");
+    }
+    for outside in ["203.0.113.9", "100.128.0.1", "100.63.255.255"] {
+        let (evidence, cause) = evidence_of(outside, false);
+        assert!(evidence.contains(&format!("\nto refuse this address in nginx: `deny {outside};`\n{WARNING}\n")), "{evidence}");
+        assert!(cause.contains("most likely someone is looking for hidden things"), "{cause}");
+    }
+    let (evidence, _) = evidence_of("2001:DB8:1:2:3:4:5:6", false);
+    assert!(evidence.contains(&format!("\nto refuse this network in nginx: `deny 2001:db8:1:2::/64;`\n{WARNING}\n")), "{evidence}");
+    for source in ["203.0.113.9", "192.168.1.9", "2001:db8::1"] {
+        let (evidence, _) = evidence_of(source, true);
+        assert!(!evidence.contains("deny") && !evidence.contains(source) && !evidence.contains(WARNING), "{evidence}");
+    }
 }

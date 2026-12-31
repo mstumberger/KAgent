@@ -14,10 +14,13 @@ pub const INSIDE: &str = "The source is an address inside your network.";
 /// Said instead of a source for a decoy of a server behind a proxy.
 pub const SOURCE_UNKNOWN: &str = "The server is behind a proxy, so the source is not known.";
 
-/// Private, loopback and link-local addresses: judged like any other, and said.
+/// Under the line that refuses an address.
+pub const REFUSE_WARNING: &str = "Not if this is your own address, a proxy or a shared network: a link on another page can make anyone's browser ask for the path.";
+
+/// Private, loopback, link-local, carrier-grade NAT and unique-local addresses: judged like any other, and said.
 pub fn inside(address: IpAddr) -> bool {
     match address {
-        IpAddr::V4(a) => a.is_private() || a.is_loopback() || a.is_link_local(),
+        IpAddr::V4(a) => a.is_private() || a.is_loopback() || a.is_link_local() || (a.octets()[0] == 100 && a.octets()[1] & 0xc0 == 64),
         IpAddr::V6(a) => a.is_loopback() || (a.segments()[0] & 0xfe00) == 0xfc00 || (a.segments()[0] & 0xffc0) == 0xfe80,
     }
 }
@@ -58,9 +61,12 @@ fn evidence(sign: &Sign) -> String {
     let mut lines = vec![format!("from {} to {}", moment(sign.from), moment(sign.to)), format!("count: {}", sign.count)];
     if let Some(source) = sign.source {
         lines.push(format!("source: {}", shown(source)));
-        if sign.rule == DECOY {
-            // The address as the standard library prints the parsed one, never text of the log.
-            lines.push(format!("to refuse this address in nginx: `deny {};`", shown(source)));
+        // No line that would refuse the inside of the owner's own network.
+        if sign.rule == DECOY && !inside(source) {
+            // The address as the standard library prints the parsed one, never text of the log. An IPv6 source is a whole /64.
+            let what = if source.is_ipv6() { "network" } else { "address" };
+            lines.push(format!("to refuse this {what} in nginx: `deny {};`", shown(source)));
+            lines.push(REFUSE_WARNING.to_string());
         }
     } else if sign.rule == DECOY {
         lines.push(SOURCE_UNKNOWN.to_string());

@@ -86,7 +86,7 @@ pub const RULES: [Rule; 7] = [
     rule(OBJECT_WALK, Severity::High, 300, 20, &["T1190"], "One address asked for one record after the other by its number, mostly refused or missing: it may be looking for records it should not see."),
     rule(MULTI_STAGE, Severity::High, 600, 3, &["T1595", "T1110"], "One address probed for paths a site must not serve and did other things an attacker does: looking around, listing folders, being refused at the login."),
     rule(PERSISTS, Severity::Review, 600, 20, &["T1595"], "One address goes on after it was refused many times."),
-    rule(DECOY, Severity::High, 600, 1, &["T1595"], "A decoy path of this server was asked for. Nothing links to it and no honest visitor asks for it: someone is looking for hidden things."),
+    rule(DECOY, Severity::High, 600, 1, &["T1595"], "A decoy path of this server was asked for. Nothing links to it and no honest visitor asks for it: most likely someone is looking for hidden things."),
 ];
 
 /// Ids and names as attack.mitre.org had them on 2026-12-30 (content v20.2).
