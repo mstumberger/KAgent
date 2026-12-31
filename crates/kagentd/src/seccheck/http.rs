@@ -1,5 +1,5 @@
 //! The owner's routes (security-checks.md section 11, api.md section 36), relative to `/api`; `server.rs` puts them behind `guard_api`
-//! (an agent token gets 403) and `remote/class.rs` refuses every one to a paired phone.
+//! (an agent token gets 403); a paired phone passes to the plain reads and needs a Step-up for the rest (section 22, `remote/routes.txt`).
 
 use std::collections::HashMap;
 use std::sync::Arc;
