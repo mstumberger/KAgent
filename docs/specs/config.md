@@ -1116,7 +1116,8 @@ context of it; nothing under `/etc/rancher` is accepted. It holds no credential.
 `{"enabled": false, "cloudReports": false, "targets": [{"id", "kind": "repo"|"site"|"server", "value", "label", "addedAt"}], "signs": {"servers": [{"target": "<target id>", "behindProxy": false}], "trusted": ["<address or network>"], "thisPc": false, "trustedPrograms": ["<process name>"]}}`. Off by default, at most
 50 targets, unknown keys refused; a section that cannot be read counts as off. A protected key: only the owner's window changes it, never the agent's file
 tools, the `settings` tool, a task, a hook, an outside agent or a paired phone. `PUT /api/settings` changes `enabled` and `cloudReports` only; `targets`
-are written by the routes of `api.md` section 36.
+are written by the routes of `api.md` section 36. A target of kind `repo` may hold `"cloudCode": true` (absent: false): a deep audit may send this
+repository's code to a cloud model (`security-checks.md` section 21); it has a route of its own too.
 `signs` (attack signs, `security-checks.md` section 19; empty by default, left out of the file while empty) is changed by `PUT /api/settings`:
 at most 20 servers, each a target id once, and at most 50 trusted entries, each an IPv4 or IPv6 address or a network (`203.0.113.0/24`), a network at least /8 (IPv4) or /16 (IPv6);
 unknown keys and an entry that does not parse fail the save. Where a server's logs were read up to is in `seccheck.sqlite`.
@@ -1124,7 +1125,7 @@ The owner's saves are sealed (a SHA-256 of the section in `seccheck.sqlite`); a 
 (`security-checks.md` section 4).
 
 - `<data>/seccheck/seccheck.sqlite` (0600): proof states and site tokens, runs (kept 180 days), checks of a run, findings, assets, evidence rows,
-  retests (at most 50 a finding) and per finding the key of its ticket (`security-checks.md` section 20), and the decoy paths of a watched server
+  the claim and the place of a review finding (section 21), retests (at most 50 a finding) and per finding the key of its ticket (`security-checks.md` section 20), and the decoy paths of a watched server
   (the owner's secret, section 19.8).
 - `<data>/seccheck/evidence/<first 2 hex>/<sha256>` (0600): at most 64 KiB a file and 200 MB in all; removed only for findings `fixed` for 90 days, or
   with their target by the owner.
