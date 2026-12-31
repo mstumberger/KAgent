@@ -111,7 +111,9 @@ async fn a_planted_secret_reaches_no_request_finding_export_record_or_answer() {
     let t = planted(&a.r, "work", &[("app.py", &format!("import x\nKEY = '{key}'\nDB_PASSWORD = \"{word}\"\n")), ("other.py", &format!("KEY = '{split}'\nlogin('{word}')\n")), (".env", &format!("PASSWORD={word}\n"))]);
     // The code check's own findings are named to the model.
     super::tests_runs::run(&a.r, &t.id, "secrets").await.unwrap();
-    assert_eq!(a.ran(&t).await.0, Outcome::Ran);
+    let (outcome, note) = a.ran(&t).await;
+    assert_eq!(outcome, Outcome::Ran);
+    assert!(note.contains("2 readable files; 4 lines left out as secrets in 2 files; 1 files of key material not read"), "{note}");
     let id = a.found(&t).into_iter().find(|f| f.check == "deep-audit").unwrap().id;
     let mut said = vec![a.sent()];
     assert!(said[0].contains("KAgent left this line out") && said[0].contains("Already found by the code check"));

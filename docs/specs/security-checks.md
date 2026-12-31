@@ -1257,17 +1257,32 @@ before every request, so switching `cloudCode` off, or a provider that is no lon
 ### 21.3 What the model can read
 
 The tracked names are listed by git in the sandbox and read as in section 16.1; without a sandbox the audit is `skipped`. Every file is read once
-before the first request, to count the text files and to collect the secret values. From the list are left out, and counted in the note:
+before the first request, to count the text files and to collect the secret values. From the list are left out, and each kind is counted in the note:
 
-- key material: the names of section 16.4, every `.env*`, `.key`, `.p8`, `.pfx`, `.keystore`, `.kdbx`, `id_ecdsa`, `id_dsa`, `.npmrc`, `.pypirc`,
-  `.netrc`, `.pgpass`, `.htpasswd` and `credentials` files;
+- key material: the names of section 16.4, every `.env*`, `.key`, `.p8`, `.pfx`, `.keystore`, `.kdbx`, `.ppk`, `id_ecdsa`, `id_dsa`, `.npmrc`,
+  `.pypirc`, `.netrc`, `.pgpass`, `.htpasswd`, `.git-credentials`, `.my.cnf`, `kubeconfig`, `.kube/config` and `credentials` files;
 - a name that is not UTF-8, holds a hidden character, a marker or a secret, or one that cleaning would change;
 - binary files, files over 1 MiB, links and what is gone.
 
 Hidden characters are taken out of a text first, so none can split a secret. Then a line is replaced by
-`[KAgent left this line out: it looks like a secret]` when a pattern of section 16.2 touches it (every line of a key block), when a short literal is given to a name
-like a password (stricter than 16.2: here a false hit costs one line), when it is key material after a key header, or when it holds a value found
-anywhere in the repository. The line numbers stay. A search looks in the text after this, so it cannot be used to guess a value.
+`[KAgent left this line out: it looks like a secret]` when one of these holds (`deep_secrets.rs`; stricter than section 16.2, which stays as it is:
+here a false hit costs one line):
+
+- a pattern of section 16.2 touches it (every line of a key block);
+- a name like a password, a token or a key is given a value in quotes of 4 or more characters, whatever they are, after `=`, `:`, `=>`, `:=`, a
+  comparison, a comma (`define('DB_PASSWORD', '...')`) or `value=`; or stands as a tag around it (`<password>...</password>`);
+- the same without quotes in every file that is not source code by its ending (Dockerfile, `.cnf`, `.tfvars`, `.service`, `.md`, no ending), also as
+  `ENV NAME value` and `--password value`. The bare name of a variable (`${DB_PASSWORD}`) is no value;
+- a name ending in `key-data` or `.key` is given a value: any outside source code, one of 32 or more characters in source code;
+- it holds the password of an address (`https://user:password@host`), in a lockfile too;
+- it holds the header of a private key, as it is or in base64, or key material within 200 lines after one;
+- it holds a value found anywhere in the repository, those of key material files too: one of section 16.2, or one of 8 or more characters (16 when it reads like
+  an example) that one of the forms above gave to a telling name. Not looked for in other lines, though its own line is left out: the value of a
+  name such as `token_type` or `password_file`, a lower-case word that itself names a secret (`access_token`), a lower-case path or media type, an address,
+  and a plain word after a colon in a text file (`Password: required`).
+
+The line numbers stay. A search looks in the text after this, so it cannot be used to guess a value. The note says how many lines were left out as secrets
+in how many files, and beside it the files of key material, the binary files and the others that were not read.
 
 | Tool | Input | Answer |
 |---|---|---|
@@ -1320,7 +1335,8 @@ that does not exist; keep, drop and nonsense from the second reader; a second au
 
 - A reviewer that finds nothing has proven nothing, and a finding can be wrong: both readers may be the same model, and a hostile repository can talk to both.
   What it can win is a false or a missing finding, never a read outside, a request elsewhere or a stored text beyond the claim.
-- A secret of no known shape and with no telling name is not recognised and is read like other code.
+- A secret of no known shape and with no telling name is not recognised and is read like other code. So is one that stands on another line than its name
+  (a YAML block, `name:` over `value:`), one shorter than 4 characters, and one without quotes in source code.
 - 20 requests an area is a sample of a large repository: the note says how many files there are, not that each was read.
 - A provider's own error text can hold a part of a request, and the provider layer may log it when it asks a busy server again.
 - A model without a price is not held by the spend caps (`spend.md` section 3.4); the 200 requests still hold.

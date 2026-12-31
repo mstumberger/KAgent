@@ -240,7 +240,7 @@ impl SecCheck {
             note.push(format!("partial: {} of {} areas gave no usable answer", got.unreadable, AREAS.len()));
         }
         note.push(format!("{} of {} areas read, {requests} of at most {} model requests used", got.finished, AREAS.len(), asker.brain.limits.requests.min(AUDIT_REQUESTS_MAX)));
-        note.push(format!("{} readable files, {} left out (key material, binary, large or gone)", asker.files.names().count(), asker.files.left_out()));
+        note.extend(asker.files.told());
         note.push(format!("{} kept, {} dropped", got.found.len(), got.dropped));
         let refused = asker.used.refused.load(Ordering::SeqCst);
         for (n, what) in [(got.over, "more candidates than are looked at"), (refused as usize, "calls of a tool that does not exist, refused")] {

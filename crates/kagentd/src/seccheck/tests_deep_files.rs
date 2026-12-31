@@ -7,7 +7,8 @@ use std::sync::atomic::AtomicBool;
 use kagent_core::fence::RESULT_END;
 use serde_json::{json, Value};
 
-use super::deep_files::{key_material, Files, LEFT_OUT, TEXT_FILES_MAX, TOO_MANY_FILES};
+use super::deep_files::{Files, TEXT_FILES_MAX, TOO_MANY_FILES};
+use super::deep_secrets::{key_material, LEFT_OUT};
 use super::deep_tools::{execute, specs, Answered, ANSWER_MAX, FENCE, LIST, READ, SEARCH};
 use super::tests_code::{password, token};
 use super::tests_code_runs::holds_a_part;
@@ -100,7 +101,9 @@ fn a_secret_is_in_no_answer_and_the_line_numbers_stay() {
     ]);
     let files = tree.open();
     assert_eq!(files.names().collect::<Vec<_>>(), ["deploy/app.yml", "src/config.py", "src/key.py", "src/plain.py", "src/short.py", "src/split.py"]);
-    assert_eq!(files.left_out(), 3);
+    let told = files.told();
+    assert!(told[0] == "6 readable files" && told[1].ends_with(" lines left out as secrets in 6 files"), "{told:?}");
+    assert_eq!(told[2..], ["2 files of key material not read", "1 files not read: a name that cannot be shown"]);
     let mut said: Vec<String> = files.names().map(|n| call(&files, READ, json!({"path": n})).text).collect();
     let config = &said[1];
     assert!(config.contains("1| import os\n") && config.contains(&format!("2| {LEFT_OUT}\n3| {LEFT_OUT}\n4| end = 1\n")), "{config}");
@@ -122,10 +125,10 @@ fn a_secret_is_in_no_answer_and_the_line_numbers_stay() {
 
 #[test]
 fn files_of_key_material_cannot_be_read() {
-    for path in [".env", "a/.env.production", "x.pem", "x.PEM", "id_rsa", "a/id_ecdsa", "serviceAccountKey.json", "a.key", ".npmrc", ".netrc", "a/credentials", "credentials.json"] {
+    for path in [".env", "a/.env.production", "x.pem", "x.PEM", "id_rsa", "a/id_ecdsa", "serviceAccountKey.json", "a.key", ".npmrc", ".netrc", "a/credentials", "credentials.json", "ops/login.ppk", "kubeconfig", "ops/prod.kubeconfig", "home/.kube/config", ".git-credentials", "home/.my.cnf"] {
         assert!(key_material(path), "{path}");
     }
-    for path in ["src/keys.rs", "env.py", "credentials.rs", "docs/key.md"] {
+    for path in ["src/keys.rs", "env.py", "credentials.rs", "docs/key.md", "my.cnf", "src/kubeconfig.rs"] {
         assert!(!key_material(path), "{path}");
     }
 }

@@ -16,6 +16,7 @@ pub mod deep_model;
 pub mod deep_plan;
 pub mod deep_retest;
 pub mod deep_run;
+pub mod deep_secrets;
 pub mod deep_tools;
 pub mod evidence;
 pub mod export;
@@ -261,6 +262,8 @@ mod tests_deep_model;
 mod tests_deep_retest;
 #[cfg(test)]
 mod tests_deep_run;
+#[cfg(test)]
+mod tests_deep_secrets;
 #[cfg(test)]
 mod tests_export;
 #[cfg(test)]
