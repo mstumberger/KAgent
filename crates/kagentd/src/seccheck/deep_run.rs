@@ -129,8 +129,7 @@ impl SecCheck {
 
     /// The most time one audit may take, with some for the end of it.
     pub(super) fn deep_limit(&self) -> Duration {
-        let time = self.deep.brain.get().map_or(Duration::ZERO, |b| b.limits.time);
-        time.min(Duration::from_secs(AUDIT_MINUTES_MAX * 60)) + Duration::from_secs(60)
+        self.deep.brain.get().map_or(Duration::ZERO, |b| b.limits.held().time) + Duration::from_secs(60)
     }
 
     /// What the page shows of a repository's audit: the switch, the model that would be used or why there is none, and how far it is.
@@ -158,7 +157,7 @@ impl SecCheck {
     pub(super) async fn deep_audit(&self, dir: &Path, target: &Target, reader: Option<&Reader>, run: &str, stop: CancellationToken) -> Report {
         let failed = |why: &str| Report::ended(Outcome::Failed(why.into()));
         let (Some(brain), Some(reader)) = (self.deep.brain.get(), reader) else { return failed(NO_MODEL) };
-        let until = Instant::now() + brain.limits.time.min(Duration::from_secs(AUDIT_MINUTES_MAX * 60));
+        let until = Instant::now() + brain.limits.held().time;
         let env = self.code_env();
         let key = match env.fingerprint_key() {
             Ok(key) => key,
@@ -254,7 +253,7 @@ impl SecCheck {
         } else if got.unreadable > 0 {
             note.push(format!("partial: {} of {} areas gave no usable answer", got.unreadable, AREAS.len()));
         }
-        note.push(format!("{} of {} areas read, {requests} of at most {} model requests used", got.finished, AREAS.len(), asker.brain.limits.requests.min(AUDIT_REQUESTS_MAX)));
+        note.push(format!("{} of {} areas read, {requests} of at most {} model requests used", got.finished, AREAS.len(), asker.brain.limits.held().requests));
         note.push(format!("read by {}", shown_name(asker.reader)));
         note.extend(asker.files.told());
         note.push(format!("{} kept, {} dropped", got.found.len(), got.dropped));

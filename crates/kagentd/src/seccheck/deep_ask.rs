@@ -44,6 +44,13 @@ impl Default for Limits {
     }
 }
 
+impl Limits {
+    /// The two limits as every run holds them: never more than the constants, whatever was asked for.
+    pub fn held(self) -> Self {
+        Self { requests: self.requests.min(AUDIT_REQUESTS_MAX), time: self.time.min(Duration::from_secs(AUDIT_MINUTES_MAX * 60)) }
+    }
+}
+
 /// Why a run ends before it is through, in KAgent's own words.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Early {
@@ -104,10 +111,6 @@ fn size(messages: &[Message]) -> usize {
 }
 
 impl Asker<'_> {
-    fn requests_max(&self) -> u32 {
-        self.brain.limits.requests.min(AUDIT_REQUESTS_MAX)
-    }
-
     /// The caps and the ask line of the spend guard, as for work nobody watches: never a card.
     fn may_spend(&self, chars: usize) -> Result<(), Early> {
         let Priced::Input(per_m) = self.brain.spend.price(&self.reader.model_ref) else { return Ok(()) };
@@ -135,7 +138,7 @@ impl Asker<'_> {
             return Err(Early::Permission);
         }
         self.may_spend(chars)?;
-        let max = self.requests_max();
+        let max = self.brain.limits.held().requests;
         self.used.requests.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < max).then_some(n + 1)).map_err(|_| Early::Requests)?;
         Ok(left.min(Duration::from_secs(REQUEST_SECS)))
     }

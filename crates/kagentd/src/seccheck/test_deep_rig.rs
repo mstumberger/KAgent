@@ -28,6 +28,8 @@ pub struct Reviewer {
     answers: Box<Answers>,
     /// Never answers; for Stop.
     pub hangs: std::sync::atomic::AtomicBool,
+    /// How long each answer takes. The clock is the runtime's own from the first request on, so no test waits for it.
+    pub slow: Mutex<Option<std::time::Duration>>,
 }
 
 #[async_trait]
@@ -41,6 +43,13 @@ impl ModelClient for Reviewer {
         if self.hangs.load(SeqCst) {
             std::future::pending::<()>().await;
         }
+        let slow = *self.slow.lock().unwrap();
+        if let Some(time) = slow {
+            if n == 1 {
+                tokio::time::pause();
+            }
+            tokio::time::sleep(time).await;
+        }
         (self.answers)(&r, n)
     }
 }
@@ -49,6 +58,8 @@ pub struct Purse {
     pub price: Mutex<Priced>,
     pub caps: Mutex<Caps>,
     pub answered: AtomicUsize,
+    /// What one answer costs.
+    pub each: std::sync::atomic::AtomicI64,
 }
 
 impl Spend for Purse {
@@ -59,7 +70,8 @@ impl Spend for Purse {
         self.price.lock().unwrap().clone()
     }
     fn spent(&self, _: &str) -> Spent {
-        Spent::default()
+        let spent = self.each.load(SeqCst) * self.answered.load(SeqCst) as i64;
+        Spent { conversation: spent, day: spent }
     }
     fn answered(&self, _: &str, _: &str, _: &Usage) -> Charge {
         self.answered.fetch_add(1, SeqCst);
@@ -116,8 +128,8 @@ pub fn audit_with(limits: Limits, answers: impl Fn(&ModelRequest, usize) -> anyh
         "inner" => Some(vec!["here::m".into()]),
         _ => None,
     }));
-    let model = Arc::new(Reviewer { asked: Mutex::default(), answers: Box::new(answers), hangs: Default::default() });
-    let purse = Arc::new(Purse { price: Mutex::new(Priced::Free), caps: Mutex::new(Caps { currency: "USD".into(), ask_per_request: None, per_conversation_per_day: None, per_day: None }), answered: Default::default() });
+    let model = Arc::new(Reviewer { asked: Mutex::default(), answers: Box::new(answers), hangs: Default::default(), slow: Mutex::default() });
+    let purse = Arc::new(Purse { price: Mutex::new(Priced::Free), caps: Mutex::new(Caps { currency: "USD".into(), ask_per_request: None, per_conversation_per_day: None, per_day: None }), answered: Default::default(), each: Default::default() });
     r.sec.set_brain(Brain { client: model.clone(), providers: providers.clone(), spend: purse.clone(), limits });
     let a = Audit { r, model, purse, providers };
     a.chat_model("here::m");

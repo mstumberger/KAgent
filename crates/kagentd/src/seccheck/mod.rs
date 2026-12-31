@@ -257,6 +257,8 @@ mod tests_decoys_passes;
 #[cfg(test)]
 mod tests_deep_files;
 #[cfg(test)]
+mod tests_deep_limits;
+#[cfg(test)]
 mod tests_deep_model;
 #[cfg(test)]
 mod tests_deep_retest;

@@ -3,12 +3,10 @@
 use std::sync::atomic::Ordering::SeqCst;
 use std::time::Duration;
 
-use kagent_core::agent::spend::Priced;
 use kagent_core::fence::RESULT_END;
 use serde_json::json;
 
 use super::checks::Outcome;
-use super::deep_ask::{Limits, AUDIT_MINUTES_MAX, AUDIT_REQUESTS_MAX};
 use super::deep_files::TOO_MANY_FILES;
 use super::deep_tools::{FENCE, LIST, READ, SEARCH};
 use super::test_deep_rig::*;
@@ -16,10 +14,6 @@ use super::tests_code::{password, token};
 use super::tests_code_runs::{nowhere, planted};
 
 const APP: &str = "import db\n\ndef order(id):\n    return db.get(id)\n";
-
-fn limits(requests: u32) -> Limits {
-    Limits { requests, time: Duration::from_secs(60) }
-}
 
 #[tokio::test]
 async fn only_what_a_second_look_keeps_is_stored_and_titles_are_ours() {
@@ -138,59 +132,6 @@ async fn a_planted_secret_reaches_no_request_finding_export_record_or_answer() {
         said.push(String::from_utf8(a.r.sec.export(&of, format, "owner").unwrap().bytes).unwrap());
     }
     nowhere(&a.r, &t.id, &[key[4..].to_string(), word], &said).await;
-}
-
-#[tokio::test]
-async fn the_limits_are_constants_and_a_run_that_ends_early_says_so() {
-    assert_eq!((AUDIT_REQUESTS_MAX, AUDIT_MINUTES_MAX), (200, 30));
-    let asks = |r: &kagent_core::model::ModelRequest, _| match (second(r), r.tools.is_empty()) {
-        (true, _) => text(KEEP),
-        (_, true) => text(NONE),
-        _ => calls(&[(LIST, json!({}))]),
-    };
-    // A model that never stops reading, and a caller that asks for more than is allowed.
-    let a = audit_with(limits(100_000), asks);
-    let t = planted(&a.r, "work", &[("app.py", APP)]);
-    let (outcome, note) = a.ran(&t).await;
-    assert!(outcome == Outcome::Ran && note.contains("5 of 5") && a.requests() <= 200, "{note}");
-    // One area is finished, then the requests are gone.
-    let a = audit_with(limits(25), asks);
-    let t = planted(&a.r, "work", &[("app.py", APP)]);
-    let (outcome, note) = a.ran(&t).await;
-    assert!(outcome == Outcome::Ran && note.starts_with("partial: the limit of model requests was reached") && a.requests() == 25, "{note}");
-    assert_eq!(a.r.sec.store.last_of(&t.id, "deep-audit").unwrap().map(|(_, _, partial)| partial), Some(true));
-    assert!(a.r.sec.not_checked(|_| true).unwrap().iter().any(|l| l.ends_with("work: the deep audit ended early")));
-    // None is: nothing is said of the repository.
-    let a = audit_with(limits(3), asks);
-    let t = planted(&a.r, "work", &[("app.py", APP)]);
-    assert_eq!(a.ran(&t).await.0, Outcome::Failed("the limit of model requests was reached".into()));
-    let a = audit_with(Limits { requests: 200, time: Duration::ZERO }, asks);
-    let t = planted(&a.r, "work", &[("app.py", APP)]);
-    assert!(matches!(a.ran(&t).await.0, Outcome::Failed(_)));
-    assert_eq!(a.requests(), 0);
-}
-
-#[tokio::test]
-async fn the_time_ends_a_request_that_is_going_on() {
-    let a = audit_with(Limits { requests: 200, time: Duration::from_millis(1500) }, |_, _| text(NONE));
-    a.model.hangs.store(true, SeqCst);
-    let t = planted(&a.r, "work", &[("app.py", APP)]);
-    assert_eq!(a.ran(&t).await.0, Outcome::Failed("the time was over".into()));
-}
-
-#[tokio::test]
-async fn the_spend_caps_and_the_ask_line_end_it_without_a_card() {
-    for (line, cap) in [(Some(1), None), (None, Some(1))] {
-        let a = audit(|_, _| text(NONE));
-        *a.purse.price.lock().unwrap() = Priced::Input(3_000_000);
-        {
-            let mut caps = a.purse.caps.lock().unwrap();
-            (caps.ask_per_request, caps.per_day) = (line, cap);
-        }
-        let t = planted(&a.r, "work", &[("app.py", APP)]);
-        assert_eq!(a.ran(&t).await.0, Outcome::Failed("a spending limit was reached (Settings -> Usage)".into()));
-        assert_eq!(a.requests(), 0);
-    }
 }
 
 #[tokio::test]

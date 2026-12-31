@@ -1310,12 +1310,15 @@ One run per target, in the run slot of every check (section 7); the 120 s of a c
 4. **Disprove**, right after its area: a fresh conversation per candidate with at most 4 requests, which gets the lines, the candidate and the tools, and is told
    to find why it is wrong. Only `{"verdict": "keep", "reason": "..."}` with a reason keeps it. Anything else drops it.
 
-5 areas x (20 + 5 x 4) is 200, so an area cannot use up what another one needs. A request that fails is made once more and counts again; the
-provider layer's own retries of a busy server are not counted.
+5 areas x (20 + 5 x 4) is 200, so while no request fails an area cannot use up what a later one needs. A request that fails is made once more, and
+both count: a run with failures can reach the 200 before its last area, and then ends early. A second failure in a row ends the whole run, not
+only its area. The provider layer's own retries of a busy server are not counted.
 
-A run that ends early (requests, time, spending, the model, the switch) stores what survived and its note starts with `partial:` and why. It is
-`failed` when no area was finished. Stop stores nothing, as for every run. A repository over the limit of A6 ends as `refused`. Nothing of a
-conversation is kept. "Not checked" names the last deep audit when it failed, was skipped or ended early.
+A run that ends early (requests, time, spending, the model, the switch) stores what survived so far, and its note starts with `partial:` and why. An
+area whose answer is never the JSON that was asked for is not finished: the run goes on with the next one, and its note starts with `partial:` and the
+number of such areas. The outcome is `failed` when no area was finished, also if a finding of the first one survived and is stored. Stop stores nothing, as for
+every run. A repository over the limit of A6 ends as `refused`. Nothing of a conversation is kept. "Not checked" names the last deep audit when it failed,
+was skipped or ended early.
 
 ### 21.5 Findings
 
@@ -1333,7 +1336,8 @@ conversation is kept. "Not checked" names the last deep audit when it failed, wa
 
 A scripted model and temporary repositories: no real model, no network. One test for each rule: another tool name, `..`, an absolute path, a link and an untracked
 file; a planted key that is in no request, finding, export, record or answer, also when it is split by a hidden character; the four cases of the model choice;
-a hostile file with orders, a forged end marker and a tool call written as text; the limits of requests, time and spending; 2,001 files; a candidate
+a hostile file with orders, a forged end marker and a tool call written as text; the limits of requests, time and spending, each also against a caller that allows more;
+the caps of one answer; every form of 21.3 in a row of its own; the control words; a local server that answers with a redirect; 2,001 files; a candidate
 that does not exist; keep, drop and nonsense from the second reader; a second audit that sees nothing; the retest.
 
 ### 21.7 Limits
