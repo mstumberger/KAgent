@@ -64,6 +64,7 @@ pass GET /seccheck
 stepUp POST /seccheck/settings/confirm
 stepUp POST /seccheck/targets
 stepUp DELETE /seccheck/targets/{id}
+stepUp GET /seccheck/targets/{id}/secrets
 stepUp POST /seccheck/targets/{id}/verify
 stepUp POST /seccheck/targets/{id}/run
 stepUp POST /seccheck/targets/{id}/audit

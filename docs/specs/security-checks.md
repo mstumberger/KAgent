@@ -1384,7 +1384,7 @@ Stop passes because it only ends something. The rows are pinned (`remote/routes_
 
 - **P1.** A secret here is a proof token (who has it can put it where it proves a name), a decoy path, the text of an evidence piece and an export. No answer of a
   passing route holds one for a phone.
-- **P2.** For a phone a target in an answer leaves out `token` and `decoys` and names what was left out: `withheld: ["token", "decoys"]`, absent when there is
+- **P2.** For a phone a target in an answer leaves out `token` and `decoys` and names what was left out: `withheld: ["decoys", "token"]`, absent when there is
   nothing. It holds for `GET /seccheck` and for the answers of `verify` and `cloud-code`: a Step-up for a switch is no wish to see a secret.
 - **P3.** The secrets come from `GET /targets/:id/secrets`, and in the answer of the request that made them (`POST /targets`, `POST /targets/:id/decoys`). The
   handler looks at the Step-up itself as well as the door: without one the answer has only `withheld`.

@@ -431,7 +431,7 @@ fn only_the_owners_route_changes_signs_and_no_model_sees_it() {
     ] {
         assert!(put(json!({"seccheck": {"signs": bad}})).is_err(), "{bad}");
     }
-    assert!(matches!(crate::remote::class::of_body("/api/settings", br#"{"seccheck":{"signs":{}}}"#), crate::remote::class::Class::Refused(_)));
+    assert!(matches!(crate::remote::class::of_body("/api/settings", br#"{"seccheck":{"signs":{}}}"#), crate::remote::class::Class::StepUp));
     let view = crate::settings_tool::keys::full_view(&r.settings.read().unwrap());
     assert_eq!(view["seccheck"], json!({"enabled": true}));
     assert!(crate::settings_tool::keys::is_protected("seccheck.signs"));

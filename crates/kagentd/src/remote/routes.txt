@@ -433,6 +433,7 @@
 /seccheck/settings/confirm |  | POST
 /seccheck/targets |  | POST
 /seccheck/targets/{id} |  | DELETE
+/seccheck/targets/{id}/secrets |  | GET
 /seccheck/targets/{id}/verify |  | POST
 /seccheck/targets/{id}/run |  | POST
 /seccheck/targets/{id}/audit |  | POST

@@ -1347,7 +1347,7 @@ The Run's JSON has `trigger {id, key, depth}` and `event` when a trigger started
 ## 36. Security checks (`security-checks.md` section 11)
 
 Owner's UI token only (an agent token gets 403). A paired phone passes to `GET /api/seccheck`, `GET .../runs/:id`, `GET .../findings`, `GET .../guide` and `POST .../runs/:id/stop`; every other route needs a Step-up
-(`security-checks.md` section 22). For a phone a target leaves out `token` and `decoys` and has `withheld: ["token", "decoys"]` with what it left out. Errors are `{error: {code, message}}`.
+(`security-checks.md` section 22). For a phone a target leaves out `token` and `decoys` and has `withheld: ["decoys", "token"]` with what it left out. Errors are `{error: {code, message}}`.
 
 | Method and path | Body | Answer and errors |
 |---|---|---|

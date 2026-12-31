@@ -32,6 +32,7 @@ pub mod host_read;
 pub mod host_tools;
 pub mod http;
 pub mod md;
+pub mod phone;
 pub mod proof;
 pub mod report;
 pub mod retest;
@@ -289,7 +290,7 @@ mod tests_host_tools;
 #[cfg(test)]
 mod tests_proof;
 #[cfg(test)]
-mod tests_retest;
+pub mod tests_retest;
 #[cfg(test)]
 mod tests_retest_unread;
 #[cfg(test)]
