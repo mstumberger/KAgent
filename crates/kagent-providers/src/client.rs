@@ -111,13 +111,9 @@ impl ProvidersClient {
         }
     }
 
-    fn on_own_network(resolved: &ResolvedModel) -> bool {
-        crate::local::is_local(&resolved.provider) || crate::local::is_local_url(&resolved.provider.api.base_url)
-    }
-
     fn request(&self, resolved: &ResolvedModel, body: &serde_json::Value) -> reqwest::RequestBuilder {
         let url = Self::endpoint(resolved);
-        let mut r = if Self::on_own_network(resolved) { &self.local_http } else { &self.http }.post(url);
+        let mut r = if crate::local::follows_no_redirect(&resolved.provider) { &self.local_http } else { &self.http }.post(url);
         let key = &resolved.provider.api_key;
         if resolved.api_type() == ApiType::AnthropicMessages {
             r = r.header("anthropic-version", "2023-06-01");
@@ -228,7 +224,7 @@ impl ProvidersClient {
                         response = Some(r);
                         break;
                     }
-                    if status.is_redirection() && Self::on_own_network(&resolved) {
+                    if status.is_redirection() && crate::local::follows_no_redirect(&resolved.provider) {
                         anyhow::bail!("{} answered with a redirect (HTTP {}), which is not followed for a server on this computer or network: enter the address it leads to", resolved.provider.name, status.as_u16());
                     }
                     let detail = r.text().await.unwrap_or_default();
