@@ -12,6 +12,14 @@ use crate::local_models::tests::rig;
 const LDCONFIG: &str = "2160 libs found in cache `/etc/ld.so.cache'\n\tlibvulkan.so.1 (libc6,x86-64) => /usr/lib/x86_64-linux-gnu/libvulkan.so.1\n\tlibc.so.6 (libc6,x86-64) => /usr/lib/x86_64-linux-gnu/libc.so.6\n";
 
 #[test]
+fn the_glibc_version_is_two_numbers_or_nothing() {
+    assert_eq!(super::detect::parse_glibc("glibc 2.35\n"), Some((2, 35)));
+    for no in ["", "undefined", "musl 1.2", "glibc", "glibc 2", "glibc x.y"] {
+        assert_eq!(super::detect::parse_glibc(no), None, "{no}");
+    }
+}
+
+#[test]
 fn the_vulkan_loader_in_the_recorded_ldconfig_lines() {
     assert!(ldconfig_has_vulkan(LDCONFIG));
     assert!(!ldconfig_has_vulkan(&LDCONFIG.replace("libvulkan.so.1 ", "libvulkan_lvp.so ")));
