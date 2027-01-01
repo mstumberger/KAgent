@@ -35,6 +35,8 @@
 /sessions/{id}/research/{rid}/stop | POST |
 /sessions/{id}/research/{rid}/write | POST |
 /sessions/{id}/todo | PUT |
+/sessions/{id}/goal | DELETE |
+/sessions/{id}/goal/pause | POST |
 /sessions/{id}/task | GET |
 /sessions/{id}/context | GET |
 /sessions/{id}/context/off | GET | PUT

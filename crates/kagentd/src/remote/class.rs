@@ -63,6 +63,8 @@ pub(super) const REFUSED: &[(&str, &str, &str)] = &[
     ("/mcp/servers/{name}/oauth/client", "POST", "a sign-in that comes back to this machine"),
     ("/mcp/servers/{name}/oauth/wait", "POST", "a sign-in that comes back to this machine"),
     ("/extension/pairing-code", "POST", "pairing of the browser extension"),
+    ("/sessions/{id}/goal", "PUT", "a goal is set at the machine"),
+    ("/sessions/{id}/goal/resume", "POST", "a goal is set at the machine"),
     ("/remote/key", "POST DELETE", REMOTE_ITSELF),
     ("/remote/settings", "PUT", REMOTE_ITSELF),
     ("/remote/pairing-code", "POST DELETE", REMOTE_ITSELF),

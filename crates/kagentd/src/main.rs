@@ -53,6 +53,7 @@ mod replay_cli;
 #[cfg(test)]
 mod replay_tests;
 mod todo_api;
+mod goal;
 mod screen;
 mod screen_watch;
 mod appwin;
