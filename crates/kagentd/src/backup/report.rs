@@ -8,7 +8,8 @@ use chrono::{DateTime, Local, Utc};
 use super::collect::{Found, Kind};
 use super::manifest::{Left, Lists};
 use super::restore::Restored;
-use super::Made;
+use super::keys::Returned;
+use super::make::Made;
 use crate::paths::Paths;
 
 pub fn at(t: DateTime<Utc>) -> String {
@@ -65,7 +66,17 @@ pub fn made(m: &Made) -> String {
     for r in &m.removed {
         out += &format!("Removed the old backup {}\n", r.display());
     }
-    out += "Also not in it: keys kept in the desktop keyring, model files, sign-ins in KAgent's own browser, screenshots, the full text of old large tool results, and uncommitted work of running coders. After a restore the keys are entered again.\n";
+    if m.manifest.head.with_keys {
+        out += "Your keys are in it, encrypted with your passphrase.\n";
+    }
+    out += "Also not in it: ";
+    if !m.manifest.head.with_keys {
+        out += "keys kept in the desktop keyring, ";
+    }
+    out += "model files, sign-ins in KAgent's own browser, screenshots, the full text of old large tool results, and uncommitted work of running coders.\n";
+    if !m.manifest.head.with_keys {
+        out += "After a restore the keys are entered again.\n";
+    }
     out += "It contains your conversations. Keep it as private as your home folder.\n";
     if m.same_disk {
         out += "This backup is on the same disk as KAgent. It does not help when the disk fails: use --to with another disk.\n";
@@ -105,7 +116,7 @@ pub fn restored(r: &Restored, paths: &Paths) -> String {
         let links: Vec<Left> = r.links.iter().map(|(from, to)| Left::new(from, to)).collect();
         out += &lines("Links, and where they lead. Look at them if the backup is not your own:", &links);
     }
-    out += "Keys from the desktop keyring are not in it either. Starts that wait in the queue or for a trigger do not start in a restored copy.\n\n";
+    out += if head.with_keys { "Starts that wait in the queue or for a trigger start in the restored copy too.\n\n" } else { "Keys from the desktop keyring are not in it either. Starts that wait in the queue or for a trigger do not start in a restored copy.\n\n" };
     out += &format!("To look at it, while your KAgent keeps running:\n  KAGENT_HOME={} KAGENT_PORT=7979 kagentd serve\n", word(&r.into));
     out += "A restored copy has the same tasks, triggers and Telegram pairing. Do not let two KAgents work at once: stop it when you have looked.\n\n";
     out += "To put it in place, with KAgent stopped (the folders of now are renamed, not deleted):\n  systemctl --user stop kagentd\n";
@@ -119,5 +130,21 @@ pub fn restored(r: &Restored, paths: &Paths) -> String {
     }
     out += "  systemctl --user start kagentd\n";
     out += "Old changes can be undone only when the data lies where it lay before.\n";
+    out
+}
+
+pub fn returned(r: &Returned) -> String {
+    let mut out = String::new();
+    if r.nowhere {
+        out += "There is no desktop keyring for this KAgent, so these keys of the backup were not put back:\n";
+    }
+    out += &names("Not put into the keyring:", &r.left);
+    out += &names("Put into the keyring:", &r.put);
+    if r.same > 0 {
+        out += &format!("{} keys were in the keyring already\n", r.same);
+    }
+    for f in &r.failed {
+        out += &format!("Could not be put back: {f}\n");
+    }
     out
 }

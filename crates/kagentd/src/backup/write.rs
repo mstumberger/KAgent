@@ -8,6 +8,7 @@ use flate2::{write::GzEncoder, Compression};
 use sha2::{Digest, Sha256};
 
 use super::collect::{Found, Item, Kind};
+use super::keys::FILE as KEYS;
 use super::manifest::{Entry, EntryKind, Head, Left, Lists, Manifest, HEAD, MANIFEST};
 use super::snapshot::{take, Content, Stop, Taken};
 
@@ -39,8 +40,9 @@ fn header(size: u64, mode: u32, mtime: u64) -> tar::Header {
     h
 }
 
-/// Write everything of `found` into `out`; `work` is the private folder. What could not go in is added to its lists.
-pub fn write(out: File, head: &Head, found: Found, work: &Path, stop: &Stop) -> std::io::Result<Manifest> {
+/// Write everything of `found` into `out`, and `keys` as the entry of the keyring; `work` is the private folder. What could not go in is added to
+/// the lists. `out` comes back, flushed.
+pub fn write<W: Write>(out: W, head: &Head, found: Found, keys: Option<Vec<u8>>, work: &Path, stop: &Stop) -> std::io::Result<(Manifest, W)> {
     let mut tar = tar::Builder::new(GzEncoder::new(BufWriter::new(out), Compression::default()));
     let now = head.created_at.timestamp().max(0) as u64;
     let text = serde_json::to_vec_pretty(head)?;
@@ -50,13 +52,15 @@ pub fn write(out: File, head: &Head, found: Found, work: &Path, stop: &Stop) -> 
     for item in &found.items {
         files.extend(one(&mut tar, item, &mut lists, work, stop)?);
     }
+    if let Some(text) = keys {
+        tar.append_data(&mut header(text.len() as u64, 0o600, now), KEYS, text.as_slice())?;
+        files.push(Entry { path: KEYS.into(), kind: EntryKind::File, size: text.len() as u64, mode: 0o600, sha256: hex(Sha256::digest(&text)), target: None });
+    }
     let manifest = Manifest { head: head.clone(), files, lists };
     let text = serde_json::to_vec(&manifest)?;
     tar.append_data(&mut header(text.len() as u64, 0o600, now), MANIFEST, text.as_slice())?;
-    let mut out = tar.into_inner()?.finish()?;
-    out.flush()?;
-    out.get_ref().sync_all()?;
-    Ok(manifest)
+    let out = tar.into_inner()?.finish()?.into_inner().map_err(|e| e.into_error())?;
+    Ok((manifest, out))
 }
 
 fn one<W: Write>(tar: &mut tar::Builder<W>, item: &Item, lists: &mut Lists, work: &Path, stop: &Stop) -> std::io::Result<Option<Entry>> {

@@ -1001,10 +1001,11 @@
      "id": "backup-command",
      "area": "Settings and safety",
      "title": "Back up KAgent into one file",
-     "text": "The command kagentd backup saves your conversations, memory, tasks, settings and records into one file, reads it back to check it, and removes old backups by a fixed rule. A backup is restored into a new folder, never over your data. Your keys stay out of it, and the agent cannot read it.",
+     "text": "kagentd backup saves your conversations, memory, tasks and settings into one file, checks it, and removes old ones by a fixed rule. It is restored into a new folder, never over your data. Keys go in only if you ask, and then the file is encrypted. The agent cannot read a backup.",
      "steps": [
       "Open a terminal and run kagentd backup --dry-run to see what would go in and what stays out.",
       "Run kagentd backup, or add --to and a folder on another disk.",
+      "To save your keys too, run kagentd backup --with-keys and choose a passphrase. Without it nobody can open that file.",
       "Run kagentd backup list to see the backups of the folder.",
       "Run kagentd backup verify and the name of a file to read a whole backup and compare it with its list.",
       "To get one back, run kagentd backup restore FILE --into FOLDER with a new folder, and follow what it prints."

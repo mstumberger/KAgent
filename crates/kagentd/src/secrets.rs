@@ -12,6 +12,8 @@ use tokio::sync::mpsc;
 
 use kagent_providers::{ProviderStore, SecretSink};
 
+pub mod all;
+
 const APP: &str = "kagent";
 const KIND: &str = "provider";
 /// The Telegram bot token is a kind of its own, apart from the provider keys.

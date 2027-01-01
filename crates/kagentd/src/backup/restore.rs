@@ -2,57 +2,57 @@
 //! shape, its names and its sums are judged before the first write, and every file is compared again while it is written.
 
 use std::collections::{HashMap, HashSet};
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
 
 use super::check;
-use super::collect::open;
 use super::folder;
+use super::keys::FILE as KEYS;
+use super::locked::Lock;
 use super::manifest::{Entry, EntryKind, Manifest, HEAD, HEAD_BYTES, MANIFEST, MANIFEST_BYTES};
 use super::snapshot::Stop;
+use super::source::Source;
 use super::write::hex;
 use crate::paths::Paths;
+use crate::secrets::all::Kept;
 
 const MOST_ENTRIES: usize = 1_000_000;
+/// The most of the keyring's part.
+const KEYS_BYTES: u64 = 16 << 20;
 /// The most of a name that is too long for the head of its entry and has one of its own.
 const LONG_NAME: u64 = 16 << 10;
+
+/// The name of each link and where it leads.
+type Links = Vec<(String, String)>;
 
 pub struct Restored {
     pub into: PathBuf,
     pub manifest: Manifest,
-    pub links: Vec<(String, String)>,
+    pub links: Links,
+    /// The entries of the keyring, in memory only.
+    pub keys: Vec<Kept>,
 }
 
 /// Unpack `file` into `into`. An error leaves nothing of it there.
-pub fn restore(paths: &Paths, file: &Path, into: &Path, stop: &Stop) -> Result<Restored, String> {
+pub fn restore(paths: &Paths, file: &Path, into: &Path, lock: Option<&Lock>, stop: &Stop) -> Result<Restored, String> {
     folder::allowed(into, paths)?;
-    if file.extension().is_some_and(|e| e == "gpg") {
-        return Err("a backup with keys cannot be restored yet".into());
-    }
-    let mut from = open(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let mut from = Source::new(file, lock).map_err(|e| format!("{}: {e}", file.display()))?;
     shape(&mut from, stop)?;
-    let manifest = check::verify(file, stop).map_err(|why| format!("the backup is not good, nothing was written: {}", why.join("; ")))?;
-    names(&manifest.files)?;
+    let manifest = check::verify(&mut from, stop).map_err(|why| format!("the backup is not good, nothing was written: {}", why.join("; ")))?;
+    names(&manifest)?;
     let target = Target::open(into)?;
     folder::room(&target.dir, manifest.files.iter().map(|f| f.size).fold(0, u64::saturating_add))?;
-    let links = unpack(&mut from, &manifest, &target.dir, stop).map_err(|e| format!("{e}; what was unpacked is removed"))?;
-    Ok(Restored { into: target.keep(), manifest, links })
-}
-
-fn rewound(file: &mut File) -> Result<tar::Archive<GzDecoder<std::io::BufReader<&mut File>>>, String> {
-    file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
-    Ok(tar::Archive::new(GzDecoder::new(std::io::BufReader::new(file))))
+    let (links, keys) = unpack(&mut from, &manifest, &target.dir, stop).map_err(|e| format!("{e}; what was unpacked is removed"))?;
+    Ok(Restored { into: target.keep(), manifest, links, keys })
 }
 
 /// The heads alone, before a name or a list is read into memory: kinds, number, and the size of what is kept in memory.
-fn shape(file: &mut File, stop: &Stop) -> Result<(), String> {
-    let mut a = rewound(file)?;
+fn shape(file: &mut Source, stop: &Stop) -> Result<(), String> {
+    let mut a = file.archive()?;
     let damaged = |e: std::io::Error| format!("the file is damaged, or it is not a backup of KAgent: {e}");
     for (i, entry) in a.entries().map_err(damaged)?.raw(true).enumerate() {
         stop.check().map_err(|e| e.to_string())?;
@@ -77,12 +77,17 @@ fn shape(file: &mut File, stop: &Stop) -> Result<(), String> {
 }
 
 /// Every path stands under `config/` or `data/`, once, and nothing lies below a file or a link.
-fn names(files: &[Entry]) -> Result<(), String> {
+fn names(manifest: &Manifest) -> Result<(), String> {
+    let files = &manifest.files;
     if files.len() > MOST_ENTRIES {
         return Err(format!("it has more than {MOST_ENTRIES} entries"));
     }
     let mut all = HashSet::new();
     for f in files {
+        if f.path == KEYS && f.kind == EntryKind::File && f.size <= KEYS_BYTES && manifest.head.with_keys {
+            all.insert(Path::new(KEYS));
+            continue;
+        }
         let path = Path::new(&f.path);
         let plain = path.components().all(|c| matches!(c, Component::Normal(_))) && path.components().collect::<PathBuf>().as_os_str() == path.as_os_str() && !f.path.contains(char::is_control);
         let place = path.components().count() > 1 && (path.starts_with("config") || path.starts_with("data"));
@@ -157,13 +162,13 @@ fn folders(dir: &Path) -> std::io::Result<()> {
 }
 
 /// The files, then the links: while a file is written there is no link in the folder.
-fn unpack(from: &mut File, manifest: &Manifest, into: &Path, stop: &Stop) -> Result<Vec<(String, String)>, String> {
+fn unpack(from: &mut Source, manifest: &Manifest, into: &Path, stop: &Stop) -> Result<(Links, Vec<Kept>), String> {
     let mut left: HashMap<&str, &Entry> = manifest.files.iter().map(|f| (f.path.as_str(), f)).collect();
     for area in ["config", "data"] {
         folders(&into.join(area)).map_err(|e| format!("{area}: {e}"))?;
     }
-    let mut links = Vec::new();
-    let mut a = rewound(from)?;
+    let (mut links, mut keys) = (Vec::new(), Vec::new());
+    let mut a = from.archive()?;
     for entry in a.entries().map_err(|e| e.to_string())? {
         stop.check().map_err(|e| e.to_string())?;
         let mut entry = entry.map_err(|e| e.to_string())?;
@@ -175,6 +180,16 @@ fn unpack(from: &mut File, manifest: &Manifest, into: &Path, stop: &Stop) -> Res
         let known = left.remove(name.as_str()).ok_or_else(changed)?;
         if let (EntryKind::Link, Some(to)) = (known.kind, &known.target) {
             links.push((name, to.clone()));
+            continue;
+        }
+        if name == KEYS {
+            // Never written to the disk.
+            let mut text = Vec::new();
+            entry.take(KEYS_BYTES).read_to_end(&mut text).map_err(|e| e.to_string())?;
+            if hex(Sha256::digest(&text)) != known.sha256 {
+                return Err(changed());
+            }
+            keys = serde_json::from_slice(&text).map_err(|_| "the keys in it cannot be read".to_string())?;
             continue;
         }
         let at = into.join(&name);
@@ -210,5 +225,5 @@ fn unpack(from: &mut File, manifest: &Manifest, into: &Path, stop: &Stop) -> Res
         let at = into.join(name);
         folders(at.parent().expect("a name under config or data")).and_then(|()| std::os::unix::fs::symlink(to, &at)).map_err(|e| format!("{name}: {e}"))?;
     }
-    Ok(links)
+    Ok((links, keys))
 }
