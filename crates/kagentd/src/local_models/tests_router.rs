@@ -158,9 +158,12 @@ async fn a_change_of_the_presets_restarts_the_router_only_when_no_request_is_in_
     r.lm.presets_changed();
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(pid_of(&r), Some(second));
-    // A file that goes: its row is switched off, not deleted.
+    // A file that goes, deleted by any program: noticed at the next look, its row is switched off, not deleted.
+    r.lm.notice_gone_files();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(pid_of(&r), Some(second), "nothing is gone: no restart");
     std::fs::remove_file(r.lm.models_dir().join("y/other.gguf")).unwrap();
-    r.lm.presets_changed();
+    r.lm.notice_gone_files();
     wait_for("the restart without it", || pid_of(&r).is_some_and(|p| p != second) && state_of(&r) == RState::Running).await;
     let rows: Vec<(String, bool)> = r.providers.kagent_router().unwrap().models.iter().map(|m| (m.id.clone(), m.enabled)).collect();
     assert!(rows.contains(&("other".into(), false)) && rows.contains(&("tiny".into(), true)), "{rows:?}");
@@ -233,6 +236,34 @@ async fn load_and_unload_go_to_the_router_and_the_page_sees_loading_then_loaded(
     assert!(seen.iter().any(|(w, _)| w == "POST /models/unload wait=1"), "{seen:?}");
     assert!(seen.iter().all(|(_, k)| *k == key), "every request carries the key: {seen:?}");
     assert!(!seen.iter().any(|(w, _)| w.contains("slots")), "never /slots");
+    r.lm.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_owner_starts_frees_restarts_and_stops_the_router() {
+    let (r, fake, _log, _bins) = router_rig(STAYS, &["tiny"], Duration::from_millis(50)).await;
+    put_model(&r, "x/tiny.gguf");
+    assert!(matches!(r.lm.router_stop(false).await, Err(Refusal::Conflict(m)) if m.contains("not running")));
+    assert!(matches!(r.lm.router_free().await, Err(Refusal::Conflict(_))));
+    r.lm.router_start().await.unwrap();
+    let first = pid_of(&r).unwrap();
+    r.lm.router_load("tiny").await.unwrap();
+    wait_for("loaded", || fake.status("tiny").as_deref() == Some("loaded")).await;
+    {
+        // A request in flight: neither its model nor the router is taken from it, unless the owner says so.
+        let _flight = r.lm.router_flight().await.unwrap();
+        assert!(matches!(r.lm.router_free().await, Err(Refusal::Conflict(_))));
+        assert!(matches!(r.lm.router_stop(false).await, Err(Refusal::Conflict(m)) if m.contains("running")));
+        assert_eq!(fake.status("tiny").as_deref(), Some("loaded"));
+    }
+    assert_eq!(r.lm.router_free().await.unwrap()["unloaded"], serde_json::json!(["tiny"]));
+    assert_eq!((fake.status("tiny").as_deref(), pid_of(&r)), (Some("unloaded"), Some(first)), "the router stays");
+    assert_eq!(r.lm.router_restart().await.unwrap()["waiting"], false);
+    let second = pid_of(&r).unwrap();
+    assert_ne!(first, second);
+    let _flight = r.lm.router_flight().await.unwrap();
+    r.lm.router_stop(true).await.unwrap();
+    assert_eq!((state_of(&r), pid_of(&r)), (RState::Stopped, None));
     r.lm.shutdown().await;
 }
 
