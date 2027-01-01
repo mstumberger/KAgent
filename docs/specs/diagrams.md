@@ -7,7 +7,7 @@ theme. The idea (typed data, exact refusals, a diagram that says whether it was 
 | Stage | Content | State |
 |---|---|---|
 | D1 | the tool, checks, store, route, `sequence`, `waterfall`, the skill `diagram-design` | this document, sections 1 to 8 |
-| D2 | `flow` with KAgent's own layered layout, zoom, path highlighting, export | planned |
+| D2 | `flow` with KAgent's own layered layout, zoom, path highlighting, export | built, section 9 |
 | D3 | a run's plan as a live graph, a run's workers as a waterfall | planned |
 | D4 | `timeline`, where the time of a turn went, what changed | planned |
 | D5 | Mermaid fences (`flowchart`, `sequenceDiagram`) read into these types | planned |
@@ -22,7 +22,7 @@ agents (`agent_api/allow.rs`).
 Every type: `{title, type, evidence, ...}`.
 
 - `title`: 1 to 80 characters, one line.
-- `type`: `sequence` or `waterfall`.
+- `type`: `sequence`, `waterfall` or `flow` (section 9).
 - `evidence`: `measured` (the numbers or steps were read on this machine in this conversation), `from_source` (read from code or a document)
   or `illustrative` (an explanation, not a record). Required; there is no default, so the model has to decide.
 
@@ -51,7 +51,7 @@ All problems are named at once, at most 12, each with its place and what would b
     Next: correct these and call diagram_show again.
 
 Checked besides the limits: an id used twice; a `from`, `to` or `parent` that names nothing; a parent chain that loops; `end` before `start`;
-a field that belongs to the other type. A child span outside its parent's time is drawn as it is and not refused: real traces have them.
+a field that belongs to another type. A child span outside its parent's time is drawn as it is and not refused: real traces have them.
 The model's own text in a refusal is cut to 60 characters.
 
 ## 3. Answer and marker
@@ -97,7 +97,7 @@ The route has the remote class of the widget route.
 
 ## 6. The skill `diagram-design`
 
-At most 60 lines, bundled and reserved like `widget-design`: when a diagram says more than a sentence, when to use a widget or a table
+At most 60 lines with its front matter, bundled and reserved like `widget-design`: when a diagram says more than a sentence, when to use a widget or a table
 instead, which type, how to choose `evidence` honestly, short labels, one example per type. No diagram for an answer of one or two lines.
 
 ## 7. Security
@@ -115,3 +115,75 @@ instead, which type, how to choose `evidence` honestly, short labels, one exampl
   never scrolls sideways; Full size opens and closes by keyboard; a missing and a malformed diagram leave the answer readable.
 - With a real local model: 10 runs per type, counted valid at the first call and after one repair. The aim is 8 of 10 after one repair; below
   it the shape of the data is made simpler before D2.
+
+## 9. `flow` (D2)
+
+How parts connect, a process, states. The model names boxes and arrows; it never gives a position, a size or a colour.
+
+### 9.1 Data
+
+- `nodes`: 1 to 40 of `{id, label, sub?, kind?, group?}`. `kind`: `step` (default), `start`, `decision`, `service`, `store`, `external`,
+  `wait`, `ok`, `fail`. `group`: the name of a frame round the nodes that share it, 1 to 40 characters, at most 8 different ones.
+- `edges` (may be left out: none): 0 to 60 of `{from, to, label?, kind?}`. `kind`: `normal` (default), `async`, `back`, `fail`. `back` says that the arrow returns to an
+  earlier step. `label`: 1 to 60 characters. Several edges between the same two nodes are allowed; at most one from a node to itself.
+- The text limits, `deny_unknown_fields`, lists sent as JSON text and the refusals are those of sections 1 and 2. Refused with their place: an
+  id used twice, a `from` or `to` that names nothing (with the known ids), a second loop at one node, a ninth group.
+- Stored with its defaults filled in, as the other types.
+
+### 9.2 Layout (`web/src/components/diagram/flow/`)
+
+Our own layered layout, top to bottom, no dependency: a pure function from the checked data to positions, the same answer for the same data.
+Steps: separate parts, turned cycles, ranks, layers, order, x positions, lines with right angles in tracks of their own.
+
+These hold for every accepted input, and a checker that knows nothing of the layout tests them:
+- no two nodes, labels or groups overlap; no label lies on a node;
+- no line runs through a node, its own included, or under another line's label, and no two lines lie on each other;
+- every line ends on the border of its two nodes, in its own direction; a group holds its nodes and no other;
+- everything is inside the picture, every number is finite.
+
+Crossing lines are allowed and kept few. At the limits (40 nodes, 60 edges, 8 groups) a layout takes less than 100 ms on the owner's PC.
+
+### 9.3 Drawing
+
+- A kind has a shape or a mark beside its colour (a decision has cut corners, a store a double top line, external a dashed border, `ok` a tick,
+  `fail` a cross), and its word is in the node's name for a screen reader. An async line is dashed, a failing one has a cross.
+- Text as in section 5: set as text, wrapped, at most three lines for a label.
+- The text description lists the nodes with their kind and group, then the arrows as "A to B: label".
+- The SVG of a flow has `role="group"`, not `img` (section 5): its nodes are buttons, and an image would hide them from a screen reader.
+- Arrow heads and marks are plain paths, so no drawing has an id that another on the page could share.
+
+### 9.4 Zoom
+
+- Only `flow` zooms. Buttons Zoom out, Zoom in and Fit, 25% to 300%. It opens at its natural size when that fits the column, otherwise at the
+  size that fits, but not below 75%; then the box scrolls. Here text may be smaller than 12 px, because the reader can enlarge it.
+- A picture wider than the box opens with the start of the flow (the first node from the top) in the middle.
+- Fit shows the whole picture in the box, never larger than its natural size, not below 25%.
+- Dragging the background (or a node: a drag is not a click) moves the picture. Ctrl and the wheel zoom at the pointer. Without Ctrl the wheel scrolls the page in an answer,
+  and zooms in Full size. The page itself is never zoomed by it.
+
+### 9.5 Lighting up
+
+- Click a node, or focus it and press Enter: it, everything before it and everything after it stay lit, the rest dims.
+- Choose a second node: the shortest path along the arrows between the two stays lit, in whichever direction there is one. No path: the line
+  below says so and the second node becomes the chosen one.
+- Every arrow counts, `back` ones too. A path lights every arrow of its steps. After a path, a click on a third node chooses that node alone.
+- The same node again (either end of a path), the background or Escape clears it. In Full size the first Escape clears, the next one closes.
+- One line under the drawing says the result in words ("Database: 2 before it, 3 after it"; "Path from API to Cache: 3 steps") and is read out.
+- One Tab stop for the drawing; the arrow keys go from node to node.
+
+### 9.6 Export (every type)
+
+- Save as SVG and Save as PNG in the frame's header. The whole drawing at its natural size, in the theme shown, nothing dimmed.
+- The SVG stands alone: its styles are written into it from a fixed list, with no script, no link and no outside resource.
+- The PNG is drawn at twice the size, less when a side would pass 8192 px. It is made in the page and nothing is sent anywhere.
+- The file name comes from the title: letters, digits and hyphens, at most 60 characters, else `diagram`.
+- The page's content policy is not loosened for this.
+
+### 9.7 Tests
+
+- Rust: every limit at its edge, each refusal, several at once, the stored form.
+- Layout: the eight graphs of the trial, at least 600 random graphs from a fixed seed up to the limits (groups, cycles, loops, double edges,
+  longest texts), each checked against the list of 9.2.
+- Web: draws in both themes at 1280 and 700 px; hostile texts stay text; zoom, drag, choosing, path and Escape by mouse and by keyboard; the
+  saved SVG parses and holds no script, link or outside address; the PNG has the expected size.
+- With a real local model: 10 requests, valid at the first call and after one repair. The aim is 8 of 10 after one repair.

@@ -1,14 +1,16 @@
-//! Diagrams in an answer (docs/specs/diagrams.md): the typed data of a `sequence` or a `waterfall`, the fixed limits of it and the
-//! exact refusals. The data is model output and may carry text of a web page: it is only ever checked and drawn as text. The tool,
+//! Diagrams in an answer (docs/specs/diagrams.md): the typed data of a `sequence`, a `waterfall` or a `flow`, the fixed limits of it
+//! and the exact refusals. The data is model output and may carry text of a web page: it is only ever checked and drawn as text. The tool,
 //! the store and the route are the daemon's (`kagentd/src/diagrams.rs`); the drawing is the page's.
 
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 mod fields;
+mod flow;
 mod sequence;
 mod waterfall;
 
+pub use flow::{Edge, EdgeKind, Node, NodeKind};
 pub use sequence::{Actor, Message, MessageKind};
 pub use waterfall::{Span, SpanStatus, Unit};
 
@@ -28,11 +30,16 @@ pub const MIN_ACTORS: usize = 2;
 pub const MAX_ACTORS: usize = 12;
 pub const MAX_MESSAGES: usize = 40;
 pub const MAX_SPANS: usize = 200;
+pub const MAX_NODES: usize = 40;
+pub const MAX_EDGES: usize = 60;
+/// Different groups of one flow.
+pub const MAX_GROUPS: usize = 8;
+pub const MAX_GROUP_CHARS: usize = 40;
 /// The largest `start` or `end`, in the diagram's unit. The page draws an axis over these: a time without a limit made it build ticks
 /// without end. It also refuses a clock time in ms or smaller, which is not counted from a common zero.
 pub const MAX_TIME: f64 = 1e12;
 /// The types that exist. A type that is not built is not here and a call that names it is refused with these.
-pub const TYPES: [&str; 2] = ["sequence", "waterfall"];
+pub const TYPES: [&str; 3] = ["sequence", "waterfall", "flow"];
 pub const EVIDENCE: [&str; 3] = ["measured", "from_source", "illustrative"];
 
 /// Where the numbers or steps of a diagram come from: said by the model, shown as a badge.
@@ -59,12 +66,12 @@ pub struct Diagram {
 pub enum Body {
     Sequence { actors: Vec<Actor>, messages: Vec<Message> },
     Waterfall { unit: Unit, spans: Vec<Span> },
+    Flow { nodes: Vec<Node>, edges: Vec<Edge> },
 }
 
 /// The fields every type has, then those of one type each.
 const COMMON: [&str; 3] = ["title", "type", "evidence"];
-const SEQUENCE: [&str; 2] = ["actors", "messages"];
-const WATERFALL: [&str; 2] = ["unit", "spans"];
+const OWN: [(&str, [&str; 2]); 3] = [("sequence", ["actors", "messages"]), ("waterfall", ["unit", "spans"]), ("flow", ["nodes", "edges"])];
 
 /// The call's input, checked. `Err` is the whole refusal: every problem at once (at most [`MAX_PROBLEMS`]), each with its place and
 /// what would be right, so that one repair is enough.
@@ -89,6 +96,7 @@ pub fn check(input: &Value) -> Result<Diagram, String> {
     let body = match kind {
         Some("sequence") => sequence::check(&mut c, obj),
         Some("waterfall") => waterfall::check(&mut c, obj),
+        Some("flow") => flow::check(&mut c, obj),
         _ => None,
     };
     match (title, evidence, body) {
@@ -97,17 +105,17 @@ pub fn check(input: &Value) -> Result<Diagram, String> {
     }
 }
 
-/// A field that belongs to the other type, or to none. (With no known type nothing can be said about the type's fields.)
+/// A field that belongs to another type, or to none. (With no known type nothing can be said about the type's fields.)
 fn fields_of_the_type(c: &mut Checker, obj: &Map<String, Value>, kind: Option<&str>) {
     for (key, value) in obj {
         let key = key.as_str();
         if COMMON.contains(&key) || value.is_null() {
             continue;
         }
-        let other = if SEQUENCE.contains(&key) { Some("sequence") } else if WATERFALL.contains(&key) { Some("waterfall") } else { None };
+        let other = OWN.iter().find(|(_, fields)| fields.contains(&key)).map(|(of, _)| *of);
         match (other, kind) {
             (Some(of), Some(kind)) if of != kind => {
-                let own = if kind == "sequence" { "actors, messages" } else { "unit, spans" };
+                let own = OWN.iter().find(|(name, _)| *name == kind).map(|(_, fields)| fields.join(", ")).unwrap_or_default();
                 c.problem(format!("{key}: belongs to a {of}; this is a {kind} ({own})"));
             }
             (Some(_), _) => {}

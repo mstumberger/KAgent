@@ -3,9 +3,11 @@
 own temporary data folder (the real route): both types draw, their code loads with the first diagram, no two texts overlap at the limits (12 actors, 40
 messages, 200 spans), hostile labels show as text and run nothing, the page never scrolls sideways, the box stops at 600 px and scrolls with the actors
 kept at the top, Full size opens and closes by keyboard, and a missing and a malformed diagram leave the answer readable. Dark and light at 1280x800 and
-700x500. The layout's own checks (without a browser) are diagram_layout_web.py. Screenshots go to /tmp/kagent-dg-web-shots/. Run from the repo root with a
-build of web/ (KAGENT_DIST=<dir> names one elsewhere) and a debug daemon."""
+700x500. The layout's own checks (without a browser) are diagram_layout_web.py and diagram_flow_web.py. Screenshots go to
+/tmp/kagent-dg-web-shots/. Run from the repo root with a build of web/ (KAGENT_DIST=<dir> names one elsewhere) and a debug daemon."""
 import asyncio, json, os, sys, tempfile
+import diagram_flow_page_web
+import diagram_flow_web
 import diagram_layout_web
 import picker_web_lib as lib
 from picker_web_lib import Env, report
@@ -58,6 +60,7 @@ SESSIONS = {
     "bigseq": [BIG_SEQ],
     "bigfalls": [BIG_FALLS],
     "hostile": [HOSTILE_SEQ, HOSTILE_FALLS, MALFORMED, "junk", None],
+    **diagram_flow_page_web.SESSIONS,
 }
 
 
@@ -199,6 +202,7 @@ async def lost(env, results, theme, t):
 async def main():
     results = {}
     diagram_layout_web.run(results, lib.ROOT)
+    diagram_flow_web.run(results, lib.ROOT)
     async with Env("kagent-dg", SHOTS) as env:
         stored(env)
         for w, h in ((1280, 800), (700, 500)):
@@ -210,6 +214,7 @@ async def main():
                 await full_size(env, results, theme, t)
                 await hostile(env, results, theme, t)
                 await lost(env, results, theme, t)
+                await diagram_flow_page_web.flows(env, results, t, open_chat, NO_SIDEWAYS)
         # The missing diagram is a 404 by design, which the browser logs.
         errors = [e for e in env.page.errors if not ("status of 404" in e and "/api/diagrams/hostile/5" in e)]
         results["no other console errors"] = not errors

@@ -71,7 +71,7 @@ pub async fn get_diagram(State(st): State<Arc<AppState>>, WebPath((session, id))
     }
 }
 
-const DESCRIPTION: &str = "Draw a diagram inside your answer, for order, connection or time: `sequence` (who calls whom, in order) or `waterfall` (spans on one time axis). For a number or a table use widget_show instead. You write typed data, KAgent checks and draws it. It returns one marker line: put it alone on its own line where the diagram belongs, and do not repeat the data in the text. evidence: measured = read on this machine in this conversation; from_source = read from code or a document; illustrative = an explanation, not a record. Every problem is named at once: repair all, call again.";
+const DESCRIPTION: &str = "Draw a diagram inside your answer, for order, connection or time: `sequence` (who calls whom, in order), `waterfall` (spans on one time axis) or `flow` (boxes and arrows: parts, a process, states). For a number or a table use widget_show instead. You write typed data, KAgent checks and draws it. It returns one marker line: put it alone on its own line where the diagram belongs, and do not repeat the data in the text. evidence: measured = read on this machine in this conversation; from_source = read from code or a document; illustrative = an explanation, not a record. Every problem is named at once: repair all, call again.";
 
 /// The input schema. The lists and the enums sit under `anyOf`: the shared schema check does not look into it, so one refusal of
 /// this tool names every problem, and a list may come as a JSON text (the S20 trap).
@@ -89,7 +89,9 @@ fn schema() -> Value {
         "actors":list(&["id","label"], json!({"id":text,"label":text,"sub":text}), "sequence: 2-12; id 1-40 of A-Za-z0-9._-, label 1-60, sub 1-40"),
         "messages":list(&["from","to","label"], json!({"from":text,"to":text,"label":text,"kind":word(&["call","return","async","fail"])}), "sequence: 1-40 in order; from/to are actor ids, may be equal; label 1-60"),
         "unit":{"anyOf":[word(&["us","ms","s"])],"description":"waterfall"},
-        "spans":list(&["id","name","start"], json!({"id":text,"name":text,"start":number,"end":number,"parent":text,"status":word(&["ok","error","cancelled","running"])}), "waterfall: 1-200; name 1-60; start, end from 0 in unit; only running may lack end; parent is a span id")
+        "spans":list(&["id","name","start"], json!({"id":text,"name":text,"start":number,"end":number,"parent":text,"status":word(&["ok","error","cancelled","running"])}), "waterfall: 1-200; name 1-60; start, end from 0 in unit; only running may lack end; parent is a span id"),
+        "nodes":list(&["id","label"], json!({"id":text,"label":text,"sub":text,"kind":word(&["step","start","decision","service","store","external","wait","ok","fail"]),"group":text}), "flow: 1-40; label 1-60, sub 1-40; group 1-40 frames its nodes, at most 8"),
+        "edges":list(&["from","to"], json!({"from":text,"to":text,"label":text,"kind":word(&["normal","async","back","fail"])}), "flow: 0-60; from/to are node ids; label 1-60; back returns to an earlier step; one self-loop per node")
     }})
 }
 

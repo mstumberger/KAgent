@@ -1,5 +1,9 @@
 // The checked data of a diagram (docs/specs/diagrams.md), as `GET /api/diagrams/:session/:id` answers it. The page checks the shape
 // again before it draws: anything else is "diagram could not be drawn". Nothing here reaches a style, a class name or an address.
+import { parseFlow } from "./flow/data";
+import type { Flow } from "./flow/types";
+
+export type { Flow };
 
 export type Evidence = "measured" | "from_source" | "illustrative";
 export type MessageKind = "call" | "return" | "async" | "fail";
@@ -12,7 +16,7 @@ export interface Span { id: string; name: string; start: number; end?: number; p
 
 export type Sequence = { title: string; evidence: Evidence; type: "sequence"; actors: Actor[]; messages: Message[] };
 export type Waterfall = { title: string; evidence: Evidence; type: "waterfall"; unit: Unit; spans: Span[] };
-export type DiagramData = Sequence | Waterfall;
+export type DiagramData = Sequence | Waterfall | Flow;
 
 /** The evidence as the badge says it. */
 export const EVIDENCE: Record<Evidence, string> = { measured: "measured", from_source: "from source", illustrative: "illustrative" };
@@ -81,6 +85,10 @@ export function parseDiagram(raw: unknown): DiagramData | null {
     const a = actors(raw.actors);
     const m = a && messages(raw.messages, new Set(a.map((x) => x.id)));
     return a && m ? { ...head, type: "sequence", actors: a, messages: m } : null;
+  }
+  if (raw.type === "flow") {
+    const f = parseFlow(raw.nodes, raw.edges);
+    return f ? { ...head, type: "flow", ...f } : null;
   }
   if (raw.type === "waterfall") {
     const s = UNITS.includes(raw.unit as string) ? spans(raw.spans) : null;
