@@ -19,6 +19,7 @@ pub fn run(arg: &str) {
                 usage();
             }
         }
+        "backup" => std::process::exit(crate::backup::main(&std::env::args().skip(2).collect::<Vec<_>>())),
         "sudoers" => print_sudoers(),
         // `kagentd doctor --self`: what the running daemon costs, against the budgets (footprint.md).
         "doctor" if std::env::args().any(|a| a == "--self") => std::process::exit(crate::footprint_api::doctor_self()),
@@ -81,6 +82,6 @@ fn print_sudoers() {
 }
 
 pub fn usage() {
-    eprintln!("usage: kagentd [serve | audit verify | sudoers | mcp | import | replay <recording.json> | doctor --self]");
+    eprintln!("usage: kagentd [serve | audit verify | backup | sudoers | mcp | import | replay <recording.json> | doctor --self]");
     std::process::exit(2);
 }

@@ -34,6 +34,9 @@ Remote access (v0.0.4, `remote.md` section 3.3): the folder `<config>/gateway/` 
 `<config>/gateway-key.json`, `<config>/remote-devices.json`, `<config>/remote-push.secret` and the owner's own `keyFile`, wherever it lies. They are protected files too, and so are his `certFile` and the
 unit `kagent-gateway.service` with every drop-in folder that applies to it.
 
+Backups (`backup.md` section 8): the backup folder with every file in it, and any file named `kagent-*.tar.gz`, `kagent-*.gpg` or `kagent-*.partial`, wherever it lies.
+`kagentd backup restore` and `kagentd backup --with-keys` are refused as a read is; `kagentd backup` asks in every mode.
+
 Kubernetes (`kubernetes.md` section 8): the folder `~/.kube` with every file in it (sign-in tokens are cached under it), the files of the daemon's
 `KUBECONFIG`, every kubeconfig listed in `settings.kube.clusters` (also while Kubernetes is off) and, where k3s is installed, `/etc/rancher/k3s/k3s.yaml`. The
 paths are looked up; this list opens none of the files. The redactor of section 3 does open them, and takes only their secret values. So a shell command that names one (`kubectl --kubeconfig ~/.kube/config get pods`) is refused, not asked.
@@ -161,6 +164,7 @@ the value unknown to the redactor.
   in backticks, through a wildcard, after a `cd`, a call to the own port), and those that do not.
 - `agent/hooks/protect/boundary_tests.rs`, `boundary_more_tests.rs`: each shape of section 2, and the false alarms that must run.
 - `agent/hooks/protect/tests_gateway.rs`: the same for the Gateway's folder, files and ports, and the card for its program and unit.
+- `agent/hooks/protect/tests_backup.rs`: the backups, by folder, name and wildcard, and the commands of `kagentd backup` in every mode.
 - `tests/refused_credentials.rs`: each shape through the whole call path, with a program that would leave a marker file, in `ask`, `trusted` and
   `full`, with a session allowance, an Always rule, an override and an allow-list entry present: no card, nothing ran.
 - `redact/tests.rs`: whole, partial, encoded and short secrets, and text that must stay.

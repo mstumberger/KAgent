@@ -16,6 +16,7 @@
 | changes | `<data>/changes/<id>.json` | |
 | alerts | `<data>/alerts.json` (array, updated in place) | |
 | router password | `<config>/router.secret` (0600) | |
+| backups | `~/.local/share/kagent-backups/` (0700, beside the data dir; `backup.md`) | `$KAGENT_HOME/backups/`; `kagentd backup --to DIR` |
 | heartbeat | `<data>/heartbeat` (written every 60 s) | |
 | sentinel | `<data>/sentinel/{honeytokens.json, baseline.json, scan-state.json}` | `scan-state.json`: `{bootId, pkgStamp, usrAt, homeAt}`, when the setuid walks last ran (`footprint.md` section 4) |
 | API port | 7878 | `KAGENT_PORT` (1024 and up), honoured only under `KAGENT_HOME` (the footprint test starts a daemon on a spare port) |
