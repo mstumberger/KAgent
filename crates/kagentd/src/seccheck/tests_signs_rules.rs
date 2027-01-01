@@ -214,7 +214,7 @@ fn acknowledging_a_sign_always_asks() {
     let dir = tempfile::Builder::new().prefix("kagent-s6-").tempdir().unwrap();
     let (events, _rx) = tokio::sync::broadcast::channel(8);
     let alerts = crate::watch::AlertManager::new(dir.path().join("alerts.json"), events, None, false);
-    for rule in RULES.iter().map(|r| r.id) {
+    for rule in RULES.iter().chain(&HOST_RULES).map(|r| r.id).chain([HOST_MORE, HOST_STUCK]) {
         let mut h = hit(&judged(sprayed(8, 1, |_| ip(1)), vec![])[0], &server());
         (h.rule, h.key, h.severity) = (rule, rule.to_string(), Severity::Info);
         assert!(crate::watch::ack::always_asks(&alerts.hit(h).unwrap()), "{rule}");
@@ -224,11 +224,11 @@ fn acknowledging_a_sign_always_asks() {
 #[test]
 fn every_rule_cites_the_table_and_every_id_of_the_table_is_cited() {
     let table: HashSet<&str> = ATTACK.iter().map(|a| a.0).collect();
-    for rule in &RULES {
+    for rule in RULES.iter().chain(&HOST_RULES) {
         assert!(!rule.attack.is_empty() && rule.attack.iter().all(|id| table.contains(id)), "{}", rule.id);
     }
     for id in &table {
-        assert!(RULES.iter().any(|r| r.attack.contains(id)), "{id} is cited by no rule");
+        assert!(RULES.iter().chain(&HOST_RULES).any(|r| r.attack.contains(id)), "{id} is cited by no rule");
     }
 }
 

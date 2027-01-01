@@ -12,10 +12,11 @@ import Guide from "../seccheck/Guide";
 import { projectsApi } from "../projects/api";
 import SwitchCard from "../seccheck/SwitchCard";
 import TargetItem from "../seccheck/TargetItem";
+import ThisPcCard from "../seccheck/ThisPcCard";
 import TrustedCard from "../seccheck/TrustedCard";
 import { Confirm, EmptyState, GroupCard, SectionPage } from "../ui";
 import { useLoad } from "../useLoad";
-import { saveSettings } from "../useSettingPatch";
+import { saveError, saveSettings } from "../useSettingPatch";
 import "../seccheck/seccheck.css";
 
 export default function SecurityChecks({ title, description }: SectionProps) {
@@ -44,13 +45,15 @@ export default function SecurityChecks({ title, description }: SectionProps) {
   const saveSigns = async (patch: object) => {
     setLock({ stale: null });
     await saveSettings("seccheck", { signs: patch });
+    const refused = saveError();
     setLock({ stale: shown.current });
     view.reload();
+    return refused;
   };
 
-  // The passes over a watched server happen on their own: the page looks again now and then.
+  // The passes over a watched server or this computer happen on their own: the page looks again now and then.
   const watched = (view.data?.targets ?? []).filter((t) => t.signs?.on).map((t) => ({ target: t.id, behindProxy: !!t.signs?.behindProxy }));
-  const watching = watched.length > 0;
+  const watching = watched.length > 0 || !!view.data?.thisPc.on;
   useEffect(() => {
     if (!watching) return;
     const timer = setInterval(() => {
@@ -139,6 +142,7 @@ export default function SecurityChecks({ title, description }: SectionProps) {
               ))}
             </GroupCard>
             {targets.some((t) => t.kind === "server") && <TrustedCard key={view.data.trusted.join(" ")} trusted={view.data.trusted} saving={saving} onSigns={saveSigns} />}
+            <ThisPcCard key={`pc:${view.data.thisPc.trustedPrograms.join(" ")}`} thisPc={view.data.thisPc} enabled={view.data.enabled} saving={saving} onSigns={saveSigns} />
             <AddTarget onAdd={add} />
             <GroupCard title="Findings">
               <CardState load={found}>

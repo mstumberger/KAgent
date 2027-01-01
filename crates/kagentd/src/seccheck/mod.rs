@@ -17,6 +17,11 @@ pub mod findings;
 pub mod git;
 pub mod guide;
 pub mod host;
+pub mod host_env;
+pub mod host_judge;
+pub mod host_pass;
+pub mod host_read;
+pub mod host_tools;
 pub mod http;
 pub mod md;
 pub mod proof;
@@ -64,7 +69,7 @@ pub mod zip;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 use tokio_util::sync::CancellationToken;
@@ -140,6 +145,10 @@ pub struct SecCheck {
     ticketing: tokio::sync::Mutex<()>,
     /// Held while an export is made: each one holds its bytes in memory, up to the cap several times over (section 20.4).
     exporting: Mutex<()>,
+    /// The last look at this PC (section 19.7): counts, in memory only.
+    this_pc: Mutex<Option<host_pass::HostReport>>,
+    /// Whether the look at this PC that is going on has not finished in time.
+    this_pc_stuck: AtomicBool,
     /// The most a check may take, in ms (section 7); a test makes it small.
     pub limit_ms: AtomicU64,
 }
@@ -155,7 +164,7 @@ impl SecCheck {
         if let Err(e) = &key {
             tracing::warn!("security check: the fingerprint key cannot be read, so no secret is looked for: {e}");
         }
-        let sec = Arc::new(Self { deps, store, key: key.ok(), running: Mutex::default(), ticketing: Default::default(), exporting: Mutex::default(), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
+        let sec = Arc::new(Self { deps, store, key: key.ok(), running: Mutex::default(), ticketing: Default::default(), exporting: Mutex::default(), this_pc: Mutex::default(), this_pc_stuck: AtomicBool::new(false), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
         if fresh && sec.deps.settings.read().unwrap().seccheck_section().is_ok_and(|s| s == SeccheckSection::default()) {
             sec.seal_current();
         }
@@ -165,6 +174,22 @@ impl SecCheck {
 
     fn running(&self) -> MutexGuard<'_, HashMap<String, (String, CancellationToken)>> {
         self.running.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_host_stuck(&self, stuck: bool) {
+        self.this_pc_stuck.store(stuck, Ordering::SeqCst);
+    }
+
+    pub fn host_stuck(&self) -> bool {
+        self.this_pc_stuck.load(Ordering::SeqCst)
+    }
+
+    pub fn keep_host_report(&self, report: Option<host_pass::HostReport>) {
+        *self.this_pc.lock().unwrap_or_else(|e| e.into_inner()) = report;
+    }
+
+    pub fn host_report(&self) -> Option<host_pass::HostReport> {
+        self.this_pc.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// What the code checks are given.
@@ -187,6 +212,8 @@ impl SecCheck {
     }
 }
 
+#[cfg(test)]
+mod test_host;
 #[cfg(test)]
 pub mod test_rig;
 #[cfg(test)]
@@ -211,6 +238,22 @@ mod tests_code_store;
 mod tests_export;
 #[cfg(test)]
 mod tests_guide;
+#[cfg(test)]
+mod tests_host_cap;
+#[cfg(test)]
+mod tests_host_certs;
+#[cfg(test)]
+mod tests_host_files;
+#[cfg(test)]
+mod tests_host_pass;
+#[cfg(test)]
+mod tests_host_read;
+#[cfg(test)]
+mod tests_host_run;
+#[cfg(test)]
+mod tests_host_said;
+#[cfg(test)]
+mod tests_host_tools;
 #[cfg(test)]
 mod tests_proof;
 #[cfg(test)]

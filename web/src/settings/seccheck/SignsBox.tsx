@@ -10,7 +10,7 @@ interface Props {
   watched: WatchedServer[];
   enabled: boolean;
   saving: boolean;
-  onSigns: (patch: object) => Promise<void>;
+  onSigns: (patch: object) => Promise<unknown>;
 }
 
 export default function SignsBox({ target, watched, enabled, saving, onSigns }: Props) {

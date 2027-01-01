@@ -1113,7 +1113,7 @@ context of it; nothing under `/etc/rancher` is accepted. It holds no credential.
 
 ## 38. `settings.seccheck` and `<data>/seccheck/` (`security-checks.md` sections 4, 5 and 9)
 
-`{"enabled": false, "cloudReports": false, "targets": [{"id", "kind": "repo"|"site"|"server", "value", "label", "addedAt"}], "signs": {"servers": [{"target": "<target id>", "behindProxy": false}], "trusted": ["<address or network>"]}}`. Off by default, at most
+`{"enabled": false, "cloudReports": false, "targets": [{"id", "kind": "repo"|"site"|"server", "value", "label", "addedAt"}], "signs": {"servers": [{"target": "<target id>", "behindProxy": false}], "trusted": ["<address or network>"], "thisPc": false, "trustedPrograms": ["<process name>"]}}`. Off by default, at most
 50 targets, unknown keys refused; a section that cannot be read counts as off. A protected key: only the owner's window changes it, never the agent's file
 tools, the `settings` tool, a task, a hook, an outside agent or a paired phone. `PUT /api/settings` changes `enabled` and `cloudReports` only; `targets`
 are written by the routes of `api.md` section 36.

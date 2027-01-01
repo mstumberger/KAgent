@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::net::IpAddr;
 
+use super::host_tools::TOOLS;
 use super::server_judged::{word, Hit, Judged};
 use super::server_rows::{Rows, Said};
 use crate::web::guard::address_blocked;
@@ -69,6 +70,24 @@ pub fn exposed(sockets: &[Socket]) -> Vec<Hit> {
         .collect()
 }
 
+/// The defaults of a known attack tool (section 19.7 H8): both its ports listen on loopback.
+fn tools_listening(sockets: &[Socket]) -> Vec<Hit> {
+    let local = |port: u16| sockets.iter().any(|s| s.protocol == "tcp" && s.port == port && s.address.parse::<IpAddr>().is_ok_and(|ip| ip.to_canonical().is_loopback()));
+    TOOLS
+        .iter()
+        .filter(|t| t.ports.iter().all(|p| local(*p)))
+        .map(|t| Hit {
+            part: "listen",
+            severity: "medium",
+            title: "Two local ports match the defaults of a known attack tool",
+            key: format!("tool:{}", t.name),
+            place: format!("tcp ports {} and {} on loopback ({})", t.ports[0], t.ports[1], t.name),
+            caveat: "These are defaults anyone can change, and other programs use the same port: a lead, not proof.",
+            fix: "Look which programs listen there (`sudo ss -tlnp`). If you did not put them there, treat the server as taken over.",
+        })
+        .collect()
+}
+
 pub fn listen(rows: &Rows) -> Judged {
     let (what, command) = ("what listens on the server", "sudo ss -tlnup");
     let mut out = Judged::default();
@@ -86,6 +105,7 @@ pub fn listen(rows: &Rows) -> Judged {
     }
     out.counts.push(format!("{} listening sockets, {} reachable from outside", sockets.len(), sockets.iter().filter(|s| s.outside()).count()));
     out.hits = exposed(&sockets);
+    out.hits.extend(tools_listening(&sockets));
     out
 }
 

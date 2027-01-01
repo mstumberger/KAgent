@@ -53,6 +53,15 @@ export interface Overview {
   checks: Check[];
   notChecked: string[];
   trusted: string[];
+  thisPc: ThisPc;
+}
+/** The signs on this computer: the switch, the owner's list and the counts of the last look. */
+export interface ThisPc {
+  on: boolean;
+  trustedPrograms: string[];
+  /** The look that is going on has not finished in time. */
+  stuck?: boolean;
+  last?: { at: number; processes: number; beyond: number; unread: number; found: number; certsSkipped: number };
 }
 export interface EvidenceRow {
   sha256: string;

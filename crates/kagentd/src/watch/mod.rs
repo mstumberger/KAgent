@@ -171,6 +171,17 @@ impl AlertManager {
         self.hit_with(h, Some(state.to_string()), Instant::now())
     }
 
+    /// Whether `hit_standing` with this would raise a new alert or open an acknowledged one again; an open one is only kept current.
+    pub fn would_raise(&self, h: &Hit, state: &str) -> bool {
+        let g = self.inner.lock().unwrap();
+        let Some(a) = g.alerts.iter().rev().find(|a| a.dedupe_key == h.key && a.status != AlertStatus::Resolved) else { return true };
+        if a.status == AlertStatus::Open {
+            return false;
+        }
+        let in_cooldown = g.last_raised.get(&h.key).is_some_and(|t| t.elapsed() < h.cooldown);
+        !in_cooldown || h.severity > a.severity || (a.state.as_deref() != Some(state) && ack::always_asks(a))
+    }
+
     pub fn hit_at(&self, h: Hit, now: Instant) -> Option<Alert> {
         self.hit_with(h, None, now)
     }
@@ -200,6 +211,12 @@ impl AlertManager {
                 if rose {
                     a.severity = h.severity;
                     a.title = h.title.clone();
+                }
+                // A find of this PC says what is new while it is open (security-checks.md section 19.7 H6): a certificate one that rises, and
+                // the rest that is counted when it grew.
+                use crate::seccheck::signs_rules::{HOST_MORE, HOST_PROXY_CA};
+                if (rose && a.rule == HOST_PROXY_CA) || (again && a.rule == HOST_MORE) {
+                    (a.cause, a.evidence) = (h.cause.clone(), rules::evidence_json(&h));
                 }
                 // Acknowledging covers what the owner saw (section 1.2): not a rise, and not new activity that can be an intruder's.
                 let reopened = a.status == AlertStatus::Acked && (rose || (again && ack::always_asks(a)));

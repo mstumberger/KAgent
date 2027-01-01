@@ -237,3 +237,7 @@ An IPv6 source is its /64. The half of `srv-login-spray` about one account has t
 
 `srv-signs-unread` has the dedupe key `signs-unread:<target>` and the fixed reason of the connection, or "neither log could be read on
 the server", as its cause. One log lost for 3 passes while the other is read has `signs-unread:<target>:auth` or `:access`.
+
+**On this PC** (`security-checks.md` section 19.7, the owner's switch `signs.thisPc`): `host-proxy-ca` (review, high with a proxy variable),
+`host-attack-tool` (review), `tool-artex-marker` (info), `host-signs-more` (review) and `host-signs-stuck` (review). Fixed titles and causes, empty `proposal`, dedupe keys
+without a process id, cooldown 24 hours, raised as a standing state (section 1.2). None is a machine health rule.

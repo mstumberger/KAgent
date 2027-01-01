@@ -61,6 +61,20 @@ impl SecCheck {
 }
 
 impl SecCheck {
+    /// The signs on this PC: the owner's switch and list, and the counts of the last look.
+    fn this_pc_view(&self) -> Value {
+        let config = self.config();
+        let signs = config.signs;
+        let mut v = json!({"on": signs.this_pc, "trustedPrograms": signs.trusted_programs});
+        if let Some(last) = self.host_report().filter(|_| config.enabled && signs.this_pc) {
+            v["last"] = json!(last);
+        }
+        if config.enabled && signs.this_pc && self.host_stuck() {
+            v["stuck"] = json!(true);
+        }
+        v
+    }
+
     /// The attack signs of one server: the owner's switch and box, and what the last pass said (fixed sentences and counts).
     fn signs_view(&self, target: &str) -> Result<Value, Refusal> {
         let config = self.config();
@@ -77,7 +91,7 @@ async fn overview(State(s): Sec) -> Answer {
     let config = s.config();
     let targets: Vec<Value> = config.targets.iter().map(|t| s.view(t)).collect::<Result<_, _>>()?;
     let checks: Vec<Value> = CHECKS.iter().map(|c| json!({"id": c.id, "kinds": c.kinds, "title": c.title, "version": c.version})).collect();
-    ok(json!({"enabled": config.enabled, "cloudReports": config.cloud_reports, "changedOutside": s.changed_outside(), "targets": targets, "checks": checks, "notChecked": s.not_checked(|_| true)?, "trusted": config.signs.trusted}))
+    ok(json!({"enabled": config.enabled, "cloudReports": config.cloud_reports, "changedOutside": s.changed_outside(), "targets": targets, "checks": checks, "notChecked": s.not_checked(|_| true)?, "trusted": config.signs.trusted, "thisPc": s.this_pc_view()}))
 }
 
 async fn add(State(s): Sec, Json(body): Json<Value>) -> Answer {
