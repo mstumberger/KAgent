@@ -1129,7 +1129,7 @@ repository's code to a cloud model (`security-checks.md` section 21); it has a r
 at most 20 servers, each a target id once, and at most 50 trusted entries, each an IPv4 or IPv6 address or a network (`203.0.113.0/24`), a network at least /8 (IPv4) or /16 (IPv6);
 unknown keys and an entry that does not parse fail the save. Where a server's logs were read up to is in `seccheck.sqlite`.
 The owner's saves are sealed (a SHA-256 of the section in `seccheck.sqlite`); a section with another hash counts as off until it is confirmed
-(`security-checks.md` section 4).
+(`security-checks.md` section 4). `PUT /api/settings` also takes `seccheck.revision`, the revision the sender saw: it is compared and never stored.
 
 - `<data>/seccheck/seccheck.sqlite` (0600): proof states and site tokens, runs (kept 180 days), checks of a run, findings, assets, evidence rows,
   the claim and the place of a review finding (section 21), retests (at most 50 a finding) and per finding the key of its ticket (`security-checks.md` section 20), and the decoy paths of a watched server

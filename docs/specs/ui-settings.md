@@ -893,7 +893,8 @@ list of the Limits card), the sandbox and the approvals (Sandbox, Publishing). A
 
 Page `security-checks` (`settings/sections/SecurityChecks.tsx`, parts in `web/src/settings/seccheck/`; `ui.rs` `SECTIONS` holds it). It follows section 27.
 It reads `GET /api/seccheck` and `GET /api/seccheck/findings` with `useLoad`, saves the two switches through `PUT /api/settings` and everything else through
-its own routes. A refusal stands, word for word, on the card it belongs to.
+its own routes. A refusal stands, word for word, on the card it belongs to. A change and a confirm name the revision the page shows; when it is no longer the daemon's, the card says so and the page reads the lists again
+(`security-checks.md` section 4).
 
 | Card | What is there |
 |---|---|

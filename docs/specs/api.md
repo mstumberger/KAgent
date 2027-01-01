@@ -1353,8 +1353,9 @@ Owner's UI token only (an agent token gets 403). A paired phone passes to `GET /
 
 | Method and path | Body | Answer and errors |
 |---|---|---|
-| GET `/api/seccheck` | | `{enabled, cloudReports, changedOutside, pending? {enabled, cloudReports, thisPc, watchedServers} (only while `changedOutside`: what a confirm puts in force), targets, checks, notChecked, trusted, thisPc {on, trustedPrograms, stuck?, last?: {at, processes, beyond, unread, found, certsSkipped}}}` (`security-checks.md` section 19.7); a target of kind `server` has `signs {on, behindProxy, last?: {at, state, notes, judged, unparsed, dropped}}` (`security-checks.md` section 19) |
-| POST `/api/seccheck/settings/confirm` | | 204: the list is validated, targets without a proof row go, the section is sealed (`security-checks.md` section 4); 409 `unreadable` |
+| GET `/api/seccheck` | | `{revision (of the section as it stands, `security-checks.md` section 4), enabled, cloudReports, changedOutside, pending? {enabled, cloudReports, thisPc, watchedServers} (only while `changedOutside`: what a confirm puts in force), targets, checks, notChecked, trusted, thisPc {on, trustedPrograms, stuck?, last?: {at, processes, beyond, unread, found, certsSkipped}}}` (`security-checks.md` section 19.7); a target of kind `server` has `signs {on, behindProxy, last?: {at, state, notes, judged, unparsed, dropped}}` (`security-checks.md` section 19) |
+| POST `/api/seccheck/settings/confirm` | `{revision?}` or none | 204: the list is validated, targets without a proof row go, the section is sealed (`security-checks.md` section 4); 400 `bad_revision`; 409 `unreadable`, `revision_changed` |
+| PUT `/api/settings` | `{seccheck: {revision?, enabled?, cloudReports?, signs?}}` | the settings; with a `revision` that is no longer the section's: 409 `revision_changed`, nothing is saved; 400 `bad_revision` |
 | POST `/api/seccheck/targets` | `{kind, value, label?}` | 201, the target; 400 `bad_target`; 409 `duplicate`, `too_many` |
 | DELETE `/api/seccheck/targets/:id` | | 204; 404 `not_found`; 409 `busy` |
 | POST `/api/seccheck/targets/:id/decoys` | | the target, with `decoys {paths, robots, nginx}` (`security-checks.md` section 19.8): made, or replaced by new ones; 404; 400 `wrong_kind`; 409 `off`. For the owner's page a server target of `GET /api/seccheck` holds them too |
