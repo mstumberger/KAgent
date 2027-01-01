@@ -5,6 +5,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 mod rig;
+mod self_test;
 
 use kagent_core::agent::TurnOpts;
 use kagent_core::permission::{AllowRule, ApprovalDecision, PermissionMode, ToolOverride};

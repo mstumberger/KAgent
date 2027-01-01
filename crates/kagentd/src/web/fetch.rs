@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
+use kagent_core::fence::{defuse_marks, strip, wrap, RESULT_END};
 use kagent_core::tool::{CallAssessment, SideEffect, Tool, ToolContract, ToolContext, ToolOutput};
 use reqwest::Url;
 use serde_json::{json, Value};
@@ -230,29 +231,31 @@ fn looks_like_html(text: &str) -> bool {
             .any(|start| head[1..].starts_with(start))
 }
 
-/// The page for the model: title, the text and the links, labelled untrusted (tools.md section 20).
+/// The page for the model: title, the text and the links, between the daemon's fence and its end marker, with no marker of the page's
+/// own inside (tools.md section 20).
 fn render_page(url: &str, page: &Fetched, max_chars: usize) -> String {
-    let mut out = format!("{UNTRUSTED}\nURL: {url}\n");
+    let safe = |text: &str| defuse_marks(&strip(text));
+    let mut out = format!("URL: {}\n", safe(url));
     let (text, links) = match page {
         Fetched::Html(page) => {
             if !page.title.is_empty() {
                 out.push_str("Title: ");
-                out.push_str(&html::cut(&page.title, 300));
+                out.push_str(&safe(&html::cut(&page.title, 300)));
                 out.push('\n');
             }
-            (page.text.clone(), page.links.clone())
+            (safe(&page.text), page.links.clone())
         }
-        Fetched::Text(text) => (text.trim().to_string(), Vec::new()),
+        Fetched::Text(text) => (safe(text.trim()), Vec::new()),
     };
     out.push_str("\n## Text\n");
     let (mut text, mut hidden) = cut_chars(&text, max_chars);
     let mut shown = links.len();
     loop {
         let note = if hidden == 0 { String::new() } else { format!("\n[... {hidden} more characters not shown; ask again with a larger max_chars]\n") };
-        let tail = links_tail(&links[..shown]);
-        let total = out.len() + text.len() + note.len() + tail.len() + 1;
+        let tail = safe(&links_tail(&links[..shown]));
+        let total = UNTRUSTED.len() + RESULT_END.len() + 2 + out.len() + text.len() + note.len() + tail.len() + 1;
         if total <= MAX_OUTPUT {
-            return format!("{out}{text}\n{note}{tail}");
+            return wrap(UNTRUSTED, &format!("{out}{text}\n{note}{tail}"));
         }
         if shown > 0 {
             shown -= 1;

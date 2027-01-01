@@ -73,7 +73,9 @@ pub struct Settings {
     pub extra: BTreeMap<String, Value>,
 }
 
+mod guards;
 mod limits;
+pub use guards::{hint, parse_overrides, Problem};
 pub use limits::read_by;
 
 fn default_schema() -> u32 {
@@ -180,19 +182,6 @@ fn check_tool_groups(patch: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Parse `toolOverrides`; unknown values are ignored with a warning.
-pub fn parse_overrides(raw: &BTreeMap<String, String>) -> std::collections::HashMap<String, kagent_core::permission::ToolOverride> {
-    raw.iter()
-        .filter_map(|(tool, v)| match kagent_core::permission::ToolOverride::parse(v) {
-            Some(o) => Some((tool.clone(), o)),
-            None => {
-                tracing::warn!(tool, value = v.as_str(), "ignoring unknown tool override (use allow|ask|deny)");
-                None
-            }
-        })
-        .collect()
-}
-
 impl Settings {
     pub fn defaults() -> Self {
         let mut s: Self = serde_json::from_str("{}").unwrap();
@@ -201,7 +190,7 @@ impl Settings {
         s
     }
 
-    /// Load or create; missing fields filled with defaults.
+    /// Load or create; missing fields filled with defaults. A guard that cannot be read does not stop the load (`guards.rs`).
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         if !path.exists() {
             let s = Self::defaults();
@@ -211,6 +200,7 @@ impl Settings {
         let mut s: Self = serde_json::from_slice(&std::fs::read(path)?)?;
         s.rules = crate::home::settings::sound_rules(std::mem::take(&mut s.rules));
         s.validate_sections().map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+        s.read_strictly();
         if s.migrate_tool_groups() {
             s.save(path)?;
         }
@@ -305,7 +295,7 @@ impl Settings {
         if !editor.is_empty() && kagent_core::tools::editor::editor_id(&editor).is_none() {
             return Err(format!("invalid settings: unknown desktop.editor '{editor}'"));
         }
-        next.validate_sections().map_err(|e| e.to_string())?;
+        next.validate_change(self).map_err(|e| e.to_string())?;
         // A change that touches the models folder may not name one of the refused values; a file that already holds one still saves other changes.
         if patch.get("models").is_some_and(|m| m.get("dir").is_some()) {
             next.section::<crate::local_models::settings::ModelsSection>("models").and_then(|m| m.validate()).map_err(|e| e.to_string())?;
@@ -350,7 +340,7 @@ impl Settings {
         serde_json::from_value(raw.clone()).map_err(|e| SectionError::Invalid { key: key.into(), message: e.to_string() })
     }
 
-    /// Every typed section, as load and `PUT /api/settings` require them to be.
+    /// Every typed section, as load and `PUT /api/settings` require them to be, but the two guards of `guards.rs` (hooks, netguard).
     pub fn validate_sections(&self) -> Result<(), SectionError> {
         self.section::<VoiceSection>("voice")?.validate()?;
         self.section::<BrowserSection>("browser")?.validate()?;
@@ -371,7 +361,6 @@ impl Settings {
         self.section::<crate::tickets::jira::settings::TicketsSection>("tickets")?.validate()?;
         self.section::<crate::review::settings::ReviewSection>("review")?.validate()?;
         self.section::<crate::self_queue::settings::SelfSection>("selfQueue")?.validate()?;
-        self.section::<crate::hooks::config::HooksSection>("hooks")?.validate()?;
         self.section::<crate::runs::WorkflowsSection>("workflows")?.validate()?;
         self.section::<crate::capture::settings::ExtensionSection>("extension")?.validate()?;
         self.section::<crate::agent_api::settings::AgentsSection>("agents")?.validate()?;
@@ -379,7 +368,6 @@ impl Settings {
         self.section::<crate::markets::MarketsSection>("markets")?.validate()?;
         self.section::<crate::home::settings::HomeSection>(crate::home::settings::KEY)?.validate()?;
         self.section::<crate::kube::settings::KubeSection>(crate::kube::settings::KEY)?.validate()?;
-        self.section::<crate::net::guard::settings::NetguardSection>("netguard")?.validate()?;
         self.section::<crate::usage::settings::UsageSection>("usage")?.validate()?;
         self.section::<crate::media::settings::MediaSection>("media")?.validate()?;
         self.section::<crate::spend::settings::SpendSection>("spend")?.validate()?;

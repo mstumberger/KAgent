@@ -41,6 +41,7 @@ ROOT_READERS = {
     "crates/kagentd/src/readiness/walk_tests.rs": "crates",
     "crates/kagent-core/tests/testprog_guard.rs": "crates, window",
     "crates/kagent-core/tests/open_flags_guard.rs": "crates, window",
+    "crates/kagent-core/tests/self_test/gate.rs": "crates, window",
     "crates/kagent-core/src/gitsafe_tests.rs": "crates",
     "crates/kagent-core/src/gitsafe/push_tests.rs": "crates",
     "crates/kagent-core/src/workflow/push_step_tests.rs": "crates",

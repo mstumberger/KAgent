@@ -195,6 +195,11 @@ resolves to `python3.12`: class C). `*` above means any ending (`python3.12`, `p
 `<config>/allow-list.json`, written atomically:
 `{"version": 1, "entries": [...], "migration": {"at": "...", "carried": [{"prefix", "entry"}], "notCarried": [{"tool", "prefix", "reason"}]} | null}`.
 
+Each entry is read by itself. One with an unknown field (`argz` for `args`) or a damaged one is not loaded: without the field it would
+match another command than the one it was written for. It matches nothing, stays in the file as written, is listed as refused with the
+reason, and is named in a notice (`config.md` section 2.1); Remove takes it out. A file that is not JSON is kept as
+`allow-list.json.bad` and the list starts empty, with a notice.
+
 Routes (owner's bearer only):
 
 | route | does |

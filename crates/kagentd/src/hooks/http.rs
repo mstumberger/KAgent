@@ -128,11 +128,16 @@ impl HookHub {
     /// Change the section, check the settings as a whole, save them, and tell every UI.
     fn change(&self, edit: impl FnOnce(&mut HooksSection)) -> Result<(), Refusal> {
         let mut settings = self.settings.write().unwrap();
+        // Writing the section would drop what is in the file and cannot be read.
+        if let Some(why) = settings.hooks_unreadable() {
+            return Err(invalid(format!("the hooks in settings.json cannot be read ({why}): correct the file and restart KAgent, then change them here")));
+        }
+        let start = settings.clone();
         let before = settings.extra.get("hooks").cloned();
         let mut section = settings.hooks_config();
         edit(&mut section);
         settings.extra.insert("hooks".into(), serde_json::to_value(&section).unwrap_or_default());
-        if let Err(e) = settings.validate_sections() {
+        if let Err(e) = settings.validate_change(&start) {
             restore(&mut settings, before);
             return Err(Refusal(StatusCode::BAD_REQUEST, INVALID, e.to_string()));
         }

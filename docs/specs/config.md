@@ -62,7 +62,7 @@ All writes of JSON config are atomic (tmp + rename) and keep mode 0600.
   "netguard": {"blocking": {"enabled": false, "defaultMinutes": 60, "maxDays": 7, "maxEntries": 200, "perMinute": 5, "perHour": 30}}
 }
 ```
-- Unknown keys are preserved on save (forward compatible).
+- Unknown keys are preserved on save (forward compatible), and said in a notice (section 2.1).
 - `options.reasoningLevel` is no longer read (S41): the effort is chosen per conversation
   (`SessionMeta.reasoningLevel`, section 12). The field stays so that a value in an old file
   survives a load and a save, as `options.maxOutputTokens` does since S40.
@@ -99,6 +99,30 @@ All writes of JSON config are atomic (tmp + rename) and keep mode 0600.
   2026-12-05: the spec follows the code; moving it is a TODO item).
 - `mikrotik.containment` (old, never read) is replaced by `netguard.blocking.enabled` (section 28); the old key is
   read only as that key's default when it is true.
+
+### 2.1 A guard that cannot be read (`settings/guards.rs`)
+
+A mistake in a file written by hand ends stricter, never looser, and the owner is told. The daemon starts, except where the table says so.
+
+| In the file | What holds until it is corrected |
+|---|---|
+| `toolOverrides.<tool>` with a word that is not `allow`, `ask` or `deny` | `deny` for that tool. Case and spaces around the word do not count (`"Deny"` is `deny`, and nothing is said) |
+| `toolOverrides` under a name no tool has | what it denies or asks for also holds for the tool whose name is one or two letters away; an `allow` counts for nothing |
+| a key at the top level that is a misspelling of `permissionMode` | read-only mode at the start; the owner can change the mode on the screen |
+| of `privilege` | `none` |
+| of `toolOverrides` | what it denies or asks for holds next to the well written key, the stricter of the two; an `allow` in it counts for nothing |
+| of `hooks`, or a `hooks` section that does not parse or validate | every tool call asks (`hooks.md` section 3); no hook of a damaged section runs, those of a well written section beside a misspelt key do |
+| of `netguard`, or a `netguard` section that does not parse or validate | blocking at the router is off (also with the old `mikrotik.containment`); a section that does not parse has the detection defaults |
+| a `remote` section that does not parse or validate | remote access is off |
+| any other unknown key at the top level | not used, kept |
+| `allow-list.json`: an entry with an unknown or damaged field | that entry matches nothing and stays in the file; the others hold (`allow-list.md` section 6) |
+| an unknown `permissionMode`, `toolOverrides` that is no object of texts, a damaged value or a near misspelling in another typed section, a file that is not JSON | the daemon does not start |
+
+- Two letters: the edit distance of `sections::closest`, case ignored.
+- Each row but the last is a notice of the level `warn` with the key `guard:<file>:<key>`, sent to every page that connects (`notices.md`
+  section 9). It names the file and the key, the known key when one is close, and what holds until then.
+- A change through `PUT /api/settings` is checked as before. A `hooks` or `netguard` section that was damaged in the file does not stop the
+  change of another setting; a change of the section itself is refused until the file is corrected, and so is a change of the hooks page.
 
 ## 3. providers.builtin.json (generated, read-only, shipped)
 
@@ -250,10 +274,16 @@ them, they are in the message line.
  "data": {"callId": "...", "tool": "sysctl", "input": {...redacted}, "status": "ok", "summary": "...", "durationMs": 42, "outputSha256": "..."},
  "prev": "<hash of seq 11>", "hash": "<sha256 hex>"}
 ```
-- `kind`: `toolCall | approval | change | undo | alert | containment | start | stop | hook | telegram | agent | worklog | remote`.
+- `kind`: `toolCall | toolStart | approval | change | undo | alert | containment | start | stop | hook | telegram | agent | worklog | remote`.
+- A `toolStart` record (2026-12-30) is written right before a call runs, when its tool is not a read-only one or the call was judged a
+  change; `shell` is such a tool, so a command that only reads has one too. It is `{callId, turnId, origin, tool, input, inputSha256}`
+  (the redacted input as text, cut at 300 bytes, and the hash of all of it) with `originDetail` and `remote` as in `toolCall`. When it cannot be written the call is refused and
+  nothing runs (`agent/calls/record.rs`). The `toolCall` record follows at the end; a `toolStart` without one means that the daemon ended
+  while the tool worked. A read-only tool has the `toolCall` record alone. The cost is one more append (section "Writing" below: no wait for
+  the disk) of about 500 bytes and 0.1 ms (measured in a debug build).
 - A `remote` record (v0.0.4, `remote.md` section 13), session `owner`: `{event, device?: {id, name}, ...}` for the Gateway key, a pairing, a refused
   handshake count, a Remote session, a remote request that changes something, a Step-up given or refused, a revoke, a start of a mode (`public: true`: the
-  warning was logged). A `toolCall`, `change`, `undo` or `approval` record with a Paired device behind it also has `remote: {device, name, remoteSession}`, an
+  warning was logged). A `toolCall`, `toolStart`, `change`, `undo` or `approval` record with a Paired device behind it also has `remote: {device, name, remoteSession}`, an
   `approval` then `stepUp: true|false`. Never a key, code, signature, push address, query or body.
 - A `worklog` record (v0.0.3, `time-tracker.md` section 13.8), session `owner`: `{via: "owner window", action, issue, date, start, seconds,
   worklogId, result, commentChars}`; never the comment's text, never the credential.
@@ -865,8 +895,8 @@ request that carries a project.
 
 ## 28. settings.netguard (v0.0.3, `network-guard.md` section 9)
 
-The whole section is a protected key of the `settings` tool: the agent cannot switch blocking on, raise a cap or edit a list. Unknown keys
-are refused. Keys arrive with the stage that reads them.
+The whole section is a protected key of the `settings` tool: the agent cannot switch blocking on, raise a cap or edit a list. A change with
+an unknown key is refused; one in the file switches blocking off (section 2.1). Keys arrive with the stage that reads them.
 
 | Key | Default | Range | Stage |
 |---|---|---|---|

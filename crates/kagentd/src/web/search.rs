@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::LazyLock;
 
 use async_trait::async_trait;
+use kagent_core::fence::{defuse_marks, strip, wrap};
 use kagent_core::tool::{CallAssessment, SideEffect, Tool, ToolContract, ToolContext, ToolOutput};
 use regex::Regex;
 use reqwest::Url;
@@ -99,16 +100,17 @@ impl Hit {
     }
 }
 
-/// The results for the model (tools.md section 20): `[n] title - url` and the snippet.
+/// The results for the model (tools.md section 20): `[n] title - url` and the snippet, fenced like a page (`fetch.rs`).
 fn render(engine: Engine, query: &str, hits: &[Hit], cached: bool) -> String {
-    let mut out = format!("{UNTRUSTED}\nResults of {} for \"{query}\"{}:\n", engine.name(), if cached { " (from the cache)" } else { "" });
+    let safe = |text: &str| defuse_marks(&strip(text));
+    let mut out = format!("Results of {} for \"{query}\"{}:\n", engine.name(), if cached { " (from the cache)" } else { "" });
     for (n, hit) in hits.iter().enumerate() {
-        out.push_str(&format!("\n[{}] {} - {}\n", n + 1, hit.title, hit.url));
+        out.push_str(&format!("\n[{}] {} - {}\n", n + 1, safe(&hit.title), safe(&hit.url)));
         if !hit.snippet.is_empty() {
-            out.push_str(&format!("{}\n", hit.snippet));
+            out.push_str(&format!("{}\n", safe(&hit.snippet)));
         }
     }
-    out
+    wrap(UNTRUSTED, &out)
 }
 
 /// Why an engine gave nothing. Shown to the model.

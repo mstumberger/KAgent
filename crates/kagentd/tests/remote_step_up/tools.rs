@@ -179,7 +179,12 @@ async fn a_spoken_call_that_widens_waits_for_the_phone_in_full_too() {
     assert_ne!(s.state_settings().await["desktop"]["projectRoots"], json!(["/"]));
     s.signs_card(&p, "settings", nothing_to_look_at).await;
     s.no_card().await;
-    assert_eq!(s.state_settings().await["desktop"]["projectRoots"], json!(["/"]));
+    // A call of the live model is in no list of running turns: the card is gone a moment before the call has run.
+    let started = std::time::Instant::now();
+    while s.state_settings().await["desktop"]["projectRoots"] != json!(["/"]) {
+        assert!(started.elapsed() < LONG, "the signed call did not run");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }
 
 impl Stage {

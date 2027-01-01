@@ -63,15 +63,19 @@ When `permissionMode: full`, two things change, and nothing else:
    scratch folder (`/tmp`): a build leaves its log there while it runs in the
    background. A command inside a command is judged like the command itself: the text of `bash -c`, a here-document or a pipe
    for a shell, `$(...)`, and what `find -exec` or `xargs` runs (section 3.1).
-   A destructive call that escapes the folder still asks, a line that changes KAgent's own configuration is
-   never confined (`hooks.md` section 5), and one that reads a credential or calls KAgent's own API is
+   A destructive call that escapes the folder still asks. A file of KAgent's own (`hooks.md` section 5) or a credential is never inside
+   the folder, for a file tool and for a command, whatever folder the conversation has (the home folder, or one that holds a link to
+   it): the list is asked before the folder, in the one function every arm uses (`all_under`). The name may lead there through a link,
+   `..`, a `..` after a link, or be a folder above one of them (`git clean` in the home folder). So such a write shows a card in `full`
+   as in every mode, and one that reads a credential or calls KAgent's own API is
    refused, whatever the mode (`token-guard.md` section 2). A call that
    asks in every mode (`full_asks`: an install, a search of the whole disk, `tools.md`
    section 5; a coder run in the owner's checkout) is never taken by this step, even when
    the rest of its line is confined: `rm -rf ./build && flatpak install x` raises the
    install's card (security review 1 of #309).
    *(Implemented 2026-12-07: `permission/full.rs`, the step in `agent/calls.rs`; D1.)*
-2. **The agent may remove its own guardrails.** *(Planned; not implemented yet.)* In
+2. **The agent may remove its own guardrails.** *(Planned; not implemented yet. Until the owner decides it, point 1 holds: a write of
+   a protected file asks in `full` too, and `tests/self_test/full.rs` pins it.)* In
    `full` the agent may, without a card:
    set the protected keys through the `settings` tool (including `permissionMode`,
    `rules`, `toolOverrides` and the rest of the list of `settings_tool/keys.rs`); write

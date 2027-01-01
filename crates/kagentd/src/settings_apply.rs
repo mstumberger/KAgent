@@ -80,7 +80,7 @@ pub async fn apply_quiet(st: &Arc<AppState>, patch: Value) -> Result<Value, Http
     patch_and_save(&st.settings, &st.providers, &path, patch, |s| {
         st.agent.permissions().set_mode(s.permission_mode);
         st.agent.permissions().set_rules(s.rules.clone());
-        st.agent.permissions().set_overrides(crate::settings::parse_overrides(&s.tool_overrides));
+        st.agent.permissions().set_overrides(crate::settings::parse_overrides(&s.tool_overrides, &st.tool_names()));
         st.agent.set_tool_groups(Some(s.tool_groups.clone()));
         kagent_core::safety::talk::set_hotkeys(&s.voice_hotkeys());
         *st.services.desktop.write().unwrap() = s.desktop_prefs();

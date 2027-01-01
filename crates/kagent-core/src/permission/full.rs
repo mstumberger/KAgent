@@ -53,8 +53,12 @@ fn forms_of(text: &str, base: &Path) -> Vec<PathBuf> {
 }
 
 /// Whether every form of `text` is under one of `folders`: a link inside that points outside is not inside (agents.md section 2b,
-/// full-control.md section 3.1), a link outside that points inside is.
+/// full-control.md section 3.1), a link outside that points inside is. KAgent's own files are never inside, whatever folder holds them
+/// (section 2.1): this is the one place every arm of `confined` asks, so the question comes first here.
 fn all_under(text: &str, base: &Path, folders: &[PathBuf]) -> bool {
+    if protect::own_or_above(text, base) {
+        return false;
+    }
     forms_of(text, base).iter().all(|p| folders.iter().any(|f| p == f || p.starts_with(f)))
 }
 
@@ -80,6 +84,7 @@ pub fn path_inside(path: &str, project: &Path) -> bool {
 /// Whether the destructive call is confined to the project folder of its conversation:
 /// a shell command (`shell`) or a file write (`write_file`, `edit_file`, `write`) that
 /// touches nothing outside it (a shell redirect may also go to the scratch folder).
+/// A file of KAgent's own is never inside, for a file tool and for a command (`all_under`).
 /// A shell line that reads a credential, changes KAgent's own configuration or calls
 /// its own API is never confined, whatever the mode: those guards are not a permission
 /// the owner can give away (token-guard.md, hooks.md section 5).

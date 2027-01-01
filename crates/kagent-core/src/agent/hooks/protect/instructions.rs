@@ -12,7 +12,7 @@ fn folders() -> Protected {
     let config = dirs().0;
     let folders: Vec<PathBuf> = ["skills", "skills-imported"].iter().map(|f| lexical(&config.join(f))).collect();
     // The folders are named as files too, so that a folder above them counts (`cp -r x <config>`).
-    Protected { files: folders.clone(), folders, credentials: Vec::new(), data: PathBuf::from("/"), memory: PathBuf::from("/") }
+    Protected { files: folders.clone(), folders, credentials: Vec::new(), data: vec![PathBuf::from("/")], memory: PathBuf::from("/") }
 }
 
 /// Whether a file the file tools may write is in a folder of skills.
