@@ -51,4 +51,4 @@ Areas: (a) product, (b) look, (c) offering. A run picks the top open item of the
 - The repository has no CI workflows (`.github/` holds only the templates), so a pull request has no checks and no preview
   deployment. The gate on the machine is the check. Setting up CI or previews is the owner's decision (it changes what runs on
   GitHub); until then every run reports "no preview".
-- The main checkout stays on whatever branch the owner left it on; runs work in `.worktrees/` (excluded in `.git/info/exclude`).
+- The main checkout stays on whatever branch the owner left it on; runs work in the local, git-ignored `.worktrees/` folder.
