@@ -65,11 +65,14 @@ the folder: `*.secret` is a `key`, and `*.tmp`, `*-wal`, `*-shm`, `*.partial` ar
 
 | Class | Entries |
 |---|---|
-| `keep` | `sessions/` (text, images, artifacts), `audit.jsonl` and the sealed `audit.*.jsonl`, `changes/`, `alerts.json`, `tasks.json`, `tickets/`, `ticket-signals.json`, `desk/`, `triggers/`, `runs/`, `outcomes.json`, `scorecard.jsonl`, `review/`, `self/`, `comparisons/`, `evalsets/`, `backtests/`, `recordings/`, `answers/`, `<data>/plans/`, `widgets/`, `coders/`, `readiness/`, `sentinel/`, `migrations/` without each run's `backup/`, `skill-usage.json`, `code-graph.json`, `capture-items.json`, `push-addresses.json`, `reader-sites.json`, `calendar-state.json`, `calls.json`, `health-weekly-history.json`, `training/` without its `env/`, `cache/` and `work/`, `models/*.json`, `models/root.json.previous`, `models/modelfiles/` |
-| `db` | `tracker.sqlite`, `usage.sqlite`, `net.sqlite`, `markets.sqlite` |
+| `keep` | `sessions/` (text, images, artifacts), `audit.jsonl` and the sealed `audit.*.jsonl`, `changes/`, `alerts.json`, `tasks.json`, `tickets/`, `ticket-signals.json`, `desk/`, `triggers/`, `runs/`, `outcomes.json`, `scorecard.jsonl`, `review/`, `self/`, `comparisons/`, `evalsets/`, `backtests/`, `recordings/`, `answers/`, `<data>/plans/`, `widgets/`, `coders/`, `readiness/`, `sentinel/`, `migrations/` without each run's `backup/`, `skill-usage.json`, `code-graph.json`, `capture-items.json`, `push-addresses.json`, `reader-sites.json`, `calendar-state.json`, `calls.json`, `health-weekly-history.json`, `training/` without its `env/`, `cache/` and `work/`, `models/*.json`, `models/root.json.previous`, `models/modelfiles/`, `seccheck/` (the evidence files of the security checks; its database is a `db`) |
+| `db` | `tracker.sqlite`, `usage.sqlite`, `net.sqlite`, `markets.sqlite`, `seccheck/seccheck.sqlite` |
 | `key` | `models/router.key`, `migrations/*/backup/` (copies of `providers.json`) |
 | `fetch` | `llama/`, `speech/`, `ocr/`, `skill-sources/`, a model file (`*.gguf`, `*.safetensors`, `*.bin` over 50 MB) anywhere |
 | `drop` | `logs/`, `mcp-logs/`, `task-out/`, `screenshots/`, `prompt-cache/`, `research/` (tokens of runs in progress), `training/{env,cache,work}/`, `models/router-xdg/`, `models/router-no-cache/`, `models/presets.ini`, `models/router.json`, `memory-vectors.json`, `footprint-sweep.json`, `heartbeat`, `last-kernel`, `listen-start.stamp`, `window.json`, `screen-watch.json`, `netguard-sniffer.json`, `app-profile/`, `widget-profile/`, `window-profile/`, `reader-profile/`, `browser-profile/` |
+
+**The security checks go into every backup** (the owner's decision, 2027-01-01): the proofs, the site tokens, the decoy paths, the findings
+and their evidence, also without `--with-keys`. A plain backup file therefore holds them in the clear: keep it as safe as one with keys.
 
 What the owner loses by the `drop` rows, said in the report: sign-ins in KAgent's own browser, the full text of old large tool results (the
 conversation keeps the short form), and screenshots.

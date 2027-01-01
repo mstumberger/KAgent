@@ -43,7 +43,7 @@ const DATA: &[(Class, &[&str])] = &[
         ],
     ),
     (Fetch, &["llama", "speech", "ocr", "skill-sources"]),
-    (Db, &["tracker.sqlite", "usage.sqlite", "net.sqlite", "markets.sqlite"]),
+    (Db, &["tracker.sqlite", "usage.sqlite", "net.sqlite", "markets.sqlite", "seccheck/seccheck.sqlite"]),
     (
         Keep,
         &[
@@ -51,6 +51,8 @@ const DATA: &[(Class, &[&str])] = &[
             "scorecard.backfilled", "review", "self", "comparisons", "evalsets", "backtests", "recordings", "answers", "plans", "widgets", "coders", "readiness", "sentinel", "migrations",
             "skill-usage.json", "code-graph.json", "capture-items.json", "push-addresses.json", "reader-sites.json", "calendar-state.json", "calls.json", "health-weekly-history.json", "training",
             "models/*.json", "models/root.json.previous", "models/modelfiles",
+            // The security checks (security-checks.md section 9): the database is a `Db` above, the evidence files are kept as they are.
+            "seccheck",
         ],
     ),
 ];

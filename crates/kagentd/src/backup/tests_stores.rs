@@ -40,10 +40,11 @@ fn every_name_the_code_uses_has_a_class() {
 }
 
 /// What is no entry of the two folders: names made up in a test, the start of a longer name (`voice-<provider>.secret`), folders inside
-/// `<data>/triggers` whose code calls that one `data`, and `strata`, which lies beside `<data>`.
+/// `<data>/triggers` whose code calls that one `data`, `strata`, which lies beside `<data>`, and the folder of a made-up tool in a test of the
+/// security checks (`jwt.key`, `traffic`, `transcripts`); `config/` is what is left of a join with `..`.
 const EXAMPLES: &[&str] = &[
-    "config/CLAUDE.md", "config/bundled", "config/gatew*", "config/no-such-token", "config/systemd", "config/voice-", "data/,", "data/\\n", "data/audit", "data/decisions", "data/elsewhere",
-    "data/installed.json", "data/no-claude", "data/no-codex", "data/receipts", "data/runtime", "data/shots", "data/state", "data/strata", "data/whisper", "data/work",
+    "config/", "config/CLAUDE.md", "config/bundled", "config/gatew*", "config/no-such-token", "config/systemd", "config/voice-", "data/,", "data/\\n", "data/audit", "data/decisions", "data/elsewhere",
+    "data/installed.json", "data/jwt.key", "data/no-claude", "data/no-codex", "data/receipts", "data/runtime", "data/shots", "data/state", "data/strata", "data/traffic", "data/transcripts", "data/whisper", "data/work",
 ];
 
 #[test]
@@ -70,6 +71,10 @@ fn each_class_by_its_name_its_folder_and_its_size() {
         ("data/migrations/m1", None, Some(Keep)),
         ("data/migrations/m1/backup/token", Some(9), Some(Key)),
         ("data/llama", None, Some(Fetch)),
+        ("data/seccheck", None, Some(Keep)),
+        ("data/seccheck/seccheck.sqlite", Some(9), Some(Db)),
+        ("data/seccheck/seccheck.sqlite-wal", Some(9), Some(Drop)),
+        ("data/seccheck/evidence/ab/abcd", Some(9), Some(Keep)),
         ("data/never-heard-of", None, None),
         ("data/sessionsx", None, None),
     ] {
