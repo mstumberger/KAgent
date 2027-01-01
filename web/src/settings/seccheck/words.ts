@@ -25,6 +25,13 @@ export const SEVERITY: Record<string, { word: string; tone: BadgeTone }> = {
   info: { word: "For information", tone: "neutral" },
 };
 
+/** What a retest said; none of them looks like a promise. */
+export const RETEST: Record<string, { word: string; tone: BadgeTone }> = {
+  gone: { word: "Not found any more", tone: "ok" },
+  still_there: { word: "Still there", tone: "bad" },
+  not_checked: { word: "Not checked", tone: "warn" },
+};
+
 export const day = (at: number) => new Date(at * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 export const moment = (at: number) => new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

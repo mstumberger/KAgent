@@ -1123,7 +1123,8 @@ unknown keys and an entry that does not parse fail the save. Where a server's lo
 The owner's saves are sealed (a SHA-256 of the section in `seccheck.sqlite`); a section with another hash counts as off until it is confirmed
 (`security-checks.md` section 4).
 
-- `<data>/seccheck/seccheck.sqlite` (0600): proof states and site tokens, runs (kept 180 days), checks of a run, findings, assets, evidence rows.
+- `<data>/seccheck/seccheck.sqlite` (0600): proof states and site tokens, runs (kept 180 days), checks of a run, findings, assets, evidence rows,
+  retests (at most 50 a finding) and per finding the key of its ticket (`security-checks.md` section 20).
 - `<data>/seccheck/evidence/<first 2 hex>/<sha256>` (0600): at most 64 KiB a file and 200 MB in all; removed only for findings `fixed` for 90 days, or
   with their target by the owner.
 

@@ -294,7 +294,7 @@ can be added, verified and removed and findings read and accepted; only `run` an
 | S5 | active scan with signed detection templates, gated and off; needs the owner's new go. Not built, own sections later |
 | S6 | attack signs: alerts from the servers' logs and this PC. Built in part: a server's login log and nginx access log (section 19). Not built: the rules on this PC (`host-proxy-ca`, `host-attack-tool`, `tool-artex-marker`, `host-destructive-cmd`), decoy rules, `srv-egress-large`, `srv-origin-direct`, `srv-replay-with-control`, client address headers of a proxy, rotated logs, tickets from alerts |
 | S7 | KAgent tests itself: injection and permission tests in the gate. Not built, own sections later |
-| S8 | a finding becomes a ticket, retests as records, export, a guide. Not built, own sections later |
+| S8 | a finding becomes a ticket, retests as records, export, the hardening guide (section 20). Built |
 | S9 | defences for the owner's products: decoys, limits, a drill without an attacker. Not built, own sections later |
 
 ## 13. Page (ui-settings.md section 32)
@@ -906,3 +906,162 @@ must not; each threshold has the timelines one under, outside the window, split 
 that the parser's result has no text field; a planted marker in every text position of the lines reaches no alert, stored state, audit
 record, trace or API answer. The self test of section 10 (all checks) holds one built sample that must raise `srv-probe-burst` and one that
 must not.
+
+## 20. Tickets, retests, export and the hardening guide (S8; security work)
+
+A finding's text comes from checks of hostile things (a repository, a site, a server). It was cleaned when it was stored, but every new place it
+travels (a ticket a model reads, a file the owner opens in a spreadsheet, an archive handed to somebody) is a new sink.
+
+### 20.1 Rules
+
+| Rule | What it says |
+|---|---|
+| E1 | Only the owner's click. Ticket, retest and export are routes of the owner's page. The tool `security_check` gets no new action; a paired phone and an agent token are refused as for every other route of the feature |
+| E2 | A ticket is built from a fixed template and the finding's stored fields; the evidence text is not copied into it. One open ticket per finding |
+| E3 | A retest never overwrites: it is a record of its own, and a retest that could not look never fixes a finding |
+| E4 | An export holds what the report already shows: the same cleaned fields and the same masking. Nothing is read again from the target |
+| E5 | No text of a finding can run in a spreadsheet, or make a link, an image, HTML or a heading in Markdown |
+| E6 | An archive is checked against its manifest before it is handed over; over a cap the export is refused, never cut |
+| E7 | A download goes to the owner's browser only, with fixed headers, and leaves one audit line without finding text |
+
+The switch `enabled` gates a retest as it gates a run. Tickets and exports read what is stored and work with the switch off.
+
+### 20.2 A ticket from a finding (E2)
+
+`POST /seccheck/findings/:id/ticket {project}`: `project` is the folder of a project, or `inbox`. It is picked by the owner in a select and never
+guessed; without it the answer is 400 `bad_project`. The answer is `{ticket, created}`.
+
+- Title: the finding's title. Labels: `seccheck`. `doneWhen`: "this check no longer finds it". No kind, so creating it starts nothing.
+- `outsideText: true` (tickets.md section 13): the text came from a checked thing, so a brief fences it and no move starts it.
+- Description, fixed lines; every value is one cleaned line inside a Markdown code span:
+
+```
+Security check finding (source: seccheck).
+
+- Target: `<label>`
+- Check: `<check title>` (`<check id>`)
+- Severity: `<severity>`
+- Where: `<where>`
+- Fix: `<fix>`
+
+Done when: this check no longer finds it.
+
+Finding: `<finding id>`
+```
+
+- The evidence text is not in the ticket. A model that works on the ticket reads evidence only through the report of `security_check`, under its
+  fence and its cloud rule (section 10).
+- One open ticket per finding: while the stored ticket is not `done` or `dropped`, a second click answers it with `created: false`. In every
+  other case (none stored, closed, deleted, or moved out of the Inbox, which closes it and copies it under a new key) an open ticket labelled
+  `seccheck` with the finding's id line is looked for first; its key is stored and answered. Only without one is a new ticket made.
+- The finding keeps the ticket's key and nothing else of the ticket. A retest never changes a ticket.
+- One audit record `{phase: "ticket", finding, target}` is written before the ticket is made; when it cannot be written, nothing is made.
+- A click that returns an existing ticket writes none.
+
+### 20.3 A retest (E3)
+
+`POST /seccheck/findings/:id/retest` answers 202 `{runId}`. It starts only the finding's check on the finding's target through the run path of
+section 7, so proof, the one run per target, the limits, the audit record and Stop hold unchanged. A refused start (switch off, not proven,
+lapsed, busy, target not on the list) leaves no record. A finding that was removed with its target is 404 `not_found`.
+On the page a retest is an action of its target: while the request is pending (a server is proved again first) the target's buttons are held
+and the page looks again every second, so the run and its Stop show.
+
+The record is written before the run shows as ended: `{id, finding, at, toolVersion, checkVersion, run, result, reason}`.
+
+| result | when | the finding |
+|---|---|---|
+| `gone` | the check ran to the end, looked at the place and did not find it | `fixed` (an `accepted` one too) |
+| `still_there` | the check ran to the end and found it | `open`, or stays `accepted` |
+| `not_checked` | the check was skipped, failed or stopped, or did not read the place | not changed by the retest; `reason` says why |
+
+"Did not read the place" is the rule of section 8 that keeps a finding from being fixed: a tracked file that is binary or too large now,
+missing from the working tree or replaced by a link or another thing that is no regular file, a part of a server that did not answer or a
+folder its login cannot search, a place a site check could not judge, such as on a site that answers every path alike. A failed run that nevertheless saw the finding is `not_checked` too; the run
+itself treats what it saw as every run does.
+
+Records are listed under the finding, newest first, at most 50 per finding: the oldest go, with their snapshot, and `retestsTotal` says how many
+there have been. A snapshot stays as long as its record, also of a finding fixed for more than 90 days. Each retest adds one evidence snapshot of role `verification` (the retest, its result and, when found, the evidence of the
+check). A retest closes the finding, never the ticket. A daemon that stops during a retest leaves no record; the run is `failed` (section 7).
+
+### 20.4 Export (E4 to E7)
+
+`GET /seccheck/findings/:id/export?format=` and `GET /seccheck/targets/:id/export?format=` with `md`, `json`, `csv` or `zip`. The first holds one
+finding, the second the report of a target: its last run, all of its findings (also `fixed` ones, with their state), the in-scope assets, how
+many other addresses were seen, "Not checked" for that target, and "No findings is not proof of safety."
+
+The content is the stored, cleaned fields, the retests and the evidence text as stored (redacted and capped as stored). Nothing is read from the
+target. The setting `cloudReports` has no say: nothing leaves the machine but the download.
+
+**JSON** (`formatVersion` 1; times are seconds since 1970 UTC):
+
+```json
+{"formatVersion": 1, "toolVersion": "0.0.3", "madeAt": 1800000000,
+ "target": {"id": "t_8f3a1c90", "kind": "repo", "value": "/home/me/shop", "label": "Shop"},
+ "run": {"id": "r_...", "at": 1800000000, "state": "done", "checks": [{"check": "files", "version": 1, "outcome": "ran", "why": null, "note": "..."}]},
+ "findings": [{"id": "f_...", "check": "files", "severity": "medium", "title": "...", "where": ".env", "caveat": "...", "fix": "...",
+   "state": "open", "acceptedReason": null, "acceptedUntil": null, "firstSeen": 1800000000, "lastSeen": 1800000000, "ticket": null,
+   "evidence": [{"sha256": "...", "role": "proof", "size": 4, "text": ".env"}],
+   "retests": [{"id": "v_...", "at": 1800000000, "toolVersion": "0.0.3", "checkVersion": 1, "run": "r_...", "result": "still_there", "reason": "..."}],
+   "retestsTotal": 1}],
+ "assets": [{"kind": "repo", "value": "/home/me/shop"}], "otherAssets": 0,
+ "notChecked": ["..."], "notice": "No findings is not proof of safety."}
+```
+
+`run` is null for the export of one finding and for a target that never ran; a check of a run leaves out `why` and `note` when there is none, as the
+run route does. Why the proof of a site or server failed reads here as in the report of section 10 ("the proof was not found; why is on
+the page"): an address it resolved to or a host it redirected to is in no format.
+
+**Markdown** (E5): our own headings and words. Every value that is not ours is one cleaned line in a code span (backticks in it become `'`), so it
+makes no link, image, HTML, table or heading. Evidence text is an indented code block, every line of it indented.
+
+**CSV** (E5): one row per finding; `id,target,check,severity,title,where,caveat,fix,state,acceptedReason,acceptedUntil,firstSeen,lastSeen,ticket,retests,lastRetest`
+and a last column whose header is the sentence that no findings is not proof of safety. Every cell is quoted, quotes are doubled, line breaks
+stay inside the quotes, rows end with CR LF. A cell that starts with a tab, a CR or a LF, or whose first character after spaces and quote
+marks is `=`, `+`, `-`, `@` or one of their full-width forms `＝ ＋ － ＠`, gets a leading `'`. A spreadsheet set to another separator (`;`,
+tab) does not see our quotes in the middle of a row and starts cells inside our values, so the same `'` is put after every `;`, tab, CR or LF
+inside a cell that such a character follows. No evidence text.
+
+**Zip** (E6): written by a small writer of our own (stored entries, CRC-32 of `flate2`): `report.md`, `findings.json`, `findings.csv`, one file
+per evidence snapshot named by its sha256, and `manifest.json`:
+
+```json
+{"formatVersion": 1, "toolVersion": "0.0.3", "madeAt": 1800000000,
+ "entries": [{"name": "report.md", "bytes": 812, "sha256": "...", "role": "report"}]}
+```
+
+Entry names are those four or 64 hex characters, never text of a finding. Before the bytes are handed over the archive is read back from memory:
+every header, CRC, size and sha256 must match the manifest, and the set of names must be the manifest's. Only the layout that was written is
+accepted: the entries follow one another from the first byte, then the directory, which ends where the end record starts; both entry counts
+are equal; the two headers of an entry hold the same version, flags (0), method (0), time, date, CRC, sizes and name; a name of 64 hex
+characters is the sha256 of its entry. A mismatch is an error and nothing is sent. A stored evidence piece that does not match its hash is 500 `evidence_mismatch` for every format that holds evidence (`md`, `json`, `zip`);
+it is never an empty file.
+
+Caps: 2 000 findings and 20 MiB for an export (the archive, or the file). Over a cap the export is 409 `too_large` with a sentence. The
+files of an archive are added up as they are made, and over the cap nothing further is built. One export is made at a time: a second one
+meanwhile is 409 `busy` ("another export is being made: try again when it has finished"), and on the page the four buttons are disabled
+while their download runs.
+
+**The download** (E7): `Content-Disposition: attachment; filename="kagent-security-<target id>-<date>.<ext>"`, `X-Content-Type-Options: nosniff`,
+`Cache-Control: no-store`, and `text/markdown; charset=utf-8`, `application/json`, `text/csv; charset=utf-8` or `application/zip`. One audit
+record `{phase: "export", target, finding?, format, findings}` per export; when it cannot be written, nothing is sent.
+
+### 20.5 The hardening guide
+
+A table in code (`seccheck/guide.rs`): `{id, point, why, coveredBy: a check id or "by hand", howToCheckByHand}`, shown by
+`GET /seccheck/guide` in the page "Hardening guide" and listed in `docs/GUIDE.md`. The words are our own. Every `coveredBy` names a check of the
+table of section 6 or is "by hand", and every check of that table is named by at least one point (tested both ways).
+
+A point that a check covers shows that check's last result for each target it applies to: "last run found nothing" or "last run found N"
+with the date, "last run was skipped" or "failed", "not run". Never "safe". For `proof` it is "proven" or "not proven", for `inventory` "last run
+listed the files". A run that did not look at everything (a file, a part of a server or a path it could not read or judge, a binary change
+or a cut line of the history) adds ", some of it was not read", stored with the run; "found N" counts only the findings that run saw, not
+older ones that stay because their place was not read.
+
+### 20.6 Limits and not verified
+
+- Only the owner can still try: the downloads in their own browser, the CSV in their spreadsheet program, the zip handed to somebody.
+- The guard of CSV cells covers the characters named above; a spreadsheet program with other formula starts is not covered.
+- A CSV opened with `;` or tab as the separator shows our columns wrongly split; only no part of it reads as a formula. Choose the comma.
+- The manifest shows that an archive is complete and consistent, not who made it: it is not signed.
+- A retest looks with the check's own rules: `gone` means this check no longer finds it, not that the weakness is gone.
+- A ticket's text is a copy: a finding that changes later does not change its ticket.

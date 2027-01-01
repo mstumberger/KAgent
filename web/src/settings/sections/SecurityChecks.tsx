@@ -8,6 +8,8 @@ import { secApi, why, type Kind, type Target } from "../seccheck/api";
 import AddTarget from "../seccheck/AddTarget";
 import ChangedOutside from "../seccheck/ChangedOutside";
 import FindingItem from "../seccheck/FindingItem";
+import Guide from "../seccheck/Guide";
+import { projectsApi } from "../projects/api";
 import SwitchCard from "../seccheck/SwitchCard";
 import TargetItem from "../seccheck/TargetItem";
 import TrustedCard from "../seccheck/TrustedCard";
@@ -22,6 +24,9 @@ export default function SecurityChecks({ title, description }: SectionProps) {
   // Findings are read again when a run of any target changes.
   const runs = targets.map((t) => `${t.id}:${t.lastRun?.id}:${t.lastRun?.state}`).join();
   const found = useLoad(secApi.findings, [runs]);
+  const known = useLoad(projectsApi.list, []);
+  const projects = [...(known.data?.added ?? []), ...(known.data?.projects ?? [])].map((p) => ({ path: p.path, name: p.name }));
+  const [guide, setGuide] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
   const [removing, setRemoving] = useState<Target | null>(null);
@@ -72,16 +77,18 @@ export default function SecurityChecks({ title, description }: SectionProps) {
     });
   }, []);
 
+  /** While `run` is pending the page holds its target and looks again, so a run it started shows with its Stop. */
+  const watch = <T,>(target: string, run: () => Promise<T>) => {
+    setBusy(target);
+    return run().finally(() => {
+      setBusy("");
+      refresh();
+    });
+  };
   /** One action on one target; a refusal stands on that target, word for word. */
   const act = (target: string, run: () => Promise<unknown>) => {
-    setBusy(target);
     setErrors((e) => ({ ...e, [target]: "" }));
-    run()
-      .catch((e: unknown) => setErrors((all) => ({ ...all, [target]: why(e) })))
-      .finally(() => {
-        setBusy("");
-        refresh();
-      });
+    watch(target, run).catch((e: unknown) => setErrors((all) => ({ ...all, [target]: why(e) })));
   };
   const add = async (body: { kind: Kind; value: string; label: string }) => {
     await secApi.add(body);
@@ -95,6 +102,14 @@ export default function SecurityChecks({ title, description }: SectionProps) {
     <SectionPage title={title} description={description}>
       <CardState load={view}>
         {view.data && (
+          <div className="sc-actions sc-guide-switch">
+            <button type="button" aria-pressed={guide} onClick={() => setGuide(!guide)}>
+              {guide ? "Back to the checks" : "Hardening guide"}
+            </button>
+          </div>
+        )}
+        {view.data && guide && <Guide />}
+        {view.data && !guide && (
           <>
             {view.data.changedOutside && <ChangedOutside onDone={refresh} />}
             <SwitchCard enabled={view.data.enabled} cloudReports={view.data.cloudReports} onSaved={refresh} />
@@ -129,7 +144,7 @@ export default function SecurityChecks({ title, description }: SectionProps) {
               <CardState load={found}>
                 {found.data && findings.length === 0 && <p className="hint">No findings. That is not proof of safety: see Not checked.</p>}
                 {findings.map((f) => (
-                  <FindingItem key={f.id} finding={f} target={labelOf(f.target)} onChanged={refresh} />
+                  <FindingItem key={f.id} finding={f} target={labelOf(f.target)} projects={projects} onChanged={refresh} onRetest={() => watch(f.target, () => secApi.retest(f.id))} />
                 ))}
               </CardState>
             </GroupCard>

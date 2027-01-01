@@ -71,6 +71,27 @@ export interface Finding {
   acceptedReason?: string;
   acceptedUntil?: number;
   evidence: EvidenceRow[];
+  /** The key of the ticket made from it. */
+  ticket?: string;
+  /** Newest first, at most 50; `retestsTotal` counts the ones that went too. */
+  retests: Retest[];
+  retestsTotal: number;
+}
+export interface Retest {
+  id: string;
+  at: number;
+  result: "gone" | "still_there" | "not_checked";
+  reason: string;
+}
+export interface GuidePoint {
+  id: string;
+  point: string;
+  why: string;
+  coveredBy: string;
+  /** The title of the check that covers it; absent: by hand. */
+  check?: string;
+  howToCheckByHand: string;
+  results: { target: string; said: string }[];
 }
 
 const id = encodeURIComponent;
@@ -86,6 +107,9 @@ export const secApi = {
   stop: (run: string) => api.post(`/api/seccheck/runs/${id(run)}/stop`),
   setState: (finding: string, body: { state: "accepted"; reason: string; until: string } | { state: "open" }) =>
     api.post<Finding>(`/api/seccheck/findings/${id(finding)}/state`, body),
+  retest: (finding: string) => api.post<{ runId: string }>(`/api/seccheck/findings/${id(finding)}/retest`),
+  ticket: (finding: string, project: string) => api.post<{ ticket: string; created: boolean }>(`/api/seccheck/findings/${id(finding)}/ticket`, { project }),
+  guide: () => api.get<{ points: GuidePoint[] }>("/api/seccheck/guide"),
   evidence: (finding: string, sha: string) => api.get<{ text: string }>(`/api/seccheck/findings/${id(finding)}/evidence/${id(sha)}`),
 };
 

@@ -74,7 +74,7 @@ fn removing_evidence_waits_while_a_write_holds_the_evidence() {
     store.put_evidence("f", "proof", "the same").unwrap();
     let held = store.files();
     std::thread::scope(|threads| {
-        let others = [threads.spawn(|| store.sweep_evidence(i64::MAX / 2).unwrap()), threads.spawn(|| store.forget_evidence("t_gone").unwrap()), threads.spawn(|| store.put_evidence("g", "proof", "other").unwrap())];
+        let others = [threads.spawn(|| store.sweep_evidence(i64::MAX / 2).unwrap()), threads.spawn(|| store.forget_evidence("t_gone").unwrap()), threads.spawn(|| drop(store.put_evidence("g", "proof", "other").unwrap()))];
         std::thread::sleep(std::time::Duration::from_millis(200));
         assert!(others.iter().all(|o| !o.is_finished()), "one of them did not wait");
         drop(held);

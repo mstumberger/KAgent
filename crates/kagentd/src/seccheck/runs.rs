@@ -10,6 +10,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::checks::{self, Check, Outcome, Report, Resolved};
+use super::findings::Finding;
 use super::proof::{self, Look};
 use super::server_check;
 use super::server_script::{ROWS, SCRIPT_VERSION};
@@ -226,14 +227,19 @@ impl SecCheck {
 
     /// Starts one check on one target. `who` is for the audit record. Refused while the switch is off.
     pub async fn start(self: &Arc<Self>, target: &str, check: &str, who: &str) -> Result<Started, Refusal> {
+        self.start_for(target, check, who, None).await
+    }
+
+    /// `start`; `retested` is the finding a retest is about (section 20.3), whose record the run writes when it ends.
+    pub(super) async fn start_for(self: &Arc<Self>, target: &str, check: &str, who: &str, retested: Option<Finding>) -> Result<Started, Refusal> {
         if !self.config().enabled {
             return Err(Refusal::new("off", "security checks are switched off"));
         }
         let (target, check) = self.admitted(target, check)?;
-        self.launch(target, check, who).await
+        self.launch(target, check, who, retested).await
     }
 
-    async fn launch(self: &Arc<Self>, target: Target, check: &'static Check, who: &str) -> Result<Started, Refusal> {
+    async fn launch(self: &Arc<Self>, target: Target, check: &'static Check, who: &str, retested: Option<Finding>) -> Result<Started, Refusal> {
         self.confirmed()?;
         let run_id = format!("r_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
         let slot = self.claim(&target.id, &run_id)?;
@@ -242,6 +248,9 @@ impl SecCheck {
         if target.kind == Kind::Server && check.id != checks::PROOF {
             record["script"] = json!(SCRIPT_VERSION);
             record["rows"] = json!(ROWS.iter().map(|r| r.0).collect::<Vec<_>>());
+        }
+        if let Some(finding) = &retested {
+            record["retest"] = json!(finding.id);
         }
         self.audit(record)?;
         // A server that has to be proved again is listed before that, so the page has the run and its Stop during the read.
@@ -272,11 +281,11 @@ impl SecCheck {
             None => self.store.run_opened(&run_id, &target.id, check.id, check.version, self.now()).map_err(internal)?,
         }
         let (sec, id) = (self.clone(), run_id.clone());
-        let done = tokio::spawn(async move { sec.work(slot, id, target, check, resolved).await });
+        let done = tokio::spawn(async move { sec.work(slot, id, target, check, resolved, retested).await });
         Ok(Started { run_id, done })
     }
 
-    async fn work(self: Arc<Self>, slot: Slot, run_id: String, target: Target, check: &'static Check, resolved: Resolved) -> Ended {
+    async fn work(self: Arc<Self>, slot: Slot, run_id: String, target: Target, check: &'static Check, resolved: Resolved, retested: Option<Finding>) -> Ended {
         let tools = checks::Tools { resolver: self.deps.resolver.clone(), fetcher: self.deps.fetcher.clone(), code: self.code_env(), ssh: self.deps.ssh.clone(), now: self.now() };
         let limit = Duration::from_millis(self.limit_ms.load(Ordering::SeqCst));
         let env = site_fetch::Env { resolver: self.deps.resolver.clone(), net: self.deps.site.clone(), now: self.now() };
@@ -303,12 +312,21 @@ impl SecCheck {
                 report.outcome = Outcome::Failed("the proof could not be kept".into());
             }
         }
+        let partial = report.partial();
         let (look, note) = (report.look.take(), report.note.take());
-        let (sec, id) = (self.clone(), target.id.clone());
-        let stored = tokio::task::spawn_blocking(move || sec.store.apply(&id, check.id, &report, now).ok()).await;
+        let (sec, id, run) = (self.clone(), target.id.clone(), run_id.clone());
+        // The record of a retest is written before the run shows as ended, so whoever sees it ended sees the record.
+        let stored = tokio::task::spawn_blocking(move || {
+            let outcome = sec.store.apply(&id, check.id, &report, now).ok();
+            if let Some(finding) = retested {
+                sec.retest_ended(&finding, check.version, &run, &report, outcome.as_ref(), now);
+            }
+            outcome
+        })
+        .await;
         let outcome = stored.ok().flatten().unwrap_or_else(|| Outcome::Failed("the results could not be stored".into()));
         let state = if stopped { "stopped" } else { "done" };
-        if let Err(e) = self.store.run_ended(&run_id, state, &outcome, note.as_deref(), now) {
+        if let Err(e) = if partial { self.store.run_partial(&run_id) } else { Ok(()) }.and_then(|()| self.store.run_ended(&run_id, state, &outcome, note.as_deref(), now)) {
             tracing::warn!("security check: the end of a run could not be stored: {e}");
         }
         let findings = self.store.findings(Some(&target.id), Some("open"), now).map(|f| f.len()).unwrap_or(0);
@@ -358,7 +376,7 @@ impl SecCheck {
             }
             Kind::Site | Kind::Server => {
                 let (target, check) = self.admitted(&target.id, checks::PROOF)?;
-                let started = self.launch(target.clone(), check, who).await?;
+                let started = self.launch(target.clone(), check, who, None).await?;
                 let ended = started.done.await.map_err(internal)?;
                 if ended.outcome == Outcome::Ran {
                     return Ok(target);

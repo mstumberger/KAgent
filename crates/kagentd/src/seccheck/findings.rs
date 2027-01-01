@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 
 use super::checks::{NewAsset, Outcome, Report, Unread};
 use super::evidence::{evidence_total, EvidenceRow, ROLE_PROOF};
+use super::retest::Retest;
 use super::store::Store;
 use super::{internal, Refusal};
 use crate::net::guard::clean;
@@ -44,6 +45,12 @@ pub struct Finding {
     pub first_seen: i64,
     pub last_seen: i64,
     pub evidence: Vec<EvidenceRow>,
+    /// The key of the ticket made from it (section 20.2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<String>,
+    /// Newest first, at most `retest::KEPT`; `retests_total` counts also the ones that went.
+    pub retests: Vec<Retest>,
+    pub retests_total: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -74,7 +81,7 @@ fn path_of(raw: &[u8]) -> &[u8] {
     raw.split(|b| *b == 0).next().unwrap_or(raw)
 }
 
-fn asset_id(target: &str, kind: &str, value: &[u8]) -> String {
+pub(super) fn asset_id(target: &str, kind: &str, value: &[u8]) -> String {
     hashed("a", [target.as_bytes(), kind.as_bytes(), value])
 }
 
@@ -178,8 +185,8 @@ impl Store {
         let c = self.conn();
         // One query: a finding's rows are next to each other, one for each piece of its evidence.
         let mut st = c.prepare(
-            "SELECT f.id,target,check_id,severity,title,place,asset,caveat,fix,state,accepted_reason,accepted_until,first_seen,last_seen,e.sha256,e.role,e.size
-             FROM findings f LEFT JOIN evidence e ON e.finding=f.id
+            "SELECT f.id,target,check_id,severity,title,place,asset,caveat,fix,state,accepted_reason,accepted_until,first_seen,last_seen,e.sha256,e.role,e.size,k.ticket
+             FROM findings f LEFT JOIN evidence e ON e.finding=f.id LEFT JOIN finding_tickets k ON k.finding=f.id
              WHERE (?1 IS NULL OR target=?1) AND (?2 IS NULL OR state=?2)
              ORDER BY CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 WHEN 'low' THEN 2 ELSE 3 END, first_seen, place, f.id, e.role, e.sha256",
         )?;
@@ -191,13 +198,14 @@ impl Store {
                 all.push(Finding {
                     id, target: r.get(1)?, check: r.get(2)?, severity: r.get(3)?, title: r.get(4)?, place: r.get(5)?, asset: r.get(6)?,
                     caveat: r.get(7)?, fix: r.get(8)?, state: r.get(9)?, accepted_reason: r.get(10)?, accepted_until: r.get(11)?, first_seen: r.get(12)?, last_seen: r.get(13)?,
-                    evidence: Vec::new(),
+                    evidence: Vec::new(), ticket: r.get(17)?, retests: Vec::new(), retests_total: 0,
                 });
             }
             if let (Some(sha256), Some(f)) = (r.get::<_, Option<String>>(14)?, all.last_mut()) {
                 f.evidence.push(EvidenceRow { sha256, role: r.get(15)?, size: r.get(16)? });
             }
         }
+        super::retest::fill(&c, &mut all)?;
         Ok(all)
     }
 
@@ -208,7 +216,7 @@ impl Store {
         rows.collect()
     }
 
-    fn finding(&self, id: &str, now: i64) -> Result<Finding, Refusal> {
+    pub(super) fn finding(&self, id: &str, now: i64) -> Result<Finding, Refusal> {
         self.findings(None, None, now).map_err(internal)?.into_iter().find(|f| f.id == id).ok_or_else(|| Refusal::new("not_found", "no finding has this id"))
     }
 

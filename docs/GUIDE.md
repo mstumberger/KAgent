@@ -353,6 +353,39 @@ Each of these is a card on Settings, What's new, with the same steps.
   proof that nothing happened. When a log cannot be read for want of rights, the last pass says which group to add your user to; KAgent never
   does that itself.
 
+- **Hardening guide**: on the page Security checks, press **Hardening guide**. Each point says why it matters, which check covers it (with that
+  check's last result for each of your targets) or that you check it by hand, and how. A check that found nothing is not proof of safety.
+
+  Covered by a check:
+
+  - Check only what is yours, and prove it
+  - Know what each repository holds
+  - No keys or passwords in the code
+  - No keys or passwords left in the history
+  - No key files in git, no debug or open settings in production
+  - A valid certificate and current TLS on every site
+  - The browser is told to be careful
+  - The site serves no private files
+  - Only what must be reached listens
+  - Logins over ssh use keys, not passwords
+  - Security updates are installed
+  - Services run, a firewall is on, containers are kept narrow
+  - Secret files are closed to others and the disk has room
+  - The server's logs reach back before today
+
+  By hand:
+
+  - A second factor on every admin login
+  - Every request for an object checks who owns it
+  - Limits per account and per source on login and recovery
+  - A backup that was restored once as a test
+  - Keys have the least rights they need and a date to be changed
+  - The packages your products use are updated on a schedule
+  - Logs are kept long enough to look back
+  - You know who is called and what is switched off when an alert is real
+  - Staging is separated from production
+  - Nobody shares an account
+
 ## When something goes wrong
 
 - A voice session says "Voice error": open Settings, Voice, and check that a live model is chosen and its provider has a key.

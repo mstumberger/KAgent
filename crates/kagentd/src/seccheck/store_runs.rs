@@ -46,6 +46,12 @@ impl Store {
         Ok(())
     }
 
+    /// The run did not look at everything (`Report::partial`): kept before the run shows as ended.
+    pub fn run_partial(&self, id: &str) -> rusqlite::Result<()> {
+        self.conn().execute("UPDATE run_checks SET partial=1 WHERE run=?1", [id])?;
+        Ok(())
+    }
+
     /// A run that was open when the daemon stopped has failed; nothing runs at open.
     pub fn close_open_runs(&self, at: i64) -> rusqlite::Result<()> {
         let c = self.conn();
@@ -77,6 +83,12 @@ impl Store {
     pub fn last_outcome(&self, target: &str, check: &str) -> rusqlite::Result<Option<String>> {
         let sql = "SELECT c.outcome FROM runs r JOIN run_checks c ON c.run=r.id WHERE r.target=?1 AND c.check_id=?2 ORDER BY r.at DESC, r.rowid DESC LIMIT 1";
         self.conn().query_row(sql, [target, check], |r| r.get(0)).optional()
+    }
+
+    /// The outcome and the time of the latest run of one check of a target, and whether it left something out.
+    pub fn last_of(&self, target: &str, check: &str) -> rusqlite::Result<Option<(String, i64, bool)>> {
+        let sql = "SELECT c.outcome, r.at, c.partial FROM runs r JOIN run_checks c ON c.run=r.id WHERE r.target=?1 AND c.check_id=?2 ORDER BY r.at DESC, r.rowid DESC LIMIT 1";
+        self.conn().query_row(sql, [target, check], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).optional()
     }
 
     /// The note of the latest run of one check of a target.

@@ -106,3 +106,29 @@
   margin: 4px 0;
   padding-left: 18px;
 }
+
+.sc-retests ul,
+.sc-guide ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+
+.sc-guide {
+  margin: 0;
+  padding-left: 22px;
+  overflow-wrap: anywhere;
+}
+
+.sc-guide > li {
+  border-top: 1px solid var(--rim);
+  padding: 8px 0;
+  min-width: 0;
+}
+
+.sc-guide p {
+  margin: 4px 0;
+}
+
+.sc-guide-switch {
+  margin: 0 0 12px;
+}

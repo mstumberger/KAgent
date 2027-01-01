@@ -375,6 +375,9 @@ first three are done first.
 - [x] Security checks S6, first part: attack signs from a server's login log and nginx access log, alerts only (`specs/security-checks.md`
   section 19). Built: the opt-in per server, two fixed reads from a cursor, six rules over fixed fields, the schedule, the page and the self test.
   Not verified: any real server, real nginx or journal output, real ssh.
+- [x] Security checks S8 (`specs/security-checks.md` section 20): retest of a finding, a ticket from a finding, export of a finding or a report
+  (Markdown, JSON, CSV, zip with a checked manifest) and the hardening guide. Built: all of it on the owner's page, by the owner's click only.
+  Not verified: the downloads in the owner's own browser, the CSV in a real spreadsheet program, any real target.
 - [ ] Attack signs, what is left: rotated logs, client address headers of a proxy, the rules
   `srv-egress-large`, `srv-origin-direct`, `srv-replay-with-control`, the rules on this PC (`host-proxy-ca`, `host-attack-tool`,
   `tool-artex-marker`, `host-destructive-cmd`), decoy rules, tickets from alerts. Blocking and active scans are not planned in this item.

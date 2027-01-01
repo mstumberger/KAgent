@@ -3,7 +3,7 @@
 kagentd on a temporary KAGENT_HOME (its own port, never 7878), in headless Chrome. No mock and no real host: the repository is made
 by the suite in the daemon's temporary home, and the website is a name under `.invalid`, so its Verify is refused.
 
-It covers: the empty state (off), add and check a repository (finding with its caveat, accept, evidence, a changed evidence file,
+It covers: retests, a ticket, the downloads and the hardening guide (seccheck_s8_web_lib.py); the empty state (off), add and check a repository (finding with its caveat, accept, evidence, a changed evidence file,
 a failed check, "Not checked"), the secrets check on a made-up value that must be nowhere in the page, a website with its proof instruction and a refused Verify, a server with its proof instruction (its Verify is never pressed: no ssh is started), hostile names as
 plain text, Stop on a check that waits, the question after the settings were changed outside, removing with a question, keyboard and labels, no sideways scroll at 360 px, no page error.
 Screenshots (360 and 1280 px, dark and light) go to KAGENT_SC_SHOTS, else a temporary folder that a clean run removes.
@@ -13,6 +13,7 @@ import asyncio, glob, json, os, shutil, sqlite3, subprocess, sys, tempfile, time
 import daemon_lib
 from picker_page_web_lib import dd_set
 from picker_web_lib import launch_chrome, open_page, remove_profile, report
+import seccheck_s8_web_lib as s8
 
 PORT = int(os.environ.get("KAGENT_TEST_PORT", "8881"))
 CDP = int(os.environ.get("KAGENT_TEST_CDP", "8882"))
@@ -173,6 +174,7 @@ async def run(page, home, results):
     # The stored evidence is changed behind the daemon's back.
     pieces = glob.glob(f"{home}/data/seccheck/evidence/*/*")
     results["the evidence is stored in the data folder"] = len(pieces) == 2
+    originals = {p: open(p, "rb").read() for p in pieces}
     for p in pieces:
         with open(p, "w") as f:
             f.write("changed")
@@ -181,6 +183,14 @@ async def run(page, home, results):
     await press(page, env_item, "Show what was found")
     await page.until(f"!!({env_item}).querySelector('[role=alert]')", "the mismatch")
     results["changed evidence is shown as an error"] = await page.js(f"({env_item}).querySelector('[role=alert]').textContent.includes('cannot be trusted')")
+    errors = len(page.errors)
+    await press(page, mine, "Markdown")
+    await page.until(f"!!({mine}).querySelector('.sc-downloads [role=alert]')", "the refused download")
+    results["a report whose evidence was changed is not downloaded"] = await page.js(f"({mine}).querySelector('.sc-downloads [role=alert]').textContent.includes('no longer what was kept')")
+    del page.errors[errors:]  # the refused request is in the console by design
+    for p, content in originals.items():
+        with open(p, "wb") as f:
+            f.write(content)
 
     await press(page, mine, "Run: Leaked secrets in the files")
     await page.until("document.querySelectorAll('.sc-finding').length === 3", "the secret", 30)
@@ -191,6 +201,14 @@ async def run(page, home, results):
     results["its evidence is the place, the name and the marker, no text of the line"] = await page.js(f"({secret_item}).querySelector('.sc-evidence').textContent.trim() === 'config.py:1\\nGITHUB = [secret: GitHub token]'")
     results["the value of the secret is nowhere in the page"] = not await page.js(f"document.documentElement.outerHTML.includes({json.dumps(SECRET)}) || document.body.innerText.includes({json.dumps(SECRET)})")
     wide += await shots(page, "secrets")
+
+    token = await page.js("localStorage.getItem('kagent.token')")
+    await s8.retests_and_ticket(page, repo, mine, results, press, BUTTON, BASE, token, SECRET)
+    wide += await shots(page, "retests")
+    await s8.downloads(page, os.path.join(home, "downloads"), results, press, mine, SECRET)
+    await s8.guide(page, results, press, wait_text)
+    wide += await shots(page, "guide")
+    await s8.leave_guide(page, press)
 
     # A check that fails: git cannot read its index.
     with open(f"{repo}/.git/index", "wb") as f:

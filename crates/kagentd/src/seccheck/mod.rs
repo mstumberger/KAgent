@@ -11,12 +11,17 @@ pub mod code_history;
 pub mod code_patterns;
 pub mod code_tree;
 pub mod evidence;
+pub mod export;
+pub mod export_text;
 pub mod findings;
 pub mod git;
+pub mod guide;
 pub mod host;
 pub mod http;
+pub mod md;
 pub mod proof;
 pub mod report;
+pub mod retest;
 pub mod runs;
 pub mod seal;
 pub mod selftest;
@@ -53,7 +58,9 @@ pub mod site_tls;
 pub mod store;
 pub mod store_runs;
 pub mod targets;
+pub mod ticket;
 pub mod tool;
+pub mod zip;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -84,7 +91,7 @@ impl Refusal {
 
     pub fn status(&self) -> StatusCode {
         match self.code {
-            "bad_target" | "bad_state" | "unknown_check" | "wrong_kind" => StatusCode::BAD_REQUEST,
+            "bad_target" | "bad_state" | "bad_project" | "bad_format" | "unknown_check" | "wrong_kind" => StatusCode::BAD_REQUEST,
             "not_found" => StatusCode::NOT_FOUND,
             "audit_failed" | "evidence_mismatch" | "internal" => StatusCode::INTERNAL_SERVER_ERROR,
             _ => StatusCode::CONFLICT,
@@ -129,6 +136,10 @@ pub struct SecCheck {
     key: Option<[u8; 32]>,
     /// The one run of a target: target -> (run id, its Stop).
     running: Mutex<HashMap<String, (String, CancellationToken)>>,
+    /// Held while a ticket is made, so two clicks make one (section 20.2).
+    ticketing: tokio::sync::Mutex<()>,
+    /// Held while an export is made: each one holds its bytes in memory, up to the cap several times over (section 20.4).
+    exporting: Mutex<()>,
     /// The most a check may take, in ms (section 7); a test makes it small.
     pub limit_ms: AtomicU64,
 }
@@ -144,7 +155,7 @@ impl SecCheck {
         if let Err(e) = &key {
             tracing::warn!("security check: the fingerprint key cannot be read, so no secret is looked for: {e}");
         }
-        let sec = Arc::new(Self { deps, store, key: key.ok(), running: Mutex::default(), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
+        let sec = Arc::new(Self { deps, store, key: key.ok(), running: Mutex::default(), ticketing: Default::default(), exporting: Mutex::default(), limit_ms: AtomicU64::new(CHECK_LIMIT_MS) });
         if fresh && sec.deps.settings.read().unwrap().seccheck_section().is_ok_and(|s| s == SeccheckSection::default()) {
             sec.seal_current();
         }
@@ -197,7 +208,15 @@ mod tests_code_runs;
 #[cfg(test)]
 mod tests_code_store;
 #[cfg(test)]
+mod tests_export;
+#[cfg(test)]
+mod tests_guide;
+#[cfg(test)]
 mod tests_proof;
+#[cfg(test)]
+mod tests_retest;
+#[cfg(test)]
+mod tests_retest_unread;
 #[cfg(test)]
 mod tests_runs;
 #[cfg(test)]
@@ -262,5 +281,7 @@ mod tests_site_unjudged;
 mod tests_site_verdicts;
 #[cfg(test)]
 mod tests_targets;
+#[cfg(test)]
+mod tests_ticket;
 #[cfg(test)]
 mod tests_tool;
