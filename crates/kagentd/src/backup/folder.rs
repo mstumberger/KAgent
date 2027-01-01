@@ -37,6 +37,17 @@ pub fn allowed(dir: &Path, paths: &Paths) -> Result<(), String> {
     }
 }
 
+/// Whether `dir` has room for `bytes` and the spare.
+pub fn room(dir: &Path, bytes: u64) -> Result<(), String> {
+    let need = bytes.saturating_add((bytes / 10).max(SPARE));
+    let out = kagent_core::footprint::std_command("df").arg("-Pk").arg(dir).output().ok().filter(|o| o.status.success());
+    // A disk that does not say how much is free is not a reason to refuse: a full one ends the run cleanly.
+    match out.and_then(|o| crate::local_models::pull::parse_df_free_mb(&String::from_utf8_lossy(&o.stdout))) {
+        Some(free) if (free << 20) < need => Err(format!("{} has {free} MB free and {} MB are needed", dir.display(), need >> 20)),
+        _ => Ok(()),
+    }
+}
+
 pub struct Folder {
     pub dir: PathBuf,
     /// Held as long as the run: the lock ends with the file.
@@ -87,16 +98,6 @@ impl Folder {
             } else if kind.is_dir() && name.strip_prefix(WORK).is_some_and(|n| n.chars().all(|c| c.is_ascii_digit())) {
                 let _ = std::fs::remove_dir_all(e.path());
             }
-        }
-    }
-
-    pub fn room_for(&self, bytes: u64) -> Result<(), String> {
-        let need = bytes + (bytes / 10).max(SPARE);
-        let out = kagent_core::footprint::std_command("df").arg("-Pk").arg(&self.dir).output().ok().filter(|o| o.status.success());
-        // A disk that does not say how much is free is not a reason to refuse: a full one ends the run cleanly.
-        match out.and_then(|o| crate::local_models::pull::parse_df_free_mb(&String::from_utf8_lossy(&o.stdout))) {
-            Some(free) if (free << 20) < need => Err(format!("{} has {free} MB free and {} MB are needed", self.dir.display(), need >> 20)),
-            _ => Ok(()),
         }
     }
 

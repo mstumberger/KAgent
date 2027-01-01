@@ -258,5 +258,5 @@ fn the_words_of_the_command() {
     for bad in ["--to", "verify", "verify a b", "list x", "--keys", "make", "list --dry-run"] {
         assert!(p(bad).is_err(), "{bad}");
     }
-    assert!(p("--with-keys").unwrap_err().contains("not built yet") && p("restore f --into d").is_err());
+    assert!(p("--with-keys").unwrap_err().contains("not built yet"));
 }
