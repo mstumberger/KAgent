@@ -897,9 +897,11 @@ Small security fixes found by reviews of the work above, each with its own spec 
   Built: also drawn when the answer forgot the marker. Tried with a local Qwen4 35B, 40 requests: 36 gave a valid diagram (sequence 18 of 20, waterfall 18 of 20). Not verified: the second skin, the native window, a phone, Telegram and voice end to end.
 - [x] D2: `flow` with KAgent's own layered layout, zoom, path highlighting, export.
   Built: also Save as SVG and PNG for every type. Tried with a local Qwen4 35B, 20 requests: flow 10 of 10 valid at the first call, sequence 5 of 5, waterfall 4 of 5 (once the model wrote the data into its answer and did not call the tool). Not verified: the second skin, the native window, a phone, a real download in a real browser, a screen reader.
-- [ ] D3: a run's plan as a live graph, its workers as a waterfall.
+- [x] D3: a run's plan as a live graph, its workers as a waterfall.
+  Built: Table or Graph in the Plan tab, Time in the Overview (from the attempts). Tested in headless Chrome against a mock run. Not verified: a real run, a light-theme run of the whole suite, the second skin, the native window, a phone, a screen reader.
 - [ ] D4: `timeline`, where the time of a turn went, what changed.
-- [ ] D5: Mermaid fences read into these types.
+- [x] D5: Mermaid fences read into these types.
+  Built: `flowchart`/`graph` and `sequenceDiagram` with notes and blocks, whole or not at all, with Show code (`specs/diagrams.md` section 12); 11 of 12 hand-written realistic fences draw. Not verified: fences of a real model, the second skin, the native window, a phone, a screen reader, a real download in a real browser.
 - [ ] A widget whose marker the answer forgot is not shown (seen once in the same 40 requests): give it what diagrams have.
 
 ## v0.0.4
