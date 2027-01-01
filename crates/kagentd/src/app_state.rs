@@ -88,6 +88,8 @@ pub struct AppState {
     pub readiness: Arc<readiness::Readiness>,
     /// Event triggers (triggers.md): behind `/api/triggers`, the owner's only.
     pub triggers: Arc<triggers::fire::Triggers>,
+    /// The mailbox watches (mail-watch.md): behind `/api/mail-watches`, the owner's only.
+    pub mail_watches: Arc<crate::mailwatch::service::MailWatches>,
     /// Market watch (markets.md): off until the owner switches it on, on the screen.
     pub markets: Arc<markets::Markets>,
     /// The time tracker (time-tracker.md): off until the owner switches it on, on the screen.

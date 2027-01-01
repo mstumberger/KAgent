@@ -5,13 +5,20 @@
 //! This part (M1) has the watch, its store, the connection, the checks, the claim and the decisions. No route writes a watch yet, so
 //! none can be on; the reader is a later part.
 
+pub mod again;
 pub mod authres;
+pub mod check;
 pub mod claim;
 pub mod gate;
+pub mod http;
 pub mod imap;
 pub mod log;
 pub mod look;
+pub mod message;
+pub mod reader;
+pub mod reader_live;
 pub mod run;
+pub mod service;
 pub mod state;
 pub mod store;
 pub mod wire;

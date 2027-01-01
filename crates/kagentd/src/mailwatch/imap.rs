@@ -263,6 +263,20 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
         }
     }
 
+    /// A whole message, at most `max` bytes of it asked for; `None`: it is longer. The message stays unread on the server.
+    pub async fn whole(&mut self, uid: u32, max: usize) -> Result<Option<Vec<u8>>, Error> {
+        let all = self.fetch(uid, &format!("UID BODY.PEEK[]<0.{}>", max + 1), max + 1).await?;
+        let block = all.into_iter().find_map(|(name, value)| match value {
+            Value::Bytes(b) if name.starts_with("BODY[]") => Some(b),
+            _ => None,
+        });
+        match block {
+            Some(b) if b.len() > max => Ok(None),
+            Some(b) => Ok(Some(b)),
+            None => Err("the server did not send the message".into()),
+        }
+    }
+
     /// Wait until the server tells of a new message, or `most` has passed; true: it told. Then leave the waiting in either case.
     pub async fn idle(&mut self, most: Duration) -> Result<bool, Error> {
         let tag = self.next_tag();

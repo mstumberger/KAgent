@@ -47,6 +47,25 @@ async fn the_first_look_reads_nothing_and_the_next_reads_what_came_since() {
 }
 
 #[tokio::test]
+async fn the_body_is_fetched_only_for_a_claimed_message_and_the_reader_gets_all_of_it() {
+    let b = bench();
+    let rig = started(&b).await;
+    // A stranger's message: its headers are read, nothing more of it.
+    deliver(&rig, |uid| mail(uid, proven("stranger@example.net")));
+    once(&rig, &b, &watch()).await.unwrap();
+    assert!(!commands(&rig).iter().any(|c| c.contains("BODY.PEEK[]")) && b.reader.given.lock().unwrap().is_empty());
+    deliver(&rig, friend);
+    once(&rig, &b, &watch()).await.unwrap();
+    let given = b.reader.given.lock().unwrap().clone();
+    assert_eq!(given.len(), 1);
+    let whole = String::from_utf8_lossy(&given[0]).to_string();
+    assert!(whole.contains("From: Billing <billing@example.org>") && whole.ends_with("Please pay invoice 12 by Friday.\r\n"), "{whole}");
+    // The whole message is asked for without marking it read.
+    assert_eq!(commands(&rig).iter().filter(|c| c.contains("BODY.PEEK[]")).count(), 1);
+    assert!(!commands(&rig).iter().any(|c| c.contains("BODY[") || c.contains("STORE")));
+}
+
+#[tokio::test]
 async fn only_the_commands_that_change_nothing_are_sent() {
     let b = bench();
     let rig = started(&b).await;

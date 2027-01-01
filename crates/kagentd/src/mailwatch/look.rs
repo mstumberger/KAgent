@@ -4,10 +4,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use chrono::{DateTime, Duration, Local};
+use chrono::{DateTime, Duration, FixedOffset, Local};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-use super::claim::{key, Claim, Receipt, ReceiptState, Receipts};
+use super::claim::{key, Claim, ReceiptState, Receipts};
 use super::gate::{self, BAD_HEADERS, MAX_HEADER_BYTES};
 use super::imap::{Client, Error, Mailbox, GONE};
 use super::log::Log;
@@ -30,10 +30,24 @@ pub const DAY: &str = "the most messages of a day were read";
 pub const AGAIN: &str = "this message was claimed before";
 pub const OTHER: &str = "this message's number was claimed before with other headers";
 
+pub const NOT_FETCHED: &str = "the message could not be fetched";
+
+/// A claimed message as the reader gets it.
+pub struct Incoming<'a> {
+    /// The one address of `From`, which is on the watch's list and proven.
+    pub sender: &'a str,
+    /// When the owner's server received it.
+    pub arrived: DateTime<FixedOffset>,
+    /// The whole message as the server holds it.
+    pub raw: &'a [u8],
+    /// The key of its receipt.
+    pub key: &'a str,
+}
+
 /// What reads a claimed message. `Ok`: the conversation its answer is in, or none when there was nothing to tell. `Err`: a fixed sentence.
 #[async_trait]
 pub trait Reader: Send + Sync {
-    async fn read(&self, watch: &Watch, sender: &str, receipt: &Receipt) -> Result<Option<String>, &'static str>;
+    async fn read(&self, watch: &Watch, mail: &Incoming<'_>) -> Result<Option<String>, &'static str>;
 }
 
 /// What a look writes to and asks.
@@ -120,7 +134,14 @@ async fn one<S: AsyncRead + AsyncWrite + Unpin>(client: &mut Client<S>, watch: &
             return Ok(());
         }
     };
-    match shelf.reader.read(watch, &sender, &receipt).await {
+    // Only now is anything of the body fetched. A message that cannot be fetched stays claimed and is not tried again.
+    let raw = client.whole(uid, MAX_SIZE as usize).await;
+    let read = match &raw {
+        Ok(Some(raw)) => shelf.reader.read(watch, &Incoming { sender: &sender, arrived: meta.arrived, raw, key: &key }).await,
+        Ok(None) => Err(LARGE),
+        Err(_) => Err(NOT_FETCHED),
+    };
+    match read {
         Ok(session) => (receipt.state, receipt.session) = (ReceiptState::Read, session),
         Err(why) => {
             (receipt.state, receipt.reason) = (ReceiptState::Failed, Some(why.to_string()));
@@ -131,5 +152,5 @@ async fn one<S: AsyncRead + AsyncWrite + Unpin>(client: &mut Client<S>, watch: &
     if let Err(e) = shelf.receipts.save(&watch.id, &receipt) {
         tracing::warn!(watch = %watch.id, "a receipt could not be updated: {e}");
     }
-    Ok(())
+    raw.map(|_| ())
 }

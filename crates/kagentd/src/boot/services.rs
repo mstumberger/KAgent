@@ -27,11 +27,12 @@ pub(super) struct Started {
     pub(super) markets: Arc<markets::Markets>,
     pub(super) readiness: Arc<readiness::Readiness>,
     pub(super) triggers: Arc<triggers::fire::Triggers>,
+    pub(super) mail_watches: Arc<crate::mailwatch::service::MailWatches>,
 }
 
 pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, agents: &Agents) -> anyhow::Result<Started> {
     let Stores { providers, events, audit, alerts, .. } = stores;
-    let Tools { net, task_store, workflow_access, read_text_cell, web, calendar_cell, local_models_cell, time_cell, market_cell, screen_watch_cell, priv_client, services, settings_arc, usage, speech, tickets, mcp, seccheck, .. } = tools;
+    let Tools { net, task_store, workflow_access, read_text_cell, web, calendar_cell, local_models_cell, time_cell, market_cell, screen_watch_cell, priv_client, services, settings_arc, usage, speech, tickets, mcp, seccheck, route_book, .. } = tools;
     let Agents { keeper, agent, coders, runs, .. } = agents;
     // Watchers: journal stream + periodic checks (S13).
     let watch_cancel = tokio_util::sync::CancellationToken::new();
@@ -175,10 +176,42 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     triggers.follow_github(readiness.runner());
     let cards = crate::tasks::runner::AgentRunner { agent: agent.clone(), runs: Some(runs.engine.clone()), keeper: None, events: events.clone() };
     triggers.follow_cards(Arc::new(cards), runs.engine.clone());
-    // The mailbox watches (mail-watch.md): no route writes one in this version, so none is on and nothing connects.
-    let watched = crate::mailwatch::run::start(&paths.config, &paths.data, triggers::seal::Seal::new(key));
+    // The mailbox watches (mail-watch.md): off until the owner makes one, checks it and switches it on; with none on nothing connects.
+    let mail_watches = {
+        use crate::mailwatch::{claim::Receipts, log::Log, look::Shelf, reader, reader_live, run::KeptPasswords, service::MailWatches, state::States, store::WatchStore, wire::Dial};
+        let seal = triggers::seal::Seal::new(key);
+        let data = paths.data.join("mail-watch");
+        let now: Arc<dyn Fn() -> chrono::DateTime<chrono::Local> + Send + Sync> = Arc::new(chrono::Local::now);
+        let redact: Arc<dyn Fn(&str) -> String + Send + Sync> = {
+            let services = services.clone();
+            Arc::new(move |text: &str| match services.redact.read().ok().and_then(|r| r.clone()) {
+                Some(f) => f(text),
+                None => text.to_string(),
+            })
+        };
+        let brain = reader_live::LiveBrain {
+            model: Arc::new(kagent_providers::ProvidersClient::new(providers.clone()).with_usage(usage.clone()).with_keep_alive(keeper.handle())),
+            spend: Arc::new(crate::spend::Guard { settings: settings_arc.clone(), providers: providers.clone(), usage: usage.clone() }),
+            routes: route_book.clone(),
+            limit: reader_live::LIMIT,
+        };
+        let desk = reader_live::LiveDesk { agent: agent.clone(), deliver: notifier.clone(), redact, events: events.clone(), dir: data.join("sessions"), now: now.clone() };
+        let reader = reader::ModelReader { brain: Arc::new(brain), desk: Arc::new(desk), mark: Arc::new(reader::random_mark) };
+        let shelf = Shelf { receipts: Receipts::new(data.join("receipts"), seal.clone()), log: Log::new(data.join("decisions")), states: States::new(data.join("state")), now, reader: Arc::new(reader) };
+        Arc::new(MailWatches {
+            store: WatchStore::load(paths.config.join("mail-watch.json"), seal),
+            shelf: Arc::new(shelf),
+            passwords: Arc::new(KeptPasswords { config: paths.config.clone(), files_only: false }),
+            dial: Dial::default(),
+            dir: data,
+            events: events.clone(),
+            audit: Some(audit.clone()),
+            running: Default::default(),
+        })
+    };
+    let watched = mail_watches.start();
     if watched > 0 {
         tracing::info!("{watched} mailboxes are watched");
     }
-    Ok(Started { watch_cancel, sentinel, notifier, bots, calendar, local_models, ocr, training, hub_datasets, screen_watch, tracker, markets, readiness, triggers })
+    Ok(Started { watch_cancel, sentinel, notifier, bots, calendar, local_models, ocr, training, hub_datasets, screen_watch, tracker, markets, readiness, triggers, mail_watches })
 }

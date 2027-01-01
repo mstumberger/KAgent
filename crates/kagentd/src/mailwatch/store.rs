@@ -1,10 +1,10 @@
-//! `<config>/mail-watch.json` (mail-watch.md section 2): read when the daemon starts. A file that cannot be read runs nothing and is never
-//! overwritten; a watch whose signature does not hold is off until the owner saves it again. The owner's routes that write it are a later
-//! part, so in this one nothing can make a watch.
+//! `<config>/mail-watch.json` (mail-watch.md section 2): read when the daemon starts and written only by the owner's routes. A file that
+//! cannot be read runs nothing and is never overwritten; a watch whose signature does not hold is off until the owner saves it again.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use kagent_core::atomic::{write_with, Options};
 use serde::{Deserialize, Serialize};
 
 use super::{Watch, MAX_WATCHES};
@@ -20,9 +20,22 @@ struct File {
 }
 
 pub struct WatchStore {
+    path: PathBuf,
+    seal: Seal,
     /// The watches, or why the file cannot be used.
     inner: Mutex<Result<Vec<Watch>, String>>,
 }
+
+/// Why a change of the owner's was not made; the text is for him.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    Invalid(String),
+    NotFound(String),
+    Conflict(String),
+    Failed(String),
+}
+
+pub const NO_KEY: &str = "KAgent's signing key cannot be read, so no watch can be saved";
 
 const UNSIGNED: &str = "it does not carry KAgent's signature: its file was changed by another program. It is off: open it, read it, and save it again";
 
@@ -64,12 +77,64 @@ fn read(path: &Path, seal: &Seal) -> Result<Vec<Watch>, String> {
 }
 
 impl WatchStore {
-    pub fn load(path: PathBuf, seal: &Seal) -> Self {
-        let inner = read(&path, seal).map_err(|why| {
+    pub fn load(path: PathBuf, seal: Seal) -> Self {
+        let inner = read(&path, &seal).map_err(|why| {
             tracing::warn!("{} is not used, no mailbox is watched: {why}", path.display());
             format!("{} cannot be used, so no mailbox is watched: {why}", path.display())
         });
-        Self { inner: Mutex::new(inner) }
+        Self { path, seal, inner: Mutex::new(inner) }
+    }
+
+    /// Why the file cannot be used; none: it can.
+    pub fn problem(&self) -> Option<String> {
+        self.inner.lock().unwrap().as_ref().err().cloned()
+    }
+
+    pub fn get(&self, id: &str) -> Option<Watch> {
+        self.list().into_iter().find(|w| w.id == id)
+    }
+
+    /// Change the list and write the file; the list in memory changes only when the file was written.
+    fn change<T>(&self, change: impl FnOnce(&mut Vec<Watch>) -> Result<T, Refusal>) -> Result<T, Refusal> {
+        let mut inner = self.inner.lock().unwrap();
+        let mut all = inner.as_ref().map_err(|why| Refusal::Failed(why.clone()))?.clone();
+        let out = change(&mut all)?;
+        let text = serde_json::to_vec_pretty(&File { watches: all.clone() }).map_err(|e| Refusal::Failed(e.to_string()))?;
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| Refusal::Failed(e.to_string()))?;
+        }
+        write_with(&self.path, &text, Options::PRIVATE_SYNCED).map_err(|e| Refusal::Failed(format!("the watches could not be written: {e}")))?;
+        *inner = Ok(all);
+        Ok(out)
+    }
+
+    /// Add the watch, or replace the one with its id. It is checked and signed here: what is stored is what the owner's route saw.
+    pub fn put(&self, watch: Watch) -> Result<Watch, Refusal> {
+        if !id_ok(&watch.id) {
+            return Err(Refusal::Invalid("this is not the id of a watch".into()));
+        }
+        watch.check().map_err(Refusal::Invalid)?;
+        let mut signed = bare(&watch);
+        signed.mac = self.seal.of(KIND, &signed.id, &bare(&signed)).ok_or_else(|| Refusal::Failed(NO_KEY.into()))?;
+        self.change(|all| {
+            if all.iter().any(|o| o.id != signed.id && o.name == signed.name) {
+                return Err(Refusal::Conflict(format!("there is a watch called {} already", signed.name)));
+            }
+            match all.iter().position(|o| o.id == signed.id) {
+                Some(at) => all[at] = signed.clone(),
+                None if all.len() >= MAX_WATCHES => return Err(Refusal::Invalid(format!("there are {MAX_WATCHES} watches at most"))),
+                None => all.push(signed.clone()),
+            }
+            Ok(signed.clone())
+        })
+    }
+
+    pub fn remove(&self, id: &str) -> Result<(), Refusal> {
+        self.change(|all| {
+            let at = all.iter().position(|w| w.id == id).ok_or_else(|| Refusal::NotFound("there is no such watch".into()))?;
+            all.remove(at);
+            Ok(())
+        })
     }
 
     pub fn list(&self) -> Vec<Watch> {
