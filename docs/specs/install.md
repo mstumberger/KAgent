@@ -242,3 +242,7 @@ touched: every entry named after kagent in the real systemd user folder, `~/.con
 listed before and after (other programs write in those places, and the owner's daemon in its own folders, during the minutes of the
 run), and the real `systemctl` was never reachable. The real home, systemd and service are the
 owner's to try.
+
+**Every `return` names its status.** After a failure or an interrupt the putting back runs inside the script's EXIT trap. There bash 5.1
+(Ubuntu 22.04) gives a `return` without a status the one from before the trap, so KAgent's own links were taken for the owner's and kept as
+`.kagent-yours`. The stop loops show this only on such a bash, so `test-install.sh` also checks the text of the three script files.

@@ -174,6 +174,11 @@ api="$(sed -n 's/.*pub const API_VERSION: u32 = \([0-9]*\);.*/\1/p' "$repo/crate
 skill="$repo/integrations/kagent-for-agents/SKILL.md"; if [ -d "$skill" ]; then skill="$skill/SKILL.md"; fi
 check "the real skill names the daemon's apiVersion ($api) and tells an agent what to do when it differs" 'grep -q "agent API version $api\b" "$skill" && grep -q "may not fit" "$skill"'
 
+# 12a. putting back runs inside the EXIT trap, where bash 5.1 gives a `return` without a status the one from before the trap; a newer bash
+# does not show it in the stop loops, so the text is checked
+bare="$(cd "$repo/scripts" && awk '/(^|[;&|{[:space:]])return[[:space:]]*($|[;}#&|])/ { print FILENAME ":" FNR }' install.sh install-lib.sh install-units.sh)"
+check "every return of the install script names its status${bare:+ (not: $bare)}" '[ -z "$bare" ]'
+
 # 13. the owner's own service, a killed run at every step, and the faults of the reviews (a file of its own: test-install-kill.sh)
 . "$(dirname "$0")/test-install-kill.sh"
 . "$(dirname "$0")/test-install-edits.sh"
