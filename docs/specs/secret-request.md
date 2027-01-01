@@ -1,7 +1,7 @@
 # Masked secret request
 
-Status: **part S1 is built** (asking, the card's event and routes, the keyring, the list and delete; tested with a keyring of the tests'
-own only). A stored secret cannot be used by any tool yet, and the window has no card. Section 12 names the parts and section 13 what
+Status: **parts S1 and S2 are built** (asking, the card's event and routes, the keyring, the list and delete, `secret_run`, the refusal
+of commands that read the keyring; tested with a keyring of the tests' own only). The window has no card for typing a secret yet. Section 12 names the parts and section 13 what
 is open. Security work.
 
 Related: `ocr.md` section 12.10 (the PDF password card, which this generalises), `token-guard.md` (no credential reaches the model),
@@ -56,21 +56,28 @@ back to a 0600 file; a value typed for a command does not.)
 At start every stored value is registered with the redactor again. As built, nothing is kept beside the keyring: the list is the
 names of the keyring's items of this kind, without times or the conversation that asked.
 
-## 6. Using a reference
+## 6. Using a reference: `secret_run`
 
-In this version one tool takes a reference: `shell`, in a new field `secret_env: {"VAR": "secret:<name>"}` (at most 4 entries; `VAR`
-is `A-Z 0-9 _`, not starting with `KAGENT`, `LD_` or `PATH`).
+A tool of its own, not a field of `shell`: `secret_run {command, cwd?, secret_env: {"VAR": "secret:<name>"}}` (1 to 4 entries). It
+is its own tool because its card must be asked in every permission mode, `full` too, and allowed at the machine only; both are decided
+by the tool's name (`AT_THE_MACHINE_ONLY` in the broker), which `shell` could not carry.
 
 1. The daemon puts the value into **the environment of that one child process** under `VAR`. Never into the command line, the
    command's text, a file, or the daemon's own environment.
-2. **Such a call always asks the owner**, in every permission mode, and no rule or "always allow" remembers it. The card shows the
-   command and "gets the secret `<name>` as `$VAR`". From a phone or Telegram it cannot be approved. Unattended work is refused.
-3. A reference that does not exist, a name of another kind, or the text `secret:` anywhere else in the input is refused before a card.
-4. The output is masked by the redactor as all tool output is. Known limit, stated on the card: the command can send the value out or
-   transform it past the mask.
-5. Not with `background` and not with `sudo` in this version.
+2. `VAR` is `A-Z 0-9 _`. Refused: a name that steers bash, the loader or KAgent (`PATH`, `IFS`, `ENV`, `HOME`, `SHELL`, `PS4`,
+   `SHELLOPTS`, `PROMPT_COMMAND`, `USER`, `PWD`, and anything starting `KAGENT`, `LD_`, `BASH`, `DBUS_`, `XDG_`).
+3. **Every call raises the tool's own card**, in every permission mode, and nothing remembers the answer. The card shows the command
+   and "gets the secret `<name>` as `$VAR`", with the daemon's fixed warning that the command can send the value anywhere. It is
+   allowed by a click at the machine only: not by voice, not from a phone (with a Step-up either), not from Telegram. The card holds
+   names, never a value.
+4. Refused before any card, with fixed words: a turn that is not the owner's at the window (section 3), a reference that does not
+   exist or is not of this kind, the text `secret:` in the command, a command as root, a command with hidden characters, and whatever
+   `shell` refuses in every mode (reading a credential, KAgent's own API, the keyring).
+5. The output has `[secret:<name>]` in place of the value, put there by the tool itself, and is masked by the redactor as all tool
+   output is. Known limit, stated on the card: the command can send the value out or transform it past the mask.
+6. Not in the background and not with `sudo`. The command runs at most 120 seconds.
 
-Nothing expands `secret:<name>` inside a command's text, a URL, a header or a file.
+Nothing expands `secret:<name>` inside a command's text, a URL, a header or a file, and `shell` itself takes no reference.
 
 ## 7. The owner's list
 
@@ -90,14 +97,15 @@ environment, a file of KAgent's (the keyring only), a backup without `--with-key
 ## 9. Limits of this version
 
 - A value under 6 characters is refused: the redactor cannot mask it reliably.
-- The keyring itself is readable by a command of the agent that asks the Secret Service (`secret-tool`). Part S2 adds these commands
-  to the shell guard's refusals; until then this is an open door for every keyring secret of KAgent, as it is today.
+- A command that reads the keyring is refused in every mode, for `shell` and `secret_run` (`protect/keyring.rs`): the keyring's own
+  programs (`secret-tool`, `kwallet-query`, ...) and a D-Bus client that names the Secret Service. A program that speaks D-Bus by
+  itself (a script in Python, say) is not seen: that door stays open, as it was before this work for all of KAgent's keyring items.
 - After a restart a value is masked only once the keyring answered at start.
 
 ## 10. Audit
 
-`change` records for stored, replaced, deleted; the `toolCall` record of a `shell` call with `secret_env` holds the variable names and
-the secret names. Never a value.
+`change` records for stored, replaced, deleted and used; the `toolCall` record of a `secret_run` call holds the command, the variable
+names and the references. Never a value.
 
 ## 11. Tests
 
@@ -111,14 +119,16 @@ keyring: refused, no file written; a short value is refused; replace needs the o
 - **S1** (built): `secret_request` (`kagentd/src/secret_request/tool.rs`), the card's event and routes, the keyring store, the list and
   delete (`secret_request/mod.rs`, `http.rs`), the redactor's raw registration (`redact::note_raw`). Tests: `secret_request/tests.rs`.
   Not tested: the real keyring, the routes over HTTP, a log capture at TRACE, that a phone's socket does not get the card's event.
-- **S2**: `secret_env` in `shell` with its card; the shell guard refuses direct keyring reads.
+- **S2** (built): `secret_run` with its card (`secret_request/run.rs`); the guard that refuses direct keyring reads
+  (`kagent-core/src/agent/hooks/protect/keyring.rs`). Not tested: the card answered from a phone or by voice (the broker's own tests
+  cover the machine-only list by name), a real keyring.
 - **S3**: the window: the card, the list in Settings.
 - **S4** (later): KeePassXC as a second place a reference can point into.
 
 ## 13. Open
 
 - The PDF password route (`/document-password/{id}`) passes for a phone today; whether to close it is a question of `ocr.md`.
-- Only `shell` takes a reference: not `web_fetch`, not an MCP server's header.
+- Only `secret_run` takes a reference: not `shell`, not `web_fetch`, not an MCP server's header.
 - No binding of a secret to one program or host: the per-use card is the check.
 - The daemon's copy of the value is overwritten when dropped; the copy in the HTTP body and the one the keyring library makes are not.
 - A value that is an ordinary word makes the redactor mask that word in every output.
