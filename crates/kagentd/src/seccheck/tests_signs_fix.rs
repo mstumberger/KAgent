@@ -236,6 +236,34 @@ fn a_linked_log_is_followed_and_a_pipe_is_not_read() {
     assert_eq!(server.read(1).web, Row::NotAFile);
 }
 
+/// A first pass sends a position past the end of any file, which ext4 refuses past 16 TiB: with a `tail` that refuses it on any file
+/// system, the size is taken all the same and the next pass reads on from there.
+#[test]
+fn a_first_look_does_not_need_a_tail_that_takes_any_position() {
+    let server = Server::new("true");
+    let tried = server.dir.path().join("tried");
+    write_program(
+        server.dir.path().join("bin/tail"),
+        format!("#!/bin/sh\necho \"$2\" >>'{}'\n[ \"${{2#+}}\" -le 17592186044416 ] || exit 1\nPATH=/usr/bin:/bin\nexec tail \"$@\"\n", tried.display()),
+    );
+    std::fs::write(server.log(), "old\n").unwrap();
+    let inode = std::os::unix::fs::MetadataExt::ino(&std::fs::metadata(server.log()).unwrap());
+    let (mut cursor, mut notes) = (Cursor::default(), Vec::new());
+    assert_eq!(cursor.from(), FAR);
+    let first = server.read(cursor.from()).web;
+    assert_eq!(first, Row::Said(format!("{inode} 4\n").into_bytes()), "the size line and no data");
+    assert!(cursor.take_web(&first, &mut notes).is_empty());
+    assert_eq!((cursor.inode, cursor.offset), (Some(inode), 4));
+    // Nothing new, then a new line, then a file cut in place: only the new line needs a `tail`.
+    assert!(cursor.take_web(&server.read(cursor.from()).web, &mut notes).is_empty());
+    std::fs::write(server.log(), "old\nnew\n").unwrap();
+    assert_eq!(cursor.take_web(&server.read(cursor.from()).web, &mut notes), b"new\n");
+    std::fs::write(server.log(), "").unwrap();
+    assert!(cursor.take_web(&server.read(cursor.from()).web, &mut notes).is_empty());
+    assert_eq!(notes, [STARTED, ROTATED]);
+    assert_eq!(std::fs::read_to_string(&tried).unwrap(), "+5\n");
+}
+
 /// F12: numbers from a server are no reason to overflow.
 #[test]
 fn a_size_past_the_bound_is_a_failed_read() {

@@ -1,0 +1,1 @@
+A fix: the attack signs of a server now also start reading its nginx log when the log lies on ext4; nothing new to see.

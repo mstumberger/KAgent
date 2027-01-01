@@ -10,7 +10,8 @@ pub const ACCESS_CAP: usize = 512 * 1024;
 pub const AUTH_CAP: usize = 256 * 1024;
 /// Behind this many passes in a row, the position jumps to the end.
 pub const BEHIND_MAX: u8 = 3;
-/// A position past the end of any file: a first pass takes the size only.
+/// A position past the end of any file: a first pass takes the size only. The script starts no `tail` for it (ext4 refuses such a
+/// position). Also the bound for a size and a clock.
 pub const FAR: u64 = 999_999_999_999_999;
 
 pub const STARTED: &str = "the first look: nothing written before it is judged";
