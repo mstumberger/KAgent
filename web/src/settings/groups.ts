@@ -52,6 +52,7 @@ const NAMES: Record<string, string> = {
   home: "Home Assistant",
   kube: "Kubernetes",
   security: "Security",
+  seccheck: "Security checks",
   change: "Changes: packages, undo",
   desktop: "Desktop",
   shell: "Shell commands",
