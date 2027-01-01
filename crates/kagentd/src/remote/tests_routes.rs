@@ -55,7 +55,7 @@ fn the_tables_hold_no_route_that_is_gone_and_none_twice() {
 fn what_sends_code_out_or_widens_what_the_agent_may_do_needs_a_step_up() {
     // The rows are data (`routes_pinned.txt`), as the table is: source walks of other modules count who names their routes in `.rs` files.
     let rows: Vec<&str> = include_str!("routes_pinned.txt").lines().filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
-    assert_eq!(rows.len(), 60, "a pinned row was taken out");
+    assert_eq!(rows.len(), 83, "a pinned row was taken out");
     for row in rows {
         let parts: Vec<&str> = row.split_whitespace().collect();
         let [class, method, path] = parts[..] else { panic!("not a row: {row}") };
@@ -113,6 +113,11 @@ fn what_the_body_asks_decides() {
         (settings, r#"{"vision":{"images":null}}"#),
         (settings, r#"{"vision":null}"#),
         (settings, r#"{"vision":{}}"#),
+        (settings, r#"{"seccheck":{"enabled":true}}"#),
+        (settings, r#"{"seccheck":{"enabled":false}}"#),
+        (settings, r#"{"ui":{"theme":"dark"},"seccheck":{"signs":{"thisPc":true}}}"#),
+        (settings, r#"{"seccheck":{}}"#),
+        (settings, r#"{"seccheck":null}"#),
         (plan, r#"{"action":"approve"}"#),
         (plan, r#"{"action":"reject","action":"approve"}"#),
         (plan, "{}"),

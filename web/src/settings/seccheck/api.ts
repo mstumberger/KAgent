@@ -63,10 +63,18 @@ export interface Check {
   kinds: Kind[];
   title: string;
 }
+export interface Pending {
+  enabled: boolean;
+  cloudReports: boolean;
+  thisPc: boolean;
+  watchedServers: number;
+}
 export interface Overview {
   enabled: boolean;
   cloudReports: boolean;
   changedOutside: boolean;
+  /** Only while changed outside: what a confirm puts in force. */
+  pending?: Pending;
   targets: Target[];
   checks: Check[];
   notChecked: string[];
@@ -128,6 +136,7 @@ const id = encodeURIComponent;
 export const secApi = {
   overview: () => api.get<Overview>("/api/seccheck"),
   findings: () => api.get<{ findings: Finding[] }>("/api/seccheck/findings"),
+  selftest: () => api.post<{ lines: string[] }>("/api/seccheck/selftest", {}),
   confirm: () => api.post("/api/seccheck/settings/confirm"),
   add: (body: { kind: Kind; value: string; label: string }) => api.post<Target>("/api/seccheck/targets", body),
   remove: (target: string) => api.del(`/api/seccheck/targets/${id(target)}`),

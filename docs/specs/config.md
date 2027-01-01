@@ -284,7 +284,9 @@ them, they are in the message line.
   while the tool worked. A read-only tool has the `toolCall` record alone. The cost is one more append (section "Writing" below: no wait for
   the disk) of about 500 bytes and 0.1 ms (measured in a debug build).
 - A `seccheck` record (`security-checks.md` section 7): `{event, target, check, version, at, who}` before a run, the outcomes and finding counts after it;
-  also a target added or removed and a finding accepted or reopened. Never evidence content.
+  also a target added or removed, decoys made or removed, a finding accepted or reopened, the settings confirmed and the switches (`changed`, never an address or a
+  name), an export, the self test, and a secret or an evidence piece read by a Paired device. With one behind it also `remote`, and `who` is `phone:<device id>`
+  (`security-checks.md` section 22.3). Never evidence content, a token or a decoy path.
 - A `remote` record (v0.0.4, `remote.md` section 13), session `owner`: `{event, device?: {id, name}, ...}` for the Gateway key, a pairing, a refused
   handshake count, a Remote session, a remote request that changes something, a Step-up given or refused, a revoke, a start of a mode (`public: true`: the
   warning was logged). A `toolCall`, `toolStart`, `change`, `undo` or `approval` record with a Paired device behind it also has `remote: {device, name, remoteSession}`, an
@@ -1119,8 +1121,8 @@ context of it; nothing under `/etc/rancher` is accepted. It holds no credential.
 ## 38. `settings.seccheck` and `<data>/seccheck/` (`security-checks.md` sections 4, 5 and 9)
 
 `{"enabled": false, "cloudReports": false, "targets": [{"id", "kind": "repo"|"site"|"server", "value", "label", "addedAt"}], "signs": {"servers": [{"target": "<target id>", "behindProxy": false}], "trusted": ["<address or network>"], "thisPc": false, "trustedPrograms": ["<process name>"]}}`. Off by default, at most
-50 targets, unknown keys refused; a section that cannot be read counts as off. A protected key: only the owner's window changes it, never the agent's file
-tools, the `settings` tool, a task, a hook, an outside agent or a paired phone. `PUT /api/settings` changes `enabled` and `cloudReports` only; `targets`
+50 targets, unknown keys refused; a section that cannot be read counts as off. A protected key: only the owner changes it, in the window or on a paired phone with a Step-up (`security-checks.md` section 22), never the agent's file
+tools, the `settings` tool, a task, a hook or an outside agent. `PUT /api/settings` changes `enabled` and `cloudReports` only; `targets`
 are written by the routes of `api.md` section 36. A target of kind `repo` may hold `"cloudCode": true` (absent: false): a deep audit may send this
 repository's code to a cloud model (`security-checks.md` section 21); it has a route of its own too.
 `signs` (attack signs, `security-checks.md` section 19; empty by default, left out of the file while empty) is changed by `PUT /api/settings`:

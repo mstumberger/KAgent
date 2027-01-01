@@ -2,9 +2,20 @@
 // he confirms it.
 import { useState } from "react";
 import { GroupCard } from "../ui";
-import { secApi, why } from "./api";
+import { secApi, why, type Pending } from "./api";
 
-export default function ChangedOutside({ onDone }: { onDone: () => void }) {
+/** What a confirm switches on, in the words of the cards below. */
+const switchedOn = (p: Pending) => {
+  const on = [
+    p.enabled && "security checks",
+    p.cloudReports && "details of findings for a cloud model",
+    p.thisPc && "watching this computer",
+    p.watchedServers > 0 && `watching the logs of ${p.watchedServers} ${p.watchedServers === 1 ? "server" : "servers"}`,
+  ].filter(Boolean);
+  return on.length > 0 ? `After Confirm these are on: ${on.join(", ")}.` : "After Confirm every switch is off.";
+};
+
+export default function ChangedOutside({ pending, onDone }: { pending?: Pending; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const confirm = () => {
@@ -21,6 +32,7 @@ export default function ChangedOutside({ onDone }: { onDone: () => void }) {
       <p className="ui-inline-bad" role="alert">
         The settings file was changed outside KAgent. Look at the list, then confirm.
       </p>
+      {pending && <p>{switchedOn(pending)}</p>}
       {error && (
         <p className="ui-inline-bad" role="alert">
           {error}

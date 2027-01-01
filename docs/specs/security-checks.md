@@ -6,7 +6,7 @@ weak in plain words, and remembers it. It is a defender's tool: it finds weaknes
 The core (S1) is: targets, proof of ownership, runs, findings, assets, evidence, the tool, the routes and the page, with the checks `proof`
 and `inventory`. The code check of a repository (S2: `secrets`, `secrets-history`, `files`) is section 16. The check of a site (S3: `tls`, `headers`,
 `public-files`) is section 17. The server check over the owner's ssh (S4, six checks) is section 18. The deep audit of a repository by a model
-(S2b) is section 21. Every other later stage is named in section 12 and is not built.
+(S2b) is section 21. What a paired phone may do (S10) is section 22. Every other later stage is named in section 12 and is not built.
 
 Four rules stand above everything else here:
 
@@ -29,8 +29,9 @@ Module `crates/kagentd/src/seccheck/`, settings section `settings.seccheck`, too
 |---|---|
 | Off until the owner turns the switch on: no run, no model sees the tool, a call is refused | the group gate, the run function |
 | Only a target of the list is checked; a check function gets only the resolved target | the check table (section 6) |
-| Only the owner's window changes the list, the switch and `cloudReports` | `PROTECTED_KEYS`, the settings route, the seccheck routes |
-| Never a paired phone, an outside agent (agent API, MCP), a subagent or a worker | the routes, `agent_api/allow.rs` `NEVER`, the tool's `call` |
+| Only the owner changes the list, the switch and `cloudReports`: in the window, or on a paired phone with a Step-up (section 22) | `PROTECTED_KEYS`, the settings route, the seccheck routes, `remote/class.rs` |
+| Never an outside agent (agent API, MCP), a subagent or a worker; the tool never in a turn of a paired phone | the routes, `agent_api/allow.rs` `NEVER`, the tool's `call` |
+| A paired phone uses the routes: plain reads pass and hold no secret, every action and every secret needs a Step-up | `remote/routes.txt`, section 22 |
 | `<data>/seccheck/` is read and written by no file tool and named by no command, so nothing can forge a proof | `agent/hooks/protect` |
 | Git is started only through the hardened way (`gitsafe.rs`: no hook, no fsmonitor, no transport) | the check `inventory` |
 | Every check of a run ends as `ran`, `skipped` or `failed` | the run function |
@@ -43,7 +44,7 @@ Module `crates/kagentd/src/seccheck/`, settings section `settings.seccheck`, too
 |---|---|---|---|
 | T-01 | Registered targets only: `repo` (folder), `site` (host name), `server` (alias of the owner's ssh config). A check takes a target id, never an address | S1 | yes |
 | T-02 | Proof of ownership before a check; it is looked at again before a run and lapses 30 days after the last success | S1, S4 (server) | yes |
-| T-03 | Only the owner registers or removes a target, on the page | S1 | yes |
+| T-03 | Only the owner registers or removes a target, on the page or on a paired phone with a Step-up | S1, S10 | yes |
 | T-04 | The address is resolved once and pinned; non-public addresses are refused for a `site`; a redirect is recorded and not followed | S1 (proof), S3 | yes |
 | T-05 | A name that resolves to a CDN gets ordinary requests only; its origin is a target of its own with its own proof | S3, S5 | no |
 | T-06 | Fixed tables, no free command: every check is a fixed argv or request in code; no shell, no extra flag | S1 | yes |
@@ -77,18 +78,19 @@ Module `crates/kagentd/src/seccheck/`, settings section `settings.seccheck`, too
 | `targets[].cloudCode` | false | a `repo` only: this repository's code may be sent to a cloud model by a deep audit (section 21). Left out of the file while false. Changed only by its own route (section 11), never by `PUT /api/settings`; `cloudReports` does not imply it. It counts as false while the section differs from its seal, and Confirm sets it back to false |
 
 - Unknown keys are refused (`deny_unknown_fields`). A section that cannot be read counts as off and is not overwritten.
-- The whole section is a protected key. The `settings` tool (`set` refused, `get` shows `enabled` only, as it is in force: below), tasks, hooks, outside agents and a paired
-  phone cannot change it: only the owner's window can. A paired device reads `{enabled}` of the section and nothing else: in `GET /api/state`, in
+- The whole section is a protected key. The `settings` tool (`set` refused, `get` shows `enabled` only, as it is in force: below), tasks, hooks and outside agents
+  cannot change it: only the owner can, in the window or on a paired phone with a Step-up (section 22). In a settings answer a paired device reads `{enabled}` of the section and nothing else: in `GET /api/state`, in
   the answer of `PUT /api/settings` and in the `settingsChanged` event of its socket. A file tool that writes `settings.json` itself asks on a card in every permission mode, as for
-  every protected key (hooks.md section 5); a target written there by hand has no proof in the store and is unproven. A paired phone is refused even with a Step-up (`remote.md`
-  section 9 does not open this).
+  every protected key (hooks.md section 5); a target written there by hand has no proof in the store and is unproven. `PUT /api/settings` with
+  the key `seccheck` from a paired phone needs a Step-up (`remote.md` section 9.2 B); until S10 (2026-12-31) it was refused with one too.
 - `PUT /api/settings` changes `enabled` and `cloudReports` only. A body with `seccheck.targets` is refused: targets are added and removed by the
   routes of section 11, which apply the rules of section 5.
 
 **The seal.** A card on `settings.json` can be allowed by mistake, and a program that runs as the owner can write the file. So whenever the
 owner's routes save the section (a target added or removed, the two switches), its seal (SHA-256 of the section's JSON) is stored in
 `seccheck.sqlite`. A section whose hash differs from the seal was changed outside KAgent: the feature counts as off, `cloudReports` as false, no
-run and no Verify starts, and `GET /seccheck` says `changedOutside: true`. An owner's change made while it differs is saved and does not seal it.
+run and no Verify starts, and `GET /seccheck` says `changedOutside: true` and, in `pending {enabled, cloudReports, thisPc, watchedServers}`, what a confirm puts in force
+(absent when the section cannot be read). The page names it above the button, and the audit record of the confirm holds the same values. An owner's change made while it differs is saved and does not seal it.
 Only `POST /seccheck/settings/confirm` does: it reads and validates the section again, drops every target without a proof row of its id, kind and
 value, saves and seals. A first start with no seal and the default section is sealed silently; no seal and another section is changed outside.
 
@@ -200,7 +202,7 @@ A finding is `{id, target, check, severity, title, where, asset?, caveat, fix, s
 - What a run found is stored in one transaction: all of it or none.
 - A finding that a later complete run (outcome `ran`) of the same check does not see becomes `fixed`; seen again, it is `open` again. A skipped,
   failed or stopped check changes no finding it did not see.
-- `accepted` needs a reason (1 to 500 characters) and an end date at most 180 days ahead, set only by the owner's window. After the date it is `open`
+- `accepted` needs a reason (1 to 500 characters) and an end date at most 180 days ahead, set only by the owner. After the date it is `open`
   again. `fixed` is set by runs only, never by hand.
 
 An asset is `{id, target, kind, value, parent?, firstSeen, lastSeen, inScope}`, computed by code, never by a model. Kinds in S1: `repo`, `file`
@@ -239,7 +241,7 @@ The store is `<data>/seccheck/seccheck.sqlite` (0600 in a folder of 0700; both a
   the screen watch and captured pages.
 - The card of `run` is allowed by a click at the machine only: a spoken yes (in `full` too), a yes from a paired device, with a Step-up
   too, and from Telegram is refused and the card stays. A no is taken.
-- A paired device behind the call: all four actions are refused.
+- A paired device behind the call: all four actions are refused. Section 22 opens the routes to a phone, not this tool: a model's call is not the owner's hand.
 - Voice: the tool has no voice turn at all (live voice, `think`, pipeline voice); every action is refused at execution.
 - Details only in the owner's chat: `list` and `report` (and what `run` answers) give them only in a conversation whose channel is Chat,
   in a turn the owner's own message started. Every other conversation (task, workflow, alert, voice, Telegram or another bot, unknown) and
@@ -264,13 +266,14 @@ The store is `<data>/seccheck/seccheck.sqlite` (0600 in a folder of 0700; both a
 
 ## 11. Routes (api.md section 36; relative to `/api`)
 
-All need the owner's UI token; an agent token gets 403; in S1 every route answers 403 to a paired phone. Errors are `{error: {code, message}}`:
+All need the owner's UI token; an agent token gets 403. A paired phone reaches them by the classes of section 22.1; from S1 to S2b every route answered it
+403. Errors are `{error: {code, message}}`:
 a code and one plain sentence.
 
 | Route | Body | Answer | Refusals |
 |---|---|---|---|
 | POST `/seccheck/settings/confirm` | | 204 (section 4) | 409 `unreadable` |
-| GET `/seccheck` | | `{enabled, cloudReports, changedOutside, targets, checks, notChecked}`; a target has `proof {state, at?, how?, problem?}`, `token?` (site), `lastRun?` | |
+| GET `/seccheck` | | `{enabled, cloudReports, changedOutside, pending?, targets, checks, notChecked}`; a target has `proof {state, at?, how?, problem?}`, `token?` (site), `lastRun?` | |
 | POST `/seccheck/targets` | `{kind, value, label?}` | 201, the target | 400 `bad_target`; 409 `duplicate`, `too_many` |
 | DELETE `/seccheck/targets/:id` | | 204 | 404 `not_found`; 409 `busy` |
 | POST `/seccheck/targets/:id/verify` | | the target | 404; 409 `not_proven`, `address_refused`, `changed_outside`; 500 `audit_failed` |
@@ -283,6 +286,9 @@ a code and one plain sentence.
 | POST `/seccheck/targets/:id/decoys` | | the target, with its decoys (section 19.8): made, or replaced by new ones | 404; 400 `wrong_kind`; 409 `off` (the signs of this server are not switched on) |
 | DELETE `/seccheck/targets/:id/decoys` | | 204 | 404 |
 | POST `/seccheck/targets/:id/audit` | | 202 `{runId}`: a deep audit (section 21); Stop is the route of every run | 404; 400 `wrong_kind`; 409 `off`, `changed_outside`, `no_model`, `not_proven`, `lapsed`, `busy`; 500 `audit_failed` |
+| GET `/seccheck/targets/:id/secrets` | | `{id, token?, decoys?}`: the proof token of a site or a server and the decoy paths (section 22.2) | 404 |
+| GET `/seccheck/findings/:id/words` | | `{id, acceptedReason?, claim?}`: what the owner and a model wrote about it (section 22.2) | 404 |
+| POST `/seccheck/selftest` | `{check?}` | `{lines: [text]}`: the self test of section 10 on built fixtures; no target is touched | 400 `unknown_check`; 409 `off`, `busy`; 500 `audit_failed`, `selftest_failed` |
 | POST `/seccheck/targets/:id/cloud-code` | `{on}` | the target: whether its code may go to a cloud model (section 21) | 404; 400 `wrong_kind`, `bad_state`; 409 `changed_outside`; 500 `audit_failed` |
 
 `verify` is a run of the check `proof` (site), so it has the audit record first; for a repo it checks the folder again. With the switch off, targets
@@ -304,6 +310,7 @@ can be added, verified and removed and findings read and accepted; only `run` an
 | S7 | KAgent tests itself: injection and permission tests in the gate. Not built, own sections later |
 | S8 | a finding becomes a ticket, retests as records, export, the hardening guide (section 20). Built |
 | S9 | defences for the owner's products: decoys, limits, a drill without an attacker. Not built, own sections later |
+| S10 | every feature on a paired phone, each action and each secret behind a Step-up (section 22). The daemon side is built; the app is another repository |
 
 ## 13. Page (ui-settings.md section 32)
 
@@ -323,7 +330,7 @@ temporary folder.
 - Proof: a private, loopback, link-local or metadata address is refused and nothing is fetched; a redirect is recorded and not followed; a wrong
   token, a 404 and a body over 4 KiB fail; a failed second look refuses the run; after 30 days the state is `lapsed`.
 - Who may change: `PUT /api/settings` with `seccheck.targets`, the `settings` tool, a file tool on `<data>/seccheck/`, an
-  agent token and a paired phone (with a Step-up too) are refused; each route without a token is refused.
+  agent token are refused, a paired phone without a Step-up too (section 22.4); each route without a token is refused.
 - Runs: switch off, `unproven`, `lapsed`, a second run of a target are refused; Stop ends a run; the audit record is on disk before the check
   starts, and one that cannot be written stops the run.
 - The tool: `run` is refused before a card in each place of section 10 (task, workflow, subagent, worker, outside agent through the agent API and
@@ -798,8 +805,8 @@ constant reads may travel; log lines are written by the attacker and are hostile
 ### 19.1 Rules
 
 - **G1, switched on per server.** `settings.seccheck.signs` (config.md section 38) names the servers and the trusted addresses. Empty by
-  default: nothing is read. Only the owner's window changes it (`PUT /api/settings`); no model tool changes it, the `settings` tool does not show
-  it, a paired phone is refused and the note a running turn gets about a changed setting shows no value of it. It is kept in `settings.json`,
+  default: nothing is read. Only the owner changes it (`PUT /api/settings`); no model tool changes it, the `settings` tool does not show
+  it, a paired phone needs a Step-up (section 22) and the note a running turn gets about a changed setting shows no value of it. It is kept in `settings.json`,
   which is write-protected but not read-protected: the file and shell tools can read it, so a model can learn which servers are watched and
   which addresses are trusted. It cannot change them. A target that is not of kind
   `server`, not on the list or not proven is never read: the entry stays and the page says why. `seccheck.enabled = false` (also: the section
@@ -939,8 +946,8 @@ environment is full of secrets; process names, variable names and paths are writ
 instructions); and a wrong alert costs trust.
 
 - **H1, opt-in.** `settings.seccheck.signs` gets `thisPc` (default false) and `trustedPrograms` (at most 50 names of 1 to 15 bytes of
-  `[A-Za-z0-9._-]`; a bad one fails the save). Both are left out of the settings file while empty. Only the owner's window changes them, as the
-  rest of `signs` (G1): no model tool sees or changes them, a paired phone is refused and a running turn's note shows no value. With
+  `[A-Za-z0-9._-]`; a bad one fails the save). Both are left out of the settings file while empty. Only the owner changes them, as the
+  rest of `signs` (G1): no model tool sees or changes them, a paired phone needs a Step-up and a running turn's note shows no value. With
   `seccheck.enabled = false` (also: changed outside KAgent) or `thisPc = false` nothing under `/proc` is read by this feature.
 - **H2, what is read**, all below one root folder (`/proc`; a test gives a fake tree): `comm` of every process (at most 4096 a pass, those of the
   daemon's own user first; the rest counted, said in the state and raised as a `host-signs-more` of its own, Info, with a second fixed
@@ -1015,8 +1022,8 @@ nobody: the owner gets the lines to put there himself. The decoy list is the own
 alerts.
 
 - **Y1, who and where.** Decoys belong to a target of kind `server` whose signs are switched on. They are made, replaced and removed only by
-  the owner's click on the page (the two routes of section 11; the list comes with the target in `GET /seccheck`). A paired phone is refused,
-  an agent token gets 403, and no tool has an action for them.
+  the owner's click (the two routes of section 11; the page gets the list with the target in `GET /seccheck`). A paired phone needs a Step-up to
+  make, remove and read them, and its `GET /seccheck` never holds them (section 22.2); an agent token gets 403, and no tool has an action for them.
 - **Y2, making.** 4 paths, no two equal, each `/` + one of the 8 words of a list in code (`backup`, `old`, `export`, `private`, `staging`,
   `internal`, `archive`, `dump`) + `-` + 12 random characters of `[a-z0-9]` + one of `/`, `.zip`, `.sql`, `.bak`. Only `[a-z0-9./-]`, at most
   48 bytes. Nothing anybody types goes into a path.
@@ -1068,13 +1075,13 @@ travels (a ticket a model reads, a file the owner opens in a spreadsheet, an arc
 
 | Rule | What it says |
 |---|---|
-| E1 | Only the owner's click. Ticket, retest and export are routes of the owner's page. The tool `security_check` gets no new action; a paired phone and an agent token are refused as for every other route of the feature |
+| E1 | Only the owner's click. Ticket, retest and export are routes of the owner's page. The tool `security_check` gets no new action; an agent token is refused as for every other route of the feature, a paired phone needs a Step-up (section 22) |
 | E2 | A ticket is built from a fixed template and the finding's stored fields; the evidence text is not copied into it. One open ticket per finding |
 | E3 | A retest never overwrites: it is a record of its own, and a retest that could not look never fixes a finding |
 | E4 | An export holds what the report already shows: the same cleaned fields and the same masking. Nothing is read again from the target |
 | E5 | No text of a finding can run in a spreadsheet, or make a link, an image, HTML or a heading in Markdown |
 | E6 | An archive is checked against its manifest before it is handed over; over a cap the export is refused, never cut |
-| E7 | A download goes to the owner's browser only, with fixed headers, and leaves one audit line without finding text |
+| E7 | A download goes to the owner's browser, or to the owner's paired phone after a Step-up (S10; before: the browser only), with fixed headers, and leaves one audit line without finding text |
 
 The switch `enabled` gates a retest as it gates a run. Tickets and exports read what is stored and work with the switch off.
 
@@ -1221,8 +1228,8 @@ older ones that stay because their place was not read.
 ## 21. The deep audit of a repository (S2b; security work)
 
 A model reads one registered repository, read-only, and says where it looks weak. A second reading tries to disprove each point, and only what
-survives is stored, as "found by review, not tested". It starts by the owner's click on the page and in no other way: no schedule, no tool, no
-agent, no phone. Nothing is written to the repository and nothing of it is run.
+survives is stored, as "found by review, not tested". It starts by the owner's click and in no other way: no schedule, no tool, no
+agent. On a paired phone that click needs a Step-up, and so does the switch `cloudCode` (section 22). Nothing is written to the repository and nothing of it is run.
 
 ### 21.1 Rules
 
@@ -1352,3 +1359,74 @@ that does not exist; keep, drop and nonsense from the second reader; a second au
   file (`remote_host`) tells, which KAgent does not read here, so such a model counts as local. What a local server does with a text it was sent is not seen either.
 - A model without a price is not held by the spend caps (`spend.md` section 3.4); the 200 requests still hold.
 - Not done by the audit: the git history, packages, running anything.
+
+## 22. From a paired phone (S10; security work)
+
+**What changed, and when.** From S1 to S2b a paired phone was refused every route of this feature and its settings, with a Step-up too. On
+2026-12-31 the owner decided that everything the page does is available on the phone, with a Step-up (`remote.md` section 9) for every action and
+every secret. Nobody else gained anything: outside agents, MCP, subagents, workers, live voice, Telegram and the tool `security_check` in a turn
+of a phone are refused as before, and the card of the tool's `run` still takes no yes from a phone.
+
+Four dangers decide the rules: a stolen unlocked phone; the Gateway is a path from outside; a server check uses the owner's ssh; and a switch
+turned from afar changes what may leave the machine.
+
+### 22.1 Classes
+
+The classes are those of `remote.md` section 6.4, looked up from the matched route. A route in no table stays refused.
+
+| Class | Routes under `/seccheck` |
+|---|---|
+| Pass | GET `/seccheck` (without the secrets, 22.2); GET `/runs/:id`; GET `/findings` (without the words, 22.2); GET `/guide`; POST `/runs/:id/stop` |
+| Step-up | POST `/settings/confirm`; POST `/selftest`; POST `/targets`; DELETE `/targets/:id`; POST `/targets/:id/verify`, `/run`, `/audit`, `/cloud-code`; POST and DELETE `/targets/:id/decoys`; GET `/targets/:id/secrets`; GET `/targets/:id/export`; POST `/findings/:id/state`, `/retest`, `/ticket`; GET `/findings/:id/words`; GET `/findings/:id/evidence/:sha`; GET `/findings/:id/export` |
+| Step-up | `PUT /api/settings` with the key `seccheck`, whatever is in it. The targets are still refused there (section 4) |
+
+Stop passes because it only ends something. The rows are pinned (`remote/routes_pinned.txt`), so one that goes back to "passes" fails a test.
+
+### 22.2 The remote view
+
+- **P1.** A secret here is a proof token (who has it can put it where it proves a name), a decoy path, the text of an evidence piece, an export, and the
+  words of a finding: `claim`, which a model wrote after reading the owner's code, and `acceptedReason`, the owner's own text. No answer of a passing route holds one for a phone.
+- **P2.** For a phone a target in an answer leaves out `token` and `decoys` and names what was left out: `withheld: ["decoys", "token"]`, absent when there is
+  nothing. It holds for `GET /seccheck` and for the answers of `verify` and `cloud-code`: a Step-up for a switch is no wish to see a secret.
+  A finding leaves out its words in the same way: `withheld: ["acceptedReason", "claim"]`, in `GET /findings` and in the answer of `POST /findings/:id/state`.
+- **P3.** The secrets come from `GET /targets/:id/secrets`, the words of one finding from `GET /findings/:id/words`, and in the answer of the request that made them (`POST /targets`, `POST /targets/:id/decoys`). The
+  handler looks at the Step-up itself as well as the door: without one the answer has only `withheld`.
+- **P4.** What a phone reads without a Step-up is still the owner's, and it is exactly this: the switches; of a target its id, kind, value (folder, host name or ssh alias),
+  label, when it was added, its proof state with the reason a proof failed, its last run, and for a repository the state of the deep audit with the name of its model, for a server
+  the counts and fixed sentences of the last look at its logs; of a run its checks with outcome, reason and note; of a finding its id, check, severity, title, place,
+  asset, caveat, fix, state and dates, the hash, role and size of each evidence piece, the ticket's key and the retests; the assets (hosts, addresses, files); what was not
+  checked; the guide with its results; the trusted addresses and programs, and the counts for this PC. The owner decided so; an unlocked phone in other hands
+  shows where his things are weak.
+- Every answer that can hold a target, a finding or a secret, and the downloads, are `Cache-Control: no-store`, for the window too. In a settings answer or event a phone still reads `{enabled}` only.
+
+### 22.3 What is recorded, and whose work it is
+
+- **P5.** An audit record of kind `seccheck` is on the disk before the work, with `remote: {device, name, remoteSession}` and `who: "phone:<device id>"` in place of
+  `owner`: for a run, a retest, a deep audit, Verify, the cloud switch, a ticket, an export and the self test as before, and from S10 on also for a target added
+  or removed, decoys made or removed, a finding accepted or opened again, the settings confirmed, and the switches. The record of the end of a run names the device too.
+- The record of the switches is `{phase: "settings", changed: {<key>: true | false | "changed"}}` with keys of a fixed list. That of a confirm is `{phase: "settings-confirm", inForce:
+  {enabled, cloudReports, thisPc, watchedServers}}`, with the values that hold from then on. An address, a program name, a
+  decoy path, a token, a reason and the value or label of a target are in no record.
+- **P6.** For a phone, reading the secrets of a target, the words of a finding or an evidence piece is recorded too (`phase: "read"`), because a read has no other line.
+- When the record cannot be written, the request of a phone is refused with `audit_failed`. For the window the new records are a note: it is not kept from
+  switching something off by a full disk.
+- **P7.** A run belongs to the device that started it (`remote.md` section 10.2): when the device is revoked or the Gateway key ends, the run ends as stopped, with
+  "the phone that started this was revoked", and is counted in `stoppedRuns`. A run whose check has not begun (the proof is still
+  being read again) ends with the request that asked for it: it has the same end in the list and its `end` record, and is not counted. Mode `off` stops nothing.
+- **P8.** The self test runs once at a time and for at most 120 s, and needs the switch `enabled`, as the tool does.
+- **P9.** `PUT /api/settings` is finished or not begun: its record, the save, the seal and the end of what was switched off are one piece of work, which goes on when the connection or
+  the pairing of the phone ends in between. A phone that is out before the save changes nothing, and the record then has `refused: "stopped"`.
+
+### 22.4 Tests
+
+Every route of the router has a class, read from its source; each Step-up route is refused through the real door without one and runs once with one; planted tokens
+and decoy paths are in no passing answer and in the signed ones; an agent token is refused on every route, and KAgent's MCP server reaches none of the new ones; the settings key needs a Step-up from a phone and is
+refused to the tool; every record names the device and holds no secret; a revoke ends the run; the real daemon behind the real Gateway, with a signing phone.
+
+### 22.5 Limits
+
+- No real phone and no real Gateway outside the tests was used. What the app keeps on the phone is the app's (`remote-app.md`).
+- A Step-up shows the owner what the app says he signs: for a request the daemon gives no text of its own (`remote.md` section 9.3).
+- A server check from a phone can wait for the proof of the server before it answers (section 18.2). The app must bear a slow answer; when the connection is lost
+  before the check has begun, the run is stopped.
+- What a phone added, accepted or switched stays after a revoke, as everything a phone leaves behind (`remote.md` section 10.2); the records name it.

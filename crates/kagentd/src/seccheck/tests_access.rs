@@ -3,7 +3,6 @@
 use serde_json::json;
 
 use super::test_rig::rig;
-use crate::remote::class::{of, of_body, Class};
 
 #[test]
 fn put_settings_changes_the_switch_and_cloud_reports_only() {
@@ -29,15 +28,6 @@ fn the_settings_tool_sees_the_switch_only_and_the_section_is_protected() {
     let view = crate::settings_tool::keys::full_view(&r.settings.read().unwrap());
     assert_eq!(view["seccheck"], json!({"enabled": true}));
     assert!(crate::settings_tool::keys::PROTECTED_KEYS.contains(&"seccheck"));
-}
-
-#[test]
-fn a_paired_phone_is_refused_every_route_and_the_setting_even_with_a_step_up() {
-    let routes = [("GET", "/seccheck"), ("POST", "/seccheck/settings/confirm"), ("POST", "/seccheck/targets"), ("DELETE", "/seccheck/targets/{id}"), ("POST", "/seccheck/targets/{id}/verify"), ("POST", "/seccheck/targets/{id}/run"), ("POST", "/seccheck/targets/{id}/decoys"), ("POST", "/seccheck/targets/{id}/audit"), ("POST", "/seccheck/targets/{id}/cloud-code"), ("DELETE", "/seccheck/targets/{id}/decoys"), ("POST", "/seccheck/runs/{id}/stop"), ("GET", "/seccheck/runs/{id}"), ("GET", "/seccheck/findings"), ("GET", "/seccheck/guide"), ("POST", "/seccheck/findings/{id}/state"), ("GET", "/seccheck/findings/{id}/evidence/{sha}"), ("POST", "/seccheck/findings/{id}/retest"), ("POST", "/seccheck/findings/{id}/ticket"), ("GET", "/seccheck/findings/{id}/export"), ("GET", "/seccheck/targets/{id}/export")];
-    for (method, route) in routes {
-        assert!(matches!(of(method, route), Class::Refused(_)), "{method} {route}");
-    }
-    assert!(matches!(of_body("/api/settings", br#"{"seccheck":{"enabled":true}}"#), Class::Refused(_)));
 }
 
 #[test]

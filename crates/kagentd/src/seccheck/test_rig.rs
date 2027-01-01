@@ -72,7 +72,11 @@ pub struct Records {
 }
 
 impl Auditor for Records {
-    fn record(&self, data: serde_json::Value) -> anyhow::Result<()> {
+    fn record(&self, mut data: serde_json::Value) -> anyhow::Result<()> {
+        // As the real log does it (`audit/remote.rs` `stamp`).
+        if let Some(by) = kagent_core::audit::remote::current() {
+            data["remote"] = serde_json::json!(by);
+        }
         anyhow::ensure!(!self.broken.load(Ordering::SeqCst), "the disk is full");
         self.kept.lock().unwrap().push(data);
         Ok(())

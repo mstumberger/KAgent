@@ -10,6 +10,7 @@ import ChangedOutside from "../seccheck/ChangedOutside";
 import FindingItem from "../seccheck/FindingItem";
 import Guide from "../seccheck/Guide";
 import { projectsApi } from "../projects/api";
+import SelfTestCard from "../seccheck/SelfTestCard";
 import SwitchCard from "../seccheck/SwitchCard";
 import TargetItem from "../seccheck/TargetItem";
 import ThisPcCard from "../seccheck/ThisPcCard";
@@ -114,7 +115,7 @@ export default function SecurityChecks({ title, description }: SectionProps) {
         {view.data && guide && <Guide />}
         {view.data && !guide && (
           <>
-            {view.data.changedOutside && <ChangedOutside onDone={refresh} />}
+            {view.data.changedOutside && <ChangedOutside pending={view.data.pending} onDone={refresh} />}
             <SwitchCard enabled={view.data.enabled} cloudReports={view.data.cloudReports} onSaved={refresh} />
             <GroupCard title="Your list">
               {targets.length === 0 && (
@@ -155,6 +156,7 @@ export default function SecurityChecks({ title, description }: SectionProps) {
                 ))}
               </CardState>
             </GroupCard>
+            {view.data.enabled && <SelfTestCard />}
             <GroupCard title="Not checked">
               <ul className="sc-notchecked">
                 {view.data.notChecked.map((line) => (

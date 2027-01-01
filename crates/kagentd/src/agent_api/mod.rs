@@ -40,6 +40,8 @@ mod tests_research;
 #[cfg(test)]
 mod tests_scorecard;
 #[cfg(test)]
+mod tests_seccheck;
+#[cfg(test)]
 mod tests_workflows;
 
 use std::collections::VecDeque;

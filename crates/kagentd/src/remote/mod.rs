@@ -37,6 +37,14 @@ mod tests_revoke;
 #[cfg(test)]
 mod tests_routes;
 #[cfg(test)]
+mod tests_seccheck;
+#[cfg(test)]
+mod tests_seccheck_records;
+#[cfg(test)]
+mod tests_seccheck_secrets;
+#[cfg(test)]
+mod tests_seccheck_settings;
+#[cfg(test)]
 mod tests_sessions;
 #[cfg(test)]
 mod tests_step_up;

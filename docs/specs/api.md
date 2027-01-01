@@ -157,6 +157,8 @@ D-Bus (KRunner): service `org.kagent.KRunner`, path `/runner`, interface
 ```
 ```
 - On connect the server sends `{"type":"hello","version":"x.y.z","pendingApprovals":[...]}`.
+  A socket hears every event from the moment it is open: the daemon subscribes before it answers the upgrade, and what happens before
+  `hello` is sent comes right after it.
 - Lagging client (broadcast `Lagged`): send `notice` level `warn` "events dropped,
   reload session" and continue.
 - Ping every 20 s; close after 60 s without pong.
@@ -1346,16 +1348,19 @@ The Run's JSON has `trigger {id, key, depth}` and `event` when a trigger started
 
 ## 36. Security checks (`security-checks.md` section 11)
 
-Owner's UI token only (an agent token gets 403); every route answers 403 to a paired phone. Errors are `{error: {code, message}}`.
+Owner's UI token only (an agent token gets 403). A paired phone passes to `GET /api/seccheck`, `GET .../runs/:id`, `GET .../findings`, `GET .../guide` and `POST .../runs/:id/stop`; every other route needs a Step-up
+(`security-checks.md` section 22). For a phone a target leaves out `token` and `decoys` and has `withheld: ["decoys", "token"]` with what it left out; a finding leaves out `acceptedReason` and `claim` in the same way. Errors are `{error: {code, message}}`.
 
 | Method and path | Body | Answer and errors |
 |---|---|---|
-| GET `/api/seccheck` | | `{enabled, cloudReports, changedOutside, targets, checks, notChecked, trusted, thisPc {on, trustedPrograms, stuck?, last?: {at, processes, beyond, unread, found, certsSkipped}}}` (`security-checks.md` section 19.7); a target of kind `server` has `signs {on, behindProxy, last?: {at, state, notes, judged, unparsed, dropped}}` (`security-checks.md` section 19) |
+| GET `/api/seccheck` | | `{enabled, cloudReports, changedOutside, pending? {enabled, cloudReports, thisPc, watchedServers} (only while `changedOutside`: what a confirm puts in force), targets, checks, notChecked, trusted, thisPc {on, trustedPrograms, stuck?, last?: {at, processes, beyond, unread, found, certsSkipped}}}` (`security-checks.md` section 19.7); a target of kind `server` has `signs {on, behindProxy, last?: {at, state, notes, judged, unparsed, dropped}}` (`security-checks.md` section 19) |
 | POST `/api/seccheck/settings/confirm` | | 204: the list is validated, targets without a proof row go, the section is sealed (`security-checks.md` section 4); 409 `unreadable` |
 | POST `/api/seccheck/targets` | `{kind, value, label?}` | 201, the target; 400 `bad_target`; 409 `duplicate`, `too_many` |
 | DELETE `/api/seccheck/targets/:id` | | 204; 404 `not_found`; 409 `busy` |
-| POST `/api/seccheck/targets/:id/decoys` | | the target, with `decoys {paths, robots, nginx}` (`security-checks.md` section 19.8): made, or replaced by new ones; 404; 400 `wrong_kind`; 409 `off`. Only the owner's page reads the decoys: a server target of `GET /api/seccheck` holds them too |
+| POST `/api/seccheck/targets/:id/decoys` | | the target, with `decoys {paths, robots, nginx}` (`security-checks.md` section 19.8): made, or replaced by new ones; 404; 400 `wrong_kind`; 409 `off`. For the owner's page a server target of `GET /api/seccheck` holds them too |
 | DELETE `/api/seccheck/targets/:id/decoys` | | 204; 404 |
+| GET `/api/seccheck/targets/:id/secrets` | | `{id, token?, decoys? {paths, robots, nginx}}`, `no-store`; 404; 500 `audit_failed` (`security-checks.md` section 22.2) |
+| POST `/api/seccheck/selftest` | `{check?}` | `{lines: [text]}`: the self test on built fixtures, one line per check after the first; 400 `unknown_check`; 409 `off`, `busy`; 500 `audit_failed`, `selftest_failed` |
 | POST `/api/seccheck/targets/:id/audit` | | 202 `{runId}`: a deep audit of a repository (`security-checks.md` section 21); 404; 400 `wrong_kind`; 409 `off`, `changed_outside`, `no_model`, `not_proven`, `lapsed`, `busy`; 500 `audit_failed` |
 | POST `/api/seccheck/targets/:id/cloud-code` | `{on}` | the target. A target of kind `repo` has `audit {cloudCode, model? {name, local}, problem?, modelIfCloud? {name, local} (while the switch is off: the model with it on), requestsMax, minutesMax, going? {run, requests, area, areas, since}, last?: a run}`; 404; 400 `wrong_kind`, `bad_state`; 409 `changed_outside`; 500 `audit_failed` |
 | POST `/api/seccheck/targets/:id/verify` | | the target; 404; 409 `not_proven`, `address_refused`, `changed_outside`; 500 `audit_failed` |
@@ -1364,6 +1369,7 @@ Owner's UI token only (an agent token gets 403); every route answers 403 to a pa
 | GET `/api/seccheck/runs/:id` | | `{id, target, at, endedAt?, state, checks: [{check, version, outcome, why?}]}`; 404 |
 | GET `/api/seccheck/findings?target=&state=` | | `{findings, assets, notChecked}`; a finding also has `ticket?`, `retests`, `retestsTotal`, and one of a deep audit `claim?` (a model's words) |
 | POST `/api/seccheck/findings/:id/state` | `{state: "accepted", reason, until}` or `{state: "open"}` | the finding; 400 `bad_state`; 404 |
+| GET `/api/seccheck/findings/:id/words` | | `{id, acceptedReason?, claim?}`, `no-store`; 404; 500 `audit_failed` (`security-checks.md` section 22.2) |
 | GET `/api/seccheck/findings/:id/evidence/:sha` | | `{sha256, role, size, text}`; 404; 500 `evidence_mismatch` |
 | POST `/api/seccheck/findings/:id/retest` | | 202 `{runId}`; 404; 409 `off`, `not_proven`, `lapsed`, `busy`, `changed_outside`; 500 `audit_failed` (`security-checks.md` section 20.3) |
 | POST `/api/seccheck/findings/:id/ticket` | `{project}` (a folder or `inbox`) | `{ticket, created}`; 400 `bad_project`; 404; 409 `ticket_refused`; 500 `audit_failed` (20.2) |

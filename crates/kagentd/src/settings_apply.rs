@@ -45,6 +45,8 @@ pub fn patch_and_save(
     crate::agent_api::settings::check_worker_model(providers, &patch).map_err(bad_request)?;
     let wants_autostart = patch.get("startup").and_then(|v| v.get("autostart")).and_then(Value::as_bool);
     let mut s = settings.write().unwrap();
+    // What was asked before this can take a while: a phone that was taken out meanwhile saves nothing any more.
+    crate::seccheck::settings_put::still_here()?;
     let before = s.clone();
     s.patch(patch).map_err(bad_request)?;
     locked(&s);

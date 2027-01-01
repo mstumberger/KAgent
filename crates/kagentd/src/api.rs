@@ -65,14 +65,9 @@ pub async fn get_state(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
 }
 
 pub async fn put_settings(State(st): State<Arc<AppState>>, Json(patch): Json<Value>) -> ApiResult<Response> {
-    // security-checks.md section 4: the owner's change of the section is sealed, unless it had been changed outside before.
-    let seals = patch.get(crate::seccheck::settings::KEY).is_some() && !st.seccheck.changed_outside();
-    let after = crate::settings_apply::apply(&st, patch).await?;
-    if seals {
-        st.seccheck.seal_current();
-    }
-    // A server that was switched off loses where its logs were read up to, at once.
-    st.seccheck.signs_prune();
+    // Recorded, saved, sealed and pruned as one piece, also when the one who asked is gone meanwhile (security-checks.md section 22.3 P9).
+    let (state, change) = (st.clone(), patch.clone());
+    let after = st.seccheck.with_settings(&patch, async move { crate::settings_apply::apply(&state, change).await }).await?;
     Ok(ok_json(crate::seccheck::settings::answer(after)))
 }
 

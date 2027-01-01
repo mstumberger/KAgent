@@ -3,7 +3,7 @@
 kagentd on a temporary KAGENT_HOME (its own port, never 7878), in headless Chrome. No mock and no real host: the repository is made
 by the suite in the daemon's temporary home, and the website is a name under `.invalid`, so its Verify is refused.
 
-It covers: the deep audit with a model of the suite's own (seccheck_audit_web_lib.py); this computer's switch and trusted programs (seccheck_this_pc_web_lib.py), retests, a ticket, the downloads and the hardening guide (seccheck_s8_web_lib.py); the empty state (off), add and check a repository (finding with its caveat, accept, evidence, a changed evidence file,
+It covers: the self test; the deep audit with a model of the suite's own (seccheck_audit_web_lib.py); this computer's switch and trusted programs (seccheck_this_pc_web_lib.py), retests, a ticket, the downloads and the hardening guide (seccheck_s8_web_lib.py); the empty state (off), add and check a repository (finding with its caveat, accept, evidence, a changed evidence file,
 a failed check, "Not checked"), the secrets check on a made-up value that must be nowhere in the page, a website with its proof instruction and a refused Verify, a server with its proof instruction (its Verify is never pressed: no ssh is started), hostile names as
 plain text, Stop on a check that waits, the question after the settings were changed outside, removing with a question, keyboard and labels, no sideways scroll at 360 px, no page error.
 Screenshots (360 and 1280 px, dark and light) go to KAGENT_SC_SHOTS, else a temporary folder that a clean run removes.
@@ -205,6 +205,12 @@ async def run(page, home, results):
     results["the value of the secret is nowhere in the page"] = not await page.js(f"document.documentElement.outerHTML.includes({json.dumps(SECRET)}) || document.body.innerText.includes({json.dumps(SECRET)})")
     wide += await shots(page, "secrets")
 
+    tested = CARD % json.dumps("Self test")
+    await press(page, tested, "Run the self test")
+    await page.until(f"({tested}).querySelectorAll('.sc-selftest li').length > 0 || !!({tested}).querySelector('[role=alert]')", "the self test", 130)
+    lines = await page.js(f"[...({tested}).querySelectorAll('.sc-selftest li')].map(li => li.textContent)")
+    results["the self test tells each check, and none failed"] = len(lines) > 10 and not any("FAILED" in line for line in lines)
+
     token = await page.js("localStorage.getItem('kagent.token')")
     await s8.retests_and_ticket(page, repo, mine, results, press, BUTTON, BASE, token, SECRET)
     wide += await shots(page, "retests")
@@ -244,6 +250,7 @@ async def run(page, home, results):
     await page.send("Page.navigate", url=f"{BASE}/settings/security-checks")
     await wait_text(page, "The settings file was changed outside KAgent. Look at the list, then confirm.")
     switch = "document.querySelector('input[aria-label=\"Use security checks\"]')"
+    results["changed outside: it says what Confirm switches on"] = await has(page, "After Confirm these are on: security checks")
     results["changed outside: the switch counts as off"] = not await page.js(f"{switch}.checked")
     wide += await shots(page, "changed")
     await press(page, CARD % json.dumps("Confirm your list"), "Confirm")

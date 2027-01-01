@@ -905,6 +905,7 @@ its own routes. A refusal stands, word for word, on the card it belongs to.
 | Findings | per finding: severity, state, title, where (as plain text), caveat, fix, the evidence, and of a deep audit the claim after "Written by a model, not checked:"; Accept (reason and end date, at most 180 days), Open again; Retest, the list of retests newest first; a project select with Make a ticket; Download as Markdown, JSON, CSV or zip (`security-checks.md` section 20) |
 | Report download | per target in the list: Download the report as Markdown, JSON, CSV or zip |
 | Hardening guide | a button opens it in place of the other cards: each point with why, the check that covers it or "by hand", how to check by hand, and per target the last result |
+| Self test | a button (only while the checks are on) that runs the self test on built examples and lists its lines; a refusal stands under it |
 | Not checked | always shown, also with no findings: what `notChecked` lists (the daemon's own plain sentences, naming a target by its label), then "No findings is not proof of safety." |
 
 Severity and outcome are words, not colour alone. A skipped or failed check is never shown with the look of a passed one. Every string from a target is
