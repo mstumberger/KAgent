@@ -25,7 +25,7 @@ const MAX_FILES: usize = 30;
 /// What the note after a compaction carries of the file.
 pub const NOTE_FILE_CHARS: usize = 3000;
 /// Bookkeeping calls: not steps of the work.
-const NOT_STEPS: [&str; 3] = ["todo_write", "todo_read", "tool_search"];
+const NOT_STEPS: [&str; 4] = ["todo_write", "todo_read", "tool_search", "goal_end"];
 
 /// The words of a note of the daemon that gives the file back.
 pub const NOTE_LEAD: &str = "Where the work stands, from your task file (the summary above may be shorter). Do not redo a step listed as done.";

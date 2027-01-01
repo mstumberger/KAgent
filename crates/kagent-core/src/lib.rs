@@ -14,6 +14,7 @@ pub mod diagram;
 pub mod footprint;
 pub mod fsperm;
 pub mod gitsafe;
+pub mod goal;
 pub mod health;
 pub mod idle;
 pub mod power;

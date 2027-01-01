@@ -76,6 +76,9 @@ pub struct SessionMeta {
     /// the prompt of every later request of the session. `None` until one is approved.
     #[serde(default)]
     pub approved_plan: Option<crate::plan::ApprovedPlan>,
+    /// The goal of this conversation (session-goal.md section 3). A fork does not carry it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal: Option<crate::goal::Goal>,
     /// The model this conversation chose (picker.md section 2): a ref `<providerId>::<modelId>`,
     /// or `None` for the default chat model.
     #[serde(default)]
@@ -155,6 +158,7 @@ impl SessionMeta {
             todo: Vec::new(),
             planning: false,
             approved_plan: None,
+            goal: None,
             coder: None,
             imported: None,
             model: None,
