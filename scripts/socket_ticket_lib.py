@@ -1,3 +1,4 @@
+# gate-needs: websockets 14
 """The sockets of a test daemon open with a one-time ticket (docs/specs/token-guard.md section 4.2): what test-live.py and
 test-pipeline.py share. `socket_url()` is what the page does (a ticket asked for with the bearer header, then the address with the
 ticket); `door_checks()` proves the doors of a running test daemon: once, bound, foreign origins, the old page, and the token in no

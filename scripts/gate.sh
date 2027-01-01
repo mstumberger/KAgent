@@ -171,10 +171,14 @@ sandbox_probe() {
 # $WORK/program.built: the real command of the tests step compiled the program in this run, so the daemon step may take it (factory.md 11.2.2). One
 # step after another it is there when the tests passed; in lanes as soon as the compiler has written the program.
 step_tests() {
-  local rc
+  local rc idle=0
+  # A test that needs a newer git than this one ends at once and writes itself down here (factory.md 11.2.5): it is not counted as passed.
+  export KAGENT_TESTS_NOT_RUN="$WORK/tests.notrun"
   if [ "$PARALLEL" = 1 ]; then lanes_tests; else wrapped cargo test --workspace --no-fail-fast --quiet >"$WORK/tests.out" 2>&1; fi; rc=$?
   cat "$WORK/tests.out"
-  COUNTS="$(grep -Eo '[0-9]+ passed' "$WORK/tests.out" | awk '{s+=$1} END{print s+0}') tests passed"
+  [ -f "$WORK/tests.notrun" ] && idle=$(grep -c . "$WORK/tests.notrun")
+  COUNTS="$(grep -Eo '[0-9]+ passed' "$WORK/tests.out" | awk -v idle="$idle" '{s+=$1} END{print s-idle}') tests passed"
+  [ "$idle" = 0 ] || COUNTS="$COUNTS, $idle cannot run here"
   [ $rc = 0 ] && : >"$WORK/program.built"
   return $rc
 }
@@ -328,7 +332,7 @@ left_by_option() {
   return 1
 }
 run_step() { # run_step STEP: its output goes to $WORK/step-STEP.log, its result to $WORK/result.STEP
-  local step=$1 var log="$WORK/step-$1.log" t0=$SECONDS rc sbx="" tool secs reason
+  local step=$1 var log="$WORK/step-$1.log" t0=$SECONDS rc sbx="" tool secs reason idle
   if [ -n "$RUST_LEFT" ] && in_list "$step" "$RUST_STEPS"; then leave_out_rust "$step"; return; fi
   var="KAGENT_GATE_CMD_$(echo "${step//-/_}" | tr a-z A-Z)"
   COUNTS=""; [ "$step" = window ] && rm -f "$WORK/left.reason"
@@ -347,10 +351,13 @@ run_step() { # run_step STEP: its output goes to $WORK/step-STEP.log, its result
   [ "$step" = suites ] && [ -f "$WORK/waited" ] && secs=$((secs - $(cat "$WORK/waited"))) # what the serial suites waited for the other steps
   # "Left out" needs the reason of this very run of the step: another command that happens to exit 3 (a stand-in, a failing tool) is a failure.
   reason=""; [ "$step" = window ] && reason=$(cat "$WORK/left.reason" 2>/dev/null)
+  idle="" # what this machine cannot run of a step that passed: the last line names it
+  if [ "$step" = suites ]; then idle=$(cat "$WORK/suites.notrun" 2>/dev/null)
+  elif [ "$step" = tests ] && [ -s "$WORK/tests.notrun" ]; then idle=$(cut -f1 "$WORK/tests.notrun" | sort | uniq -c | awk '{n=$1; $1=""; printf "%s%s tests that need%s", (NR>1 ? " and " : ""), n, $0}'); fi
   if [ "$step" = format ] && [ $rc = 3 ]; then result "$step" "left out" "$secs" "no rustfmt configuration keeps the style" "format (no rustfmt configuration keeps this repository's style)"
   elif [ "$step" = window ] && [ $rc = 3 ] && [ -n "$reason" ]; then result "$step" "left out" "$secs" "$reason" "window ($reason)"
-  elif [ $rc = 0 ] && [ -n "$sbx" ]; then result "$step" ok "$secs" "${COUNTS:+$COUNTS, }the sandbox tests left out" "the sandbox tests ($sbx)"
-  elif [ $rc = 0 ]; then result "$step" ok "$secs" "$COUNTS"
+  elif [ $rc = 0 ] && [ -n "$sbx" ]; then result "$step" ok "$secs" "${COUNTS:+$COUNTS, }the sandbox tests left out" "the sandbox tests ($sbx)${idle:+, $idle}"
+  elif [ $rc = 0 ]; then result "$step" ok "$secs" "$COUNTS" "$idle"
   else result "$step" FAIL "$secs" "${COUNTS:-see below}"; fi
 }
 report_step() { # report_step STEP: its line; the whole output of the first failure, and of a sweep that failed after another step did

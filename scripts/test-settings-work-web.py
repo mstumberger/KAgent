@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# gate-needs: python 3.12
 """The sub-pages of Time tracker and Markets (ui-settings.md sections 19 and 20) in headless Chrome against a mocked API (picker_web_lib.py).
 
 Each card stands on its own page and on no other; one control per card saves the same body as when the cards shared one page; while the feature is off a

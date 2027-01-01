@@ -3,6 +3,8 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+#[path = "../common/needs_git.rs"]
+mod needs_git;
 mod attempts;
 mod authority;
 mod backtest;

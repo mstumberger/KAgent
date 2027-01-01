@@ -15,10 +15,12 @@ and its last 60 lines; without it only the first failed suite's whole output is 
 wait go to WORK/waited.
 Prints one summary line last (`SUITES ok 54 suites, 6841 checks` or `SUITES FAILED ...`) and, before it, the whole output of the FIRST suite
 that failed. Exit status 0 when every suite passed.
+A suite whose own file or library says `# gate-needs: python 3.12` (or a Python package and its first version that will do) among its first ten
+lines, on a machine that has less, is not run: neither a pass nor a failure. Its line says what it needs, and WORK/suites.notrun says it for the gate.
 A suite has `--timeout` seconds, or what a line `# gate-timeout: N` among its first ten says. A suite out of time is ended with its whole
 process group: SIGTERM, `--grace` seconds in which its traps run, then SIGKILL for what is left. SIGTERM to this script (the gate stops its lanes)
 does the same to every suite that runs, with STOP_GRACE seconds, and no other suite starts."""
-import argparse, concurrent.futures, glob, os, re, signal, socket, subprocess, sys, threading, time
+import argparse, concurrent.futures, glob, importlib, importlib.metadata, os, re, signal, socket, subprocess, sys, threading, time
 
 MAX_JOBS = 8
 STOP_GRACE = 6  # below the 10 s that the gate gives this script
@@ -47,6 +49,46 @@ def limit_of(root, name, default):
         head = "".join(f.readline() for _ in range(10))
     m = re.search(r"^# gate-timeout: (\d+)\s*$", head, re.M)
     return int(m.group(1)) if m else default
+
+
+def version_of(name):
+    """The version of Python or of an installed package as numbers, or None."""
+    if name == "python":
+        return sys.version_info[:3]
+    try:
+        text = importlib.metadata.version(name)
+    except importlib.metadata.PackageNotFoundError:  # a copy on PYTHONPATH has no such data: what the module says of itself
+        try:
+            text = str(getattr(importlib.import_module(name), "__version__", "0"))
+        except ImportError:
+            return None
+    return tuple(int(n) for n in re.findall(r"\d+", text)[:3])
+
+
+def lacking(root, name):
+    """What this machine lacks for a suite (`python 3.12 or newer (this is 3.10)`), by the `# gate-needs:` lines of it and its libraries; "" when nothing."""
+    out = set()
+    for path in [f"scripts/{name}", *sorted(libraries_of(root, name))]:
+        with open(os.path.join(root, path), errors="replace") as f:
+            head = "".join(f.readline() for _ in range(10))
+        for what, need in re.findall(r"^# gate-needs: (\S+) (\d+(?:\.\d+)*)\s*$", head, re.M):
+            have, parts = version_of(what), tuple(int(n) for n in need.split("."))
+            if have is None:
+                out.add(f"{what} {need} or newer (not installed)")
+            elif have[: len(parts)] < parts:
+                out.add(f"{what} {need} or newer (this is {'.'.join(str(n) for n in have[:2])})")
+    return "; ".join(sorted(out))
+
+
+def not_run(work, blocked):
+    """Say each suite that cannot run here, and write the one line for the gate: how many, which, and what they need."""
+    for n, why in blocked.items():
+        print(f"suite {n}: cannot run here: needs {why}")
+    by_why = {}
+    for n, why in blocked.items():
+        by_why.setdefault(why, []).append(re.sub(r"^test-|(-web)?\.(py|sh)$", "", n))
+    with open(os.path.join(work, "suites.notrun"), "w") as f:
+        f.write(" and ".join(f"{len(ns)} {'suite that needs' if len(ns) == 1 else 'suites that need'} {why}: {' '.join(ns)}" for why, ns in by_why.items()))
 
 
 def group_gone(proc, seconds):
@@ -237,6 +279,9 @@ def main():
     if not names:
         print("SUITES ok 0 suites (none touched by the change)")
         return 0
+    blocked = {n: why for n in names if (why := lacking(a.root, n))}
+    names = [n for n in names if n not in blocked]
+    not_run(a.work, blocked)
     serial = [n for n in a.serial.split(",") if n]
     # Ports of this gate and of each slot: see the module docstring.
     n = free_block(os.getpid() % 60, a.jobs)
@@ -280,6 +325,7 @@ def main():
         os._exit(143)  # the threads still wait for their suites
     signal.signal(signal.SIGTERM, signal.SIG_DFL)
     bad = [n for n in names if results[n][0] != 0]
+    tail = f", {len(blocked)} cannot run here" if blocked else ""
     for n in names:
         rc, p, t, secs, _ = results[n]
         print(f"suite {n}: {'ok' if n not in bad else 'FAILED (' + str(rc) + ')'} {p}/{t} checks, {secs:.0f} s")
@@ -292,9 +338,9 @@ def main():
             first = bad[0]
             print(f"\n===== the whole output of {first} =====")
             print(open(results[first][4], errors="replace").read())
-        print(f"SUITES FAILED {len(bad)} of {len(names)}: {', '.join(bad)}")
+        print(f"SUITES FAILED {len(bad)} of {len(names)}: {', '.join(bad)}" + tail)
         return 1
-    print(f"SUITES ok {len(names)} suites, {sum(results[n][1] for n in names)} checks")
+    print(f"SUITES ok {len(names)} suites, {sum(results[n][1] for n in names)} checks" + tail)
     return 0
 
 

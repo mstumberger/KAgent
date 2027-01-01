@@ -1378,6 +1378,19 @@ soon as the one before it in its lane is done:
   line names the lowest available memory seen during the run.
 - **`--serial-steps`** runs one step after another, in the order of 11.2, with the commands of 11.2. It is the undo of this section. `--only` runs one step that way too.
 
+### 11.2.5 What this machine is too old for
+
+A test or a suite that needs a newer program than the machine has (Ubuntu 22.04: git 2.34, Python 3.10) did not pass and did not fail. The gate
+passes without it, never counts it as passed, and **the last line names it with what it needs**, as for the window crate:
+
+- **Suites**: a line `# gate-needs: python 3.12` (`python`, or an installed Python package, and the first version that will do) among the first ten lines of
+  the suite or of a library it reaches. On an older machine the suite is not started; its line is `suite <name>: cannot run here: needs python 3.12
+  or newer (this is 3.10)`, and the summary ends with `, N cannot run here`. A suite that lacks the line and does not run here **fails**, as before:
+  nothing is guessed from an error.
+- **Rust tests**: the test asks `needs_git::older_than(2, 38)` first (`crates/kagent-core/tests/common/needs_git.rs`). On an older git it ends and
+  writes its name into the file `KAGENT_TESTS_NOT_RUN` names, which the gate sets and counts; the count is taken off `tests passed`. A plain
+  `cargo test` shows such a test as `ok`, with a `NOT RUN` line under `--nocapture`.
+
 ### 11.3 Silenced checks
 
 A **silenced check** in an added line (lines added against the base, committed or not, new files included) fails the gate: a Rust `allow`

@@ -120,6 +120,25 @@ printf 'import b_lib\nimport d_lib\n' >"$c/scripts/c_lib.py"; echo 'x = 1' >"$c/
 out=$(cd "$repo/scripts" && python3 -B -c 'import sys, gate_suites as g; print(*g.touched(sys.argv[1], g.suites(sys.argv[1]), {"scripts/d_lib.py"}))' "$c" 2>&1)
 check "--fast picks a suite whose library is reached through a longer chain, and no other" "$([ "$out" = "test-deep-web.py" ] && echo 0 || echo 1)" "$out"
 
+# What this machine is too old for (factory.md section 11.2.5): not run, not a failure, named in the last line; a broken suite still fails.
+n=$(mk needs); rm -f "$n"/scripts/test-*-web.py "$n/scripts/test-plasmoid.sh"
+mkdir -p "$work/needs-bin"; printf '#!/bin/sh\nexit 0\n' >"$work/needs-bin/google-chrome"; cp "$work/needs-bin/google-chrome" "$work/needs-bin/ss"; chmod +x "$work/needs-bin/"*
+real_suites() { (cd "$n" && env -u KAGENT_GATE_CMD_SUITES PATH="$work/needs-bin:$PATH" bash scripts/gate.sh --serial-steps --only suites 2>&1); }
+echo "print('2/2 checks')" >"$n/scripts/test-fine-web.py"; printf '# gate-needs: python 99.1\nthis is not python\n' >"$n/scripts/new_lib.py"
+echo 'import new_lib' >"$n/scripts/test-late-web.py"; printf '# gate-needs: no_such_package 3\nraise SystemExit(1)\n' >"$n/scripts/test-pack-web.py"
+printf "# gate-needs: python 3.6\nprint('1/1 checks')\n" >"$n/scripts/test-old-web.py"
+out=$(real_suites); rc=$?
+check "suites that cannot run here are left out with what they need, and the gate passes" "$([ $rc = 0 ] && has "$out" 'ok 2 suites, 3 checks, 2 cannot run here' && has "$(tail -1 <<<"$out")" '1 suite that needs python 99.1 or newer (this is 3.' && has "$(tail -1 <<<"$out")" ': late' && has "$(tail -1 <<<"$out")" '1 suite that needs no_such_package 3 or newer (not installed): pack' && echo 0 || echo 1)" "$out"
+echo 'this is not python' >"$n/scripts/test-broken-web.py"; out=$(real_suites); rc=$?
+check "a suite that does not run and does not say why is a failure" "$([ $rc = 1 ] && has "$out" 'SUITES FAILED 1 of 3: test-broken-web.py, 2 cannot run here' && has "$out" 'suite test-late-web.py: cannot run here: needs python 99.1' && echo 0 || echo 1)" "$out"
+cat >"$work/needs-bin/cargo" <<'EOF'
+#!/bin/bash
+printf 'git 2.99 or newer (this is 2.34)\t%s\n' one two >"$KAGENT_TESTS_NOT_RUN"; echo "test result: ok. 7 passed"
+EOF
+chmod +x "$work/needs-bin/cargo"
+out=$(cd "$n" && env -u KAGENT_GATE_CMD_TESTS PATH="$work/needs-bin:$PATH" bash scripts/gate.sh --serial-steps --only tests 2>&1); rc=$?
+check "Rust tests that cannot run here are taken off the count and named in the last line" "$([ $rc = 0 ] && has "$out" '5 tests passed, 2 cannot run here' && has "$(tail -1 <<<"$out")" '2 tests that need git 2.99 or newer (this is 2.34)' && echo 0 || echo 1)" "$out"
+
 # Two scripts that say what they need before they start anything.
 out=$(cd "$repo" && KAGENT_DIST="$c/none" timeout 30 python3 -B scripts/test-shell-web.py 2>&1); rc=$?
 check "test-shell-web.py without a build names the folder and KAGENT_DIST" "$([ $rc = 1 ] && has "$out" "no build of the window in $c/none" && has "$out" 'KAGENT_DIST' && ! has "$out" 'Traceback' && echo 0 || echo 1)" "$out"

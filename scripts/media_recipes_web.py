@@ -1,3 +1,4 @@
+# gate-needs: python 3.12
 """The Recipes card and Save as recipe checks of the media suite (moved from test-media-web.py)."""
 import asyncio
 from media_web_lib import CFG, HASH_MEDIA, ICON, STATE, button, fresh, type_in

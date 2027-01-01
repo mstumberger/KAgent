@@ -77,6 +77,9 @@ fn a_project_that_is_itself_a_linked_worktree_runs_its_runs() {
 
 #[test]
 fn relative_worktree_paths_are_accepted_and_the_attack_still_refused() {
+    if super::needs_git::older_than(2, 48) {
+        return;
+    }
     let (_d, root) = tmp();
     let p = root.join("p");
     repo(&p);

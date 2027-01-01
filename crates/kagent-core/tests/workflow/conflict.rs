@@ -13,6 +13,9 @@ use super::worktree::{git, gitify, iso, REPORT};
 
 #[tokio::test]
 async fn parallel_tasks_that_change_the_same_line_are_said_not_to_merge_cleanly_and_the_run_ends_done() {
+    if crate::needs_git::older_than(2, 38) {
+        return;
+    }
     let w = iso().await;
     let base = gitify(&w);
     w.model.script("Plan: two things", vec![plan(&[("T1", &[], &[]), ("T2", &[], &[])])]);
@@ -51,6 +54,9 @@ async fn parallel_tasks_that_change_the_same_line_are_said_not_to_merge_cleanly_
 
 #[tokio::test]
 async fn the_reviewer_the_report_and_the_status_carry_the_conflict_as_a_fenced_fact() {
+    if crate::needs_git::older_than(2, 38) {
+        return;
+    }
     let w = iso().await;
     gitify(&w);
     w.model.script("Plan: two things", vec![plan(&[("T1", &[], &[]), ("T2", &[], &[])])]);
