@@ -31,13 +31,16 @@ pub(super) struct Started {
 
 pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, agents: &Agents) -> anyhow::Result<Started> {
     let Stores { providers, events, audit, alerts, .. } = stores;
-    let Tools { net, task_store, workflow_access, read_text_cell, web, calendar_cell, local_models_cell, time_cell, market_cell, screen_watch_cell, priv_client, services, settings_arc, usage, speech, tickets, mcp, .. } = tools;
+    let Tools { net, task_store, workflow_access, read_text_cell, web, calendar_cell, local_models_cell, time_cell, market_cell, screen_watch_cell, priv_client, services, settings_arc, usage, speech, tickets, mcp, seccheck, .. } = tools;
     let Agents { keeper, agent, coders, runs, .. } = agents;
     // Watchers: journal stream + periodic checks (S13).
     let watch_cancel = tokio_util::sync::CancellationToken::new();
     if settings_arc.read().unwrap().extra.get("watchers").and_then(|w| w.get("enabled")).and_then(serde_json::Value::as_bool) != Some(false) {
         watch::sources::start(alerts.clone(), watch_cancel.clone(), priv_client.status() == "installed", paths.data.clone());
     }
+
+    // Attack signs of the owner's servers (security-checks.md section 19): nothing is read until the owner switches a server on.
+    crate::seccheck::signs_run::start(crate::seccheck::signs_run::Signs::new(seccheck.clone(), alerts.clone()), watch_cancel.clone());
 
     // Intrusion detection: persistence baseline, honeytokens (opt-in), heartbeat (S14).
     let sentinel = sentinel::Sentinel::new(paths.data.clone(), alerts.clone());

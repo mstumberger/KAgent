@@ -24,6 +24,21 @@ export interface Target {
   proof: { state: "unproven" | "proven" | "lapsed"; at?: number; how?: string; problem?: string };
   token?: string;
   lastRun?: Run;
+  /** A server: the attack signs switch and what the last pass said. */
+  signs?: { on: boolean; behindProxy: boolean; last?: SignsPass };
+}
+/** Fixed sentences and counts of the daemon: never a line of a log. */
+export interface SignsPass {
+  at: number;
+  state: string;
+  notes: string[];
+  judged: number;
+  unparsed: number;
+  dropped: number;
+}
+export interface WatchedServer {
+  target: string;
+  behindProxy: boolean;
 }
 export interface Check {
   id: string;
@@ -37,6 +52,7 @@ export interface Overview {
   targets: Target[];
   checks: Check[];
   notChecked: string[];
+  trusted: string[];
 }
 export interface EvidenceRow {
   sha256: string;

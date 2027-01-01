@@ -83,6 +83,10 @@ fn case(c: Consumer) -> bool {
             };
             on == Duration::from_secs(60) && off == Duration::from_secs(600) && keeper == (Some("30s".into()), Some("600s".into()))
         }
+        Consumer::ServerSigns => {
+            let (on, off) = waits(crate::seccheck::signs_run::signs_wait);
+            off == Duration::from_secs(300) && on == Duration::from_secs(600)
+        }
     }
 }
 
@@ -119,7 +123,7 @@ fn every_consumer_has_a_case_and_honours_the_power_state() {
     let mut seen: Vec<Consumer> = power::CONSUMERS.iter().map(|c| c.0).collect();
     seen.sort();
     seen.dedup();
-    assert_eq!(seen.len(), 8);
+    assert_eq!(seen.len(), 9);
 }
 
 #[test]

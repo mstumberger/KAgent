@@ -1,0 +1,15 @@
+{
+ "area": "Settings and safety",
+ "title": "Attack signs from your server's logs",
+ "text": "KAgent can watch the login log and the nginx access log of a server you proved yours and raise an alert for password guessing, probing and the like. It is off until you switch a server on. It only alerts: nothing is blocked and no log line is kept.",
+ "steps": [
+  "Open Settings, then Security checks, and add your server if it is not there.",
+  "Prove it is yours with Verify.",
+  "Switch on Watch this server's logs for attack signs.",
+  "Tick This server is behind a proxy when the web log holds the proxy's address.",
+  "Put your own addresses under Trusted addresses.",
+  "Read the line about the last pass: it says when a log could not be read and why."
+ ],
+ "pictures": [],
+ "notTried": true
+}

@@ -51,6 +51,22 @@ impl SecCheck {
         if let Some(run) = self.store.last_run(&t.id).map_err(internal)? {
             v["lastRun"] = serde_json::to_value(run).map_err(internal)?;
         }
+        if t.kind == Kind::Server {
+            v["signs"] = self.signs_view(&t.id)?;
+        }
+        Ok(v)
+    }
+}
+
+impl SecCheck {
+    /// The attack signs of one server: the owner's switch and box, and what the last pass said (fixed sentences and counts).
+    fn signs_view(&self, target: &str) -> Result<Value, Refusal> {
+        let config = self.config();
+        let server = config.signs.server(target);
+        let mut v = json!({"on": server.is_some(), "behindProxy": server.is_some_and(|s| s.behind_proxy)});
+        if let Some(last) = self.store.signs_record(target).map_err(internal)?.and_then(|r| r.last) {
+            v["last"] = serde_json::to_value(last).map_err(internal)?;
+        }
         Ok(v)
     }
 }
@@ -59,7 +75,7 @@ async fn overview(State(s): Sec) -> Answer {
     let config = s.config();
     let targets: Vec<Value> = config.targets.iter().map(|t| s.view(t)).collect::<Result<_, _>>()?;
     let checks: Vec<Value> = CHECKS.iter().map(|c| json!({"id": c.id, "kinds": c.kinds, "title": c.title, "version": c.version})).collect();
-    ok(json!({"enabled": config.enabled, "cloudReports": config.cloud_reports, "changedOutside": s.changed_outside(), "targets": targets, "checks": checks, "notChecked": s.not_checked(|_| true)?}))
+    ok(json!({"enabled": config.enabled, "cloudReports": config.cloud_reports, "changedOutside": s.changed_outside(), "targets": targets, "checks": checks, "notChecked": s.not_checked(|_| true)?, "trusted": config.signs.trusted}))
 }
 
 async fn add(State(s): Sec, Json(body): Json<Value>) -> Answer {

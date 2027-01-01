@@ -29,6 +29,19 @@ pub mod server_script;
 pub mod server_ssh;
 pub mod server_state;
 pub mod settings;
+pub mod signs_alert;
+pub mod signs_class;
+pub mod signs_cursor;
+pub mod signs_event;
+pub mod signs_judge;
+pub mod signs_lines;
+pub mod signs_read;
+pub mod signs_rules;
+pub mod signs_run;
+pub mod signs_selftest;
+pub mod signs_settings;
+pub mod signs_store;
+pub mod signs_window;
 pub mod site;
 pub mod site_answer;
 pub mod site_cert;
@@ -219,6 +232,16 @@ mod tests_server_unread;
 mod tests_server_state;
 #[cfg(test)]
 mod tests_sec_runs;
+#[cfg(test)]
+mod tests_signs_lines;
+#[cfg(test)]
+mod tests_signs_read;
+#[cfg(test)]
+mod tests_signs_rules;
+#[cfg(test)]
+mod tests_signs_run;
+#[cfg(test)]
+mod tests_signs_fix;
 #[cfg(test)]
 mod tests_site_fetch;
 #[cfg(test)]

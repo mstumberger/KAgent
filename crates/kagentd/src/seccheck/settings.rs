@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::host;
+use super::signs_settings::SignsSection;
 use crate::sections::SectionError;
 use crate::settings::Settings;
 
@@ -51,6 +52,9 @@ pub struct SeccheckSection {
     /// The details of findings may go to a model that is not local (section 10).
     pub cloud_reports: bool,
     pub targets: Vec<Target>,
+    /// The attack signs (section 19): the watched servers and the trusted addresses.
+    #[serde(skip_serializing_if = "SignsSection::is_empty")]
+    pub signs: SignsSection,
 }
 
 impl SeccheckSection {
@@ -62,6 +66,9 @@ impl SeccheckSection {
         let bad = |message: String| Err(SectionError::Invalid { key: KEY.into(), message });
         if self.targets.len() > TARGETS_MAX {
             return bad(format!("at most {TARGETS_MAX} targets"));
+        }
+        if let Err(message) = self.signs.validate() {
+            return bad(message);
         }
         let (mut ids, mut values) = (HashSet::new(), HashSet::new());
         for (i, t) in self.targets.iter().enumerate() {

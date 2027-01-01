@@ -180,7 +180,7 @@ async fn selftest_passes_and_touches_no_target() {
     let d = desk(true).await;
     let (cards, status, text) = d.chat(json!({"action": "selftest"})).await;
     assert!(cards.is_empty() && status == ToolCallStatus::Ok && !text.contains("FAILED"), "{text}");
-    assert!(text.contains("proof: positive ok, negative ok") && text.contains("inventory: positive ok, negative ok") && text.contains("files: positive ok, negative ok"), "{text}");
+    assert!(text.contains("proof: positive ok, negative ok") && text.contains("inventory: positive ok, negative ok") && text.contains("attack signs: positive ok, negative ok") && text.contains("files: positive ok, negative ok"), "{text}");
     for check in ["server-listen", "server-ssh", "server-updates", "server-services", "server-files", "server-logs"] {
         assert!(text.contains(&format!("{check}: positive ok, negative ok")), "{text}");
     }

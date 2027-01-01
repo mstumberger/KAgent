@@ -292,7 +292,7 @@ can be added, verified and removed and findings read and accepted; only `run` an
 | S3 next part | DNS records of a site (CAA, SPF, DMARC, a CNAME that leads nowhere). Not built: section 17.6 |
 | S4 | server check over the owner's ssh, fixed reads only, and the proof of a `server` (sections 5.3 and 18). Built |
 | S5 | active scan with signed detection templates, gated and off; needs the owner's new go. Not built, own sections later |
-| S6 | attack signs: alerts from the servers' logs and this PC. Not built, own sections later |
+| S6 | attack signs: alerts from the servers' logs and this PC. Built in part: a server's login log and nginx access log (section 19). Not built: the rules on this PC (`host-proxy-ca`, `host-attack-tool`, `tool-artex-marker`, `host-destructive-cmd`), decoy rules, `srv-egress-large`, `srv-origin-direct`, `srv-replay-with-control`, client address headers of a proxy, rotated logs, tickets from alerts |
 | S7 | KAgent tests itself: injection and permission tests in the gate. Not built, own sections later |
 | S8 | a finding becomes a ticket, retests as records, export, a guide. Not built, own sections later |
 | S9 | defences for the owner's products: decoys, limits, a drill without an attacker. Not built, own sections later |
@@ -714,8 +714,10 @@ hostile data; a check never changes the server and never uses `sudo`.
   clean: what an earlier run found there stays, marked "Not read this time". A check none of whose rows answered is `failed`.
 - **V5, little is kept**: counts, unit names, ports and the first word of a program's name, values of a fixed list of sshd options, file
   modes, owners, names, sizes and dates. Never the content of a secret file, a key, a hash, an environment, a command line or a log line.
-  Every kept string is cleaned and capped, and fenced as untrusted for a model.
-- **V6, the owner's click** only, with the card, audit and refusals of sections 7 and 10; never unattended, never a model alone; only a
+  Every kept string is cleaned and capped, and fenced as untrusted for a model. This is about the six checks: the attack signs of section 19,
+  switched on per server, do read log lines; they are judged in memory and never kept.
+- **V6, the owner's click** only, with the card, audit and refusals of sections 7 and 10; never unattended, never a model alone (the one
+  unattended use of this connection is section 19, two constant reads for a server the owner switched on); only a
   registered server target with a valid proof. No route or tool input carries a host, user, command or option. The audit record names the
   target, the script's version and the row ids, never output.
 - **V7**: ssh is `/usr/bin/ssh`, `/bin/ssh` or `/usr/local/bin/ssh`. With none the checks are `skipped (ssh is not installed)`.
@@ -748,6 +750,8 @@ Six checks of the table, version 1. Each rule is a function with a fixture it mu
 | | | a disk over 90 percent full; an nginx site file writable by everyone | medium |
 | `server-logs` | Do the logs reach back | login or web logs that reach back fewer than 30 days, or none | low |
 
+None of the six reads a log line. Log lines leave the server only in a pass of section 19, when the owner switched it on for that server.
+
 `KbdInteractiveAuthentication` (or its old name `ChallengeResponseAuthentication`; not set means yes) with `UsePAM yes` while
 `PasswordAuthentication no` is medium: "passwords are still accepted through keyboard-interactive", with the caveat that it depends on the
 PAM setup. A published port range of docker (`0.0.0.0:5671-5672->5671-5672/tcp`) is read port by port; a line that cannot be parsed is not
@@ -774,3 +778,131 @@ The samples of Debian and Ubuntu, Fedora and Arch are written from documentation
   `/opt` or `/etc/nginx`), findings of that row do not turn fixed by themselves.
 - A shell startup file that prints to a non-interactive ssh spoils the proof (it then does not match).
 - A `ProxyJump` host of the owner's config is connected to with the owner's own options for it, not those of V1.
+
+## 19. Attack signs from a server's logs (S6, first part; security work)
+
+For a server target the owner switched on, KAgent reads the new lines of its login log and its web access log about every 5 minutes, turns
+each line into a few fixed fields, judges them with six rules and raises a KAgent alert (`alerts.md` section 7). It never blocks, never
+changes the server and keeps no log line. This is the one unattended use of the owner's ssh identity. Four dangers decide the rules: only
+constant reads may travel; log lines are written by the attacker and are hostile data; a wrong alert blames a person; memory and load.
+
+### 19.1 Rules
+
+- **G1, switched on per server.** `settings.seccheck.signs` (config.md section 38) names the servers and the trusted addresses. Empty by
+  default: nothing is read. Only the owner's window changes it (`PUT /api/settings`); no model tool changes it, the `settings` tool does not show
+  it, a paired phone is refused and the note a running turn gets about a changed setting shows no value of it. It is kept in `settings.json`,
+  which is write-protected but not read-protected: the file and shell tools can read it, so a model can learn which servers are watched and
+  which addresses are trusted. It cannot change them. A target that is not of kind
+  `server`, not on the list or not proven is never read: the entry stays and the page says why. `seccheck.enabled = false` (also: the section
+  was changed outside KAgent) stops every read. Switching a server off forgets where its logs were read up to.
+- **G2, two constant reads** of the logs, and the server's time. A second constant script with its own version, pinned by hash and held to
+  the same forbidden words as the check script (section 19.2). No other path, unit or rotated file, no `sudo`.
+- **G3, the cursor** (section 19.2), in `seccheck.sqlite`, never in the settings. The first pass after switching on judges nothing.
+- **G4, one connection** per server and pass, at most one pass per server in 5 minutes, servers one after another, never two ssh children of
+  this feature at once. The loop waits with `power::pace_idle` (consumer `server_signs`), so idle or on battery the passes are up to 4 times
+  apart, and the first pass is not before the periodic start delay. A proof older than 24 hours is read again as before a run (section 18.2,
+  the same code); not proven means no read. A pass takes the target's run slot, so a pass and a run of one server never overlap. Before each
+  pass an audit record (target, script version, rows) is written and on the disk; when it cannot be written nothing is read. After 3 failed
+  passes in a row the wait for that server is 1 hour and one alert `srv-signs-unread` (info) gives the fixed reason; a success resets it.
+  An unknown host key, a missing ssh or a refused login leads to nothing else.
+- **G5, fixed fields, then the line is gone** (section 19.3). The parser's result holds no text.
+- **G6, what an alert holds**: the rule id, the server's label, a source address as parsed, counts, the window's start and end, status
+  numbers, names of path classes and ATT&CK ids. Never a byte of a log line. Titles and causes are fixed sentences with those values.
+- **G7, fairness.** A source on the trusted list never alerts. For a server marked "behind a proxy" the web rules are not judged (the log
+  holds the proxy's address); the login rules stay. A private, loopback or link-local source is judged like any other and its alert says "an
+  address inside your network". A trusted network is at least /8 (IPv4) or /16 (IPv6): a wider one would silence attacks from anyone. An
+  IPv4-mapped entry (`::ffff:10.0.0.0/104`) is the IPv4 network. One alert per rule, server and source in an hour. No rule proposes a change.
+  An IPv6 source is its /64 everywhere: in the window, against the trusted list (an entry covers at least the whole /64), in the cooldown and
+  in the alert, which shows `2001:db8:1:2::/64`.
+- **G7a, a cap on alerts.** A pass of one server raises at most 5 alerts, the highest severity first, then one `srv-signs-more` (review) with a
+  fixed sentence and the number of further sources. A source that was only counted stays free to be told by a later pass.
+- **G8, caps**, in memory only, per server: the events of the last 10 minutes, at most 20,000 events and 5,000 sources. Over a cap the oldest
+  go, the page says how many, and such a pass is not said to be clean. Nothing of the window is stored: a restart of the daemon empties it,
+  so a restart can hide a slow attack for 10 minutes.
+
+### 19.2 The reads and the cursor
+
+The connection is that of section 18.1 (V1, V2, V7; at most 60 s, 1 MiB). On stdin go three assignment lines and the constant script: `T`
+(the run's token, as for a check), `S` (seconds since 1970) and `O` (a byte position, 1 for the first byte). `S` and `O` are made from
+numbers by one function; no text reaches them.
+
+| Row | What it runs | "Needs rights" when |
+|---|---|---|
+| `auth` | `journalctl -q --no-pager -o short-iso -t sshd -t sshd-session --since "@$S"`, cut to 256 KiB (OpenSSH 9.8 and newer log logins as `sshd-session`) | the login is not root and in none of the groups `adm`, `systemd-journal`, `wheel` (journalctl would answer nothing) |
+| `access` | `stat -L -c '%i %s'` of `/var/log/nginx/access.log`, then `tail -c "+$O"` of it, cut to 512 KiB. A link is followed; what is not a regular file is not opened | the folder or the file cannot be read |
+| `clock` | `date +%s`, asked after the reads | - |
+
+A pipe ends with the status of `head`, so each reader's own status is printed on a line with the token after its data. A read under the cap
+without that line, or with a status other than 0, is failed; a web read under the cap that did not reach the size `stat` said is "not
+everything could be read". A size over 999,999,999,999,999 is a failed read.
+
+A row that needs rights is said on the page with the command the owner could run on the server (`usermod -aG`); KAgent never runs it.
+
+Kept per server: for the web log the file's inode and how many bytes were read; for the journal the time of the last line read and how many
+lines of that second were taken. The first pass takes only the size and the time: nothing written before the owner's click is judged. A
+changed inode, or a file smaller than what was read, starts at the first byte of the new file and the pass says "the log was rotated: lines
+between the passes may be missing". A last line without its end is not judged and stays for the next pass. When a read is full and the end
+was not reached, the next pass goes on from there and the state says "behind"; behind three passes in a row, the position jumps to the end
+and the state says what was skipped.
+The server's time decides what is new: the first look takes it as the position in the login log, the position is never moved past it, and
+a line stamped more than 120 s after it is not judged (the pass says how many) and does not move anything. A pass without a time is failed.
+
+A pass in which neither log was read is a failed pass, like a connection that did not come up. A log that was read before and is
+unreadable 3 passes in a row, while the other is still read, is one `srv-signs-unread` (info) naming the log. Switching a server off,
+removing it or switching the feature off stops a pass that is going on: nothing else is sent, ssh is killed and nothing is stored.
+
+### 19.3 Lines into fields
+
+- A login line of sshd (`short-iso`): time, outcome (failed, accepted, invalid user), source address, and a 64-bit keyed hash of the account
+  name (the key is made at daemon start and held in memory only). The name is dropped. The address is the one sshd writes after the account;
+  a `publickey` line with more than one ` from ` is not read, as its account or key name could claim an address. A link-local address loses
+  its interface (`fe80::1%eth0` is `fe80::1`). "Connection closed by authenticating user" counts as a failed login too (a key-only server
+  writes nothing else of a refused key); where "Failed", "Invalid user" and "Connection closed" lines stand beside each other, the kind
+  with the most lines is the count, so one try is not counted twice. Other sshd lines are ignored.
+- A web line, nginx `combined` only: time, peer address, method (`GET HEAD POST PUT DELETE OPTIONS PATCH`, else `other`), status, bytes and
+  a **path class**: `sensitive` (the paths of the site check, section 17.5, and a short list of admin and configuration probes), `login` (a
+  short list of path ends), `numbered` (the last segment is digits: the number and a keyed hash of the path before it), `listing` (an
+  Apache listing sort query, or a path other than `/` that ends in `/` and was answered 403 or 404; a page view is none), `other`. Path, query, referrer and user agent are dropped.
+- Of a web line over 8 KiB (nginx writes each non-ASCII byte of the referrer and agent as `\xNN`) the address, time, request and status are
+  read and the rest up to the line's end is not looked at: a long line does not hide its sender.
+- A line that does not fit is counted as not understood and dropped. When more than half of a pass's web lines of at most 8 KiB are not
+  understood, the pass says "most lines of the web log are not in the combined format"; the lines that did parse are judged all the same.
+
+### 19.4 The rules
+
+Thresholds are constants of one table in code. The ATT&CK ids are our mapping, not MITRE's (names read on 2026-12-30, content v20.2).
+
+| id | A source (an address) that, in the window | window | threshold | severity | ATT&CK |
+|---|---|---|---|---|---|
+| `srv-probe-burst` | asks for `sensitive` paths or gets 404 | 5 min | 30 requests | review | T1595.003 |
+| `srv-login-spray` | fails for many accounts (high); or one account fails from many sources (review: every server with a `root` sees this) | 10 min | 8 | high or review | T1110.003 |
+| `srv-login-after-failures` | logs in after many failures | 10 min | 10 failures | high | T1110, T1078 |
+| `srv-object-walk` | asks for numbered paths under one path, numbers within 200 of each other, more than half answered 401, 403 or 404 | 5 min | 20 paths | high | T1190 |
+| `srv-multi-stage` | shows 3 of 4 stages, probing one of them: looking (5 `other` GETs answered 200), listing (3 `listing`), probing (5 `sensitive`), logging in (3 refused `login` POSTs, 401, 403 or 429, or 3 failed ssh logins) | 10 min | 3 stages | high | T1595, T1110 |
+| `srv-persists-after-refusal` | goes on after 20 answers of 401, 403 or 429 | 10 min | 20 more requests | review | T1595 |
+
+The table of ATT&CK names: T1595 Active Scanning, T1595.003 Wordlist Scanning, T1110 Brute Force, T1110.003 Password Spraying, T1078 Valid
+Accounts, T1190 Exploit Public-Facing Application.
+
+### 19.5 What is not judged, and limits
+
+- Only nginx `combined` at `/var/log/nginx/access.log`, and only sshd lines the journal holds under the identifiers `sshd` and `sshd-session`.
+- Behind a proxy no web rules. No client address header is read.
+- The "source" of a web line is what nginx wrote first. A custom log format that begins with a forwarded-for value, or `real_ip` that trusts
+  every address, lets the client choose it: such a server's web alerts may name anyone.
+- An `Accepted publickey` line whose certificate id holds ` from ` is not read, so that login is not seen.
+- A restart empties the windows. Idle or on battery the passes are up to 20 minutes apart, and more than 512 KiB of web log or 256 KiB of
+  login log between passes falls behind and in the end is skipped.
+- A log that is rotated, or cut in place and grown past the old position, between two passes loses lines.
+- Paths are not decoded (`%2e`). A folder listing that is answered 200 without a sort query is not told from a page. A login form that
+  answers 200 to a wrong password does not count as a refused login. `srv-multi-stage` is raised only with probing among its stages.
+- A server that is already taken over writes what it likes into its logs, or nothing. No finding is not proof of safety.
+- Not verified: any real server, real nginx or journal output, real ssh.
+
+### 19.6 Tests
+
+No network, no real ssh, no real log: every line is built by the test from fields. Each rule has a sample that must raise it and one that
+must not; each threshold has the timelines one under, outside the window, split over two sources and one leg missing. A source scan holds
+that the parser's result has no text field; a planted marker in every text position of the lines reaches no alert, stored state, audit
+record, trace or API answer. The self test of section 10 (all checks) holds one built sample that must raise `srv-probe-burst` and one that
+must not.

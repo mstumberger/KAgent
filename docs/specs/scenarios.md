@@ -2908,3 +2908,13 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 4. **[auto]** A planted password in a command line, a log line or a file is in no store file, evidence, audit record or answer.
 5. **[auto]** The switch off, an unproven target, a turn the owner did not start: refused, ssh is not started.
 6. **[owner]** Put the shown line into `~/.kagent-check` on a server of your own, press Verify, run the six checks and compare what they say.
+
+## S-seccheck-S6 Attack signs from a server's logs (security-checks.md section 19; security work)
+
+1. **[auto]** Nothing is switched on: no pass, no ssh. The switch off, an unproven target or the whole feature off: no ssh either.
+2. **[auto]** The first pass judges nothing; later passes judge only new lines; rotation, falling behind and a cut last line are said.
+3. **[auto]** Each of the six rules raises on its built sample and not on the sample under its threshold; a trusted source never alerts;
+   behind a proxy no web rule does.
+4. **[auto]** A planted marker in every text position of the lines is in no alert, stored state, audit record, trace or answer.
+5. **[auto]** Three failed reads: one alert, then one try an hour.
+6. **[owner]** On a server of your own, switch the watch on, ask for 40 missing pages from another machine and wait for the alert.

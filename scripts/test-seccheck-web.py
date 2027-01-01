@@ -55,6 +55,19 @@ def make_repo(path):
     git(path, "add", "-f", ".env", HOSTILE, "readme.txt", "config.py")
 
 
+def prove(home, value):
+    """The proof of a server as a Verify leaves it, written into the daemon's own temporary store: the suite never starts ssh."""
+    db = sqlite3.connect(f"{home}/data/seccheck/seccheck.sqlite", timeout=10)
+    with db:
+        db.execute("UPDATE proofs SET last_success=?, how='file', problem=NULL WHERE value=?", (int(time.time()), value))
+    db.close()
+
+
+async def type_in(page, field, text):
+    """Set the value of a textarea (a JS expression for the element) so that React hears it."""
+    await page.js(f"(() => {{ const e = {field}; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(e, {json.dumps(text)}); e.dispatchEvent(new Event('input', {{ bubbles: true }})); }})()")
+
+
 async def has(page, text):
     return await page.js(f"document.querySelector('.settings-detail').innerText.includes({json.dumps(text)})")
 
@@ -240,6 +253,56 @@ async def run(page, home, results):
     lines = await page.js(f"[...({server}).querySelectorAll('code')].map(c => c.textContent)")
     results["a server's proof instruction names the file and the line"] = lines[0] == "~/.kagent-check" and lines[1].startswith("kagent-check=") and len(lines[1]) == len("kagent-check=") + 32
     results["an unproven server has Verify, and each of its six checks is disabled"] = await page.js(f"(() => {{ const b = [...({server}).querySelectorAll('button')]; const runs = b.filter(x => x.textContent.startsWith('Run: ')); return runs.length === 6 && runs.every(x => x.disabled) && b.some(x => x.textContent === 'Verify'); }})()")
+    # The attack signs: not offered for an unproven server. The proof is then written into the store as a Verify would have left it
+    # (never a real ssh), with the feature off so that no pass can run.
+    signs = f"({server}).querySelector('.sc-signs')"
+    results["an unproven server offers no log watching"] = not await page.js(f"!!({signs})")
+    feature = "document.querySelector('input[aria-label=\\\"Use security checks\\\"]')"
+    await page.js(f"{feature}.click()")
+    await page.until(f"!{feature}.checked", "switched off")
+    prove(home, "my-server")
+    await page.send("Page.reload")
+    await page.until(f"!!({server}) && !!({signs})", "the proven server")
+    watch = f"({signs}).querySelectorAll('input[type=checkbox]')"
+    results["a proven server has the switch and says what is read and how often"] = await page.js(f"{watch}.length === 1 && !{watch}[0].checked && ({signs}).innerText.includes('About every 5 minutes') && ({signs}).innerText.includes('nothing is blocked')")
+    await page.js(f"{watch}[0].click()")
+    await page.until(f"{watch}.length === 2 && {watch}[0].checked", "watched")
+    results["switched on: the proxy box, and why nothing is read"] = await page.js(f"({signs}).innerText.includes('behind a proxy') && ({signs}).innerText.includes('Not read: security checks are off')")
+    await page.js(f"{watch}[1].click()")
+    await page.until(f"{watch}[1].checked", "behind a proxy")
+    await page.send("Page.reload")
+    await page.until(f"!!({server}) && !!({signs})", "the server again")
+    results["the switch and the box are kept"] = await page.js(f"[...{watch}].map(c => c.checked).join() === 'true,true'")
+    trusted = CARD % json.dumps("Trusted addresses")
+    await type_in(page, f"({trusted}).querySelector('textarea')", "not-an-address")
+    await press(page, trusted, "Save addresses")
+    await page.until(f"!!({trusted}).querySelector('[role=alert]')", "the refusal")
+    results["a bad trusted address is refused with a reason"] = await page.js(f"({trusted}).querySelector('[role=alert]').innerText.includes('not an address')")
+    await type_in(page, f"({trusted}).querySelector('textarea')", "198.51.100.7\n203.0.113.0/24")
+    await press(page, trusted, "Save addresses")
+    await page.until(f"(() => {{ const t = ({trusted}); return !!t && !t.querySelector('[role=alert]') && t.querySelector('button').disabled; }})()", "saved")
+    await page.send("Page.reload")
+    await page.until(f"!!({trusted})", "the card again")
+    results["the trusted addresses are kept"] = await page.js(f"({trusted}).querySelector('textarea').value === '198.51.100.7\\n203.0.113.0/24'")
+    # Two switches pressed one right after the other: the list is saved whole, so the second waits until the first is read back.
+    await add(page, "server", "my-other", "Other server")
+    other = TARGET % json.dumps("Other server")
+    await page.until(f"!!({other})", "the second server")
+    prove(home, "my-other")
+    await page.js(f"{watch}[0].click()")
+    await page.until(f"{watch}.length === 1 && !{watch}[0].checked", "the first switched off")
+    await page.send("Page.reload")
+    theirs = f"({other}).querySelector('.sc-signs input[type=checkbox]')"
+    await page.until(f"!!({other}) && !!{theirs} && !!({server}) && !!({signs})", "both offered")
+    first = f"({watch})[0]"
+    results["a second switch waits while the first is saved"] = await page.js(f"(async () => {{ {first}.click(); await new Promise(r => setTimeout(r, 0)); const held = {theirs}.disabled; {theirs}.click(); return held; }})()")
+    await page.until(f"!!{theirs} && !{theirs}.disabled", "free again")
+    if not await page.js(f"{theirs}.checked"):
+        await page.js(f"{theirs}.click()")
+    await page.until(f"{theirs}.checked && !{theirs}.disabled", "the second watched")
+    await page.send("Page.reload")
+    await page.until(f"!!({other}) && !!{theirs} && !!({server}) && !!({signs})", "both again")
+    results["two quick switches end as the owner clicked"] = await page.js(f"{first}.checked && {theirs}.checked")
     wide += await shots(page, "targets")
 
     unnamed = await page.js(NAMED)
@@ -256,7 +319,7 @@ async def run(page, home, results):
     await press(page, "document.querySelector('[role=alertdialog]')", "Remove")
     await page.until(f"!({mine}) && !document.querySelector('.sc-finding')", "the target and its findings gone")
     results["removing a target removes its findings"] = True
-    for label in ("My site", "My server"):
+    for label in ("My site", "My server", "Other server"):
         await press(page, TARGET % json.dumps(label), "Remove")
         await page.until("!!document.querySelector('[role=alertdialog]')", "the question")
         await press(page, "document.querySelector('[role=alertdialog]')", "Remove")
@@ -298,6 +361,10 @@ async def main():
         await run(page, home, results)
         # A refused request is logged by the browser; only the refusals the checks above made on purpose are let through.
         bad = [e for e in page.errors if not ("Failed to load resource" in e and ("/seccheck/targets" in e or "/evidence/" in e))]
+        # One save was refused on purpose: the trusted address that is none.
+        refused = [e for e in bad if "status of 400" in e and e.endswith("/api/settings")]
+        if len(refused) == 1:
+            bad.remove(refused[0])
         if bad:
             print("   errors:", bad[:5])
         results["no page error"] = not bad

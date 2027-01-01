@@ -4,8 +4,8 @@
 use sha2::{Digest, Sha256};
 
 use super::server_rows::{self, Said};
-use super::server_script::{PROOF_SCRIPT, ROWS, SCRIPT, SCRIPT_VERSION};
-use super::server_ssh::check_input;
+use super::server_script::{PROOF_SCRIPT, ROWS, SCRIPT, SCRIPT_VERSION, SIGNS_ROWS, SIGNS_SCRIPT, SIGNS_VERSION};
+use super::server_ssh::{assignment, check_input, signs_input, Number};
 use super::tests_server_rig::rows;
 
 /// The script of this version. A change of the script fails here until the version is raised and the hash is taken again.
@@ -15,6 +15,43 @@ const PINNED: (u32, &str) = (6, "2647337548697a9ae96dbb644318f60ee905fb638efd519
 fn script_is_pinned() {
     let hash: String = Sha256::digest(SCRIPT.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!((SCRIPT_VERSION, hash.as_str()), PINNED);
+}
+
+/// The same for the script of the attack signs (section 19.2).
+const PINNED_SIGNS: (u32, &str) = (3, "74a7c977739e21914063c73b598b5440ab77f5984bf688c0f3d403bb104a6d0d");
+
+fn sha(of: &str) -> String {
+    Sha256::digest(of.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+#[test]
+fn signs_script_is_pinned_and_holds_exactly_the_two_reads() {
+    assert_eq!((SIGNS_VERSION, sha(SIGNS_SCRIPT).as_str()), PINNED_SIGNS);
+    assert_eq!(SIGNS_ROWS.iter().map(|r| r.0).collect::<Vec<_>>(), ["auth", "access", "clock"]);
+    assert_eq!(SIGNS_ROWS[2].1, "$L date +%s");
+    let (auth, access) = (SIGNS_ROWS[0].1, SIGNS_ROWS[1].1);
+    assert!(auth.ends_with("\n{ $L journalctl -q --no-pager -o short-iso -t sshd -t sshd-session --since \"@$S\"; s=$?; echo; echo \"@$T r auth $s\"; } | head -c 262400"), "{auth}");
+    assert!(access.ends_with("\n$L stat -L -c '%i %s' -- /var/log/nginx/access.log || exit\n{ $L tail -c \"+$O\" -- /var/log/nginx/access.log; s=$?; echo; echo \"@$T r access $s\"; } | head -c 524544"), "{access}");
+    // One file and no other, never a rotated one, and nothing but the three assigned variables.
+    assert_eq!(access.matches("/var/log/nginx/access.log").count(), access.matches("/var/log/nginx/access").count());
+    assert!(!SIGNS_SCRIPT.contains("sudo") && SIGNS_SCRIPT.matches("$T").count() == 2 * SIGNS_ROWS.len() + 2);
+    assert_eq!((SIGNS_SCRIPT.matches("$S").count(), SIGNS_SCRIPT.matches("$O").count()), (1, 1));
+}
+
+/// G2: the two numbers are written by one function, as digits only.
+#[test]
+fn the_numbers_of_a_pass_are_digits_only() {
+    for value in [0, 1, 999_999_999_999_999, u64::from(u32::MAX), u64::MAX] {
+        for (name, letter) in [(Number::Since, "S"), (Number::From, "O")] {
+            let line = assignment(name, value);
+            let digits = line.strip_prefix(letter).and_then(|l| l.strip_prefix('=')).and_then(|l| l.strip_suffix('\n')).unwrap();
+            assert!(!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()), "{line:?}");
+            assert_eq!(digits.parse::<u64>().unwrap(), value);
+        }
+    }
+    let token = "0123456789abcdef0123456789abcdef";
+    assert_eq!(String::from_utf8(signs_input(token, 5, 7).unwrap()).unwrap(), format!("T={token}\nS=5\nO=7\n{SIGNS_SCRIPT}"));
+    assert!(signs_input("$(id)", 5, 7).is_err());
 }
 
 /// The first word or piece of a command that could change a server or bring something in.
@@ -49,7 +86,7 @@ fn changes(command: &str) -> Option<String> {
 
 #[test]
 fn no_row_changes_anything_and_nothing_is_formatted_into_the_script() {
-    for (id, command) in ROWS.iter().copied().chain([("proof", PROOF_SCRIPT)]) {
+    for (id, command) in ROWS.iter().chain(SIGNS_ROWS).copied().chain([("proof", PROOF_SCRIPT)]) {
         assert_eq!(changes(command), None, "{id}");
     }
     let source = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/seccheck/server_script.rs")).unwrap();

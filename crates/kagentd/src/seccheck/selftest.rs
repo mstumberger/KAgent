@@ -65,7 +65,7 @@ fn repository(dir: &Path, files: &[(&str, &str)]) -> Result<(), String> {
     git(dir, "add", &[vec!["-f", "--"], names].concat())
 }
 
-fn line(check: &str, positive: bool, negative: bool) -> String {
+pub(super) fn line(check: &str, positive: bool, negative: bool) -> String {
     let word = |ok: bool| if ok { "ok" } else { "FAILED" };
     format!("{check}: positive {}, negative {}", word(positive), word(negative))
 }
@@ -218,6 +218,9 @@ pub async fn run(check: Option<&str>, sandbox: Arc<dyn SandboxProbe>) -> Result<
             checks::TLS | checks::HEADERS | checks::PUBLIC_FILES => super::site_selftest::run(c.id).await,
             _ => server_fixture(c.id).unwrap_or_else(|| format!("{}: no self test", c.id)),
         });
+    }
+    if check.is_none() {
+        out.push(super::signs_selftest::run());
     }
     Ok(out.join("\n"))
 }

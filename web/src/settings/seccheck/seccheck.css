@@ -95,3 +95,14 @@
 .sc-accept {
   margin-top: 10px;
 }
+
+.sc-signs {
+  border-top: 1px solid var(--rim);
+  margin-top: 10px;
+  padding-top: 4px;
+}
+
+.sc-signs ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}

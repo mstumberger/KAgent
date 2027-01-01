@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::signs_run;
 use super::settings::{self, Kind, SeccheckSection, Target, TARGETS_MAX};
 use super::{git, host, internal, Refusal, SecCheck};
 use crate::net::guard::clean;
@@ -108,13 +109,17 @@ impl SecCheck {
     pub fn remove_target(&self, id: &str) -> Result<(), Refusal> {
         // Under the run map's lock, so no run starts on a target that is being removed.
         let running = self.running();
-        if running.contains_key(id) {
-            return Err(Refusal::new("busy", "a run of this target is going on: stop it first"));
+        // A pass of the attack signs is not a run the owner started: it is stopped, not waited for.
+        match running.get(id) {
+            Some((holder, cancel)) if holder == signs_run::SLOT => cancel.cancel(),
+            Some(_) => return Err(Refusal::new("busy", "a run of this target is going on: stop it first")),
+            None => {}
         }
         self.edit(false, |section| {
             let at = section.targets.iter().position(|t| t.id == id).ok_or_else(no_target)?;
             self.store.forget(id).map_err(internal)?;
             section.targets.remove(at);
+            section.signs.servers.retain(|s| s.target != id);
             Ok(())
         })
     }

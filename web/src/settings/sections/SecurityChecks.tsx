@@ -1,6 +1,6 @@
 // Settings -> Security checks (security-checks.md section 13, ui-settings.md section 32): the switches, the owner's list with proof,
 // runs and findings, and what was not checked. Everything from a checked thing is drawn as text.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { events } from "../../events";
 import CardState from "../form/CardState";
 import type { SectionProps } from "../registry";
@@ -10,8 +10,10 @@ import ChangedOutside from "../seccheck/ChangedOutside";
 import FindingItem from "../seccheck/FindingItem";
 import SwitchCard from "../seccheck/SwitchCard";
 import TargetItem from "../seccheck/TargetItem";
+import TrustedCard from "../seccheck/TrustedCard";
 import { Confirm, EmptyState, GroupCard, SectionPage } from "../ui";
 import { useLoad } from "../useLoad";
+import { saveSettings } from "../useSettingPatch";
 import "../seccheck/seccheck.css";
 
 export default function SecurityChecks({ title, description }: SectionProps) {
@@ -28,6 +30,31 @@ export default function SecurityChecks({ title, description }: SectionProps) {
     view.reload();
     found.reload();
   };
+
+  // The attack signs' lists are saved whole, so their controls wait until a save is read back: `stale` is what was on the page then.
+  const [lock, setLock] = useState<{ stale: unknown } | null>(null);
+  const shown = useRef(view.data);
+  shown.current = view.data;
+  const saving = lock !== null && (lock.stale === null || (lock.stale === view.data && !view.error));
+  const saveSigns = async (patch: object) => {
+    setLock({ stale: null });
+    await saveSettings("seccheck", { signs: patch });
+    setLock({ stale: shown.current });
+    view.reload();
+  };
+
+  // The passes over a watched server happen on their own: the page looks again now and then.
+  const watched = (view.data?.targets ?? []).filter((t) => t.signs?.on).map((t) => ({ target: t.id, behindProxy: !!t.signs?.behindProxy }));
+  const watching = watched.length > 0;
+  useEffect(() => {
+    if (!watching) return;
+    const timer = setInterval(() => {
+      view.reload();
+    }, 30000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [watching]);
 
   // A request that is pending is watched too: a server's run is listed while it is being proved, before the request answers.
   useEffect(() => {
@@ -83,6 +110,9 @@ export default function SecurityChecks({ title, description }: SectionProps) {
                   key={t.id}
                   target={t}
                   checks={checks}
+                  watched={watched}
+                  saving={saving}
+                  onSigns={saveSigns}
                   enabled={view.data?.enabled ?? false}
                   busy={busy === t.id}
                   error={errors[t.id] || undefined}
@@ -93,6 +123,7 @@ export default function SecurityChecks({ title, description }: SectionProps) {
                 />
               ))}
             </GroupCard>
+            {targets.some((t) => t.kind === "server") && <TrustedCard key={view.data.trusted.join(" ")} trusted={view.data.trusted} saving={saving} onSigns={saveSigns} />}
             <AddTarget onAdd={add} />
             <GroupCard title="Findings">
               <CardState load={found}>

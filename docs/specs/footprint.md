@@ -237,6 +237,7 @@ call it and note which consumer asked, for the System page).
 | `markets` (feeds and prices) | `markets/run.rs` | pass interval x4, at most 10 minutes (30 s becomes 2 minutes) | 30 s |
 | `screen_watch` (looks at the screen) | `screen_watch/run.rs` | the wait between looks x2, at most 60 s; the note says "on battery: every N s" | `everySec` |
 | `scan` (the setuid walks of `/usr /opt` and `/home`) | `sentinel/persistence.rs` | postponed until mains; the first baseline is not (a baseline must exist) | `scan_gate` as before |
+| `server_signs` (the reads of a server's logs for attack signs, `security-checks.md` section 19) | `seccheck/signs_run.rs` | interval x4, at most 10 minutes | 5 minutes, stretched by idle |
 | `weekly_check` (the weekly health check) | `tasks/store/claim.rs` | not started; its slot moves 30 minutes on, again and again until mains; "Run now" of the owner still runs it | at its slot |
 | `sweep` (7.2) | `footprint_growth.rs` | postponed until mains or 3 days overdue | every `sweepHours` |
 | `local_models` (keep-alive and idle stop) | `local_models/keeper.rs`, `local_models/router.rs` | keep-alive 30 s instead of `keepAliveMinutes`; the models of KAgent's llama.cpp router sleep after 1 minute idle instead of `models.idleMinutes` (read when the router starts) | the settings |
