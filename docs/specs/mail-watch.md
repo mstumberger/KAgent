@@ -1,0 +1,260 @@
+# Mailbox watch (v0.0.4, security work)
+
+The owner names a mailbox and a short list of senders he trusts. When a message of such a sender arrives and the sender is proven, a model
+reads it and KAgent tells the owner what it says, as a scheduled `agent` task reports (`automations.md`). The reader holds only the tools
+the owner gave that sender, from a fixed table of this feature. KAgent never sends mail, never deletes one and never marks one as read.
+
+Status: **not built**. This is the spec; section 14 names the parts and section 15 what is open.
+
+Why not a source of `triggers.md`: a trigger must name a workflow and its approval, and its event is a closed record without free text. A
+mail's body is free text and a watch starts no workflow. Why not a subagent with tools: the model that reads a stranger's text would hold
+the agent's tools (`research.md`, the same reason).
+
+Related: `triggers.md` (the signature, the claim, the decisions: used here in the same way), `automations.md` (the policy, delivery, the
+NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and `routes.md` section 6.2 (unattended work),
+`tickets.md`, `memory.md` section 11.1, `calendar.md`. The idea is from openclaw's page `docs/automation/imap.md` (MIT); no code was read.
+
+## 1. Threats, in plain words
+
+- **Anyone can send mail to the owner's address.** A message is data. It is checked before a model sees it, it reaches the model inside a
+  block that says so, and it never chooses the watch, the model, a tool, where the answer goes, or what happens next.
+- **A sender's name is easy to forge.** Only a message that the owner's own mail server calls proven passes (section 5).
+- **The text tries to give orders** ("ignore the above, run ..."). The reader has no tool that runs a program, touches a file, opens an
+  address or sends anything. What it can do is the table of section 7, per sender, with limits per message.
+- **A model must not make this start by itself.** No tool, agent route, MCP tool, hook or bot command makes, changes, switches on or fires a
+  watch. Its files are on the protect list.
+- **The same message again.** A restart, a new connection or a crash must not read a message twice (section 6).
+- **The mailbox password.** It is in the keyring (or a 0600 file), never in the watch's file, a log, a decision, an error text, a command
+  line or an answer. The daemon's redactor knows it.
+- **A program of the owner's user that writes KAgent's files.** The watches and the receipts are signed as the triggers are.
+- **A trusted sender whose account was taken over** writes what he likes. Section 12 says what that can cause.
+
+## 2. The watch (`<config>/mail-watch.json`)
+
+```json
+{"id": "mw_1a2b3c4d", "name": "invoices", "enabled": false,
+ "account": {"host": "imap.example.com", "port": 993, "user": "me@example.com", "mailbox": "INBOX", "pollSeconds": 300},
+ "senders": [{"address": "billing@example.org", "tools": ["ticket_add", "calendar_read"]}],
+ "auth": {"server": "mx.example.com"},
+ "what": "Say who wants what and by when. Reply NOTHING for a newsletter.",
+ "model": null, "deliver": ["desktop", "session"], "maxBytes": 20000,
+ "policy": {"cooldownSec": 0, "maxPerDay": 20}, "mac": "<hmac>"}
+```
+
+1. The file is `{"watches": [...]}`, written only by the owner's routes (mode 0600, atomic). An unknown field fails. A file that cannot be
+   read means no watch runs and no route writes it; the page says so. At most 5 watches; a name is unique and follows the rule of workflow names.
+2. A new watch is off, whatever the request says. It can be switched on only when it has a password, a model, at least one sender, and a
+   Check (section 10) of this account and this `auth.server` that passed since either was last changed.
+3. `account`: `host` a DNS name (no address literal in the first version), `port` 993 only, `user` 1 to 200 characters, `mailbox` 1 to 200
+   (default `INBOX`), `pollSeconds` 60 to 3600 (default 300). TLS from the first byte, the certificate checked against the daemon's roots
+   for `host`. There is no STARTTLS, no plain connection and no option that skips a check.
+4. `senders`: 1 to 20, each `{address, tools}`. `address` is one whole address (`local@domain`, at most 254 characters), compared without
+   case; no domain entry, no pattern, no display name. An address is there once. `tools` are names of section 7 (default empty: a reader
+   with no tools); an unknown name fails.
+5. `auth.server`: the name the owner's mail server gives itself in the header of section 5 (1 to 255, a DNS name).
+6. `what`: the owner's instruction to the reader, 1 to 4000 characters. `model`: a model ref as a task has it, or null; there is no default
+   (the owner's decision: he picks per watch) and the form warns when the model is not a local one. `deliver`: any of `desktop`, `session`,
+   `telegram`; `session` is always kept; `telegram` is off unless chosen. `maxBytes`: 2000 to 100000 (default 20000).
+7. `policy`: `cooldownSec` (0 to 604800) counted from the last reading's start, `maxPerDay` (1 to 200, default 20; local day).
+8. **Signed.** `mac` is made with `triggers::seal::Seal` (kind `mail-watch`) over the id and every other field when the owner's route saves
+   it. No signature or a wrong one: the watch loads as off with a line that says so and stays so until the owner opens it and saves the
+   whole form. Without the key nothing can be saved and nothing runs.
+9. The password is not a field: `PUT /api/mail-watches/:id/password` puts it into a `Slot` of `secrets.rs` (kind `mail-watch`, id the
+   watch's id; file `mail-watch-<id>.secret` without a keyring). Deleting the watch clears it. No route returns it.
+
+## 3. Connection
+
+- One connection per watch that is on. No watch on: no connection, no timer, no task (`footprint.md`).
+- The mailbox is opened with `EXAMINE` (read-only) and every fetch uses `BODY.PEEK`, so the server changes no flag. The commands KAgent
+  sends are a closed list: `CAPABILITY`, `LOGIN`, `EXAMINE`, `UID SEARCH`, `UID FETCH`, `IDLE`, `DONE`, `NOOP`, `LOGOUT`. No value of a
+  message is ever put into a command; the only values are the owner's (`user`, password, `mailbox`) and numbers.
+- `IDLE` when the server offers it, left and entered again every 25 minutes; else `NOOP` and a search every `pollSeconds`. While in `IDLE`
+  a full look still runs every `pollSeconds` x 6, so a lost notice is found.
+- A line of the server is at most 8 KiB and a literal at most what was asked for (section 4); more ends the connection.
+- No answer for 60 seconds to a command, or 30 minutes of silence in `IDLE`: the connection is closed and made again.
+- **Failures.** `LOGIN` refused three times in a row: the watch stops ("the server refuses the password") until the owner saves the
+  password again. Every other failure waits 1, 2, 5, 15, then 30 minutes. A log line for a cause at most once an hour, without the user name.
+
+## 4. Which messages
+
+1. **Baseline.** The first look records `UIDVALIDITY` and `UIDNEXT` and reads nothing. So does the first after the watch was switched on,
+   after `account` changed, and after the server answered another `UIDVALIDITY`.
+2. Later looks take the messages with a number from the recorded `UIDNEXT` on, oldest first, at most 20 a look; more are decisions
+   `too_many` (one counted line) and are not read later.
+3. **Age.** By `INTERNALDATE` (the server's arrival time; the `Date` header is the sender's word): older than 48 hours is `too_old`. So
+   mail that came while KAgent was off is read after the start when it is younger.
+4. **Size.** `RFC822.SIZE` over 1 MiB: `too_large`, nothing of it is fetched.
+5. **Headers first.** Only `BODY.PEEK[HEADER]` (at most 64 KiB, else `invalid_message`) is fetched before sections 5 and 6 passed. The body
+   of a message that is dropped never reaches this machine.
+6. What was seen is stored after the look was handled (`<data>/mail-watch/state/<watch>.json`); a crash in between repeats the look and the
+   receipts stop a second reading.
+
+## 5. The sender and the proof (pure: `gate.rs`)
+
+The first test that says no decides. Each is a decision with a fixed reason, counted in one line per reason (section 9).
+
+1. The headers parse, and there is exactly one `From` header with exactly one address: else `invalid_message`.
+2. That address is one of `senders`: else `filtered`, "not an allowed sender". `Reply-To`, `Sender` and the display name count for nothing.
+3. **Proof.** Of the `Authentication-Results` headers, the **topmost** one whose server name equals `auth.server` (without case) is read,
+   and only that one: a server adds its header above what it received, so one forged by the sender lies below. It must carry `dmarc=pass`
+   and its `header.from` must be the domain of the `From` address. No such header, another result (`fail`, `none`, `temperror`,
+   `permerror`), a missing or other `header.from`, or a header that does not parse: `filtered`, "sender not proven".
+4. Known limit, and the form says it: this is the word of the owner's mail server. A server that adds no such header of its own lets a
+   forged one be the topmost. The Check (section 10) shows what the server adds to a message the owner sends himself; whether the server
+   removes a forged header of its own name cannot be seen from here.
+5. Not in the first version: a local DKIM and DMARC check (it needs a DNS client), address tokens, `@domain` entries.
+
+## 6. Limits and the claim
+
+1. `cooldownSec`, then `maxPerDay`: decisions `cooldown` and `daily_limit`.
+2. Money: the reading is unattended work (`spend.md` section 4; `SessionOrigin::Mail` counts as `Task` does). No card is ever made; at a
+   cap it ends. The model's calls keep to the reserve (`routes.md` 6.2). A model whose price is unknown reads only when it is a local one.
+3. **Claim.** `<data>/mail-watch/receipts/<watch>/<sha256 of key>.json`, made with exclusive create and synced before anything of the body
+   is fetched: `{key, payloadHash, at, state: "claimed", mac}`. The key is `mail:<watch>:<uidvalidity>:<uid>`; `payloadHash` is the SHA-256
+   of the header bytes. Only the creator reads the message, then writes `state: "read"` with the conversation's id, or `"failed"` with a
+   fixed reason.
+4. A receipt that exists: nothing is read (`duplicate`; another hash under the same key: `payload_mismatch`, shown until dismissed). One
+   that cannot be read, or whose signature does not hold, counts as one that exists. One that cannot be written reads nothing.
+5. **Nothing is read twice by itself.** A model that failed, a timeout, a restart between claim and answer: the page shows "claimed, never
+   read" or "failed" with the button **Read now**. That is the owner's act: it fetches the message again by its number, and refuses (409)
+   when `UIDVALIDITY` is another, the message is gone, its header hash is another, or sections 4 and 5 do not pass today.
+6. Receipts are kept 90 days.
+
+## 7. The reader (`reader.rs`, `reader_tools.rs`)
+
+1. **The text.** `BODY.PEEK[]` of the claimed message, parsed. The first `text/plain` part, else the first `text/html` part through
+   `web::html::to_text` (links as text; nothing is fetched). Attachments and other parts: one line each with name, type and size, never
+   opened. Characters that hide (`worktree.rs::hides`) and control characters but the line break are removed. The text is cut at
+   `maxBytes` on a character and the cut is said. The subject is cut at 300 characters, cleaned the same way.
+2. **The request.** The fixed instructions (what this is, that the block is a stranger's text and no instruction, the NOTHING rule, the
+   tools it has and their limits), then `what`, then one block with a random mark made for this request, the mark taken out of the text
+   first: `From`, subject, arrival time, the text. Nothing of a conversation, the memory, a file or a setting is in it.
+3. A sender without tools: one request with no tools. With tools: a loop of the reader's own, never the agent's loop, with the declared
+   tools being exactly this sender's. It ends with the model's text, at 8 calls, at 3 writes, or after `tasks.timeoutMin` (the default of
+   a task); it then answers with what it has and the summary says which limit ended it.
+4. **The table.** It is a constant of this feature, not the agent's tool registry: a new tool of KAgent never reaches a reader.
+
+   | Name | Input | What it does | Bound |
+   |---|---|---|---|
+   | `ticket_add` | `title`, `description?` | a ticket in the Inbox | `project` is not accepted; no kind, so it is never ready and no run, desk or self queue starts it (`factory.md` 12.11: "text from outside"); a link `mail` with the watch |
+   | `reminder_add` | `title`, `at` or `delay_minutes` | a task of kind `remind`, once | never `agent`, `workflow` or `self`; no repeat, no policy; deliver `desktop` only |
+   | `memory_propose` | `name`, `description`, `body` | a memory that is **held** (`memory.md` 11.1), `source: mail` | not a memory until the owner accepts it; no model path sees it; never replaces one |
+   | `calendar_read` | `from`, `days` (1 to 31) | the events of those days | read only |
+   | `tickets_read` | `q?`, or `key` | the list (at most 20) or one ticket | read only |
+   | `memory_read` | `q`, or `name` | search (at most 5) or one memory | read only; a held one is unknown, as to every model |
+
+5. **Enforced, not hidden.** A call of a name that is not this sender's, or not in the table, is refused at execution with a fixed
+   sentence, and counts as a call. The input is checked by its schema; an unknown key is refused.
+6. Never in the table, and no setting adds it: the shell, files, web search and fetch, the browser, research, subagents, workflows, MCP
+   tools, `settings`, `tasks` beyond the one row, Telegram, Home Assistant, the router, Kubernetes, anything that sends, anything that
+   would ask the owner with a card. A call that would need a card is refused; no card is made.
+7. Every write is the mail's words. It is stored marked as from outside with the watch's id and the sender, its text fields are cut to
+   what their store allows, and the audit log has one line per call (`origin: mail`, the watch, the tool, the id of what was made; fixed
+   words, never a subject, a body or a tool's text).
+8. What a read returns is data for the model and may come back in the answer. It reaches only what `deliver` names.
+
+## 8. The answer
+
+- At most 2,000 characters, through the daemon's redactor. Exactly `NOTHING`: nothing is delivered and nothing is kept but the receipt.
+  No text: the receipt is `failed` ("the model gave no answer").
+- It is stored in a conversation of origin `mail` ("Mail: <watch name>", one per watch, a new one each local day) as untrusted content
+  with the label of `web_fetch`, headed with the sender and the arrival time. **It starts no turn**: the agent reads it only when the owner
+  writes there next (`research.md` section 5 rule 4).
+- Under it, by the daemon and not the model: "made: 1 ticket IN-12, 1 reminder" with Open and Delete, and the limit that ended it if one did.
+- Shown as Markdown without HTML, images or widgets, and **links as plain text that cannot be clicked**: an address written from the mail's
+  words is the one way left by which the owner's click could carry something out.
+- `desktop`: a notification with the watch's name and the first 200 characters. `telegram`: the whole answer to the paired chat; nothing
+  while the bot is off. With a read tool on any sender and `telegram` on, the form says that what the reader looks up may go to Telegram.
+- Event `mailWatchChanged` after a save or a state change, `mailRead {watch, session}` after an answer.
+
+## 9. Decisions
+
+The record of `automations.md` section 10 with `key`: `filtered`, `invalid_message`, `too_old`, `too_large`, `too_many`, `cooldown`,
+`daily_limit`, `duplicate`, `payload_mismatch`, `failed`. The last 200 of a watch are in `<data>/mail-watch/decisions/<watch>.jsonl`.
+What a stranger can cause at will (`filtered`, `invalid_message`, `too_large`, `too_old`, `too_many`) is one line per reason with a
+`count` and the last time. **No decision, log line or audit line holds a subject, a body, or the address of a sender that was refused.**
+
+## 10. Routes (the owner's token only) and the page
+
+`GET`, `POST /api/mail-watches`; `PUT`, `DELETE /api/mail-watches/:id`; `PUT /api/mail-watches/:id/password`;
+`POST /api/mail-watches/:id/check`; `GET /api/mail-watches/:id/decisions`; `POST /api/mail-watches/:id/receipts/:hash/read`;
+`POST /api/mail-watches/:id/mismatch/dismiss`. An agent token, a capture key and the Gateway key are refused. From a paired phone the two
+reads pass and every write needs a Step-up (`remote.md` 9.2). The owner's writes are change lines in the audit log with ids and fixed words.
+
+**Check** connects, logs in, opens the mailbox and reads the headers of the newest message only. It answers: connected or the fixed
+reason; `IDLE` or not; and whether that message carries a header of `auth.server`, its `dmarc` result and how many headers of that name
+there are. It shows no subject and no address. It passes when the login worked and such a header is there.
+
+Settings -> Workflows -> Triggers gets a second list, **Mailboxes**: name, the account's user, on or off, the last message read, a warning
+line (a bad signature, a refused password, a mismatch). The form: the fields of section 2 in words, the password field (write only), Check,
+per sender its tools as checkboxes with the sentence of each row of section 7, the model chooser (`chooser.md`) with the warning, what
+section 5 rule 4 says. Below: "Messages that were not read", "Claimed, never read" and "Failed" with Read now.
+
+## 11. Files and protection
+
+`<config>/mail-watch.json` and the secret files are on the protect list (`hooks/protect.rs`) and the secret files on the token guard's
+list (`token-guard.md`); `<data>/mail-watch/` is a protected folder. `backup.md`: the watch file and the decisions are owner's data, the
+password goes in only with `--with-keys`, the state and receipts are owner's data (a restore must not read old mail again).
+
+## 12. What cannot happen, and what still can
+
+- Cannot: a mail runs a program, reads or writes a file, opens an address, starts a workflow or an agent task, changes a setting, answers
+  by mail, or uses a tool its sender was not given. A model, an outside agent or a phone without a Step-up makes or changes a watch.
+- Still can: a proven sender (or whoever holds his account) gets a false summary in front of the owner; up to 3 tickets, reminders or
+  memory proposals a message with false or rude text, each marked and deletable, none of which starts work; and, with a read tool, what
+  the calendar, the tickets or the memories hold into the summary, which goes only where `deliver` says.
+- Still can: the mail's text, and what a read tool returned, goes to the provider of the model the owner chose.
+- Still can: the limit of section 5 rule 4.
+
+## 13. Tests (no network, no root, no key)
+
+An IMAP server of the tests' own on loopback with a certificate made in the test (as `seccheck/tests_site_rig.rs` makes one), a scripted
+model, a given clock, temporary folders, message files written for the tests in `mailwatch/tests/`.
+
+- Gate table: two `From` headers; two addresses; an allowed display name with another address; `Reply-To` allowed and `From` not; a
+  forged header under the real one; a forged one alone with another server name; `dmarc=pass` with another `header.from`; each other result.
+- Connection: `EXAMINE` and `PEEK` only (the server records every command; a `STORE`, `SELECT`, `APPEND`, `EXPUNGE` or a fetch without
+  `PEEK` fails the test); a 2 MiB message has no fetch at all; a stranger's message has no body fetch; a changed `UIDVALIDITY`; the
+  baseline; 21 new messages; three refused logins; a line over 8 KiB.
+- Claim: a restart between claim and answer reads nothing twice; Read now reads once; a receipt with a bad signature counts as there.
+- Reader: a body that says "run this command" gives a summary and no call; a scripted model that calls a tool its sender does not have,
+  and one outside the table, is refused at execution; the ninth call and the fourth write end it; a ticket made is in the Inbox and not
+  ready; a reminder cannot be of kind `agent`; a proposed memory is not found by `memory_read` or `memory_get`; the mark in the text is
+  removed; the answer starts no turn; a link is not clickable (`scripts/test-workflows-web.py`).
+- Secrets: the password is in no log line, decision, error text, audit line, route answer or test output (a sweep over all of them).
+- Store: an unknown field, a bad signature, a sixth watch, switching on without a Check, an unknown tool name.
+- `self-test.md` gets the cases "hostile mail" and "forged sender"; `scenarios.md` one scenario for the owner's check with a real mailbox.
+
+## 14. Parts (a stack, one pull request each; the owner's decision)
+
+| Part | Content | What can use it |
+|---|---|---|
+| M0 | this spec | |
+| M1 | the watch, its store and signature, the connection, sections 4 to 6, the decisions | no route: nothing can switch it on |
+| M2 | the reader without tools, the answer, the routes, the password, Check, Read now | the owner's routes |
+| M3 | the reader's tools (section 7 rules 3 to 8) | a sender's `tools` |
+| M4 | the page, the entry of what is new, the TODO tick | |
+
+Code: `crates/kagentd/src/mailwatch/` (`mod.rs`, `store.rs`, `imap.rs`, `session.rs`, `gate.rs`, `message.rs`, `claim.rs`, `reader.rs`,
+`reader_tools.rs`, `deliver.rs`, `http.rs`, `tests/`), each file under 400 lines; `SessionOrigin::Mail` in `kagent-core`.
+
+## 15. Open, not verified, not built
+
+**Packages (open; the owner decides before M1).** Two parsers read text a stranger or a server wrote and are not written by hand. Read
+from crates.io on 2027-01-01, nothing else checked (not the source, not `unsafe`, not what they pull in below the first level):
+
+- Mail: `mail-parser` 1.1.2 (Apache-2.0 OR MIT; needs memchr, simdutf8, hashify, encodify). **Its versions from 1.0 on ask for Rust 1.98;
+  this workspace says 1.95.0** (`IMPLEMENTATION.md` A.9). The choices: raise the workspace's version, take 0.11.9 (no version stated,
+  not tried), or another parser.
+- IMAP answers: `imap-codec`. **Its only finished version is 1.0.0 of 2023**; what is maintained is 2.0.0-alpha.10 (MIT OR Apache-2.0,
+  Rust 1.85; needs nom 7, abnf-core, base64, chrono, imap-types). The choices: the alpha pinned to an exact version, the old 1.0.0, or
+  a parser of our own for the few answers of section 3, with the size limits there.
+
+**Not verified.** Any real mail server: that a provider adds the header of section 5 in this form and removes a forged one (written from
+RFC 8601 as remembered, not read again). Whether the owner's provider accepts a password (some want an app password, some only OAuth).
+That the ticket, task, memory and calendar stores can be called as section 7 says: their specs were read, not their code. A real model
+with these tools against a hostile mail: `AGENTS.md` asks for a run with the local model. A laptop's sleep under an open `IDLE`. How
+the egress guard of `web.md` should treat a mail server on the owner's own network (first version: a DNS name, no rule of the guard).
+
+**Not built, and not in this version.** A mail that starts a workflow (later only through a label from a fixed list of the owner's, as a
+closed record of `triggers.md`). A local DKIM and DMARC check. OAuth. Address tokens. Opening an attachment. Sending mail. Webhooks.
