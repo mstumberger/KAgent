@@ -1,10 +1,12 @@
 // A diagram in an answer (docs/specs/diagrams.md section 5): the marker's data is fetched once, checked again and drawn as SVG in
 // the page. It is its own chunk, loaded at the first diagram. All text is set as text, so no frame is needed.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import Icon from "../Icon";
 import { useOverlay } from "../../router/overlays";
 import { EVIDENCE, parseDiagram, type DiagramData } from "./data";
+import FlowView, { type Clearable } from "./FlowView";
+import SaveButtons from "./SaveButtons";
 import SequenceView from "./SequenceView";
 import WaterfallView from "./WaterfallView";
 import "./diagram.css";
@@ -36,7 +38,7 @@ function diagramOf(id: string): Promise<Got> {
 }
 
 /** The drawing in a box that scrolls on its own, laid out for the box's width. */
-function Drawing({ d, className }: { d: DiagramData; className: string }) {
+function Scrolled({ d, className }: { d: Exclude<DiagramData, { type: "flow" }>; className: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(FIRST_WIDTH);
   useLayoutEffect(() => {
@@ -59,7 +61,13 @@ function Drawing({ d, className }: { d: DiagramData; className: string }) {
   );
 }
 
-/** The drawing over the page: Escape and Back close it, and the focus goes back where it was. */
+/** The drawing of any type. A flow has its own box, with zoom. */
+function Drawing({ d, full, handle }: { d: DiagramData; full: boolean; handle?: Ref<Clearable> }) {
+  return d.type === "flow" ? <FlowView d={d} full={full} handle={handle} /> : <Scrolled d={d} className={full ? "dg-scroll-full" : "dg-scroll-inline"} />;
+}
+
+/** The drawing over the page: Escape and Back close it, and the focus goes back where it was. In a flow the first Escape clears
+ *  what is chosen. */
 function FullSize({ d, onClose }: { d: DiagramData; onClose: () => void }) {
   useOverlay(true, onClose);
   const close = useRef(onClose);
@@ -67,6 +75,8 @@ function FullSize({ d, onClose }: { d: DiagramData; onClose: () => void }) {
     close.current = onClose;
   });
   const button = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const drawing = useRef<Clearable>(null);
   const [before] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
     button.current?.focus();
@@ -74,7 +84,7 @@ function FullSize({ d, onClose }: { d: DiagramData; onClose: () => void }) {
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
-      close.current();
+      if (!drawing.current?.clear()) close.current();
     };
     window.addEventListener("keydown", key, true);
     return () => {
@@ -83,15 +93,18 @@ function FullSize({ d, onClose }: { d: DiagramData; onClose: () => void }) {
     };
   }, [before]);
   return createPortal(
-    <div className="dg-full" role="dialog" aria-modal="true" aria-label={d.title}>
+    <div className="dg-full" role="dialog" aria-modal="true" aria-label={d.title} ref={root}>
       <div className="dg-head">
         <span className="dg-title">{d.title}</span>
         <span className="dg-badge">{EVIDENCE[d.evidence]}</span>
-        <button type="button" ref={button} className="dg-button" aria-label="Close" onClick={onClose}>
-          <Icon name="close" size={14} />
-        </button>
+        <span className="dg-actions">
+          <SaveButtons root={root} title={d.title} />
+          <button type="button" ref={button} className="dg-button" aria-label="Close" onClick={onClose}>
+            <Icon name="close" size={14} />
+          </button>
+        </span>
       </div>
-      <Drawing d={d} className="dg-scroll-full" />
+      <Drawing d={d} full handle={drawing} />
     </div>,
     document.body,
   );
@@ -100,6 +113,7 @@ function FullSize({ d, onClose }: { d: DiagramData; onClose: () => void }) {
 export default function Diagram({ id }: { id: string }) {
   const [got, setGot] = useState<{ id: string; value: Got | "failed" } | null>(null);
   const [full, setFull] = useState(false);
+  const figure = useRef<HTMLElement>(null);
   useEffect(() => {
     let alive = true;
     diagramOf(id).then(
@@ -122,15 +136,18 @@ export default function Diagram({ id }: { id: string }) {
     return <div className="dg-note" role="note">{said}</div>;
   }
   return (
-    <figure className="dg" data-diagram={id} data-type={d.type}>
+    <figure className="dg" data-diagram={id} data-type={d.type} ref={figure}>
       <figcaption className="dg-head">
         <span className="dg-title">{d.title}</span>
         <span className="dg-badge">{EVIDENCE[d.evidence]}</span>
-        <button type="button" className="dg-button" onClick={() => setFull(true)}>
-          Full size
-        </button>
+        <span className="dg-actions">
+          <button type="button" className="dg-button" onClick={() => setFull(true)}>
+            Full size
+          </button>
+          <SaveButtons root={figure} title={d.title} />
+        </span>
       </figcaption>
-      <Drawing d={d} className="dg-scroll-inline" />
+      <Drawing d={d} full={false} />
       {full ? <FullSize d={d} onClose={() => setFull(false)} /> : null}
     </figure>
   );

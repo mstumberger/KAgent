@@ -11,6 +11,7 @@
 }
 .dg-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 6px 8px 6px 12px;
@@ -31,11 +32,22 @@
   color: var(--dim);
   font-size: 11px;
 }
-.dg-head .dg-button {
+.dg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
   margin-left: auto;
+}
+.dg-head .dg-button,
+.dg-zoom .dg-button {
   flex: none;
   padding: 2px 9px;
   font-size: 12px;
+}
+.dg-failed {
+  color: var(--bad);
 }
 .dg-scroll {
   overflow: auto;
@@ -178,4 +190,119 @@
 }
 .dg-svg .dg-duration.dg-error {
   fill: var(--bad);
+}
+
+/* A flow (section 9): zoom buttons, the box that pans, the line that says what is lit. */
+.dg-flow-full {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dg-zoom {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.dg-scale {
+  min-width: 5ch;
+  text-align: center;
+  color: var(--dim);
+}
+.dg-pan {
+  cursor: grab;
+  user-select: none;
+}
+.dg-pan:active {
+  cursor: grabbing;
+}
+.dg-flow {
+  margin: 0 auto;
+}
+.dg-said {
+  padding: 5px 12px;
+  border-top: 1px solid var(--rim);
+  font-size: 12px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.dg-hint {
+  color: var(--dim);
+}
+.dg-group {
+  fill: none;
+  stroke: var(--rim-strong);
+}
+.dg-back-fill {
+  fill: var(--glass);
+}
+.dg-group-title text {
+  font-weight: 600;
+}
+.dg-node {
+  --dg-kind: var(--ink);
+  cursor: pointer;
+}
+.dg-n-service,
+.dg-n-store {
+  --dg-kind: var(--ice);
+}
+.dg-n-external {
+  --dg-kind: var(--dim);
+}
+.dg-n-wait {
+  --dg-kind: var(--signal);
+}
+.dg-n-ok {
+  --dg-kind: var(--ok);
+}
+.dg-n-fail {
+  --dg-kind: var(--bad);
+}
+.dg-shape {
+  fill: var(--glass);
+  stroke: var(--dg-kind);
+  stroke-width: 1.2;
+}
+.dg-n-start .dg-shape {
+  stroke-width: 2.4;
+}
+.dg-n-external .dg-shape {
+  stroke-dasharray: 5 3;
+}
+.dg-node-line,
+.dg-node-mark {
+  fill: none;
+  stroke: var(--dg-kind);
+  stroke-width: 1.2;
+}
+.dg-node-mark {
+  stroke-width: 2;
+}
+.dg-node:focus {
+  outline: none;
+}
+.dg-node:focus-visible .dg-shape,
+.dg-node[data-chosen] .dg-shape {
+  stroke: var(--ice);
+  stroke-width: 3;
+}
+.dg-node:focus-visible .dg-shape {
+  stroke: var(--signal);
+}
+.dg-async .dg-line {
+  stroke-dasharray: 6 4;
+}
+.dg-flow [data-dim] {
+  opacity: 0.3;
+}
+/* A dimmed label keeps its ground, or its own line would show through the words. */
+.dg-flow .dg-edge-label[data-dim] {
+  opacity: 1;
+}
+.dg-flow .dg-edge-label[data-dim] text {
+  opacity: 0.3;
 }
