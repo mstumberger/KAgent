@@ -48,7 +48,7 @@ const DATA: &[(Class, &[&str])] = &[
         Keep,
         &[
             "sessions", "audit.jsonl", "audit.*.jsonl", "changes", "alerts.json", "tasks.json", "tickets", "ticket-signals.json", "desk", "triggers", "runs", "outcomes.json", "scorecard.jsonl",
-            "scorecard.backfilled", "review", "self", "comparisons", "evalsets", "backtests", "recordings", "answers", "plans", "widgets", "coders", "readiness", "sentinel", "migrations",
+            "scorecard.backfilled", "review", "self", "comparisons", "evalsets", "backtests", "recordings", "answers", "plans", "widgets", "diagrams", "coders", "readiness", "sentinel", "migrations",
             "skill-usage.json", "code-graph.json", "capture-items.json", "push-addresses.json", "reader-sites.json", "calendar-state.json", "calls.json", "health-weekly-history.json", "training",
             "models/*.json", "models/root.json.previous", "models/modelfiles",
             // The security checks (security-checks.md section 9): the database is a `Db` above, the evidence files are kept as they are.
