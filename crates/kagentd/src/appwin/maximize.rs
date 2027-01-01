@@ -30,7 +30,31 @@ pub fn kwin_maximize_script(on: bool) -> String {
     )
 }
 
+/// The KWin script that minimizes KAgent's window (pure, tested). It stays in the taskbar, which brings it back.
+pub fn kwin_minimize_script() -> String {
+    format!("{}var list = workspace.windowList();\nfor (var i = 0; i < list.length; i++) {{\n  var w = list[i];\n  if (kagentMine(w)) w.minimized = true;\n}}\n", watch::mine())
+}
+
 impl AppWindows {
+    /// Minimize the main window (the browser's window cannot do it from its page). Its mode stays: it is not hidden in the tray.
+    pub async fn minimize(&self) -> Result<(), &'static str> {
+        if self.current_mode() != Mode::Full {
+            return Err("only the main window is minimized");
+        }
+        // A test never changes the desktop it runs on.
+        if cfg!(test) {
+            return Ok(());
+        }
+        let c = ctx();
+        if desktop() == Desktop::Kde {
+            kagent_core::tools::apps::run_kwin_script(&c, &kwin_minimize_script()).await.map_err(|_| "the window manager did not answer")?;
+        } else {
+            let id = self.window_id_cached().await.ok_or("the window was not found")?;
+            exec(&c, &["xdotool", "windowminimize", &id]).run().await.map_err(|_| "xdotool is not installed")?;
+        }
+        Ok(())
+    }
+
     /// Whether the window manager has the window maximized now (`_NET_WM_STATE`); the daemon's flag when that cannot be read.
     pub async fn maximized_now(&self) -> bool {
         if cfg!(test) {
@@ -87,6 +111,18 @@ mod tests {
         assert!(on.contains("if (kagentMine(w)) w.setMaximize(true, true);"), "{on}");
         assert!(on.contains(&format!(r#"String(w.resourceClass) === "{}" && String(w.windowRole) === "pop-up""#, crate::appwin::class())), "{on}");
         assert!(kwin_maximize_script(false).contains("w.setMaximize(false, false);"));
+    }
+
+    #[tokio::test]
+    async fn only_the_main_window_is_minimized_and_it_stays_in_the_taskbar() {
+        let s = kwin_minimize_script();
+        assert!(s.contains("if (kagentMine(w)) w.minimized = true;") && !s.contains("skipTaskbar"), "{s}");
+        let d = tempfile::tempdir().unwrap();
+        let w = AppWindows::new(d.path(), 7878);
+        assert!(w.minimize().await.is_err(), "hidden");
+        *w.mode.lock().unwrap() = Mode::Full;
+        assert_eq!(w.minimize().await, Ok(()));
+        assert_eq!(w.current_mode(), Mode::Full, "not hidden in the tray");
     }
 
     #[tokio::test]

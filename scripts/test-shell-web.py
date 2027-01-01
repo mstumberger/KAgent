@@ -157,7 +157,7 @@ async def main_bar(env, results, theme):
     and restore it, Close hides it, and the resize edges resize it (not while maximized). A browser tab and the widget have none of it."""
     t, page = theme, env.page
     await main_bar_layout(env, results, theme)
-    results[f"{t}: the bar holds Shrink to widget, Maximize, then Close window"] = await page.js("[...document.querySelectorAll('.winbar button')].map(b => b.getAttribute('aria-label')).join()") == "Shrink to widget,Maximize,Close window"
+    results[f"{t}: the bar holds Shrink to widget, Minimize, Maximize, then Close window"] = await page.js("[...document.querySelectorAll('.winbar button')].map(b => b.getAttribute('aria-label')).join()") == "Shrink to widget,Minimize,Maximize,Close window"
     results[f"{t}: Maximize says what it does"] = await page.js("document.querySelector('.winbar-max').title === 'Maximize the window'")
     results[f"{t}: the eight resize edges are there (the window has no frame)"] = await page.js("document.querySelectorAll('.rz').length") == 8
     # The empty part of the bar: left of the buttons.

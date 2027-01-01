@@ -688,7 +688,7 @@ the first paint, so there is no opaque frame at start. A tab, the browser's wind
 
 **What the page draws.**
 - The window buttons (`.winbtns`, section 10.13; in the bar `.winbar` or the side pane's header): **Shrink to widget**, **Minimize** (new, `aria-label` "Minimize", title "Minimize the window"), **Maximize** or
-  **Restore** and **Close window**, in that order (Minimize only with the host). Close is what it is today: "Hide to tray" through the daemon (`POST /api/ui/window
+  **Restore** and **Close window**, in that order (Minimize through the host; without it through the daemon, section 10.13). Close is what it is today: "Hide to tray" through the daemon (`POST /api/ui/window
   {mode: "hidden"}`; the window goes away and KAgent runs in the tray). The empty part of the bar drags the window: pointer down calls the
   host's `start_dragging` and the window manager moves it. A native drag swallows the second click of a double click, so the second press
   within 400 ms on the bar is the double click: it calls `toggle_maximize` and starts no second drag. The widget's top (`.widget-top`)
@@ -952,7 +952,7 @@ at the end of the sidebar's top bar and the real window buttons were a separate 
 
 - **One group** (`WindowButtons`, `.winbtns`, `role="group"`, `aria-label` "Window"), in KAgent's own window only (`?app`, not the widget). Order, left
   to right: **Shrink to widget** (`aria-label` "Shrink to widget", title "Shrink to the small always-on-top widget"), a small separator gap, **Minimize**
-  (Tauri host only, section 10.12), **Maximize** or **Restore**, **Close window** (title "Close the window; KAgent keeps running in the tray"). The group is
+  (the Tauri host does it, section 10.12; in the browser's window the daemon does: `POST /api/ui/window {minimize: true}`), **Maximize** or **Restore**, **Close window** (title "Close the window; KAgent keeps running in the tray"). The group is
   always the far right of its row. The strip has 3 px of padding above and 4 px at the right, so the group ends about 9 px from the window's edge (the shell's own inset is 5 px). Buttons are equal 28 x 24 px with 16 px icons and a 2 px gap; hover gives a background to Shrink, Minimize and
   Maximize; Close hovers in `--bad`.
 - **Exactly one group in the DOM.** With the side pane open and beside the view (chat view, not the overlay of a window under 900 px) the group is the

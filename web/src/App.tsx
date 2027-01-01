@@ -195,7 +195,7 @@ export default function App() {
   // top right: in the strip of the view, or in the side pane's header while the pane is open) shrink, minimize, maximize and close it, and the
   // resize edges resize it. A tab and the widget have none.
   const win: WindowControls | null = isApp
-    ? { shrink: () => switchLayout("compact"), close: () => void api.post("/api/ui/window", { mode: "hidden" }), maximized, toggleMax, minimize: tauri ? hostMinimize : undefined }
+    ? { shrink: () => switchLayout("compact"), close: () => void api.post("/api/ui/window", { mode: "hidden" }), maximized, toggleMax, minimize: tauri ? hostMinimize : () => void api.post("/api/ui/window", { minimize: true }) }
     : null;
   return (
     <WindowControlsContext.Provider value={win}>

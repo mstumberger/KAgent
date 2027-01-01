@@ -184,7 +184,7 @@ async def without_host(env, results, theme):
     await env.size(1200, 820)
     await env.open(theme, query="?app", **DATA)
     await page.until("!!document.querySelector('.winbar')", "the browser window's bar")
-    results[f"{t}: the browser's app window has Shrink, Maximize and Close, no Minimize, no host mark, and the daemon's own edges"] = await page.js("""(() => [...document.querySelectorAll('.winbar button')].map(b => b.getAttribute('aria-label')).join() === 'Shrink to widget,Maximize,Close window'
+    results[f"{t}: the browser's app window has Shrink, Minimize, Maximize and Close, no host mark, and the daemon's own edges"] = await page.js("""(() => [...document.querySelectorAll('.winbar button')].map(b => b.getAttribute('aria-label')).join() === 'Shrink to widget,Minimize,Maximize,Close window'
         && !document.documentElement.dataset.host && document.querySelectorAll('.rz').length === 8 && getComputedStyle(document.querySelector('.rz-n')).height === '5px'
         && getComputedStyle(document.querySelector('.app')).borderTopLeftRadius === '0px')()""")
     await clear(page)
@@ -197,7 +197,7 @@ async def without_host(env, results, theme):
     results[f"{t}: a tab (no ?app) draws none of it even if an object of that name exists"] = await page.js("!document.querySelector('.winbar, .rz') && !document.documentElement.dataset.host")
     await env.open(theme, query="?app", init="window.__TAURI_INTERNALS__ = {};", **DATA)
     await page.until("!!document.querySelector('.winbar')", "the bar")
-    results[f"{t}: an object with no invoke is no host"] = await page.js("!document.documentElement.dataset.host && !document.querySelector('.winbar-min')")
+    results[f"{t}: an object with no invoke is no host"] = await page.js("!document.documentElement.dataset.host")
 
 
 PANE = dict(sessions={"s1": {"title": "Free the disk", "updatedAt": "2026-11-27T09:00:00Z"}, "c1": {"title": "Disk usage", "updatedAt": "2026-11-27T07:00:00Z", "origin": "subagent", "parent": "s1"}},
@@ -222,14 +222,14 @@ async def buttons(env, results, theme):
     await env.open(theme, query="?app", **PANE)
     p = await page.js(PLACE)
     results[f"{t}: pane closed: one group in the strip, at the window's top right corner (right edge within 12 px)"] = p["n"] == 1 and p["parent"] == "winbar" and p["right"] <= 12 and p["top"] < 12
-    results[f"{t}: the order is Shrink to widget, Maximize, Close window (no Minimize without the host)"] = await page.js(LABELS) == "Shrink to widget,Maximize,Close window"
+    results[f"{t}: the order is Shrink to widget, Minimize, Maximize, Close window"] = await page.js(LABELS) == "Shrink to widget,Minimize,Maximize,Close window"
     results[f"{t}: the buttons are 16 px icons, 28 px wide, 2 px apart (Shrink has a wider gap to the rest)"] = await page.js("""(() => { const b = [...document.querySelectorAll('.winbtns button')]; const r = b.map(x => x.getBoundingClientRect());
         return b.every(x => Math.round(x.getBoundingClientRect().width) === 28 && x.querySelector('svg').getAttribute('width') === '16') && Math.round(r[2].left - r[1].right) === 2 && r[1].left - r[0].right > 2; })()""")
     results[f"{t}: no window button in the sidebar, expanded"] = await page.js("!document.querySelector('aside#sidebar .winbtns, aside#sidebar .sb-win')")
     await open_pane(env, page)
     p = await page.js(PLACE)
     results[f"{t}: pane open: one group, the last item of the pane's header, right edge within 12 px of the window's"] = p["n"] == 1 and p["parent"] == "side-head" and p["right"] <= 12 and p["top"] < 40 and await page.js("!!document.querySelector('aside.side-pane .side-head > .winbtns:last-child') && !document.querySelector('.winbar')")
-    results[f"{t}: pane open: the order is unchanged"] = await page.js(LABELS) == "Shrink to widget,Maximize,Close window"
+    results[f"{t}: pane open: the order is unchanged"] = await page.js(LABELS) == "Shrink to widget,Minimize,Maximize,Close window"
     lib.CALLS.clear()
     x, y = await page.js("(() => { const r = document.querySelector('.side-title').getBoundingClientRect(); return [r.right - 6, r.y + r.height / 2]; })()")
     await press(page, x, y)
@@ -259,7 +259,7 @@ async def buttons(env, results, theme):
     # the host: Minimize joins, between Shrink and Maximize
     await env.open(theme, query="?app", init=HOST, **PANE)
     await page.until("!!document.querySelector('.winbtns')", "the group")
-    results[f"{t}: the fake Tauri host adds Minimize: Shrink to widget, Minimize, Maximize, Close window"] = await page.js(LABELS) == "Shrink to widget,Minimize,Maximize,Close window"
+    results[f"{t}: the fake Tauri host, the same: Shrink to widget, Minimize, Maximize, Close window"] = await page.js(LABELS) == "Shrink to widget,Minimize,Maximize,Close window"
     await open_pane(env, page)
     p = await page.js(PLACE)
     results[f"{t}: the host, pane open: Minimize is in the pane's header too, still one group"] = p["n"] == 1 and p["parent"] == "side-head" and await page.js(LABELS) == "Shrink to widget,Minimize,Maximize,Close window"
