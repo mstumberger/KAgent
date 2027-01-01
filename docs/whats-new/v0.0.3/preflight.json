@@ -1,0 +1,12 @@
+{
+ "area": "The machine",
+ "title": "A check of what is missing before the build",
+ "text": "After the clone, the preflight script says what this machine lacks for the build and the first start: systemd, Rust new enough, a C compiler, node and pnpm, and notes about the browser, the keyring, the package manager, voice and the desktop. It only looks: nothing is installed or changed.",
+ "steps": [
+  "Open a terminal in the KAgent folder and run the preflight script from the scripts folder.",
+  "Read the lines marked missing: each names the tool and what it is for. Install those your own way.",
+  "Run it again until nothing is missing, then run the command its last part names."
+ ],
+ "pictures": [],
+ "notTried": false
+}

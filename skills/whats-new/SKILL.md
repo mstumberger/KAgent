@@ -176,6 +176,7 @@ KAgent keeps an eye on health and disk and costs little while idle.
 
 - Health check and the Disk page: system -> Health check groups what it finds by cause, fixes what needs no root and lists the rest as commands for you. The Disk tab shows the file systems and, after a scan of your home folder, a map of what takes the room, with a cleanup you tick.
 - Kubernetes clusters, read only: KAgent can look into the Kubernetes clusters you list: what runs, what is unhealthy, events, logs and rollouts. It changes nothing, and passwords, settings values and secrets stay hidden. Off until you add a cluster (not tried for real yet).
+- A check of what is missing before the build: after the clone, the preflight script says what this machine lacks for the build and the first start: systemd, Rust new enough, a C compiler, node and pnpm, and notes about the browser, the keyring, the package manager, voice and the desktop. It only looks: nothing is installed or changed.
 - Schedule policies: a scheduled task can catch up a missed time (up to 24 hours late), wait for the last run to end, and keep a pause between runs. Every time that did not run is listed with its reason. Set it on Tasks or on a workflow's Schedule card. KAgent can set it too, and always asks you first (not tried for real yet).
 - Screen watch looks at the screen for a goal you set and tells you when it happens, asks first on battery, and can find the box of a label for a click.
 - The System page shows the power state, the stores and a Sweep now button.

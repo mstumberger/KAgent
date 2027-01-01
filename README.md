@@ -84,7 +84,7 @@ Limits, stated plainly:
 
 ## Build and first start
 
-There are no packages and no release binaries yet. KAgent is built from source.
+There are no packages and no release binaries yet. KAgent is built from source. After the clone, `scripts/preflight.sh` says what this machine is missing for the build and the first start; it only looks and changes nothing.
 
 ```bash
 git clone https://github.com/mstumberger/KAgent.git
