@@ -152,6 +152,8 @@ pub async fn rig(mode: PermissionMode, rules: Vec<AllowRule>, overrides: &[(&str
     tools.register(Arc::new(Echo(ToolContract::read_only("echo", "answers with its input", json!({"type": "object", "properties": {"text": {"type": "string"}, "n": {"type": "integer", "minimum": 0}}})))));
     // A stand-in for the file tool: it answers with its input and writes nothing.
     tools.register(Arc::new(Echo(ToolContract::read_only("write_file", "writes", json!({"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}})).mutating(SideEffect::Workspace, kagent_core::tool::Risk::Medium))));
+    // A stand-in for the skills: it answers with the name it was given.
+    tools.register(Arc::new(Echo(ToolContract::read_only("load_skill", "loads a skill", json!({"type": "object", "properties": {"name": {"type": "string"}}})))));
     tools.register(Arc::new(Shell::new()));
     tools.register(Arc::new(Rooty(ToolContract::read_only("rooty", "a root action when asked", json!({"type": "object", "properties": {"root": {"type": "boolean"}}})).mutating(SideEffect::System, kagent_core::tool::Risk::Medium))));
     let model = crate::common::ScriptedModel::new(responses);

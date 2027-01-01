@@ -33,6 +33,15 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
             let _ = tool_tx.send(protocol::tool_response(&[(&c.id, &c.name, json!({"status": "denied", "output": why}))]));
             return;
         }
+        // What the owner left out of the conversation, also while this voice session was open (context.md section 10): before anything is
+        // looked up, asked out loud or carded.
+        let asked = ToolCall { id: id.clone(), name: c.name.clone(), input: c.args.clone() };
+        if let Some(why) = st.agent.left_out_check(&session, &asked).await {
+            calls.finish(&id);
+            let _ = out.send(json!({"type": "tool", "callId": id, "name": c.name, "state": "denied"}));
+            let _ = tool_tx.send(protocol::tool_response(&[(&c.id, &c.name, json!({"status": "denied", "output": why}))]));
+            return;
+        }
         // Enforced, not only hidden: a tool not declared to this live model does not run.
         if !calls.declared(&c.name) {
             calls.finish(&id);
@@ -41,7 +50,7 @@ pub(super) fn spawn_tool(st: Arc<AppState>, session: String, c: protocol::Functi
             let _ = tool_tx.send(protocol::tool_response(&[(&c.id, &c.name, json!({"status": "denied", "output": output}))]));
             return;
         }
-        let call = ToolCall { id, name: c.name.clone(), input: c.args.clone() };
+        let call = asked;
         // What the owner did not ask (agent-loop.md section H): a bare "Ok." after information starts nothing, and a vague
         // question right after a failure is about that failure, not a status summary.
         if let Some(why) = st.agent.unasked_refusal(&session, &heard, &call).await {

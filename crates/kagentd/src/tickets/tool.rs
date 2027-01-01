@@ -249,6 +249,9 @@ impl Tool for TicketsTool {
         if i.ready.is_some() || i.context.is_some() {
             return Ok(ToolOutput::not_done("ready is computed by the store and context is attached by the daemon from the conversation: neither can be set", "remove ready and context and call again"));
         }
+        if let Some(refused) = super::tool_left_out::refusal(hub, &i) {
+            return Ok(refused);
+        }
         let project = self.project(hub, &ctx.session_id).await;
         Ok(match i.action.as_str() {
             "add" => self.add(hub, project, i, &ctx).await,

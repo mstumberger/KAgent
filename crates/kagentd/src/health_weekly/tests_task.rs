@@ -75,6 +75,9 @@ impl TaskRunner for Never {
     async fn session(&self, _: SessionPolicy, _: &str, _: Option<&str>) -> anyhow::Result<String> {
         unreachable!("a health check is no turn")
     }
+    async fn leave_out(&self, _: &str, _: &kagent_core::session::context_off::ContextOff) -> anyhow::Result<()> {
+        unreachable!()
+    }
     async fn send(&self, _: &str, _: &str) -> anyhow::Result<()> {
         unreachable!()
     }

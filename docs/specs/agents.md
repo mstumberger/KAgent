@@ -219,7 +219,9 @@ subagent, a coding agent or a workflow either.
    <groups>: use a profile within them". A profile with no `toolGroups` counts as every enabled group.
 3. **`coder_run`.** A coding agent has its own shell and file tools, which KAgent does not see: it counts as holding `files` and
    `shell`, and as read-only only when its mode just reads and it does not skip the tool's own checks. A research run reads through
-   KAgent's read-only tools of any group, so it counts as every enabled group, read-only. The same test.
+   KAgent's read-only tools of any group, so it counts as every enabled group, read-only. The same test. Where the conversation
+   leaves something out (`context.md` section 10) a coding agent that is not a research run also counts as holding `web` and every
+   `mcp__*` group: it has web access and MCP servers of its own.
 4. **`workflow_run`.** Every worker the definition can start (the steps' workers, the hard worker, the team) is tested the same way
    before the owner is asked, and again when the run starts, on the definition it starts with; the first that fails is named. The
    owner's own start (the board), a schedule and a trigger are not a conversation's delegation: no such test.

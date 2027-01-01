@@ -12,7 +12,7 @@ pub mod store;
 pub mod tools;
 pub mod walk;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 mod tests_flow;
 

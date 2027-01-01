@@ -18,6 +18,7 @@ pub mod resolve;
 pub mod signals;
 mod tool_add;
 mod tool_conv;
+mod tool_left_out;
 pub mod related;
 mod store;
 pub mod tool;
@@ -41,6 +42,8 @@ mod tests_kind;
 mod tests_callers;
 #[cfg(test)]
 mod tests_move;
+#[cfg(test)]
+mod tests_left_out;
 #[cfg(test)]
 mod tests_mover;
 #[cfg(test)]

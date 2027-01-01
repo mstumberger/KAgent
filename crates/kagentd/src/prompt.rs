@@ -31,6 +31,8 @@ pub struct PromptInput<'a> {
     pub brain: &'a str,
     /// `tools.declare` is `core` (agent-loop.md D.5): the core tools are declared, the others are named for `tool_search`.
     pub declare_core: bool,
+    /// The skill `whats-new` can be loaded: the conversation does not leave it out (context.md section 10).
+    pub whats_new: bool,
 }
 
 /// Who the agent is and which model it runs on (v0.0.2 section 7): never a model vendor's
@@ -234,7 +236,7 @@ pub fn build(p: &PromptInput) -> String {
     let workflow_rule = if p.tool_names.iter().any(|t| t == "workflow_run") { WORKFLOW_RULE } else { "" };
     let tickets_rule = if p.tool_names.iter().any(|t| t == "tickets") { TICKETS_RULE } else { "" };
     let search_rule = if p.tool_names.iter().any(|t| t == "web_search") { SEARCH_RULE } else { "" };
-    let whats_new_rule = if p.tool_names.iter().any(|t| t == "load_skill") { WHATS_NEW_RULE } else { "" };
+    let whats_new_rule = if p.whats_new && p.tool_names.iter().any(|t| t == "load_skill") { WHATS_NEW_RULE } else { "" };
     let owner_rules = owner_rules(p.tool_names.iter().any(|t| t == "settings"), p.address);
     // Without a name the owner is "the owner".
     let owner = if p.address.trim().is_empty() { "the owner" } else { p.address };

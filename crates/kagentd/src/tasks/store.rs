@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use chrono::{DateTime, Duration, Local};
 use kagent_core::audit::remote::{self, RemoteOrigin};
 use kagent_core::protocol::AgentEvent;
+use kagent_core::session::context_off::ContextOff;
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
@@ -167,7 +168,13 @@ impl TaskStore {
     }
 
     pub fn add(&self, input: TaskInput, now: DateTime<Local>) -> Result<Task, TaskError> {
-        let task = input.into_task(&self.defaults(), now)?;
+        self.add_held(input, &ContextOff::default(), now)
+    }
+
+    /// `add` by a conversation that leaves out `off`: the task keeps it (context.md section 10).
+    pub fn add_held(&self, input: TaskInput, off: &ContextOff, now: DateTime<Local>) -> Result<Task, TaskError> {
+        let mut task = input.into_task(&self.defaults(), now)?;
+        task.context_off.join(off);
         let mut inner = self.inner.lock().unwrap();
         inner.tasks.push(task.clone());
         self.save(&inner);
@@ -191,6 +198,11 @@ impl TaskStore {
     }
 
     pub fn update(&self, id: &str, patch: Value, now: DateTime<Local>) -> Result<Task, TaskError> {
+        self.update_held(id, patch, &ContextOff::default(), now)
+    }
+
+    /// `update` by a conversation that leaves out `off`: added to what the task keeps, nothing is taken from it.
+    pub fn update_held(&self, id: &str, patch: Value, off: &ContextOff, now: DateTime<Local>) -> Result<Task, TaskError> {
         let patch = TaskInput::parse(patch)?;
         let mut inner = self.inner.lock().unwrap();
         let i = Self::find(&inner.tasks, id)?;
@@ -204,6 +216,7 @@ impl TaskStore {
         // Changed on a copy: a field that is refused leaves the task as it was, whole.
         let mut next = inner.tasks[i].clone();
         patch.apply(&mut next, now)?;
+        next.context_off.join(off);
         inner.tasks[i] = next;
         let task = inner.tasks[i].clone();
         self.save(&inner);

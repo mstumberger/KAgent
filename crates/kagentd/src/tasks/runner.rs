@@ -13,6 +13,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Local};
 use kagent_core::permission::ApprovalRequest;
 use kagent_core::protocol::{AgentEvent, TurnStatus};
+use kagent_core::session::context_off::ContextOff;
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
 
@@ -76,6 +77,8 @@ pub trait TaskRunner: Send + Sync {
     /// The session of a run: a new one, or the task's own (`existing`, made when it does
     /// not exist any more).
     async fn session(&self, policy: SessionPolicy, title: &str, existing: Option<&str>) -> anyhow::Result<String>;
+    /// Leave `off` out of the session too, before its turn (context.md section 10).
+    async fn leave_out(&self, session: &str, off: &ContextOff) -> anyhow::Result<()>;
     /// Start the turn of `prompt`.
     async fn send(&self, session: &str, prompt: &str) -> anyhow::Result<()>;
     /// Resolve once the session has no running turn, with how its last turn ended.
@@ -197,6 +200,12 @@ impl Runner {
             Ok(session) => session,
             Err(e) => return Outcome::failed(format!("could not create a session: {e:#}"), None),
         };
+        // What the conversation that made the task leaves out is out of this session before anything runs in it; else nothing does.
+        if !task.context_off.is_empty() {
+            if let Err(e) = self.runner.leave_out(&session, &task.context_off).await {
+                return Outcome::failed(format!("could not hold the run to what the task leaves out: {e:#}"), Some(session));
+            }
+        }
         self.store.attach_session(&task.id, &session);
         let mut cards = self.runner.events();
         if let Err(e) = self.runner.send(&session, &prompt(task)).await {

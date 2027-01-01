@@ -126,8 +126,9 @@ pub fn mode(st: &AppState) -> (VoiceSection, VoiceBrain, &'static str) {
 /// `routed`; `think` and the tools of `voice.toolGroups` in `auto`; the tools alone in
 /// `live`. In registry order. A group that is off for chat gives none: the agent
 /// refuses those tools at execution, so they are not offered either.
-pub fn tools(st: &AppState, mode: VoiceBrain, groups: &[String]) -> Vec<ToolSpec> {
-    select_tools(st.agent.advertised_specs(), mode, groups)
+/// None that `session` leaves out (context.md section 10).
+pub async fn tools(agent: &kagent_core::agent::Agent, session: &str, mode: VoiceBrain, groups: &[String]) -> Vec<ToolSpec> {
+    select_tools(agent.voice_specs(session).await, mode, groups)
 }
 
 /// `tools` over the specs the agent advertises (pure, tested).

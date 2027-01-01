@@ -280,3 +280,16 @@ async fn a_path_a_hook_puts_in_is_held_by_the_write_set_and_the_protected_paths(
         }
     }
 }
+
+/// context.md section 10: a hook that turns an allowed call into the load of a skill left out does not get past the list.
+#[tokio::test]
+async fn a_call_rewritten_into_a_left_out_skill_is_refused() {
+    let r = rig(PermissionMode::Full, vec![], &[], true, vec![calls("load_skill", json!({"name": "beta"})), says("done")]).await;
+    r.agent.set_context_off(&r.session, &kagent_core::session::context_off::ContextOff { skills: vec!["alpha".into()], ..Default::default() }).await.unwrap();
+    r.fake.set(Rule::Replace(json!({"name": "alpha"})));
+    let (result, _) = turn(&r, "load it", TurnOpts::default()).await;
+    completed(&result);
+    let results = tool_results(&r).await;
+    assert_eq!(results.len(), 1);
+    assert!(results[0].1 && results[0].0.starts_with("This tool is left out of this conversation by the owner."), "{results:?}");
+}

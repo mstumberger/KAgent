@@ -170,7 +170,9 @@ impl Tool for LoadSkill {
         let library = self.library.read().unwrap();
         // One question per call: the scope of this turn, then each skill through the shared decision (routes.md section 12.11).
         let scope = self.guard.as_ref().and_then(|g| g.rules.scope_for_call(&ctx.session_id));
-        let keep = |e: &super::SkillEntry| self.guard.as_ref().is_none_or(|g| g.allows(e, scope.as_ref()));
+        // One left out of the conversation is refused before the call runs; the list of an error does not name it either.
+        let off = crate::agent::left_out::of_caller();
+        let keep = |e: &super::SkillEntry| !off.hides_skill(&e.name) && self.guard.as_ref().is_none_or(|g| g.allows(e, scope.as_ref()));
         match library.get(name).filter(|e| keep(e)) {
             Some(entry) if entry.available() => {
                 let body = expand_dirs(&entry.body, &entry.dir);
@@ -249,6 +251,16 @@ mod tests {
         assert!(out.is_error && out.content.contains("skill 'hidden' is disabled") && out.content.contains("- bundled: alpha"), "{}", out.content);
         let out = tool.call(json!({"name": "zeta"}), ctx).await.unwrap();
         assert_eq!(out.content, "Zeta body");
+    }
+
+    /// context.md section 10: a wrong name does not tell the model about a skill the owner left out of the conversation.
+    #[tokio::test]
+    async fn the_list_of_an_error_leaves_out_what_the_conversation_does() {
+        let (_dir, tool, _counter, _usage) = rig();
+        let off = crate::session::context_off::ContextOff { skills: vec!["alpha".into()], ..Default::default() };
+        let call = tool.call(json!({"name": "nope"}), ToolContext::standalone(Duration::from_secs(5), 1 << 20));
+        let out = crate::agent::left_out::as_caller(off, call).await.unwrap();
+        assert!(out.content.contains("- user: zeta") && !out.content.contains("alpha"), "{}", out.content);
     }
 
     #[test]

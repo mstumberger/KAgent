@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::super::agents::unasking;
-use super::{args, refused};
+use super::{args, refused, steers_past_left_out};
 use super::WorkflowAccess;
 use crate::tool::{Tool, ToolContext, ToolContract, ToolOutput};
 use crate::workflow::mailbox::Answerer;
@@ -70,6 +70,10 @@ impl Tool for WorkflowAnswer {
                 Ok(()) => ToolOutput::ok(format!("Question {question} goes to the owner as a card.")),
                 Err(e) => refused(e, "the question was not passed on"),
             });
+        }
+        // Passing it on to the owner goes on; its own words steer no worker that holds what this conversation leaves out.
+        if let Some(refused) = engine.get(run).and_then(|r| steers_past_left_out(&engine, &ctx.session_id, &r)) {
+            return Ok(refused);
         }
         // The owner's words, looked up in this conversation only and relayed whole (workflows.md section 25.5).
         let owner = match a.owner_ref.as_deref().filter(|r| !r.trim().is_empty()) {

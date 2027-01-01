@@ -57,6 +57,7 @@ impl Agent {
             anyhow::bail!(PLAN_CODER_DENIED);
         }
         // Never more than its parent holds (agents.md section 2c).
+        self.load_left_out(&req.parent).await.map_err(anyhow::Error::msg)?;
         self.check_within(&req.parent, &req.profile.name, &req.profile.authority())?;
         // A research run has no project (coders.md section 14.1): the launcher makes its empty folder.
         let research = req.profile.mode == CoderMode::Research;

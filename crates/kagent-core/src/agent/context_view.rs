@@ -186,7 +186,7 @@ impl Agent {
         let view = ContextUsage::counted(session_id, &system, request, head, window, self.compaction_for(&request.model_ref).compact_at(window));
         let available = self.tools_for(session_id);
         let input = context_detail::Input { system: &system, tools: &request.tools, messages: &request.messages, head, origin, available: &available, clean: &|text| self.redacted(text) };
-        (view, context_detail::build(&input))
+        (view, context_detail::build(&input).with_leave(&self.own_left_out(session_id)))
     }
 
     /// The answer came: the view is completed, the conversation's totals grow (saved with the meta at the end of the turn), the
@@ -232,7 +232,8 @@ impl Agent {
         let system = super::system_text::system_of(&config, planning, approved.as_ref());
         let hint = super::declare::hint_of(&state.messages.lock().await);
         let tools = self.request_tools(session_id, &hint, config.context_tokens);
-        let (messages, head, origin) = self.next_history(&state, &config.model_ref, config.context_tokens).await;
+        let (mut messages, head, mut origin) = self.next_history(&state, &config.model_ref, config.context_tokens).await;
+        self.drop_left_out_memories(session_id, &mut messages, &mut origin.index);
         let request = ModelRequest { model_ref: config.model_ref, system: system.to_string(), messages, tools, options: Default::default(), layout: Default::default() };
         let (mut view, detail) = self.context_of(session_id, &request, (&system, &origin), head, config.context_tokens);
         view.total = total;

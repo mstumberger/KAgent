@@ -6,6 +6,7 @@ from showcase import borrow, scene
 fork, _ = borrow("test-fork-web.py")
 memory, _ = borrow("test-memory-web.py")
 context, CONTEXT_ROUTES = borrow("test-context-web.py")
+import context_leave_web_lib as leaving
 imports, _ = borrow("test-mcp-import-web.py")
 projects, _ = borrow("test-projects-settings-web.py")
 AT = "2026-12-22T{:02d}:00:00Z"
@@ -153,6 +154,24 @@ async def open_unsent(page):
     await page.js("document.querySelector('.cx-card [data-not-sent]').scrollIntoView({block: 'end'})")
 
 
+def context_leave():
+    """The same conversation with one server left out already."""
+    context_view()
+    leaving.LEAVE["off"] = {"mcpServers": ["docs"]}
+    context.DETAIL_STATE["data"] = leaving.leave_detail()
+
+
+async def open_leave(page):
+    await open_context(page)
+    await page.until("!!document.querySelector('.cx-legend button.cx-line')", "the parts with a chevron")
+    await page.click(".cx-legend li[data-part=tools] button.cx-line")
+    await page.click('.cx-card [data-item="tools/web"]')
+    await page.until(f"!!document.querySelector(\"{leaving.row('tool:web_fetch')}\")", "the tool")
+    # As on a screen with a mouse, where the button shows on the row in focus.
+    await page.js(leaving.NO_TOUCH_RULE)
+    await page.js(f"document.querySelector(\"{leaving.button('tool:web_fetch')}\").focus()")
+
+
 CONTEXT_CHAT = [{"role": "user", "content": "Summarise the last week of the server log."},
                 {"role": "assistant", "content": "Three restarts of the web service, all after the nightly update, and one full disk warning on Tuesday."}]
 
@@ -180,6 +199,8 @@ SCENES = [
     scene("context-detail-1", "Memory files", ready=".cx-ring", before=context_detail, after=open_parts, handlers=CONTEXT_ROUTES,
           sessions={"s1": {"title": "The server log", "updatedAt": AT.format(9)}}, messages={"s1": CONTEXT_CHAT}),
     scene("context-detail-2", "Not sent now", ready=".cx-ring", before=context_detail, after=open_unsent, handlers=CONTEXT_ROUTES,
+          sessions={"s1": {"title": "The server log", "updatedAt": AT.format(9)}}, messages={"s1": CONTEXT_CHAT}),
+    scene("context-leave-out-1", "left out of this conversation", ready=".cx-ring", before=context_leave, after=open_leave, handlers=CONTEXT_ROUTES,
           sessions={"s1": {"title": "The server log", "updatedAt": AT.format(9)}}, messages={"s1": CONTEXT_CHAT}),
     scene("import-sessions-1", "Claude Code", hash="&view=settings&section=import", ready=".ui-section-scroll", before=scan, handlers=[imports.import_route]),
 ]

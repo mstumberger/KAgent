@@ -17,8 +17,9 @@ use crate::tool::ToolSpec;
 use crate::tools::{group_of, is_mcp, MCP_PREFIX};
 use crate::util::truncate_str;
 
+mod leave;
 mod types;
-pub use types::{ContextDetail, Group, Item, More, NotSent, Shortened, UnsentTools};
+pub use types::{ContextDetail, Group, Item, Leave, LeaveKind, LeftOutEntry, More, NotSent, Shortened, UnsentTools};
 
 /// The largest messages and calls that are listed one by one; the rest are `more`.
 const LARGEST: usize = 10;
@@ -349,7 +350,7 @@ pub(super) fn build(input: &Input) -> ContextDetail {
         .map(|(group, list)| UnsentTools { group: group.into(), count: list.len() as u64, chars: list.iter().map(|t| spec_chars(t) as u64).sum() })
         .collect();
     let shortened = Shortened { count: input.origin.shortened.len() as u64, chars: input.origin.shortened.iter().map(|(_, c)| c).sum() };
-    ContextDetail { groups, not_sent: NotSent { tools: unsent, skills_by_name, shortened } }
+    ContextDetail { groups, not_sent: NotSent { tools: unsent, skills_by_name, shortened, ..Default::default() } }
 }
 
 /// Each of `chars` gets its share of `tokens` by its characters in `total`; when they are all of `total`, the rounding goes to the

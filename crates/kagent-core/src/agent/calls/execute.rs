@@ -42,6 +42,10 @@ impl Agent {
         origin: Origin,
     ) -> (Message, ToolCallStatus) {
         let started = Instant::now();
+        // A session that is not loaded (a voice call after a restart) is read first.
+        if let Err(why) = self.load_left_out(session_id).await {
+            return self.finish(session_id, turn_id, call, ToolCallStatus::Denied, why.into(), started, "what is left out cannot be read".into(), origin);
+        }
         let Some(tool) = self.tools.get(&call.name) else {
             let msg = format!("unknown tool '{}': no tool of that exact name exists in this daemon (looked up by its exact name). Available: {}", call.name, self.tool_names_for(session_id));
             return self.finish(session_id, turn_id, call, ToolCallStatus::Error, msg, started, "unknown tool".into(), origin);
@@ -68,6 +72,10 @@ impl Agent {
         let contract = tool.contract().clone();
         let input = normalize_input(&contract.input_schema, call.input.clone());
         let call = ToolCall { input, ..call.clone() };
+        // What the owner left out of the conversation (context.md section 10): not run, and nothing is looked up or asked.
+        if let Some((status, why)) = self.left_out_result(session_id, turn_id, &call) {
+            return self.finish(session_id, turn_id, &call, status, why, started, "left out of the conversation".into(), origin);
+        }
         // The store of the security checks is no tool's to read or write (security-checks.md section 2).
         if let Some(why) = crate::agent::hooks::protect::seccheck_refusal(&call.name, &call.input) {
             return self.finish(session_id, turn_id, &call, ToolCallStatus::Denied, why, started, "the store of the security checks".into(), origin);
@@ -135,6 +143,11 @@ impl Agent {
                 HookRefusal::Invalid(msg) => (ToolCallStatus::Error, msg),
             };
             return self.finish(session_id, turn_id, &call, status, msg, started, assessment.summary, origin);
+        }
+
+        // A hook may have rewritten the input: a skill left out is not loaded through it.
+        if let Some((status, why)) = self.left_out_result(session_id, turn_id, &call) {
+            return self.finish(session_id, turn_id, &call, status, why, started, assessment.summary, origin);
         }
 
         // A project's rule at every door (routes.md section 12.12): decided here, at execution, whatever the model was shown.
@@ -270,6 +283,7 @@ impl Agent {
         let run = crate::allowlist::LISTED.scope(listed, crate::content_rule::UNSCOPED.scope(unscoped, crate::sandbox::worker::CURRENT.scope(wbox, run)));
         // A tool that lets only the owner do a thing sees whether the phone behind the call signed it (remote.md section 9.2).
         let run = crate::audit::remote::answered_call(signed, run);
+        let run = super::super::left_out::as_caller(self.left_out(session_id), run);
         let outcome = tokio::select! {
             r = run => Some(r),
             // A timed-out call is cancelled too: a write still waiting on a blocking thread then does not start (tools.md section 4).

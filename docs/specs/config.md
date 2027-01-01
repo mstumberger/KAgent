@@ -713,6 +713,10 @@ patch, `null` for a route name removes it. The cool-down of an entry (60 s doubl
 
 - `<data>/sessions/<id>.task.md`: the task file of a conversation (`agent-loop.md` E.1); `SessionMeta.task` (`goal`, `since`, `notes`)
   and `SessionMeta.recordForTests` (default false, left out when false).
+- `SessionMeta.contextOff` (`context.md` section 10): `{toolGroups?, mcpServers?, tools?, skills?, memories?}`, what the owner left out of this
+  conversation; left out when nothing is. An unknown key of the file is skipped (the route refuses it). Copied by a fork, not by a subagent (which is held to its parent's
+  at execution). Only `PUT /api/sessions/:id/context/off` changes it; a run of a scheduled task adds the task's list to
+  the task's own session (`automations.md` section 1).
 - `<data>/recordings/<session>.jsonl`: the recording of a conversation that switched "Record for tests" on (G.2); removed with it.
 - `settings.tools.declare`: `all` or `core` (default `core`); free for the `settings` tool.
 ## 19. The browser extension (v0.0.3)

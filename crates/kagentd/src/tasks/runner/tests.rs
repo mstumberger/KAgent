@@ -14,6 +14,7 @@ use crate::sections::TasksSection;
 use crate::tasks::store::TaskInput;
 
 mod children;
+mod left_out;
 mod reminder;
 mod starts;
 
@@ -109,6 +110,11 @@ impl TaskRunner for Fake {
             sessions.1.insert(title.to_string(), id.clone());
         }
         Ok(id)
+    }
+
+    async fn leave_out(&self, session: &str, off: &ContextOff) -> anyhow::Result<()> {
+        self.log.lock().unwrap().push(format!("leave out {session} {}", serde_json::to_string(off).unwrap()));
+        Ok(())
     }
 
     async fn send(&self, session: &str, prompt: &str) -> anyhow::Result<()> {

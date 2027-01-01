@@ -123,3 +123,26 @@ fn a_queued_call_takes_the_turn_over() {
     calls.declare(&[protocol::think_spec()]);
     assert!(calls.declared("think") && !calls.declared("system_info"));
 }
+
+/// context.md section 10: the live model is declared none of the tools its conversation leaves out, whatever group or name hides them.
+#[tokio::test]
+async fn what_the_conversation_leaves_out_is_not_declared_to_the_live_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let (agent, session) = crate::tool_catalog::tests::agent_over(crate::tool_catalog::full_registry(dir.path()), dir.path(), kagent_core::agent::declare::Declare::All).await;
+    let groups = ["desktop", "tasks", "system"].map(String::from);
+    let names = |tools: Vec<ToolSpec>| tools.into_iter().map(|t| t.name).collect::<Vec<_>>();
+    let before = names(tools(&agent, &session, VoiceBrain::Live, &groups).await);
+    // Three of them are declared whatever the groups hold.
+    for name in ["screen", "settings", "tasks", "system_info", "terminal"] {
+        assert!(before.iter().any(|n| n == name), "{name}: {before:?}");
+    }
+    let off = kagent_core::session::context_off::ContextOff { tool_groups: vec!["tasks".into()], tools: vec!["screen".into(), "settings".into(), "terminal".into()], ..Default::default() };
+    agent.set_context_off(&session, &off).await.unwrap();
+    let after = names(tools(&agent, &session, VoiceBrain::Live, &groups).await);
+    assert!(!after.iter().any(|n| off.hides_tool(n)), "{after:?}");
+    assert_eq!(after, before.into_iter().filter(|n| !off.hides_tool(n)).collect::<Vec<_>>(), "and everything else is");
+    // Only what is declared is recorded as declared.
+    let calls = Calls::default();
+    calls.declare(&tools(&agent, &session, VoiceBrain::Auto, &groups).await);
+    assert!(calls.declared("system_info") && calls.declared("think") && !calls.declared("screen"));
+}

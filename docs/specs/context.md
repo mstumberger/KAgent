@@ -111,8 +111,18 @@ View usage...                          (Settings -> Usage)
 - Reading: the card reads `GET /api/sessions/:id/context?detail=1` when it opens, again on a `contextUsage` event of the open
   conversation while it is open, and after a compaction. The ring and the store keep using the plain view (the event carries no
   detail). Open rows stay open across a re-read (by part and item id). An answer without `groups` and `notSent` (an older daemon)
-  draws the card without chevrons and without "Not sent now", never an error. The card only shows: nothing in it removes anything.
-  The fields of the detail are section 8.
+  draws the card without chevrons and without "Not sent now", never an error. The fields of the detail are section 8.
+- Leaving out (section 10). A row whose item carries `leave` has a small button "Leave out", shown on hover and on keyboard focus,
+  always on a touch screen. The click sends nothing: the row becomes the confirm, which names the row: `Leave "Files" out of this
+  conversation?` (in "Left out by you": `Put "Files" back into this conversation?`), then "The next request is sent without the
+  prompt cache (about 41.2K tokens as new input)." with "Leave out" and "Cancel" (the number is the view's
+  `used`). The confirm sends `PUT /api/sessions/:id/context/off` with the whole new list, read with `GET` just before; the card
+  then reads the view and the detail again and shows "Applies to the next request" until a `contextUsage` event of the
+  conversation arrives. "Not sent now" has the block "Left out by you" (`notSent.leftOut`) with "Put back" per entry (the same
+  confirm and `PUT`), and "3 left out of this conversation" stands above the list while anything is left out. While a turn runs
+  the buttons are disabled with the title "Wait for the turn to end". A refusal (400, 409, a paired phone without a Step-up) is
+  shown in the card with the daemon's words. No other button and no keyboard shortcut leaves anything out; only the owner's press
+  on the confirm sends.
 - The bar's widths are each part's tokens over the window, or over `used` (the bar is then full). Under 15 % of the window the
   switch starts on "of what is used" (on a large window the share of the window is a sliver that reads as a grey line), from
   15 % on "of the window". The owner's click holds while the card is open. With an unknown window the bar is the share of
@@ -474,8 +484,8 @@ kept and dropped with it; without a kept view the estimate makes it too.
 
 ```
 groups:  [{part, items: [Item]}]
-Item:    {id, label, chars, tokens, count?, index?, note?, children?: [Item], more?: {count, chars, tokens}}
-notSent: {tools: [{group, count, chars}], skillsByName: [name], shortened: {count, chars}}
+Item:    {id, label, chars, tokens, count?, index?, note?, leave?: {kind, name}, children?: [Item], more?: {count, chars, tokens}}
+notSent: {tools: [{group, count, chars}], skillsByName: [name], shortened: {count, chars}, leftOut?: [{kind, name, label}]}
 ```
 
 One group per part that the view lists. `index` is the STORED index of a message (the identity of `fork.md` section 3). `note` is a
@@ -510,6 +520,13 @@ calls a tool is "(tool call only)"; a message with nothing is "(no text)".
 declare (`core` declaring, the window budget, the last request at a limit); `skillsByName`, the skills the index names without a
 description; `shortened`, how many payloads section 4.3 cut and how many characters are left out.
 
+**What can be left out** (section 10). An item that can be left out carries `leave`: `kind` is `toolGroup`, `mcpServer`, `tool`,
+`skill` or `memory`, `name` is exactly what the `PUT` takes in the list of that kind. These items have it: the groups and tools of
+`tools` (never a tool the loop needs, nor a group that holds one), the skill lines of `system`/`skills` (not "names only") and the
+entries of `notes`/`recalled`. Nothing else has it. `leftOut` (left out of the JSON when empty) is the conversation's own
+`contextOff`, one entry per name in the order groups, servers, tools, skills, memories: what is left out is not in the request any
+more, so this is where the owner finds it to put it back. What a parent left out is not listed in a child.
+
 The system text is assembled by one function for the turn and for the estimate (`agent/system_text.rs`); it keeps the length of
 every section. The bytes sent to the model are not changed by this.
 
@@ -541,3 +558,99 @@ dark and light.
 The detail: the system text is byte for byte what it was for a plain chat, `core`, a subagent's job, a folder with `AGENTS.md`, plan
 mode, an approved plan and a skill named with `/`; for a request with every kind of message each group adds up to its part; the event
 and the plain GET have the fields of section 2 only; `?detail=1` answers for a kept view and for an estimate; the three rules of section 7.
+
+## 10. Leaving things out of one conversation (security work)
+
+The owner can leave a tool group, an MCP server, one tool, a skill or a recalled memory out of ONE conversation. The global switches
+stay in Settings.
+
+**Stored.** `SessionMeta.contextOff` (`config.md` section 19): `{toolGroups, mcpServers, tools, skills, memories}`, each a list of names. It
+is saved with the conversation, so it holds after a restart; a fork copies it. `mcpServers` holds server names (the group `mcp__<server>`),
+`tools` any registered tool name (`mcp__<server>__<tool>` or a tool of KAgent), `toolGroups` a group of KAgent's own tools. The file is read
+tolerantly: a key this build does not know is skipped and the lists it knows hold, so a file of a newer build does not make the conversation
+vanish. The body of the route is strict (an unknown key is 400).
+
+**A list that cannot be read.** A conversation, or a parent of it, without a meta file leaves nothing out. A meta file that is there and
+cannot be read is not that: every call of the conversation is refused with the reason ("what this conversation leaves out could not be
+read ..., so no tool runs"), and no subagent, coder or run starts from it. The read is tried again at the next call.
+
+**Declaration.** A request of the conversation declares none of the tools left out, `tool_search` does not find them, the static prompt has
+no "more tools" topic for them and none of the rules that depend on a tool (subagents, coders, workflows, tickets, web search, settings, the
+code graph), nor the what's-new rule when the skill `whats-new` is left out, and the skills index (the names-only line too) does not list a
+skill left out. The fixed working rules are the same for every conversation: they name `shell`, `open`, `focus_context`, `media`, `message`,
+`ui` and `skill_save` also where those are left out; a call of one is refused all the same. The kept declared set of the prompt cache
+(section 6.3) starts again after a change, so a removed tool does not come back from it. The kept context view is dropped, as after a
+compaction.
+
+**Execution (the enforcement).** A call of a tool left out is not run and raises no permission question, from the model, a subagent, the
+live voice model and a hook that rewrote its input alike. Its result is an error that says `This tool is left out of this conversation by
+the owner. Do not call it again: use another tool or tell the owner.` These refusals count as results of the call: a fourth identical one in
+a turn is answered by the rule against repeats (`agent-loop.md` I.3). `load_skill` of a skill left out is refused with the same words. A
+message of the owner that names a skill (`/name`) still loads it: that is the owner's own act. The error of `load_skill` for an unknown name
+does not list the skills left out.
+
+**Live voice.** The list is read when the voice session connects: the live model is declared none of the tools left out, and a tool that
+was not declared does not run. A tool left out while the session is open is refused before anything else is done for the call: no
+lookup, no precheck, no question out loud (also not for a screen look, a root action, a change of the network guard or a call after
+noise), no card and no root run. The answer is `denied` with the sentence above.
+
+**Delegation** (`agents.md` section 2c: a child never holds more than its parent).
+
+- A subagent is held to what its parent leaves out, at every call, through the whole chain of parents, as it is now (putting something
+  back frees the running child too). Nothing is copied into the child.
+- A coding agent reaches the web and the MCP servers of its own configuration without KAgent seeing it. For this test one that is not a
+  research run therefore counts as holding `web` and every `mcp__*` group too, beside `files` and `shell`.
+- A coding agent and the workers of a workflow run started by `workflow_run` cannot be held to it at execution (their tools are not this
+  conversation's, or their sessions are not its children). `coder_run` and `workflow_run` are therefore refused before anything exists when
+  a tool left out belongs to a group that agent or worker holds (a research run and a profile without `toolGroups` hold every group). Skills
+  left out do not refuse them. `workflow_message` to a run
+  that holds one, and the own words of `workflow_answer`, are refused the same way.
+- **A scheduled task carries the list.** The `tasks` tool's `add` and `update` store on the task all that the calling conversation leaves
+  out, its parents' too: tools, groups, servers, skills and memories (`Task.contextOff`, `automations.md` section 1). Every session of a run
+  of that task has it as its own `contextOff` from before its first turn, whoever asks for the run, after a restart too; a task that keeps
+  one session gets it added there before each run. A change from a conversation only adds to the stored list, never takes from it; the owner
+  who wants a task without the list makes it in the window. It is stored for a reminder too, which runs no tool, because `update` can make
+  it an agent task. A task the owner makes in the window stores none, and no request or tool input can set the field.
+- **Tickets start work too.** The desk plans a ready ticket at once with a coding agent in a session of its own. While the conversation
+  leaves out a tool, group or server, the `tickets` tool therefore refuses: `add` of a ticket the desk would plan (kind `project` or
+  `machine`, unless its state is `backlog`, which waits for the owner's click), `add` and `update` of a `self` ticket (the self queue
+  plans those without a click), `review` and `plan_todo`. Notes, `list`, `close` and changes of other tickets go on.
+- What the owner starts (a run from the board, a schedule, a trigger, a ticket he hands off by voice in his own words) is not held.
+
+**Recalled memories** (`memory.md` section 2). A memory named in `memories` is taken out of every stored note of recalled
+memories of a request (also the estimate a `GET` makes), as the project rule withholds: the entry goes, a note with none left is
+not sent, the model is told nothing, and the stored note is never changed, so "Put back" brings it back. It is not recalled again in
+this conversation: not into a new note and not into the context of a live voice connection. A subagent's requests leave it out
+like its parent's. The memory store is not changed: this is not "forget".
+
+A memory left out is NOT refused at execution. Leaving it out only stops the daemon from adding it on its own: the memory tools
+still answer when the model asks for it by name or finds it by a search, the memory map still names it, the two core files cannot
+be left out, and a coding agent's job text keeps the project's memories.
+
+**Never left out** (the loop needs them; a request that names one, or a group that holds one, is refused with 400 and the reason):
+
+| Tool | Why |
+|---|---|
+| `todo_write` | the daemon's notes ask for the todo list and the task file is made from it |
+| `todo_read` | the list is read back after a compaction |
+| `plan_exit` | plan mode can only be left through it |
+| `ask_owner` | the model's way to put a decision to the owner |
+| `tool_search` | without it, a `core` declaration cannot find the other tools |
+
+The group `agent` holds them, so it is refused as a group; its other tools can be left out one by one. A meta file that names a
+protected tool all the same is ignored for that tool.
+
+**Route** (`api.md` section 6): `GET` and `PUT /api/sessions/:id/context/off`. A name that does not exist is refused (400, the name in the
+message); a name already saved stays accepted, so a removed server or skill does not block the next change. A change while a turn of the
+conversation runs is refused (409). Only the owner changes it: the route takes the owner's token (a paired phone needs a Step-up), no
+agent token, capture key or MCP route reaches it, and no tool writes the field.
+
+**Not covered.**
+
+- Leaving `shell` out is not containment. `terminal` (group `desktop`) can type into a terminal window, for example. It keeps a tool out
+  of the conversation; it does not lock the machine against the model.
+- The file of a left-out skill can still be read with the file tools.
+- The meta file on disk has the protection `planning` has: it is in a protected folder, so the file tools and the shell writes KAgent
+  recognises ask with a card. An edit of it acts only after a restart.
+- A coding agent or a workflow run that was already going when something was left out goes on as it was started.
+- A task the owner made, run by hand from the conversation (`tasks` with `run` or `resume`), runs as the owner made it.

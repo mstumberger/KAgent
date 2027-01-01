@@ -124,6 +124,9 @@ Recalled memories related to the owner's latest message (from the memory store: 
   none left is not sent); the model is told nothing about what was withheld. That later withholding is an edit of an earlier
   message (`context.md` section 6.6), made only when the scope changed.
 
+- The owner can leave a recalled memory out of one conversation (`context.md` section 10): it goes from the stored notes of each
+  request the same way and is not recalled there again. The store and the memory tools are not changed by it.
+
 - `memory.enabled=false`: no block and no recall; the five memory tools answer
   "memory is off"; the files stay readable and editable through the API and the UI.
 

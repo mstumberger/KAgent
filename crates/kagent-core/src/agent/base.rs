@@ -75,6 +75,8 @@ pub struct Agent {
     pub(super) child_memory: Mutex<Option<Arc<dyn children::ChildMemory>>>,
     /// The folder of each loaded session, read without waiting (`folders.rs`).
     pub(crate) folders: folders::Folders,
+    /// What each loaded conversation leaves out (context.md section 10).
+    pub(crate) left_out: super::left_out::LeftOut,
     /// Calls whose card only a click answers (`root_calls.rs`, network-guard.md section 13.5).
     pub(super) click_only: Mutex<std::collections::HashSet<String>>,
     pub(crate) conduct: conduct::ConductState, // agent-loop.md section I, `attended.rs`
@@ -122,6 +124,7 @@ impl Agent {
             child_memory: Mutex::new(None),
             click_only: Mutex::new(std::collections::HashSet::new()),
             folders: Default::default(),
+            left_out: Default::default(),
             conduct: Default::default(),
         })
     }

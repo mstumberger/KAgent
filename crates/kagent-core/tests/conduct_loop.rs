@@ -390,3 +390,21 @@ async fn the_mark_never_leaves_the_conversation() {
     let (log, _) = r.store.files(&r.session);
     assert!(!kagent_core::agent::daemon_words::holds_mark(&std::fs::read_to_string(log).unwrap(), &mark));
 }
+
+/// context.md section 10: the refusal of what is left out is a result like any other, so a model that repeats the call meets the rule
+/// (I.3) at the fourth instead of filling the turn with it.
+#[tokio::test]
+async fn a_left_out_call_repeated_four_times_meets_the_rule() {
+    let script: Vec<ModelResponse> = (0..4).map(|i| one(&format!("c{i}"), "shell", json!({"command": "ls"}))).chain([say("done")]).collect();
+    let (r, t) = rig_conduct(script, 20).await;
+    let off = kagent_core::session::context_off::ContextOff { tools: vec!["shell".into()], ..Default::default() };
+    r.agent.set_context_off(&r.session, &off).await.unwrap();
+    assert_eq!(run(&r, "list the folder").await, TurnStatus::Completed);
+    let results: Vec<String> = r.agent.messages(&r.session).await.unwrap().into_iter().filter(|m| m.tool_call_id.is_some()).map(|m| m.content).collect();
+    assert_eq!(results.len(), 4);
+    for text in &results[..3] {
+        assert_eq!(text, "This tool is left out of this conversation by the owner. Do not call it again: use another tool or tell the owner.");
+    }
+    assert!(results[3].starts_with(SAME_CALL_LEAD), "{}", results[3]);
+    assert_eq!(t.shell.load(Ordering::SeqCst), 0, "it never ran");
+}

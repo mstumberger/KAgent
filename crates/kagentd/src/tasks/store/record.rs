@@ -3,6 +3,7 @@
 //! record from before S28 is read.
 
 use chrono::{DateTime, Duration, Local};
+use kagent_core::session::context_off::ContextOff;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -125,6 +126,10 @@ pub struct Task {
     /// What a task of kind `workflow` starts (workflows.md section 12.4); `what` is its goal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<WorkflowJob>,
+    /// What the conversations that made or changed the task by the `tasks` tool leave out (context.md section 10): every session of its
+    /// runs has it. Empty for a task the owner made; no input sets it.
+    #[serde(default, skip_serializing_if = "ContextOff::is_empty")]
+    pub context_off: ContextOff,
     /// What a time that cannot simply start a run does (automations.md section 10).
     #[serde(default, skip_serializing_if = "Policy::is_default")]
     pub policy: Policy,
@@ -268,6 +273,7 @@ impl TaskInput {
             done: self.done == Some(true),
             builtin: None,
             workflow: None,
+            context_off: Default::default(),
             policy,
             decisions: Vec::new(),
             queued_slot: None,

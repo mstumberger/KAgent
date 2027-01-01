@@ -33,6 +33,8 @@ Checks (voice.md section 10):
                once (the owner's decision of 2026-12-16); a second target asks again; other words between void it; an address from an
                alert and a /24 are asked out loud with KAgent's words, their cards up; guard_pause takes a plain yes; in ask mode only a
                click answers the card.
+  left out     (context.md section 10, scripts/live_leave.py) what a conversation leaves out is refused by voice with nothing asked, no
+               card and no frame, and is not declared to its next session.
   announce     (voice.md section 12, 2026-11-29) a card an outside coding agent raised is said once as a [SAY] turn, answered by
                voice by its id only (a yes approves the card said last, never the others), a no denies, two cards are said in
                order, a card answered on the screen is never said, the setting off says nothing and answers nothing, and a
@@ -54,6 +56,7 @@ from types import SimpleNamespace
 
 import websockets
 import daemon_lib
+import live_leave
 import live_network
 import live_return
 import socket_ticket_lib
@@ -236,6 +239,7 @@ async def main():
                                   declared=declared, hear=hear, speak=speak, call=call, send=send, received=received)
         SCRIPTS["network"] = live_network.make_script(net_box)
         checks.update(await live_network.scenario(net_box))
+        checks.update(await live_leave.scenario(net_box))
 
         session = api("POST", "/api/sessions", {"title": "handoff test"})["id"]
         state["setups"].clear(); state["recv"].clear(); state["tool_responses"].clear()

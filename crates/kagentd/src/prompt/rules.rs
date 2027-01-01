@@ -129,6 +129,7 @@ mod tests {
                 now: chrono::Local::now(),
                 brain: "Qwen",
                 declare_core: false,
+                whats_new: true,
             });
             let persona = Persona { name: "KAgent".into(), address: address.into(), language: language.into() };
             out.push(instruction::live(&chat, address));

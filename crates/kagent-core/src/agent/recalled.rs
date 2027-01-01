@@ -106,19 +106,35 @@ impl Agent {
         }
         let from = state.meta.lock().await.summary_upto.unwrap_or(0);
         let given: HashSet<String> = state.messages.lock().await.iter().skip(from).filter(|m| is_recalled_note(m)).flat_map(entries).map(|(_, text)| text).collect();
-        let fresh: Vec<String> = recalled.iter().map(entry).filter(|e| !given.contains(e)).collect();
+        // A memory the owner left out of this conversation is not recalled into it again (context.md section 10).
+        let off = self.left_out(session_id);
+        let fresh: Vec<String> = recalled.iter().filter(|m| !off.hides_memory(&m.name)).map(entry).filter(|e| !given.contains(e)).collect();
         if fresh.is_empty() {
             return Ok(());
         }
         self.push_messages(session_id, state, vec![note(&fresh)]).await
     }
 
-    /// The notes of recalled memories of a request, under the rule of the turn now (`withhold`). Without a source nothing changes.
+    /// The notes of recalled memories of a request, under the rule of the turn now (`withhold`) and without what the owner left
+    /// out of this conversation. Without either nothing changes.
     pub(super) fn recall_rule(&self, session_id: &str, messages: &mut Vec<Message>, index: &mut Vec<usize>) {
-        if let Some(source) = self.recall_source() {
-            let mut stayed = withhold(messages, |name| source.allowed(session_id, name)).into_iter();
-            index.retain(|_| stayed.next().unwrap_or(true));
+        let (source, off) = (self.recall_source(), self.left_out(session_id));
+        if source.is_none() && off.memories.is_empty() {
+            return;
         }
+        let allowed = |name: &str| !off.hides_memory(name) && source.as_ref().is_none_or(|s| s.allowed(session_id, name));
+        let mut stayed = withhold(messages, allowed).into_iter();
+        index.retain(|_| stayed.next().unwrap_or(true));
+    }
+
+    /// The same for what the owner left out alone: for the view's estimate, which has no turn and so no rule of a turn.
+    pub(super) fn drop_left_out_memories(&self, session_id: &str, messages: &mut Vec<Message>, index: &mut Vec<usize>) {
+        let off = self.left_out(session_id);
+        if off.memories.is_empty() {
+            return;
+        }
+        let mut stayed = withhold(messages, |name| !off.hides_memory(name)).into_iter();
+        index.retain(|_| stayed.next().unwrap_or(true));
     }
 }
 

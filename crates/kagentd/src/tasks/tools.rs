@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Local};
+use kagent_core::agent::left_out::of_caller;
+use kagent_core::session::context_off::ContextOff;
 use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 use serde_json::{json, Value};
 
@@ -60,7 +62,7 @@ impl TasksTool {
     }
 
     #[cfg(test)]
-    fn with_clock(store: Arc<TaskStore>, now: Clock) -> Self {
+    pub(in crate::tasks) fn with_clock(store: Arc<TaskStore>, now: Clock) -> Self {
         Self::build(store, now)
     }
 
@@ -181,8 +183,9 @@ impl Tool for TasksTool {
                 })
             }
             "delete" => return Ok(self.store.delete(&id()).map(|_| ToolOutput::ok(format!("deleted {}", id()))).unwrap_or_else(|e| ToolOutput::error(e.to_string()))),
-            "add" => self.add(input, now),
-            "update" => self.change(&id(), input, now),
+            // The task runs in sessions of its own: it keeps what this conversation leaves out (context.md section 10).
+            "add" => self.add(input, &of_caller(), now),
+            "update" => self.change_held(&id(), input, &of_caller(), now),
             "pause" => self.change(&id(), json!({"enabled": false}), now),
             "resume" => self.change(&id(), json!({"enabled": true}), now),
             "done" => self.change(&id(), json!({"done": true}), now),
@@ -192,21 +195,25 @@ impl Tool for TasksTool {
 }
 
 impl TasksTool {
-    fn add(&self, input: Value, now: DateTime<Local>) -> anyhow::Result<ToolOutput> {
-        Ok(match patch(&input).and_then(|input| self.store.add(input, now)) {
+    fn add(&self, input: Value, off: &ContextOff, now: DateTime<Local>) -> anyhow::Result<ToolOutput> {
+        Ok(match patch(&input).and_then(|input| self.store.add_held(input, off, now)) {
             Ok(task) => ToolOutput::ok(format!("added {}", render(&task))),
             Err(e) => ToolOutput::error(e.to_string()),
         })
     }
 
     fn change(&self, id: &str, input: Value, now: DateTime<Local>) -> anyhow::Result<ToolOutput> {
+        self.change_held(id, input, &ContextOff::default(), now)
+    }
+
+    fn change_held(&self, id: &str, input: Value, off: &ContextOff, now: DateTime<Local>) -> anyhow::Result<ToolOutput> {
         // The keys that name the action and the task are not fields of the task.
         let mut patch = input;
         if let Value::Object(fields) = &mut patch {
             fields.remove("action");
             fields.remove("id");
         }
-        Ok(match self.store.update(id, patch, now) {
+        Ok(match self.store.update_held(id, patch, off, now) {
             Ok(task) => ToolOutput::ok(render(&task)),
             Err(e) => ToolOutput::error(e.to_string()),
         })

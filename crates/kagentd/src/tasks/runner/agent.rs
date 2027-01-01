@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use kagent_core::agent::Agent;
 use kagent_core::permission::{ApprovalDecision, ApprovalRequest, ApprovalVia};
 use kagent_core::protocol::{AgentEvent, Role, Via};
+use kagent_core::session::context_off::ContextOff;
 use kagent_core::session::SessionOrigin;
 use kagent_core::workflow::Engine;
 use tokio::sync::broadcast;
@@ -30,6 +31,10 @@ impl TaskRunner for AgentRunner {
             (SessionPolicy::Reuse, Some(id)) if self.agent.store().meta(id).await.is_ok() => Ok(id.to_string()),
             _ => Ok(self.agent.store().create_with(&format!("Task: {title}"), SessionOrigin::Task, None).await?.id),
         }
+    }
+
+    async fn leave_out(&self, session: &str, off: &ContextOff) -> anyhow::Result<()> {
+        Ok(self.agent.add_context_off(session, off).await?)
     }
 
     async fn send(&self, session: &str, prompt: &str) -> anyhow::Result<()> {

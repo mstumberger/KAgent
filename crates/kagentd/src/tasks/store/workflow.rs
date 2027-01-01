@@ -46,6 +46,7 @@ impl TaskStore {
                 done: false,
                 builtin: None,
                 workflow: Some(WorkflowJob { name: name.into(), project: project.into() }),
+                context_off: Default::default(),
                 policy: Default::default(),
                 decisions: Vec::new(),
                 queued_slot: None,

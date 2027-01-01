@@ -70,6 +70,17 @@ export interface ContextMore {
   tokens: number;
 }
 
+/** What an item of the detail can be left out as (context.md section 10): `name` is what the route takes. */
+export interface Leave {
+  kind: "toolGroup" | "mcpServer" | "tool" | "skill" | "memory";
+  name: string;
+}
+
+/** One thing the owner left out of the conversation. */
+export interface LeftOutEntry extends Leave {
+  label: string;
+}
+
 export interface ContextItem {
   id: string;
   label: string;
@@ -79,6 +90,7 @@ export interface ContextItem {
   /** The stored index of a message. */
   index?: number;
   note?: string;
+  leave?: Leave;
   children?: ContextItem[];
   more?: ContextMore;
 }
@@ -94,6 +106,7 @@ export interface NotSent {
   tools: { group: string; count: number; chars: number }[];
   skillsByName: string[];
   shortened: { count: number; chars: number };
+  leftOut?: LeftOutEntry[];
 }
 
 /** What `?detail=1` adds to the view (context.md section 3); the `contextUsage` event never carries it. */
@@ -128,6 +141,19 @@ export function contextEvent(view: ContextUsage) {
 
 export function useContextEventCount(sessionId: string): number {
   return useSyncExternalStore(subscribe, () => events.get(sessionId) ?? 0);
+}
+
+/** The conversations whose last change no request has carried yet: the count of events when it was made. */
+const changed = new Map<string, number>();
+
+/** Something was left out or put back: it "applies to the next request" until a `contextUsage` event comes. */
+export function markNextRequest(sessionId: string) {
+  changed.set(sessionId, events.get(sessionId) ?? 0);
+  listeners.forEach((l) => l());
+}
+
+export function useAppliesNext(sessionId: string): boolean {
+  return useSyncExternalStore(subscribe, () => changed.get(sessionId) === (events.get(sessionId) ?? 0));
 }
 
 /** The detail of the view; null from a daemon that has none, undefined when the read failed. */
