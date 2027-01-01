@@ -6,6 +6,8 @@ import { LINE } from "./text";
 
 const KIND_CLASS: Record<MessageKind, string> = { call: "dg-call", return: "dg-return", async: "dg-async", fail: "dg-fail" };
 
+const MARK_CLASS = { note: "dg-mk-note", open: "dg-mk-open", part: "dg-mk-part", close: "dg-mk-close" };
+
 function Arrow({ r, loopW, loopH }: { r: MessageRow; loopW: number; loopH: number }) {
   // The head points the way the line arrives.
   const tip = r.self ? { x: r.x1, y: r.y + loopH, dir: -1 } : { x: r.x2, y: r.y, dir: r.x2 > r.x1 ? 1 : -1 };
@@ -39,6 +41,13 @@ export default function SequenceView({ d, width }: { d: Sequence; width: number 
       <svg className="dg-svg" width={l.width} height={l.height} role="img" aria-label={d.title}>
         <desc>{describeSequence(d)}</desc>
         {l.actors.map((a, i) => <line key={i} className="dg-life" x1={a.cx} y1={0} x2={a.cx} y2={l.height} />)}
+        {l.marks.map((m, i) => (
+          <g key={i} className={MARK_CLASS[m.kind]} data-mark={m.kind}>
+            <rect x={m.x} y={m.y} width={m.w} height={m.h} rx={m.kind === "note" ? 6 : 0} />
+            {m.kind === "note" ? null : <path d={`M${m.x},${m.kind === "close" ? m.y + m.h : m.y} h${m.w}`} />}
+            {m.lines.map((line, j) => <text key={j} x={m.x + 7} y={m.y + 14 + j * LINE}>{line}</text>)}
+          </g>
+        ))}
         {l.rows.map((r, i) => (
           <g key={i} data-kind={r.kind}>
             <Arrow r={r} loopW={l.loopW} loopH={l.loopH} />

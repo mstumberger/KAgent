@@ -6,12 +6,13 @@ import { LINE } from "../text";
 import { describeFlow } from "./describe";
 import type { Lit } from "./paths";
 import { CORNER, LABEL, NODE, TITLE } from "./sizes";
-import type { EdgeKind, EdgeLine, Flow, FlowLayout, NodeBox, NodeKind, Point } from "./types";
+import type { EdgeKind, EdgeLine, Flow, FlowLayout, NodeBox, NodeKind, NodeTone, Point } from "./types";
 
 const KIND_CLASS: Record<NodeKind, string> = {
   start: "dg-n-start", step: "dg-n-step", decision: "dg-n-decision", service: "dg-n-service", store: "dg-n-store",
   external: "dg-n-external", wait: "dg-n-wait", ok: "dg-n-ok", fail: "dg-n-fail",
 };
+const TONE_CLASS: Record<NodeTone, string> = { active: " dg-t-active", attention: " dg-t-attention", off: " dg-t-off" };
 const KIND_WORD: Record<NodeKind, string> = {
   start: "start", step: "step", decision: "decision", service: "service", store: "store", external: "external", wait: "wait", ok: "success", fail: "failure",
 };
@@ -99,7 +100,7 @@ function FlowDrawing({ flow, layout, scale, lit, chosen, stop, onChoose, onKey }
         const name = [data.label, data.sub, KIND_WORD[data.kind], data.group ? `in ${data.group}` : ""].filter(Boolean).join(", ");
         const cx = n.x + n.w / 2;
         return (
-          <g key={i} className={`dg-node ${KIND_CLASS[data.kind]}`} role="button" aria-label={name} aria-pressed={chosen.includes(n.id)} data-node={n.id}
+          <g key={i} className={`dg-node ${KIND_CLASS[data.kind]}${data.tone ? TONE_CLASS[data.tone] : ""}`} role="button" aria-label={name} aria-pressed={chosen.includes(n.id)} data-node={n.id}
             data-chosen={chosen.includes(n.id) || undefined} data-dim={dim(!!lit?.nodes.has(n.id))} tabIndex={n.id === stop ? 0 : -1}
             onClick={(e) => onChoose(n.id, e)} onKeyDown={(e) => onKey(n.id, e)}>
             {shape(data.kind, n)}

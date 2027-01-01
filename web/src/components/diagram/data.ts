@@ -12,10 +12,22 @@ export type Unit = "us" | "ms" | "s";
 
 export interface Actor { id: string; label: string; sub?: string }
 export interface Message { from: string; to: string; label: string; kind: MessageKind }
+/** A note or an edge of a block, drawn as a row of its own before the message `before` (section 12.6). Only the page makes
+ *  them, from a Mermaid source: `parseDiagram` never does. */
+export interface Mark {
+  before: number;
+  kind: "note" | "open" | "part" | "close";
+  text: string;
+  /** A note's actors, and where it stands. */
+  actors?: string[];
+  side?: "over" | "left" | "right";
+}
 export interface Span { id: string; name: string; start: number; end?: number; parent?: string; status: SpanStatus }
 
-export type Sequence = { title: string; evidence: Evidence; type: "sequence"; actors: Actor[]; messages: Message[] };
-export type Waterfall = { title: string; evidence: Evidence; type: "waterfall"; unit: Unit; spans: Span[] };
+export type Sequence = { title: string; evidence: Evidence; type: "sequence"; actors: Actor[]; messages: Message[]; marks?: Mark[] };
+/** `clock` and `now` are set by the page for what it draws itself (section 10.2), never by `parseDiagram`: times in seconds written
+ *  as hours, minutes and seconds, and how far an open bar reaches. */
+export type Waterfall = { title: string; evidence: Evidence; type: "waterfall"; unit: Unit; spans: Span[]; clock?: boolean; now?: number };
 export type DiagramData = Sequence | Waterfall | Flow;
 
 /** The evidence as the badge says it. */

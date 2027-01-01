@@ -53,6 +53,25 @@ export function niceStep(raw: number): number {
   return [1, 2, 5, 10].map((k) => k * power).find((s) => s >= raw * 0.999999)!;
 }
 
+/** Seconds as a reader says them: "12 s", "4 min 9 s", "1 h 12 min". */
+export function formatClock(seconds: number): string {
+  const all = Math.round(seconds);
+  if (all >= 3600) {
+    const minutes = Math.round(all / 60);
+    const rest = minutes % 60;
+    return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${minutes / 60} h`;
+  }
+  if (all >= 60) return all % 60 ? `${Math.floor(all / 60)} min ${all % 60} s` : `${all / 60} min`;
+  return `${all} s`;
+}
+
+const CLOCK_STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 21600, 43200, 86400];
+
+/** The next step of a clock at or above `raw` seconds; past a day, whole days. */
+export function clockStep(raw: number): number {
+  return CLOCK_STEPS.find((s) => s >= raw * 0.999999) ?? niceStep(raw / 86400) * 86400;
+}
+
 /** The spans in the order of the rows: each followed by its children, siblings by start (the order given for equal starts). */
 export function order(spans: Span[]): { span: Span; depth: number; parent: boolean }[] {
   const children = new Map<string, Span[]>();
@@ -79,12 +98,14 @@ const WORDS: Record<SpanStatus, string> = { ok: "ok", error: "failed", cancelled
 
 export function layoutWaterfall(d: Waterfall, width: number): WaterfallLayout {
   const first = Math.min(...d.spans.map((s) => s.start));
-  const last = Math.max(...d.spans.map((s) => s.end ?? s.start));
+  const last = Math.max(d.now ?? 0, ...d.spans.map((s) => s.end ?? s.start));
+  const length = (v: number) => (d.clock ? formatClock(v) : formatTime(v, d.unit));
+  const point = (v: number, step: number) => (d.clock ? formatClock(v) : formatPoint(v, step, d.unit));
   const ordered = order(d.spans).map((o) => {
     const indent = Math.min(o.depth, MAX_INDENT_DEPTH) * INDENT;
     const name = wrap(o.span.name, fit(o.span.name, 24, NAME_LINES));
     const end = o.span.end ?? last;
-    const took = formatTime(end - o.span.start, d.unit);
+    const took = length(end - o.span.start);
     return { ...o, indent, name, end, took, duration: PREFIX[o.span.status] + took };
   });
   const nameW = Math.ceil(Math.max(90, ...ordered.map((o) => o.indent + Math.max(...o.name.map(widthOf)))) + 2 * CELL);
@@ -96,11 +117,11 @@ export function layoutWaterfall(d: Waterfall, width: number): WaterfallLayout {
   let parts = Math.max(2, Math.floor(plotW / TICK_MIN_GAP));
   let step: number, lo: number, hi: number;
   for (; ; parts--) {
-    step = niceStep(range / parts);
+    step = d.clock ? clockStep(range / parts) : niceStep(range / parts);
     lo = Math.floor(first / step) * step;
     hi = Math.ceil((first + range) / step) * step;
     if (hi <= lo) hi = lo + step;
-    const labelW = Math.max(widthOf(formatPoint(lo, step, d.unit)), widthOf(formatPoint(hi, step, d.unit)), widthOf(formatPoint(lo + step, step, d.unit)));
+    const labelW = Math.max(widthOf(point(lo, step)), widthOf(point(hi, step)), widthOf(point(lo + step, step)), d.clock ? widthOf(point(hi - step, step)) : 0);
     const needed = ((labelW + 2 * CELL) * (hi - lo)) / step;
     if (parts > 1 && needed > plotW) continue;
     plotW = Math.max(plotW, needed);
@@ -110,7 +131,7 @@ export function layoutWaterfall(d: Waterfall, width: number): WaterfallLayout {
   const x = (v: number) => plotX + ((v - lo) / (hi - lo)) * plotW;
   const ticks: Tick[] = [];
   const count = Math.round((hi - lo) / step);
-  for (let k = 0; k <= count; k++) ticks.push({ x: x(lo + k * step), label: formatPoint(lo + k * step, step, d.unit) });
+  for (let k = 0; k <= count; k++) ticks.push({ x: x(lo + k * step), label: point(lo + k * step, step) });
 
   let y = 4;
   const rows: SpanRow[] = ordered.map((o) => {
@@ -120,11 +141,11 @@ export function layoutWaterfall(d: Waterfall, width: number): WaterfallLayout {
     const barX = x(o.span.start);
     // A running span with nothing after it still shows a bar.
     const barW = Math.max(o.span.end === undefined ? 12 : BAR_MIN, x(o.end) - barX);
-    const ends = o.span.end === undefined ? "no end yet" : `end ${formatPoint(o.span.end, step / 100, d.unit)}`;
+    const ends = o.span.end === undefined ? "no end yet" : `end ${point(o.span.end, step / 100)}`;
     return {
       name: o.name, nameX: PAD + o.indent, top, height, barX, barW, parent: o.parent, status: o.span.status,
       open: o.span.status === "running", duration: o.duration, durationX: barX + barW + 6,
-      words: `${o.span.name}: ${WORDS[o.span.status]}, start ${formatPoint(o.span.start, step / 100, d.unit)}, ${ends}, took ${o.span.status === "running" ? "at least " : ""}${o.took}`,
+      words: `${o.span.name}: ${d.clock && o.span.status === "running" ? "not over yet" : WORDS[o.span.status]}, start ${point(o.span.start, step / 100)}, ${ends}, took ${o.span.status === "running" ? "at least " : ""}${o.took}`,
     };
   });
   const running = d.spans.some((s) => s.status === "running");
@@ -135,7 +156,7 @@ export function layoutWaterfall(d: Waterfall, width: number): WaterfallLayout {
     height: y + 8,
     plotX,
     plotW,
-    total: `total ${running ? "at least " : ""}${formatTime(last - first, d.unit)}`,
+    total: `total ${running ? "at least " : ""}${length(last - first)}`,
     ticks,
     rows,
   };

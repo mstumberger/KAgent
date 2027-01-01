@@ -4,7 +4,10 @@ import type { Evidence } from "../data";
 export type NodeKind = "start" | "step" | "decision" | "service" | "store" | "external" | "wait" | "ok" | "fail";
 export type EdgeKind = "normal" | "async" | "back" | "fail";
 
-export interface FlowNode { id: string; label: string; sub?: string; kind: NodeKind; group?: string }
+/** Set by the page for what it draws itself (section 10.1); the check of a stored diagram never sets it. */
+export type NodeTone = "active" | "attention" | "off";
+
+export interface FlowNode { id: string; label: string; sub?: string; kind: NodeKind; group?: string; tone?: NodeTone }
 export interface FlowEdge { from: string; to: string; label?: string; kind: EdgeKind }
 export type Flow = { title: string; evidence: Evidence; type: "flow"; nodes: FlowNode[]; edges: FlowEdge[] };
 
