@@ -385,6 +385,10 @@ first three are done first.
 - [ ] Attack signs, what is left: rotated logs, client address headers of a proxy, the rules
   `srv-egress-large`, `srv-origin-direct`, `srv-replay-with-control`, the rules on this PC (`host-proxy-ca`, `host-attack-tool`,
   `tool-artex-marker`, `host-destructive-cmd`), decoy logins and keys, tickets from alerts. Blocking and active scans are not planned in this item.
+- [x] Security checks S2b: deep audit of a repository by a model (`specs/security-checks.md` section 21), by the owner's click only. Built: three
+  read-only tools confined to the tracked files, secrets left out before any request, five areas with a second look that tries to disprove each
+  point, 200 requests and 30 minutes at most, a local model only unless the owner allows a cloud model for that repository, a retest without a model.
+  Not verified: any real model, local or cloud, any real repository, how much a small local model finds or makes up.
 - [ ] Security checks, vulnerable packages offline (section 16.7): needs `osv-scanner` and its offline database installed by the owner.
 
 ## Hybrid harness

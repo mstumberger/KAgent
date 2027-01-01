@@ -1345,11 +1345,13 @@ Owner's UI token only (an agent token gets 403); every route answers 403 to a pa
 | DELETE `/api/seccheck/targets/:id` | | 204; 404 `not_found`; 409 `busy` |
 | POST `/api/seccheck/targets/:id/decoys` | | the target, with `decoys {paths, robots, nginx}` (`security-checks.md` section 19.8): made, or replaced by new ones; 404; 400 `wrong_kind`; 409 `off`. Only the owner's page reads the decoys: a server target of `GET /api/seccheck` holds them too |
 | DELETE `/api/seccheck/targets/:id/decoys` | | 204; 404 |
+| POST `/api/seccheck/targets/:id/audit` | | 202 `{runId}`: a deep audit of a repository (`security-checks.md` section 21); 404; 400 `wrong_kind`; 409 `off`, `changed_outside`, `no_model`, `not_proven`, `lapsed`, `busy`; 500 `audit_failed` |
+| POST `/api/seccheck/targets/:id/cloud-code` | `{on}` | the target. A target of kind `repo` has `audit {cloudCode, model? {name, local}, problem?, modelIfCloud? {name, local} (while the switch is off: the model with it on), requestsMax, minutesMax, going? {run, requests, area, areas, since}, last?: a run}`; 404; 400 `wrong_kind`, `bad_state`; 409 `changed_outside`; 500 `audit_failed` |
 | POST `/api/seccheck/targets/:id/verify` | | the target; 404; 409 `not_proven`, `address_refused`, `changed_outside`; 500 `audit_failed` |
 | POST `/api/seccheck/targets/:id/run` | `{check}` | 202 `{runId}`; 404; 400 `unknown_check`, `wrong_kind`; 409 `off`, `not_proven`, `lapsed`, `busy`; 500 `audit_failed` |
 | POST `/api/seccheck/runs/:id/stop` | | `{state}`; 404; 409 `not_running` |
 | GET `/api/seccheck/runs/:id` | | `{id, target, at, endedAt?, state, checks: [{check, version, outcome, why?}]}`; 404 |
-| GET `/api/seccheck/findings?target=&state=` | | `{findings, assets, notChecked}`; a finding also has `ticket?`, `retests`, `retestsTotal` |
+| GET `/api/seccheck/findings?target=&state=` | | `{findings, assets, notChecked}`; a finding also has `ticket?`, `retests`, `retestsTotal`, and one of a deep audit `claim?` (a model's words) |
 | POST `/api/seccheck/findings/:id/state` | `{state: "accepted", reason, until}` or `{state: "open"}` | the finding; 400 `bad_state`; 404 |
 | GET `/api/seccheck/findings/:id/evidence/:sha` | | `{sha256, role, size, text}`; 404; 500 `evidence_mismatch` |
 | POST `/api/seccheck/findings/:id/retest` | | 202 `{runId}`; 404; 409 `off`, `not_proven`, `lapsed`, `busy`, `changed_outside`; 500 `audit_failed` (`security-checks.md` section 20.3) |

@@ -10,6 +10,9 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use super::checks::{self, Check, Outcome, Report, Resolved};
+use super::deep_files::TOO_MANY_FILES;
+use super::deep_model::Reader;
+use super::deep_run::{DEEP_AUDIT, DEEP_RETEST};
 use super::findings::Finding;
 use super::proof::{self, Look};
 use super::server_check;
@@ -45,6 +48,17 @@ pub struct Ended {
 pub struct Started {
     pub run_id: String,
     pub done: JoinHandle<Ended>,
+}
+
+/// What a run works on.
+struct Job {
+    target: Target,
+    check: &'static Check,
+    resolved: Resolved,
+    /// The finding a retest is about.
+    retested: Option<Finding>,
+    /// The model of a deep audit.
+    reader: Option<Reader>,
 }
 
 /// Holds the one run slot of a target until it is dropped.
@@ -145,7 +159,7 @@ impl SecCheck {
     }
 
     /// Nothing starts on a section that was changed outside KAgent (section 4).
-    fn confirmed(&self) -> Result<(), Refusal> {
+    pub(super) fn confirmed(&self) -> Result<(), Refusal> {
         if self.changed_outside() {
             return Err(Refusal::new("changed_outside", "the settings file was changed outside KAgent: confirm the list first"));
         }
@@ -239,8 +253,10 @@ impl SecCheck {
         self.launch(target, check, who, retested).await
     }
 
-    async fn launch(self: &Arc<Self>, target: Target, check: &'static Check, who: &str, retested: Option<Finding>) -> Result<Started, Refusal> {
+    pub(super) async fn launch(self: &Arc<Self>, target: Target, check: &'static Check, who: &str, retested: Option<Finding>) -> Result<Started, Refusal> {
         self.confirmed()?;
+        // Before anything else: without a model that may read this code there is no run (section 21.2).
+        let reader = if check.id == DEEP_AUDIT.id { Some(self.deep_reader(&target)?) } else { None };
         let run_id = format!("r_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
         let slot = self.claim(&target.id, &run_id)?;
         let mut record = json!({"phase": "start", "run": run_id, "target": target.id, "check": check.id, "version": check.version, "at": self.now(), "who": who});
@@ -248,6 +264,10 @@ impl SecCheck {
         if target.kind == Kind::Server && check.id != checks::PROOF {
             record["script"] = json!(SCRIPT_VERSION);
             record["rows"] = json!(ROWS.iter().map(|r| r.0).collect::<Vec<_>>());
+        }
+        if let Some(reader) = &reader {
+            record["model"] = json!(reader.model_ref);
+            record["cloud"] = json!(!reader.local);
         }
         if let Some(finding) = &retested {
             record["retest"] = json!(finding.id);
@@ -281,16 +301,19 @@ impl SecCheck {
             None => self.store.run_opened(&run_id, &target.id, check.id, check.version, self.now()).map_err(internal)?,
         }
         let (sec, id) = (self.clone(), run_id.clone());
-        let done = tokio::spawn(async move { sec.work(slot, id, target, check, resolved, retested).await });
+        let done = tokio::spawn(async move { sec.work(slot, id, Job { target, check, resolved, retested, reader }).await });
         Ok(Started { run_id, done })
     }
 
-    async fn work(self: Arc<Self>, slot: Slot, run_id: String, target: Target, check: &'static Check, resolved: Resolved, retested: Option<Finding>) -> Ended {
+    async fn work(self: Arc<Self>, slot: Slot, run_id: String, job: Job) -> Ended {
+        let Job { target, check, resolved, retested, reader } = job;
         let tools = checks::Tools { resolver: self.deps.resolver.clone(), fetcher: self.deps.fetcher.clone(), code: self.code_env(), ssh: self.deps.ssh.clone(), now: self.now() };
-        let limit = Duration::from_millis(self.limit_ms.load(Ordering::SeqCst));
+        let limit = if reader.is_some() { self.deep_limit() } else { Duration::from_millis(self.limit_ms.load(Ordering::SeqCst)) };
         let env = site_fetch::Env { resolver: self.deps.resolver.clone(), net: self.deps.site.clone(), now: self.now() };
         let one = async {
             match &resolved {
+                Resolved::Repo(dir) if check.id == DEEP_RETEST.id => self.deep_look(dir, retested.as_ref()).await,
+                Resolved::Repo(dir) if reader.is_some() => self.deep_audit(dir, &target, reader.as_ref(), &run_id, slot.token()).await,
                 Resolved::Site { host, .. } if check.id != checks::PROOF => site::run(check.id, host, &env).await,
                 _ => checks::run(check, &resolved, &tools).await,
             }
@@ -317,7 +340,9 @@ impl SecCheck {
         let (sec, id, run) = (self.clone(), target.id.clone(), run_id.clone());
         // The record of a retest is written before the run shows as ended, so whoever sees it ended sees the record.
         let stored = tokio::task::spawn_blocking(move || {
-            let outcome = sec.store.apply(&id, check.id, &report, now).ok();
+            // What a retest saw belongs to the check that made the finding.
+            let under = retested.as_ref().map_or(check.id, |f| f.check.as_str());
+            let outcome = sec.store.apply(&id, under, &report, now).ok();
             if let Some(finding) = retested {
                 sec.retest_ended(&finding, check.version, &run, &report, outcome.as_ref(), now);
             }
@@ -325,7 +350,12 @@ impl SecCheck {
         })
         .await;
         let outcome = stored.ok().flatten().unwrap_or_else(|| Outcome::Failed("the results could not be stored".into()));
-        let state = if stopped { "stopped" } else { "done" };
+        let state = match outcome.why() {
+            _ if stopped => "stopped",
+            // Refused before anything was asked (section 21.4).
+            Some(TOO_MANY_FILES) => "refused",
+            _ => "done",
+        };
         if let Err(e) = if partial { self.store.run_partial(&run_id) } else { Ok(()) }.and_then(|()| self.store.run_ended(&run_id, state, &outcome, note.as_deref(), now)) {
             tracing::warn!("security check: the end of a run could not be stored: {e}");
         }

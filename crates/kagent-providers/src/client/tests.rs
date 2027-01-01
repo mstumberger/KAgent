@@ -130,6 +130,19 @@ pub(crate) async fn serve_seen(response: String) -> (String, Arc<std::sync::atom
     (base, hits, seen)
 }
 
+#[tokio::test]
+async fn a_local_server_cannot_send_a_prompt_on_to_another_address() {
+    let (target, hits) = serve(sse_answer("")).await;
+    for status in ["307 Temporary Redirect", "308 Permanent Redirect", "302 Found"] {
+        let (base, first) = serve(format!("HTTP/1.1 {status}\r\nlocation: {target}/chat/completions\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")).await;
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let err = ProvidersClient::new(store_at(dir.path(), &base)).complete(request_for("ollama::m"), tx, CancellationToken::new()).await.unwrap_err();
+        assert!(format!("{err:#}").contains("answered with a redirect (HTTP 30"), "{err:#}");
+        assert_eq!((first.load(std::sync::atomic::Ordering::SeqCst), hits.load(std::sync::atomic::Ordering::SeqCst)), (1, 0), "{status}");
+    }
+}
+
 pub(crate) fn request_for(model_ref: &str) -> ModelRequest {
     ModelRequest { model_ref: model_ref.into(), system: String::new(), messages: vec![Message::user("hi")], tools: vec![], options: Default::default(), layout: Default::default() }
 }

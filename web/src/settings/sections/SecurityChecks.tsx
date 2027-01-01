@@ -138,6 +138,8 @@ export default function SecurityChecks({ title, description }: SectionProps) {
                   onRun={(check) => act(t.id, () => secApi.run(t.id, check))}
                   onStop={(run) => act(t.id, () => secApi.stop(run))}
                   onRemove={() => setRemoving(t)}
+                  onAudit={() => act(t.id, () => secApi.audit(t.id))}
+                  onCloud={(on) => act(t.id, () => secApi.cloudCode(t.id, on))}
                   onDecoys={(make) => act(t.id, () => (make ? secApi.makeDecoys(t.id) : secApi.removeDecoys(t.id)))}
                 />
               ))}

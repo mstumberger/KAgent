@@ -26,8 +26,24 @@ export interface Target {
   lastRun?: Run;
   /** A server: the attack signs switch and what the last pass said. */
   signs?: { on: boolean; behindProxy: boolean; last?: SignsPass };
+  /** A repository: its deep audit. */
+  audit?: Audit;
   /** A watched server: its decoy paths with the lines to put there. The owner's secret. */
   decoys?: { paths: string[]; robots: string[]; nginx: string[] };
+}
+/** The deep audit of a repository: counts and the daemon's own sentences. */
+export interface Audit {
+  /** The owner's switch: this repository's code may go to a cloud model. */
+  cloudCode: boolean;
+  /** The model that would read it; absent: `problem` says why there is none. */
+  model?: { name: string; local: boolean };
+  problem?: string;
+  /** While the switch is off: the model that would read it with the switch on. */
+  modelIfCloud?: { name: string; local: boolean };
+  requestsMax: number;
+  minutesMax: number;
+  going?: { run: string; since: number; requests: number; area: number; areas: number };
+  last?: Run;
 }
 /** Fixed sentences and counts of the daemon: never a line of a log. */
 export interface SignsPass {
@@ -76,6 +92,8 @@ export interface Finding {
   severity: string;
   title: string;
   where: string;
+  /** Of a deep audit: what a model wrote. */
+  claim?: string;
   caveat: string;
   fix: string;
   state: "open" | "accepted" | "fixed";
@@ -117,6 +135,8 @@ export const secApi = {
   run: (target: string, check: string) => api.post<{ runId: string }>(`/api/seccheck/targets/${id(target)}/run`, { check }),
   makeDecoys: (target: string) => api.post<Target>(`/api/seccheck/targets/${id(target)}/decoys`),
   removeDecoys: (target: string) => api.del(`/api/seccheck/targets/${id(target)}/decoys`),
+  audit: (target: string) => api.post<{ runId: string }>(`/api/seccheck/targets/${id(target)}/audit`),
+  cloudCode: (target: string, on: boolean) => api.post<Target>(`/api/seccheck/targets/${id(target)}/cloud-code`, { on }),
   stop: (run: string) => api.post(`/api/seccheck/runs/${id(run)}/stop`),
   setState: (finding: string, body: { state: "accepted"; reason: string; until: string } | { state: "open" }) =>
     api.post<Finding>(`/api/seccheck/findings/${id(finding)}/state`, body),

@@ -279,9 +279,10 @@ async fn only_the_window_is_told_the_addresses() {
     assert!(refused.1.get("candidates").is_none());
 }
 
-/// security-checks.md section 19.8 Y1: a phone reaches neither route of the decoy paths, through the real door.
+/// security-checks.md sections 19.8 Y1 and 21.2: a phone reaches neither the decoy paths nor a deep audit or its switch, through the
+/// real door.
 #[tokio::test]
-async fn a_phone_is_refused_both_decoy_routes_at_the_door() {
+async fn a_phone_is_refused_the_decoys_and_the_deep_audit_at_the_door() {
     let r = rig();
     let key = auth(&r.issue());
     let sec = crate::seccheck::test_rig::rig();
@@ -290,8 +291,8 @@ async fn a_phone_is_refused_both_decoy_routes_at_the_door() {
     let base = format!("http://{}", listener.local_addr().unwrap());
     let served = tokio::spawn(async move { axum::serve(listener, Router::new().nest("/api", api)).await });
     let client = reqwest::Client::new();
-    for method in [reqwest::Method::POST, reqwest::Method::DELETE] {
-        let url = format!("{base}/api/seccheck/targets/t_0a1b2c3d/decoys");
+    for (method, last) in [(reqwest::Method::POST, "decoys"), (reqwest::Method::DELETE, "decoys"), (reqwest::Method::POST, "audit"), (reqwest::Method::POST, "cloud-code")] {
+        let url = format!("{base}/api/seccheck/targets/t_0a1b2c3d/{last}");
         let res = client.request(method.clone(), url).header("authorization", key.as_str()).header("x-kagent-device", PHONE).send().await.unwrap();
         assert_eq!(res.status().as_u16(), 403, "{method}");
         let body: Value = res.json().await.unwrap();

@@ -10,6 +10,7 @@ use super::code::CodeEnv;
 use super::code_files;
 use super::code_history;
 use super::code_tree;
+use super::deep_run::{DEEP_AUDIT, DEEP_RETEST};
 use super::git::Runner;
 use super::proof::{self, Fetcher, Look};
 use super::server_check;
@@ -68,6 +69,11 @@ pub const CHECKS: [Check; 14] = [
 
 pub fn check(id: &str) -> Option<&'static Check> {
     CHECKS.iter().find(|c| c.id == id)
+}
+
+/// The title of a check, also of the deep audit, which is not in the table: a run of the table cannot start it.
+pub fn title(id: &str) -> &str {
+    [&DEEP_AUDIT, &DEEP_RETEST].into_iter().chain(&CHECKS).find(|c| c.id == id).map_or(id, |c| c.title)
 }
 
 /// A target resolved by the daemon from the owner's list.
@@ -141,6 +147,15 @@ pub enum Unread {
     Asset(&'static str, Vec<u8>),
 }
 
+/// What is kept beside a review finding (section 21.5): the claim a model wrote, and what a retest looks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Review {
+    /// The `raw` of its finding.
+    pub raw: Vec<u8>,
+    pub claim: String,
+    pub lines: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct Report {
     pub outcome: Outcome,
@@ -151,6 +166,10 @@ pub struct Report {
     pub unread: Vec<Unread>,
     /// What identifies the findings of places this run could not look at: they stay as they are.
     pub unjudged: Vec<Vec<u8>>,
+    /// Of a deep audit.
+    pub reviews: Vec<Review>,
+    /// The `raw` of the findings a retest saw to be gone; of a deep audit nothing else makes one `fixed`.
+    pub closed: Vec<Vec<u8>>,
     /// Of the check `proof`.
     pub look: Option<Look>,
 }
@@ -158,12 +177,12 @@ pub struct Report {
 impl Report {
     /// Whether the run did not look at everything it is for: a place it could not read or judge, or a part its note counts as left out.
     pub fn partial(&self) -> bool {
-        let left = |part: &str| part.starts_with(NOT_CHECKED) || ["not read", "lines cut", "not judged"].iter().any(|w| part.contains(w));
+        let left = |part: &str| part.starts_with(NOT_CHECKED) || part.starts_with("partial: ") || ["not read", "lines cut", "not judged"].iter().any(|w| part.contains(w));
         !self.unread.is_empty() || !self.unjudged.is_empty() || self.note.as_deref().is_some_and(|n| n.split("; ").any(left))
     }
 
     pub fn ended(outcome: Outcome) -> Self {
-        Self { outcome, note: None, found: Vec::new(), assets: Vec::new(), unread: Vec::new(), unjudged: Vec::new(), look: None }
+        Self { outcome, note: None, found: Vec::new(), assets: Vec::new(), unread: Vec::new(), unjudged: Vec::new(), reviews: Vec::new(), closed: Vec::new(), look: None }
     }
 }
 

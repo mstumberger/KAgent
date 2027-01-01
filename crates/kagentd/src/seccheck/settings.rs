@@ -42,6 +42,9 @@ pub struct Target {
     pub value: String,
     pub label: String,
     pub added_at: String,
+    /// A repository only: a deep audit may send its code to a cloud model (section 21.2). Only the owner's own route sets it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cloud_code: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,6 +86,9 @@ impl SeccheckSection {
             };
             if !value_ok {
                 return bad(format!("target {n}: the value is not a {}", t.kind.word()));
+            }
+            if t.cloud_code && t.kind != Kind::Repo {
+                return bad(format!("target {n}: cloudCode is for a repo only"));
             }
             if label(&t.label).is_none_or(|l| l != t.label) {
                 return bad(format!("target {n}: the label is one line of 1 to {LABEL_MAX} characters"));

@@ -27,6 +27,8 @@ use crate::usage::UsageSink;
 pub struct ProvidersClient {
     store: Arc<ProviderStore>,
     http: reqwest::Client,
+    /// For the requests to a local provider: it follows no redirect, so a server on this network cannot send a prompt on to another host.
+    local_http: reqwest::Client,
     /// The daemon's usage module (usage.md): told about every answer. None in tests that do not count.
     usage: Option<Arc<dyn UsageSink>>,
     /// A test's own limit for the start of an answer; None is the rule of `start_limit`.
@@ -46,13 +48,11 @@ const RETRY_WINDOW: Duration = Duration::from_secs(30);
 
 impl ProvidersClient {
     pub fn new(store: Arc<ProviderStore>) -> Self {
+        let http = || reqwest::Client::builder().timeout(Duration::from_secs(600)).connect_timeout(Duration::from_secs(15));
         Self {
             store,
-            http: reqwest::Client::builder()
-                .timeout(Duration::from_secs(600))
-                .connect_timeout(Duration::from_secs(15))
-                .build()
-                .expect("reqwest client"),
+            http: http().build().expect("reqwest client"),
+            local_http: http().redirect(reqwest::redirect::Policy::none()).build().expect("reqwest client"),
             usage: None,
             start_limit: None,
             keep: None,
@@ -60,7 +60,7 @@ impl ProvidersClient {
         }
     }
 
-    /// Another HTTP client: a test's, one that resolves a test host name to a loopback fake.
+    /// Another HTTP client for the hosted providers: a test's, one that resolves a test host name to a loopback fake.
     pub fn with_http(mut self, http: reqwest::Client) -> Self {
         self.http = http;
         self
@@ -113,7 +113,7 @@ impl ProvidersClient {
 
     fn request(&self, resolved: &ResolvedModel, body: &serde_json::Value) -> reqwest::RequestBuilder {
         let url = Self::endpoint(resolved);
-        let mut r = self.http.post(url);
+        let mut r = if crate::local::follows_no_redirect(&resolved.provider) { &self.local_http } else { &self.http }.post(url);
         let key = &resolved.provider.api_key;
         if resolved.api_type() == ApiType::AnthropicMessages {
             r = r.header("anthropic-version", "2023-06-01");
@@ -223,6 +223,9 @@ impl ProvidersClient {
                         self.observe(&resolved, status.as_u16(), &headers, "");
                         response = Some(r);
                         break;
+                    }
+                    if status.is_redirection() && crate::local::follows_no_redirect(&resolved.provider) {
+                        anyhow::bail!("{} answered with a redirect (HTTP {}), which is not followed for a server on this computer or network: enter the address it leads to", resolved.provider.name, status.as_u16());
                     }
                     let detail = r.text().await.unwrap_or_default();
                     // The limits an answer says are read for failures too (usage.md section 3).

@@ -54,6 +54,7 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
         let client = chat_client.clone();
         tokio::spawn(async move { client.read_facts_at_start().await });
     }
+    let audit_client = chat_client.clone();
     let agent = Agent::new(AgentDeps {
         services: Some(services.clone()),
         hooks: Some(hooks.clone()),
@@ -83,12 +84,15 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     // The same for the clusters: off, or none listed (kubernetes.md section 1).
     kube::gate(&agent, kube.clone());
     // security-checks.md section 2: off, the tool is not offered and a call is refused.
-    let seccheck = seccheck.clone();
-    agent.set_group_gate(crate::seccheck::tool::GROUP, Arc::new(move || seccheck.config().enabled));
+    let gated = seccheck.clone();
+    agent.set_group_gate(crate::seccheck::tool::GROUP, Arc::new(move || gated.config().enabled));
+    // The model a deep audit may ask (section 21), with the spend guard it is held against.
+    let guard = Arc::new(spend::Guard { settings: settings_arc.clone(), providers: providers.clone(), usage: usage.clone() });
+    seccheck.set_brain(crate::seccheck::deep_model::Brain { client: audit_client, providers: providers.clone(), spend: guard.clone(), limits: Default::default() });
     agent.set_routes(route_book.clone());
     agent.set_project_rules(Arc::new(project_rules::Policy { settings: settings_arc.clone(), providers: providers.clone() }));
     // The spend guard (spend.md): prices, caps and what was spent, all the daemon's own.
-    agent.set_spend(Arc::new(spend::Guard { settings: settings_arc.clone(), providers: providers.clone(), usage: usage.clone() }));
+    agent.set_spend(guard);
     // The memories recalled for a turn come as a stored note, under the project rule (memory.md sections 2 and 12.3).
     agent.set_recall(Arc::new(memory::HubRecall(memory.clone())));
     // The owner's memory a subagent or a coder starts with, under the project rule (memory.md section 12.7).

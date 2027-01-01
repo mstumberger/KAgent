@@ -88,6 +88,9 @@ pub struct Entry {
     pub title: String,
     #[serde(rename = "where")]
     pub place: String,
+    /// Words of a model, not checked (section 21.5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claim: Option<String>,
     pub caveat: String,
     pub fix: String,
     pub state: String,
@@ -153,7 +156,7 @@ impl SecCheck {
             evidence.push(Piece { sha256: row.sha256.clone(), role: row.role.clone(), size: row.size, text });
         }
         Ok(Entry {
-            id: f.id, check: f.check, severity: f.severity, title: f.title, place: f.place, caveat: f.caveat, fix: f.fix, state: f.state,
+            id: f.id, check: f.check, severity: f.severity, title: f.title, place: f.place, claim: f.claim, caveat: f.caveat, fix: f.fix, state: f.state,
             accepted_reason: f.accepted_reason, accepted_until: f.accepted_until, first_seen: f.first_seen, last_seen: f.last_seen,
             ticket: f.ticket, evidence, retests: f.retests, retests_total: f.retests_total,
         })

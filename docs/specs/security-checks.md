@@ -5,8 +5,8 @@ weak in plain words, and remembers it. It is a defender's tool: it finds weaknes
 
 The core (S1) is: targets, proof of ownership, runs, findings, assets, evidence, the tool, the routes and the page, with the checks `proof`
 and `inventory`. The code check of a repository (S2: `secrets`, `secrets-history`, `files`) is section 16. The check of a site (S3: `tls`, `headers`,
-`public-files`) is section 17. The server check over the owner's ssh (S4, six checks) is section 18. Every other later stage is named in
-section 12 and is not built.
+`public-files`) is section 17. The server check over the owner's ssh (S4, six checks) is section 18. The deep audit of a repository by a model
+(S2b) is section 21. Every other later stage is named in section 12 and is not built.
 
 Four rules stand above everything else here:
 
@@ -74,6 +74,7 @@ Module `crates/kagentd/src/seccheck/`, settings section `settings.seccheck`, too
 | `enabled` | false | the switch of every run and of the tool |
 | `cloudReports` | false | true: the details of findings may go to a model that is not local (section 10) |
 | `targets` | [] | at most 50; `id` made by the daemon; `kind` `repo`, `site` or `server`; `value` as section 5; `label` 1 to 60 characters, one line; `addedAt` |
+| `targets[].cloudCode` | false | a `repo` only: this repository's code may be sent to a cloud model by a deep audit (section 21). Left out of the file while false. Changed only by its own route (section 11), never by `PUT /api/settings`; `cloudReports` does not imply it. It counts as false while the section differs from its seal, and Confirm sets it back to false |
 
 - Unknown keys are refused (`deny_unknown_fields`). A section that cannot be read counts as off and is not overwritten.
 - The whole section is a protected key. The `settings` tool (`set` refused, `get` shows `enabled` only, as it is in force: below), tasks, hooks, outside agents and a paired
@@ -163,6 +164,9 @@ model, a page or a tool result.
 | `public-files` | `site` | Files the site must not serve | section 17.5 |
 | `server-listen`, `server-ssh`, `server-updates`, `server-services`, `server-files`, `server-logs` | `server` | The six checks of a server | section 18.3 |
 
+One check is **not in this table**: `deep-audit` (`repo`, "Deep audit", section 21). A model reads the code for it, so it has its own owner-only
+route, its own limits, and the tool cannot name it.
+
 A listing that is empty (of `inventory` and of the checks of section 16) is looked at again (`git ls-tree -r --name-only -z HEAD`): when the last commit holds files, the index is missing or
 emptied and the check is `failed (the index is missing or empty)`. Only a repository with no commit, or with an empty tree, is `ran` with 0 files.
 More than 1,000 findings in one run is `failed (too many findings: N)` and nothing of the run is stored.
@@ -188,7 +192,7 @@ A run is one or more checks on one target (S1: one check).
 
 ## 8. Findings and assets
 
-A finding is `{id, target, check, severity, title, where, asset?, caveat, fix, state, acceptedReason?, acceptedUntil?, firstSeen, lastSeen}`.
+A finding is `{id, target, check, severity, title, where, asset?, caveat, fix, state, acceptedReason?, acceptedUntil?, firstSeen, lastSeen}`; one of a deep audit also has `claim`, a model's words (section 21.5).
 
 - `severity`: `info`, `low`, `medium`, `high`. `state`: `open`, `fixed`, `accepted`.
 - `id` is a hash of target, check and place (`where`), so the same run twice updates and does not duplicate. The hash takes the bytes of a
@@ -278,6 +282,8 @@ a code and one plain sentence.
 | GET `/seccheck/findings/:id/evidence/:sha` | | `{sha256, role, size, text}` | 404; 500 `evidence_mismatch` |
 | POST `/seccheck/targets/:id/decoys` | | the target, with its decoys (section 19.8): made, or replaced by new ones | 404; 400 `wrong_kind`; 409 `off` (the signs of this server are not switched on) |
 | DELETE `/seccheck/targets/:id/decoys` | | 204 | 404 |
+| POST `/seccheck/targets/:id/audit` | | 202 `{runId}`: a deep audit (section 21); Stop is the route of every run | 404; 400 `wrong_kind`; 409 `off`, `changed_outside`, `no_model`, `not_proven`, `lapsed`, `busy`; 500 `audit_failed` |
+| POST `/seccheck/targets/:id/cloud-code` | `{on}` | the target: whether its code may go to a cloud model (section 21) | 404; 400 `wrong_kind`, `bad_state`; 409 `changed_outside`; 500 `audit_failed` |
 
 `verify` is a run of the check `proof` (site), so it has the audit record first; for a repo it checks the folder again. With the switch off, targets
 can be added, verified and removed and findings read and accepted; only `run` and the tool are refused.
@@ -289,7 +295,7 @@ can be added, verified and removed and findings read and accepted; only `run` an
 | S1 | this spec: targets, proof, runs, findings, assets, evidence, the tool, the page, `proof` and `inventory` |
 | S2 | code check: leaked secrets (tree and history) and unsafe files, git in the sandbox (section 16). Built |
 | S2 next part | vulnerable packages, offline (`osv-scanner --offline`). Not built: the program and its database must first be installed by the owner (section 16.7) |
-| S2b | deep audit: a read-only review of one repository by workers, each finding argued and cross-checked. Not built, own sections later |
+| S2b | deep audit: a read-only review of one repository by workers, each finding argued and cross-checked. Section 21. Built |
 | S3 | site check: what a stranger sees (TLS, headers, cookies, files left public), section 17. Built |
 | S3 next part | DNS records of a site (CAA, SPF, DMARC, a CNAME that leads nowhere). Not built: section 17.6 |
 | S4 | server check over the owner's ssh, fixed reads only, and the proof of a `server` (sections 5.3 and 18). Built |
@@ -354,6 +360,7 @@ temporary folder.
 - Only the owner can still try: a real site with its certificate (the tests speak plain http to this machine), a paired phone, Telegram and a voice
   session against the running daemon, and the confirmation after a real edit of `settings.json`.
 - The seal is in the store, which a program running as the owner can write too.
+- The deep audit (section 21) was run with a scripted model only: what a real local or cloud model finds, misses or makes up is not known.
 
 Sources of ideas: the ARTEX repository (github.com/jiwoochris/artex-global, pages read 2026-12-30): ideas only, nothing copied, never run.
 
@@ -1159,7 +1166,7 @@ the page"): an address it resolved to or a host it redirected to is in no format
 **Markdown** (E5): our own headings and words. Every value that is not ours is one cleaned line in a code span (backticks in it become `'`), so it
 makes no link, image, HTML, table or heading. Evidence text is an indented code block, every line of it indented.
 
-**CSV** (E5): one row per finding; `id,target,check,severity,title,where,caveat,fix,state,acceptedReason,acceptedUntil,firstSeen,lastSeen,ticket,retests,lastRetest`
+**CSV** (E5): one row per finding; `id,target,check,severity,title,where,caveat,fix,state,acceptedReason,acceptedUntil,firstSeen,lastSeen,ticket,retests,lastRetest,modelClaim`
 and a last column whose header is the sentence that no findings is not proof of safety. Every cell is quoted, quotes are doubled, line breaks
 stay inside the quotes, rows end with CR LF. A cell that starts with a tab, a CR or a LF, or whose first character after spaces and quote
 marks is `=`, `+`, `-`, `@` or one of their full-width forms `＝ ＋ － ＠`, gets a leading `'`. A spreadsheet set to another separator (`;`,
@@ -1210,3 +1217,138 @@ older ones that stay because their place was not read.
 - The manifest shows that an archive is complete and consistent, not who made it: it is not signed.
 - A retest looks with the check's own rules: `gone` means this check no longer finds it, not that the weakness is gone.
 - A ticket's text is a copy: a finding that changes later does not change its ticket.
+
+## 21. The deep audit of a repository (S2b; security work)
+
+A model reads one registered repository, read-only, and says where it looks weak. A second reading tries to disprove each point, and only what
+survives is stored, as "found by review, not tested". It starts by the owner's click on the page and in no other way: no schedule, no tool, no
+agent, no phone. Nothing is written to the repository and nothing of it is run.
+
+### 21.1 Rules
+
+| Rule | What it says |
+|---|---|
+| A1 | The model has exactly three tools, `audit_list`, `audit_read` and `audit_search`. They read tracked files of this repository only, through `Beneath` (section 16.1). Any other name in an answer is refused at execution and counted; no other tool is ever shown |
+| A2 | No secret reaches a model. Before any text leaves the reader, each line that holds a secret is replaced by a fixed marker; files of key material cannot be read at all (21.3) |
+| A3 | A local model only, unless the owner switched `cloudCode` on for this very repository. Without it and with no local model the audit is refused; it never falls back to a cloud model. One function decides, before the run and before every request |
+| A4 | Text of the repository, and text a model wrote, goes into a prompt only between a fence line and an end marker that the text cannot forge (`kagent-core/src/fence.rs`), with the control words of chat formats defused (`<|`, `<start_of_turn>`, `[INST]`, `</s>` and their like). It changes no tool, no target, no budget and no stored text but the claim of 21.5 |
+| A5 | At most **200 model requests** and **30 minutes** a run, constants in code. The spend caps and the ask line hold too, as for unattended work (`spend.md` section 4): there is no card, the run ends |
+| A6 | More than **2,000 tracked text files**: refused before any request. No sampling |
+| A7 | Five areas, one worker each; then one worker per candidate that tries to disprove it. Only an answer `keep` with a reason stores it. A candidate whose file or lines do not exist is dropped by code |
+| A8 | Titles, severities and fixes come from a fixed list; the one text a model wrote is the claim, cleaned, cut and shown as a model's words. A finding that a later audit does not see stays as it is |
+| A9 | The audit record is on the disk before anything is read. No text of the repository, no path and no word of a model or of a provider's error is written to the daemon's log by this module |
+| A10 | The owner's page shows the switch, the model that would be used, Start, Stop, how far it is and what it used |
+
+### 21.2 Which model
+
+The first of these that may read the code: `chatModel`, `fastModel`, `fallbackModel`, then the first enabled chat model on a local provider. A
+model may read it when `cloudCode` of the target is true, or when it is **local**: `is_local` of its provider (`chooser.md` section 2), for a
+route every entry of it, and not a model that an Ollama only passes on to its cloud (a name ending in `-cloud` or `:cloud`). A model on the
+owner's own network counts as local, as everywhere in KAgent; the tool `security_check` uses the same rule for who may read a report (section 10). A
+request to a local provider follows no redirect: a server that answers with one ends the request, so it cannot pass the code on. A project rule
+that forbids the provider for this folder holds as well (`routes.md` section 12).
+
+Of a route the first usable entry is taken and kept for the whole run: an audit does not move on to another model. The decision is made again
+before every request, so switching `cloudCode` off, or a provider that is no longer local, ends the run at the next request.
+
+`no_model` is the refusal: "No model on this computer can read this code. Add a local model, or allow a cloud model for this repository."
+
+`cloudCode` is set by its route only (section 11), with an audit record first. It goes with its target. The switch allows a cloud model, it does not name one: the
+model follows the model settings. So the page always shows the model and provider the next run would use, its question before switching on names the one it would
+be then, and the audit record and the note of a run name the one it used.
+
+### 21.3 What the model can read
+
+The tracked names are listed by git in the sandbox and read as in section 16.1; without a sandbox the audit is `skipped`. Every file is read once
+before the first request, to count the text files and to collect the secret values. From the list are left out, and each kind is counted in the note:
+
+- key material: the names of section 16.4, every `.env*`, `.key`, `.p8`, `.pfx`, `.keystore`, `.kdbx`, `.ppk`, `id_ecdsa`, `id_dsa`, `.npmrc`,
+  `.pypirc`, `.netrc`, `.pgpass`, `.htpasswd`, `.git-credentials`, `.my.cnf`, `kubeconfig`, `.kube/config` and `credentials` files;
+- a name that is not UTF-8, holds a hidden character, a marker or a secret, or one that cleaning would change;
+- binary files, files over 1 MiB, links and what is gone.
+
+Hidden characters are taken out of a text first, so none can split a secret. Then a line is replaced by
+`[KAgent left this line out: it looks like a secret]` when one of these holds (`deep_secrets.rs`; stricter than section 16.2, which stays as it is:
+here a false hit costs one line):
+
+- a pattern of section 16.2 touches it (every line of a key block);
+- a name like a password, a token or a key is given a value in quotes of 4 or more characters, whatever they are, after `=`, `:`, `=>`, `:=`, a
+  comparison, a comma (`define('DB_PASSWORD', '...')`) or `value=`; or stands as a tag around it (`<password>...</password>`);
+- the same without quotes in every file that is not source code by its ending (Dockerfile, `.cnf`, `.tfvars`, `.service`, `.md`, no ending), also as
+  `ENV NAME value` and `--password value`. The bare name of a variable (`${DB_PASSWORD}`) is no value;
+- a name ending in `key-data` or `.key` is given a value: any outside source code, one of 32 or more characters in source code;
+- it holds the password of an address (`https://user:password@host`), in a lockfile too;
+- it holds the header of a private key, as it is or in base64, or key material within 200 lines after one;
+- it holds a value found anywhere in the repository, those of key material files too: one of section 16.2, or one of 8 or more characters (16 when it reads like
+  an example) that one of the forms above gave to a telling name. Not looked for in other lines, though its own line is left out: the value of a
+  name such as `token_type` or `password_file`, a lower-case word that itself names a secret (`access_token`), a lower-case path or media type, an address,
+  and a plain word after a colon in a text file (`Password: required`).
+
+The line numbers stay. A search looks in the text after this, so it cannot be used to guess a value. The note says how many lines were left out as secrets
+in how many files, and beside it the files of key material, the binary files and the others that were not read.
+
+| Tool | Input | Answer |
+|---|---|---|
+| `audit_list` | `folder?`, `from?` | readable paths under a folder, in pages |
+| `audit_read` | `path`, `from?`, `to?` | numbered lines, at most 300 |
+| `audit_search` | `text` (2 to 100 characters, no pattern), `folder?` | at most 40 lines with their place |
+
+An answer holds at most 12 KiB, a line at most 400 characters; a search reads at most 64 MiB. An answer of a model may hold 6 calls; more are not done.
+
+### 21.4 The run
+
+One run per target, in the run slot of every check (section 7); the 120 s of a check do not hold here. The steps:
+
+1. The plan is made by code: the area, the fixed list of classes, the open findings of the code check on this repository (title and place), and
+   the places the earlier areas of this run already confirmed (class and place, no word of a model).
+2. **Areas**, one after another, each in a conversation of its own with at most 20 requests: the exposed surface; side doors of the login (recovery,
+   invitations, partner access); who owns a record; passwords; sessions and secrets. The answer is JSON with at most 5 candidates
+   `{file, from, to, class, claim}`. More are counted and not looked at.
+3. By code: the file is one of the readable ones, the lines exist, there are at most 60, the class is of the list, and
+   a letter or digit stands in them. Else the candidate is dropped. One with the class and the lines of a finding of this run (a second place with
+   the same lines) is not looked at again; the note counts it as "with the same lines as another finding".
+4. **Disprove**, right after its area: a fresh conversation per candidate with at most 4 requests, which gets the lines, the candidate and the tools, and is told
+   to find why it is wrong. Only `{"verdict": "keep", "reason": "..."}` with a reason keeps it. Anything else drops it.
+
+5 areas x (20 + 5 x 4) is 200, so while no request fails an area cannot use up what a later one needs. A request that fails is made once more, and
+both count: a run with failures can reach the 200 before its last area, and then ends early. A second failure in a row ends the whole run, not
+only its area. The provider layer's own retries of a busy server are not counted.
+
+A run that ends early (requests, time, spending, the model, the switch) stores what survived so far, and its note starts with `partial:` and why. An
+area whose answer is never the JSON that was asked for is not finished: the run goes on with the next one, and its note starts with `partial:` and the
+number of such areas. The outcome is `failed` when no area was finished, also if a finding of the first one survived and is stored. Stop stores nothing, as for
+every run. A repository over the limit of A6 ends as `refused`. Nothing of a conversation is kept. "Not checked" names the last deep audit when it failed,
+was skipped or ended early.
+
+### 21.5 Findings
+
+- Check `deep-audit`; asset `file`; place `path:from-to`; the id hashes the path, the class and the lines, so lines that only moved are the same finding.
+- `claim`: control and hidden characters, markup characters and links taken out, secrets redacted, at most 400 characters. It is a field of its own,
+  shown as "Written by a model, not checked". It is in the finding on the page and in an export. The tool `security_check` and a ticket never hold it:
+  another model reads those.
+- Evidence, role `proof`: the place, the class and a keyed hash of the lines (HMAC with the key of section 16.2), never the lines.
+- Caveat: "Found by review, not tested."
+- **Closing.** A review sees something else each time, so absence says nothing. The owner accepts a finding (section 8), or a **retest** closes it: it
+  asks no model and reads the file again. The same lines anywhere in the file: `still_there`. The lines gone or changed, or the file no longer
+  tracked: `gone`, and the finding is `fixed`, which says that this code is no longer there, not that the weakness is. A file that cannot be read: `not_checked`.
+
+### 21.6 Tests
+
+A scripted model and temporary repositories: no real model, no network. One test for each rule: another tool name, `..`, an absolute path, a link and an untracked
+file; a planted key that is in no request, finding, export, record or answer, also when it is split by a hidden character; the four cases of the model choice;
+a hostile file with orders, a forged end marker and a tool call written as text; the limits of requests, time and spending, each also against a caller that allows more;
+the caps of one answer; every form of 21.3 in a row of its own; the control words; a local server that answers with a redirect; 2,001 files; a candidate
+that does not exist; keep, drop and nonsense from the second reader; a second audit that sees nothing; the retest.
+
+### 21.7 Limits
+
+- A reviewer that finds nothing has proven nothing, and a finding can be wrong: both readers may be the same model, and a hostile repository can talk to both.
+  What it can win is a false or a missing finding, never a read outside, a request elsewhere or a stored text beyond the claim.
+- A secret of no known shape and with no telling name is not recognised and is read like other code. So is one that stands on another line than its name
+  (a YAML block, `name:` over `value:`), one shorter than 4 characters, and one without quotes in source code.
+- 20 requests an area is a sample of a large repository: the note says how many files there are, not that each was read.
+- A provider's own error text can hold a part of a request, and the provider layer may log it when it asks a busy server again.
+- An Ollama can pass a model on to its cloud under a name that does not say so (an alias made with `ollama cp`, or a model made from one). Only its own
+  file (`remote_host`) tells, which KAgent does not read here, so such a model counts as local. What a local server does with a text it was sent is not seen either.
+- A model without a price is not held by the spend caps (`spend.md` section 3.4); the 200 requests still hold.
+- Not done by the audit: the git history, packages, running anything.

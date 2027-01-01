@@ -38,6 +38,12 @@ pub fn is_local(p: &crate::ProviderEntry) -> bool {
     is_local_url(&p.api.base_url)
 }
 
+/// Whether a request to this provider follows no redirect: one that counts as local, or whose address is on this machine or network. Such a
+/// server must not be able to send a prompt on to another host.
+pub fn follows_no_redirect(p: &crate::ProviderEntry) -> bool {
+    is_local(p) || is_local_url(&p.api.base_url)
+}
+
 /// A loopback IP literal or the name `localhost`: the one rule for "only this machine" (the server facts read, `is_local` of a router).
 pub fn is_this_machine(base_url: &str) -> bool {
     let Ok(url) = reqwest::Url::parse(base_url.trim()) else { return false };
@@ -73,6 +79,8 @@ mod tests {
         assert!(is_local(&provider("llama-router", "https://gpu.example.com/v1", Some(Machine::Own))), "whatever its address");
         assert!(is_local(&provider("llama-router", "http://localhost:9931/v1", None)) && is_local(&provider("llama-router", "http://[::1]:9931/v1", None)));
         // Every other provider keeps the address rule.
+        let still = |template: &str, url: &str, machine| follows_no_redirect(&provider(template, url, machine));
+        assert!(still("llama-router", "http://192.168.1.20:9931/v1", None) && still("llama-router", "https://box.example.net/v1", Some(Machine::Own)) && !still("openai", "https://api.openai.com/v1", None));
         assert!(is_local(&provider("ollama", "http://192.168.1.20:11434", None)) && !is_local(&provider("openai", "https://api.openai.com/v1", None)));
         assert!(is_router(&provider("llama-router", "http://x/v1", None)) && is_router(&provider("", "http://x/v1", Some(Machine::Kagent))) && !is_router(&provider("ollama", "http://x", None)));
     }

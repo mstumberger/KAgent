@@ -2,6 +2,7 @@
 //! model that may not have the details gets outcomes and counts only. A report ends with what was not checked.
 
 use super::checks::CHECKS;
+use super::deep_run::DEEP_AUDIT;
 use super::findings::Finding;
 use super::server_judged::NOT_CHECKED;
 use super::settings::{Kind, Target};
@@ -80,6 +81,14 @@ impl SecCheck {
             };
             out.push(format!("{name}: the check \"{}\" {said}", c.title));
         }
+        // The deep audit is no check of the table, and nobody has to run one: only one that did not get through is named (section 21.4).
+        let said = match self.store.last_of(&t.id, DEEP_AUDIT.id).map_err(internal)? {
+            Some((outcome, ..)) if outcome == "failed" => "failed",
+            Some((outcome, ..)) if outcome == "skipped" => "was skipped",
+            Some((_, _, true)) => "ended early",
+            _ => return Ok(()),
+        };
+        out.push(format!("{name}: the deep audit {said}"));
         Ok(())
     }
 

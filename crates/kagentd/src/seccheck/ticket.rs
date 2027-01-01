@@ -28,7 +28,7 @@ fn open(t: &Ticket) -> bool {
 
 /// The fixed template. `label` is the target's.
 pub fn description(finding: &Finding, label: &str) -> String {
-    let title = checks::check(&finding.check).map_or(finding.check.as_str(), |c| c.title);
+    let title = checks::title(&finding.check);
     [
         "Security check finding (source: seccheck).".to_string(),
         String::new(),

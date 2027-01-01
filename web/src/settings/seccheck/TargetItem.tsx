@@ -2,6 +2,7 @@
 // is said so, with why.
 import { Badge } from "../ui";
 import type { Check, Target, WatchedServer } from "./api";
+import AuditBox from "./AuditBox";
 import CopyLine from "./CopyLine";
 import DecoyBox from "./DecoyBox";
 import Downloads from "./Downloads";
@@ -22,12 +23,14 @@ interface Props {
   onStop: (run: string) => void;
   onRemove: () => void;
   onDecoys: (make: boolean) => void;
+  onAudit: () => void;
+  onCloud: (on: boolean) => void;
 }
 
 /** The check that proves a site has its own button, "Verify". */
 const PROOF_CHECK = "proof";
 
-export default function TargetItem({ target, checks, watched, saving, onSigns, enabled, busy, error, onVerify, onRun, onStop, onRemove, onDecoys }: Props) {
+export default function TargetItem({ target, checks, watched, saving, onSigns, enabled, busy, error, onVerify, onRun, onStop, onRemove, onDecoys, onAudit, onCloud }: Props) {
   const { proof, lastRun, kind } = target;
   const proven = proof.state === "proven";
   const open = lastRun?.state === "running" ? lastRun : undefined;
@@ -78,13 +81,13 @@ export default function TargetItem({ target, checks, watched, saving, onSigns, e
             {kind !== "repo" && proven ? "Verify again" : "Verify"}
           </button>
         )}
-        {open ? (
+        {open && !target.audit?.going ? (
           <button type="button" onClick={() => onStop(open.id)}>
             Stop
           </button>
         ) : (
           mine.map((c) => (
-            <button key={c.id} type="button" disabled={busy || !!blocked} title={blocked || undefined} onClick={() => onRun(c.id)}>
+            <button key={c.id} type="button" disabled={busy || !!open || !!blocked} title={blocked || undefined} onClick={() => onRun(c.id)}>
               Run: {c.title}
             </button>
           ))
@@ -113,6 +116,9 @@ export default function TargetItem({ target, checks, watched, saving, onSigns, e
             })}
           </ul>
         </div>
+      )}
+      {kind === "repo" && target.audit && (
+        <AuditBox target={target} audit={target.audit} enabled={enabled} busy={busy} running={!!open} onStart={onAudit} onStop={onStop} onCloud={onCloud} />
       )}
       <Downloads of="targets" id={target.id} label="Download the report" />
       {kind === "server" && (proven || target.signs?.on) && <SignsBox target={target} watched={watched} enabled={enabled} saving={saving} onSigns={onSigns} />}

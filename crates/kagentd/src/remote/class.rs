@@ -63,6 +63,8 @@ pub(super) const REFUSED: &[(&str, &str, &str)] = &[
     ("/seccheck/targets/{id}/verify", "POST", SECCHECK),
     ("/seccheck/targets/{id}/run", "POST", SECCHECK),
     ("/seccheck/targets/{id}/decoys", "POST", SECCHECK),
+    ("/seccheck/targets/{id}/audit", "POST", SECCHECK),
+    ("/seccheck/targets/{id}/cloud-code", "POST", SECCHECK),
     ("/seccheck/targets/{id}/decoys", "DELETE", SECCHECK),
     ("/seccheck/runs/{id}/stop", "POST", SECCHECK),
     ("/seccheck/runs/{id}", "GET", SECCHECK),
