@@ -1,0 +1,1 @@
+The mailbox watch, part 3: a sender's reader can be given tools from a fixed list, but the window has no page to choose them yet, so nothing can be seen there.

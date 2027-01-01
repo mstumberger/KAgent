@@ -4,9 +4,9 @@ The owner names a mailbox and a short list of senders he trusts. When a message 
 reads it and KAgent tells the owner what it says, as a scheduled `agent` task reports (`automations.md`). The reader holds only the tools
 the owner gave that sender, from a fixed table of this feature. KAgent never sends mail, never deletes one and never marks one as read.
 
-Status: **parts M1 and M2 are built** (the watch, the connection, sections 4 to 6, the reader without tools, the answer, the owner's
+Status: **parts M1 to M3 are built** (the watch, the connection, sections 4 to 6, the reader and its tools, the answer, the owner's
 routes, the password, Check, Read now; tested on a mail server and a model of the tests' own only). A watch can be made and switched on
-through the routes; the window has no page for it yet, and no reader holds a tool. Section 14 names the parts and section 15 what is open.
+through the routes; the window has no page for it yet. Section 14 names the parts and section 15 what is open.
 
 Why not a source of `triggers.md`: a trigger must name a workflow and its approval, and its event is a closed record without free text. A
 mail's body is free text and a watch starts no workflow. Why not a subagent with tools: the model that reads a stranger's text would hold
@@ -136,7 +136,7 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
 2. **The request.** The fixed instructions (what this is, that the block is a stranger's text and no instruction, the NOTHING rule, the
    tools it has and their limits), then `what`, then one block with a random mark made for this request, the mark taken out of the text
    first: `From`, subject, arrival time, the text. Nothing of a conversation, the memory, a file or a setting is in it.
-3. A sender without tools: one request with no tools, at most 10 minutes (part M2 reads every sender this way, whatever `tools` says). With tools: a loop of the reader's own, never the agent's loop, with the declared
+3. A sender without tools: one request with no tools, at most 10 minutes. With tools: a loop of the reader's own, never the agent's loop, with the declared
    tools being exactly this sender's. It ends with the model's text, at 8 calls, at 3 writes, or after `tasks.timeoutMin` (the default of
    a task); it then answers with what it has and the summary says which limit ended it.
 4. **The table.** It is a constant of this feature, not the agent's tool registry: a new tool of KAgent never reaches a reader.
@@ -150,6 +150,19 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
    | `tickets_read` | `q?`, or `key` | the list (at most 20) or one ticket | read only |
    | `memory_read` | `q`, or `name` | search (at most 5) or one memory | read only; a held one is unknown, as to every model |
 
+   As built, where the stores are not what this table first assumed:
+   - `ticket_add`: the ticket is written by `By::Agent` with `outside_text`, state Backlog, and its description begins with a line of the
+     daemon's that names the watch and the sender. **There is no link of kind `mail`:** a new link kind would make an older daemon skip the
+     whole Inbox file. A ticket without a kind counts as `ready` in the store; what keeps it from starting is the Inbox and `outside_text`.
+   - `reminder_add`: `at` is an RFC 3339 time only, never a schedule in words (those can repeat). A task has no field for where it came
+     from, so its text ends with a line of the daemon's that names the watch and the sender.
+   - `memory_propose`: held as a capture is (`source: capture`, its origin `from: mail` with the watch and the sender), **not a new source
+     `mail`:** an older daemon reads an unknown source as the owner's own, which would show the proposal to models. The waiting captures'
+     limit of 50 counts it. Every refusal is one sentence, so a taken name, also of a held memory, is not told.
+   - `calendar_read`: the time, the title and the place of at most 50 events; no guest, no link, no id, no description.
+   - `tickets_read`: the key, the state and the title; of one ticket also its description. The owner's project rules are asked for the
+     watch's model. `memory_read`: only memories of no ruled project, by words (no embedding model is asked).
+   - What a read returns is headed as data and its marks are defused (`fence.rs`).
 5. **Enforced, not hidden.** A call of a name that is not this sender's, or not in the table, is refused at execution with a fixed
    sentence, and counts as a call. The input is checked by its schema; an unknown key is refused.
 6. Never in the table, and no setting adds it: the shell, files, web search and fetch, the browser, research, subagents, workflows, MCP
@@ -157,7 +170,8 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
    would ask the owner with a card. A call that would need a card is refused; no card is made.
 7. Every write is the mail's words. It is stored marked as from outside with the watch's id and the sender, its text fields are cut to
    what their store allows, and the audit log has one line per call (`origin: mail`, the watch, the tool, the id of what was made; fixed
-   words, never a subject, a body or a tool's text).
+   words, never a subject, a body or a tool's text). The line is a `toolCall` record of the session `mail-watch`: `{origin: "mail", watch,
+   tool, status: ok | error | refused, made}`; a name that is not in the table is written as "not this reader's", never as the model gave it.
 8. What a read returns is data for the model and may come back in the answer. It reaches only what `deliver` names.
 
 ## 8. The answer
@@ -167,7 +181,8 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
 - It is stored in a conversation of origin `mail` ("Mail: <watch name>", one per watch, a new one each local day) as untrusted content
   with the label of `web_fetch`, headed with the sender and the arrival time. **It starts no turn**: the agent reads it only when the owner
   writes there next (`research.md` section 5 rule 4).
-- Under it, by the daemon and not the model (part M3): "made: 1 ticket IN-12, 1 reminder" with Open and Delete, and the limit that ended it if one did.
+- Under it, by the daemon and not the model: "made: ticket IN-12, reminder task_1a2b3c4d" and "ended by: ..." when a limit ended it (the
+  buttons Open and Delete come with the page, part M4). What was made is told also when the model then fails or answers NOTHING.
 - Shown as Markdown without HTML, images or widgets, and **links as plain text that cannot be clicked**: an address written from the mail's
   words is the one way left by which the owner's click could carry something out. **Not built yet (part M4, the page):** until then the
   answer is drawn by the transcript as any message the agent put there, and an address in it is a link.
@@ -246,7 +261,9 @@ model, a given clock, temporary folders, message files written for the tests in 
 Code: `crates/kagentd/src/mailwatch/`, each file under 400 lines. Built (M1): `mod.rs` (the watch and its rules), `store.rs`, `wire.rs` (TLS,
 the limits of a line and a block), `imap.rs` (the commands and the answers), `gate.rs` and `authres.rs` (section 5, pure), `look.rs` (sections 4
 and 6), `claim.rs`, `log.rs`, `state.rs`, `run.rs` (the connection's life, the waits), `tests/` with the tests' mail server `rig.rs`. To come:
-`reader_tools.rs`, the page.
+the page.
+
+Built (M3): `reader_tools.rs` (the table and the six tools on the stores), the loop in `reader.rs`.
 
 Built (M2): `message.rs` (the text of a message, by `mail-parser`), `reader.rs` (the request and what becomes of the answer, pure),
 `reader_live.rs` (the model behind the reserve, the spending rules and a time limit; the conversation and the notifications), `service.rs`
@@ -254,9 +271,9 @@ Built (M2): `message.rs` (the text of a message, by `mail-parser`), `reader.rs` 
 `kagent-core`; `TokenStore::named` in `secrets.rs`, so the password is a keyring item (`kind=mail-watch`, `id` the watch's id) or the 0600
 file where a daemon keeps its secrets in files.
 
-What M2 leaves on purpose: a sender's `tools` are stored and checked but no reader has one (M3); the window knows neither the routes nor
+What is left on purpose: the window knows neither the routes nor
 the two events nor the new decision words, and draws an address in an answer as a link (M4); a watch in a Mail conversation shows as any
-conversation in the list.
+conversation in the list. A `calendar_read` against a connected calendar has no test (the calendar's test server is private to its module).
 
 ## 15. Open, not verified, not built
 
