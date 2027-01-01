@@ -840,12 +840,17 @@ numbers by one function; no text reaches them.
 | Row | What it runs | "Needs rights" when |
 |---|---|---|
 | `auth` | `journalctl -q --no-pager -o short-iso -t sshd -t sshd-session --since "@$S"`, cut to 256 KiB (OpenSSH 9.8 and newer log logins as `sshd-session`) | the login is not root and in none of the groups `adm`, `systemd-journal`, `wheel` (journalctl would answer nothing) |
-| `access` | `stat -L -c '%i %s'` of `/var/log/nginx/access.log`, then `tail -c "+$O"` of it, cut to 512 KiB. A link is followed; what is not a regular file is not opened | the folder or the file cannot be read |
+| `access` | `stat -L -c '%i %s'` of `/var/log/nginx/access.log`, then, unless `O` is past that size, `tail -c "+$O"` of it, cut to 512 KiB. A link is followed; what is not a regular file is not opened | the folder or the file cannot be read |
 | `clock` | `date +%s`, asked after the reads | - |
 
 A pipe ends with the status of `head`, so each reader's own status is printed on a line with the token after its data. A read under the cap
 without that line, or with a status other than 0, is failed; a web read under the cap that did not reach the size `stat` said is "not
 everything could be read". A size over 999,999,999,999,999 is a failed read.
+
+A first pass has no position yet and sends 999,999,999,999,999 as `O`, past the end of any file, to take only the size. `tail` is not started
+for an `O` past the size: there is nothing to read there, and a file system may refuse the position itself (ext4 refuses one past 16 TiB, so
+such a `tail` fails; tmpfs does not). The row keeps its form: the size line, no data, and the status line with 0. Lines written between
+`stat` and the end of such a pass are left for the next one.
 
 A row that needs rights is said on the page with the command the owner could run on the server (`usermod -aG`); KAgent never runs it.
 
