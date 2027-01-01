@@ -188,6 +188,9 @@ pub const HOME_ASSISTANT: Slot = Slot { kind: "home-assistant", id: "token", lab
 pub enum TokenStore {
     /// The Secret Service, as `app=kagent, kind=<kind>, id=<id>`; the slot's file when none answers.
     Keyring(Slot),
+    /// The same for a secret whose `id` is only known while the daemon runs (one per mailbox watch, mail-watch.md section 2): the item
+    /// `app=kagent, kind=<kind>, id=<id>`; `file` when no Secret Service answers.
+    KeyringOf { kind: &'static str, label: &'static str, id: String, file: PathBuf },
     /// A file (0600).
     File(PathBuf),
     /// No token, ever: a client that must never send one (the local speech files). Reads nothing, stores nothing.
@@ -210,6 +213,25 @@ impl TokenStore {
         }
     }
 
+    /// The store of a secret with an id of its own, by the same rule. `file`: its name under `config_dir`.
+    pub fn named(config_dir: &Path, kind: &'static str, label: &'static str, id: &str, file: &str) -> Self {
+        let file = config_dir.join(file);
+        if std::env::var_os("KAGENT_HOME").is_some() && std::env::var_os("KAGENT_KEYRING").is_none() {
+            Self::File(file)
+        } else {
+            Self::KeyringOf { kind, label, id: id.to_string(), file }
+        }
+    }
+
+    /// The keyring item of this store and its fallback file; none: it is no keyring store.
+    fn item(&self) -> Option<Item<'_>> {
+        match self {
+            Self::Keyring(slot) => Some(Item { kind: slot.kind, id: slot.id, label: slot.label, file: secret_file(slot) }),
+            Self::KeyringOf { kind, label, id, file } => Some(Item { kind, id, label, file: file.clone() }),
+            Self::File(_) | Self::None => None,
+        }
+    }
+
     /// The token, or `None` when none is stored. A keyring that does not answer is not
     /// fatal: the file is read, where a write of such a moment left the token.
     pub async fn get(&self) -> anyhow::Result<Option<String>> {
@@ -222,24 +244,23 @@ impl TokenStore {
 
     /// A secret that passes here is known to the redactor from now on (token-guard.md section 3).
     fn note(&self, value: &str) {
-        let label = match self {
-            Self::Keyring(slot) => slot.label,
-            _ => "a key that KAgent keeps",
-        };
-        kagent_core::redact::note(label, value);
+        kagent_core::redact::note(self.item().map_or("a key that KAgent keeps", |i| i.label), value);
     }
 
     async fn read(&self) -> anyhow::Result<Option<String>> {
         match self {
             Self::None => Ok(None),
             Self::File(path) => Ok(read_secret(path)),
-            Self::Keyring(slot) => match connect().await {
-                Some(ss) => Ok(get(&ss, attrs_of(slot)).await?.or_else(|| read_secret(&secret_file(slot)))),
-                None => {
-                    tracing::warn!("no Secret Service for the {} secret; {} is read instead", slot.kind, secret_file(slot).display());
-                    Ok(read_secret(&secret_file(slot)))
+            Self::Keyring(_) | Self::KeyringOf { .. } => {
+                let Some(item) = self.item() else { return Ok(None) };
+                match connect().await {
+                    Some(ss) => Ok(get(&ss, item.attrs()).await?.or_else(|| read_secret(&item.file))),
+                    None => {
+                        tracing::warn!("no Secret Service for the {} secret; {} is read instead", item.kind, item.file.display());
+                        Ok(read_secret(&item.file))
+                    }
                 }
-            },
+            }
         }
     }
 
@@ -249,41 +270,50 @@ impl TokenStore {
         match self {
             Self::None => anyhow::bail!("this client never keeps a token"),
             Self::File(path) => write_secret(path, token),
-            Self::Keyring(slot) => match connect().await {
-                Some(ss) => {
-                    delete(&ss, attrs_of(slot)).await?;
-                    put(&ss, slot.label, attrs_of(slot), token).await
+            Self::Keyring(_) | Self::KeyringOf { .. } => {
+                let Some(item) = self.item() else { anyhow::bail!("this store has no keyring item") };
+                match connect().await {
+                    Some(ss) => {
+                        delete(&ss, item.attrs()).await?;
+                        put(&ss, item.label, item.attrs(), token).await
+                    }
+                    None => {
+                        tracing::warn!("no Secret Service for the {} secret; it is kept in {} (0600) instead", item.kind, item.file.display());
+                        write_secret(&item.file, token)
+                    }
                 }
-                None => {
-                    tracing::warn!("no Secret Service for the {} secret; it is kept in {} (0600) instead", slot.kind, secret_file(slot).display());
-                    write_secret(&secret_file(slot), token)
-                }
-            },
+            }
         }
     }
 
     /// Forget the token; forgetting none is not an error. The fallback file goes too.
     pub async fn clear(&self) -> anyhow::Result<()> {
-        let keyring = match self {
+        let item = match self {
             Self::None => return Ok(()),
             Self::File(path) => return remove_secret(path),
-            Self::Keyring(slot) => match connect().await {
-                Some(ss) => delete(&ss, attrs_of(slot)).await,
-                None => {
-                    tracing::warn!("no Secret Service: the {} secret may still be in the keyring", slot.kind);
-                    Ok(())
-                }
-            },
+            Self::Keyring(_) | Self::KeyringOf { .. } => self.item(),
         };
-        match self {
-            Self::Keyring(slot) => keyring.and_then(|_| remove_secret(&secret_file(slot))),
-            Self::File(_) | Self::None => keyring,
+        let Some(item) = item else { return Ok(()) };
+        match connect().await {
+            Some(ss) => delete(&ss, item.attrs()).await?,
+            None => tracing::warn!("no Secret Service: the {} secret may still be in the keyring", item.kind),
         }
+        remove_secret(&item.file)
     }
 }
 
-fn attrs_of(slot: &Slot) -> HashMap<&'static str, &'static str> {
-    HashMap::from([("app", APP), ("kind", slot.kind), ("id", slot.id)])
+/// One item of the Secret Service and the file that stands in for it.
+struct Item<'a> {
+    kind: &'a str,
+    id: &'a str,
+    label: &'a str,
+    file: PathBuf,
+}
+
+impl Item<'_> {
+    fn attrs(&self) -> HashMap<&str, &str> {
+        HashMap::from([("app", APP), ("kind", self.kind), ("id", self.id)])
+    }
 }
 
 /// The file a daemon without a keyring falls back to.
