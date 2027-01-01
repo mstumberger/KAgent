@@ -1,0 +1,13 @@
+{
+ "area": "Chat and conversations",
+ "title": "Boxes and arrows in a diagram",
+ "text": "KAgent can also draw how parts connect, a process or states as boxes and arrows. You can zoom, click a box to light up what leads to it and what follows, and save the drawing as a picture.",
+ "steps": [
+  "Ask in a chat, for example: draw the steps of a release as boxes and arrows.",
+  "Zoom with the buttons and drag the background to move around.",
+  "Click a box to light up its path, then press Escape to clear it.",
+  "Use Save as SVG or Save as PNG above any diagram to keep it as a picture."
+ ],
+ "pictures": [],
+ "notTried": true
+}
