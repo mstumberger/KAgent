@@ -146,6 +146,8 @@ minutes (eyes spaces itself by its own interval) and Snooze says it again after 
 - **Chip** in the title bar (next to the screen watch chip): a clock icon, "tracking" and the current ticket; a popover with the
   state, the current ticket, Pause 15 / 30 / 60 minutes or until resumed, Resume, Forget the last 15 minutes, and the open question when
   there is one. It shows whenever the daemon says the tracker records or is paused; nothing in the page can hide it.
+  An older answer never replaces a newer one: the page numbers its requests (reads, Pause, Resume, Record now) as they start, and an answer, or the
+  switch turned off, makes every answer to an earlier request void.
 - **Settings -> Time tracker** has five sub-pages (`ui-settings.md` section 19). **Time tracker**: the card "What is recorded and where" (first run),
   the switch, the session support line, Today, retention and Delete everything. **Work hours**: work days and hours, work folders, the include list,
   exclusions. **Tickets and breaks**: the current ticket, the switching and break rules. **Evidence** (section 11.5). **Jira** (sections 12 and 13,
