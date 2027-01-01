@@ -23,8 +23,8 @@ import argparse, concurrent.futures, glob, os, re, signal, socket, subprocess, s
 MAX_JOBS = 8
 STOP_GRACE = 6  # below the 10 s that the gate gives this script
 VOICE = ["test-live.py", "test-pipeline.py"]
-# Shell suites with no daemon and no browser (the install script against a temporary home).
-SHELL = ["test-install.sh", "test-plasmoid.sh"]
+# Shell suites with no daemon and no browser (the install script against a temporary home, the preflight script against made-up machines).
+SHELL = ["test-install.sh", "test-plasmoid.sh", "test-preflight.sh"]
 # Longest first, so that no long suite starts when the others are done: every suite of about a minute or more, by the times measured 2026-12-29 with
 # eight at once (158 s down to 59 s). KAGENT_GATE_TIMES of the gate gives the times to renew it with.
 LONG = ["test-settings-agent-web.py", "test-install.sh", "test-sidebar-web.py", "test-install-stops-fail.sh", "test-install-stops-int.sh", "test-install-stops-kill.sh",
