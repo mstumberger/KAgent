@@ -111,6 +111,13 @@
 /triggers/{id}/decisions | GET |
 /triggers/{id}/receipts/{hash}/start |  | POST
 /triggers/{id}/mismatch/dismiss |  | POST
+/mail-watches | GET | POST
+/mail-watches/{id} |  | PUT DELETE
+/mail-watches/{id}/password |  | PUT
+/mail-watches/{id}/check |  | POST
+/mail-watches/{id}/decisions | GET |
+/mail-watches/{id}/receipts/{hash}/read |  | POST
+/mail-watches/{id}/mismatch/dismiss |  | POST
 /media/budget | GET |
 /media/jobs | GET |
 /media/jobs/{id} | GET |

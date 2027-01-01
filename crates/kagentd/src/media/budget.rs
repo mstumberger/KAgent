@@ -120,9 +120,9 @@ pub struct Hold {
     pub unpriced: bool,
 }
 
-/// A session that nobody watches: a task, a subagent, a workflow run, an alert investigation, Telegram (media.md section 8.3).
+/// A session that nobody watches: a task, a subagent, a workflow run, an alert investigation, Telegram, a mailbox watch (media.md section 8.3).
 pub fn unattended_origin(origin: SessionOrigin) -> bool {
-    matches!(origin, SessionOrigin::Task | SessionOrigin::Subagent | SessionOrigin::Run | SessionOrigin::Alert | SessionOrigin::Telegram)
+    matches!(origin, SessionOrigin::Task | SessionOrigin::Subagent | SessionOrigin::Run | SessionOrigin::Alert | SessionOrigin::Telegram | SessionOrigin::Mail)
 }
 
 /// Why no paid media job starts here (review 2, SH4; review 4, S3).

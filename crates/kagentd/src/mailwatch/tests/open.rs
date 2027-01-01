@@ -17,7 +17,7 @@ use crate::mailwatch::imap::Error;
 use crate::mailwatch::run::{open, Passwords, NO_PASSWORD, REFUSALS};
 use crate::mailwatch::wire::Dial;
 
-struct Given(Option<&'static str>);
+pub struct Given(pub Option<&'static str>);
 
 #[async_trait]
 impl Passwords for Given {
@@ -27,7 +27,7 @@ impl Passwords for Given {
 }
 
 /// A TLS server on this machine whose certificate is for `name`; the root that signed it and where it listens.
-async fn server(name: &str, rig: &Shared) -> (Vec<u8>, SocketAddr) {
+pub async fn server(name: &str, rig: &Shared) -> (Vec<u8>, SocketAddr) {
     let root_key = KeyPair::generate().unwrap();
     let mut root = CertificateParams::default();
     root.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);

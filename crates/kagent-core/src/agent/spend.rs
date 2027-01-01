@@ -93,9 +93,9 @@ pub(crate) enum Gate {
     End(String),
 }
 
-/// The origins whose turns nobody attends (spend.md section 4): a scheduled task, an alert, Telegram, a workflow run.
+/// The origins whose turns nobody attends (spend.md section 4): a scheduled task, an alert, Telegram, a workflow run, a mailbox watch.
 fn unattended_origin(origin: SessionOrigin) -> bool {
-    matches!(origin, SessionOrigin::Task | SessionOrigin::Alert | SessionOrigin::Telegram | SessionOrigin::Run)
+    matches!(origin, SessionOrigin::Task | SessionOrigin::Alert | SessionOrigin::Telegram | SessionOrigin::Run | SessionOrigin::Mail)
 }
 
 impl Agent {
@@ -171,7 +171,7 @@ mod tests {
 
     #[test]
     fn the_unattended_origins_are_those_of_the_spec() {
-        for o in [SessionOrigin::Task, SessionOrigin::Alert, SessionOrigin::Telegram, SessionOrigin::Run] {
+        for o in [SessionOrigin::Task, SessionOrigin::Alert, SessionOrigin::Telegram, SessionOrigin::Run, SessionOrigin::Mail] {
             assert!(unattended_origin(o), "{o:?}");
         }
         for o in [SessionOrigin::Chat, SessionOrigin::Voice, SessionOrigin::Subagent] {

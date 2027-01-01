@@ -40,6 +40,9 @@ ring = "0.17"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 x509-parser = "0.18"
 webpki-roots = "1"
+# The body of a message of the mailbox watch (mail-watch.md section 7): its parts, encodings and character sets. A stranger wrote that
+# text, so it is not read by code of our own. New packages: this one, hashify and encodify; it asks for Rust 1.98.
+mail-parser = "=1.1.2"
 # The QR code of a pairing code, as a matrix the window draws (remote.md section 7.1). No image or SVG feature.
 qrcode = { version = "0.14.1", default-features = false }
 serde.workspace = true

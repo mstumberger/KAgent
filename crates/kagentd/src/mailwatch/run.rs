@@ -1,7 +1,7 @@
 //! The watches that run (mail-watch.md section 3): one connection per watch that is on, none when no watch is on. A failure waits
 //! longer each time; a password the server refuses three times stops the watch until the owner saves it again.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,16 +10,12 @@ use tokio::net::TcpStream;
 use tokio::time::{sleep, Instant};
 use tokio_rustls::client::TlsStream;
 
-use super::claim::{Receipt, Receipts};
 use super::imap::{Client, Error, Mailbox};
-use super::log::Log;
-use super::look::{look, Reader, Shelf};
+use super::look::{look, Shelf};
 use super::state::{mark, Seen, States};
-use super::store::WatchStore;
 use super::wire::Dial;
 use super::Watch;
 use crate::secrets::TokenStore;
-use crate::triggers::seal::Seal;
 
 /// The waits after a failure, in minutes; the last one repeats.
 const WAITS: [u64; 5] = [1, 2, 5, 15, 30];
@@ -29,32 +25,51 @@ const IDLE_MOST: Duration = Duration::from_secs(25 * 60);
 pub const REFUSALS: u32 = 3;
 
 pub const NO_PASSWORD: &str = "no password is stored for this mailbox";
-pub const NO_READER: &str = "this version of KAgent cannot read a message yet";
 
 /// Where the password of a watch's mailbox comes from.
 #[async_trait]
 pub trait Passwords: Send + Sync {
     async fn get(&self, watch: &str) -> Option<String>;
-}
-
-/// The password files `<config>/mail-watch-<id>.secret` (0600). The keyring comes with the route that stores a password.
-pub struct FilePasswords(pub PathBuf);
-
-#[async_trait]
-impl Passwords for FilePasswords {
-    async fn get(&self, watch: &str) -> Option<String> {
-        // `TokenStore::get` also tells the redactor of the value.
-        TokenStore::File(self.0.join(format!("mail-watch-{watch}.secret"))).get().await.ok().flatten()
+    /// Keep the password. A store that only reads keeps none.
+    async fn set(&self, _watch: &str, _password: &str) -> anyhow::Result<()> {
+        anyhow::bail!("this store keeps no password")
+    }
+    async fn clear(&self, _watch: &str) -> anyhow::Result<()> {
+        Ok(())
     }
 }
 
-/// The reader of this part: there is none, so a claimed message is recorded as failed and never read by itself.
-pub struct NoReader;
+/// The passwords of the watches: the keyring item `kind=mail-watch, id=<watch>`, or the file `<config>/mail-watch-<id>.secret` (0600)
+/// where a daemon keeps its secrets in files (`TokenStore::named`).
+pub struct KeptPasswords {
+    pub config: PathBuf,
+    /// Never the keyring, whatever the environment says.
+    pub files_only: bool,
+}
+
+impl KeptPasswords {
+    fn store(&self, watch: &str) -> TokenStore {
+        let file = format!("mail-watch-{watch}.secret");
+        match self.files_only {
+            true => TokenStore::File(self.config.join(file)),
+            false => TokenStore::named(&self.config, "mail-watch", "KAgent mailbox password", watch, &file),
+        }
+    }
+}
 
 #[async_trait]
-impl Reader for NoReader {
-    async fn read(&self, _watch: &Watch, _sender: &str, _receipt: &Receipt) -> Result<Option<String>, &'static str> {
-        Err(NO_READER)
+impl Passwords for KeptPasswords {
+    async fn get(&self, watch: &str) -> Option<String> {
+        // `TokenStore::get` also tells the redactor of the value.
+        self.store(watch).get().await.ok().flatten()
+    }
+
+    async fn set(&self, watch: &str, password: &str) -> anyhow::Result<()> {
+        self.store(watch).set(password).await
+    }
+
+    async fn clear(&self, watch: &str) -> anyhow::Result<()> {
+        self.store(watch).clear().await
     }
 }
 
@@ -65,7 +80,7 @@ pub struct Open<S> {
     pub idle: bool,
 }
 
-fn seen_or_new(states: &States, watch: &Watch) -> Seen {
+pub fn seen_or_new(states: &States, watch: &Watch) -> Seen {
     states.get(&watch.id).unwrap_or_else(|| Seen { account: mark(&watch.account), ..Seen::default() })
 }
 
@@ -109,7 +124,7 @@ async fn session(watch: &Watch, dial: &Dial, passwords: &dyn Passwords, shelf: &
 }
 
 /// Follow one mailbox for as long as the daemon runs, or until the server refused the password three times.
-async fn follow(watch: Watch, dial: Dial, passwords: Arc<dyn Passwords>, shelf: Arc<Shelf>) {
+pub async fn follow(watch: Watch, dial: Dial, passwords: Arc<dyn Passwords>, shelf: Arc<Shelf>) {
     let (mut failures, mut said): (usize, Option<(String, Instant)>) = (0, None);
     loop {
         if seen_or_new(&shelf.states, &watch).refused >= REFUSALS {
@@ -130,26 +145,4 @@ async fn follow(watch: Watch, dial: Dial, passwords: Arc<dyn Passwords>, shelf: 
         }
         sleep(Duration::from_secs(60 * WAITS[failures.min(WAITS.len()) - 1])).await;
     }
-}
-
-/// Start the watches that are on; how many. No watch on: nothing is spawned and nothing connects.
-pub fn start(config: &Path, data: &Path, seal: Seal) -> usize {
-    let store = WatchStore::load(config.join("mail-watch.json"), &seal);
-    let on = store.on();
-    if on.is_empty() {
-        return 0;
-    }
-    let data = data.join("mail-watch");
-    let receipts = Receipts::new(data.join("receipts"), seal);
-    let now: Arc<dyn Fn() -> chrono::DateTime<chrono::Local> + Send + Sync> = Arc::new(chrono::Local::now);
-    let removed = receipts.trim(now());
-    if removed > 0 {
-        tracing::info!("{removed} old receipts of the mailbox watches were removed");
-    }
-    let shelf = Arc::new(Shelf { receipts, log: Log::new(data.join("decisions")), states: States::new(data.join("state")), now, reader: Arc::new(NoReader) });
-    let passwords: Arc<dyn Passwords> = Arc::new(FilePasswords(config.to_path_buf()));
-    for watch in &on {
-        tokio::spawn(follow(watch.clone(), Dial::default(), passwords.clone(), shelf.clone()));
-    }
-    on.len()
 }

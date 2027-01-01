@@ -469,7 +469,7 @@ when `shell` is empty; `timeoutMs` 100..60000. Unknown keys are rejected.
  "todo": [{"content": "Check disk", "status": "in_progress", "priority": "medium"}],
  "planning": false, "approvedPlan": null}
 ```
-`origin`: `chat | voice | task | alert | telegram | subagent`. `summary` + `summaryUpto`
+`origin`: `chat | voice | task | alert | telegram | subagent | run | mail`. `summary` + `summaryUpto`
 come from compaction (`compaction.md`), `approvedPlan` from plan mode (`plan-todo.md`):
 `{"path": "<data>/plans/<sessionId>-<n>.md", "text": "<the plan>", "approvedAt": "<RFC 3339>"}`
 once a plan was approved; `n` is the first number the session has not used. It is

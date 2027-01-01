@@ -6,7 +6,7 @@ fn stored(watches: &[Watch]) -> (tempfile::TempDir, WatchStore) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("mail-watch.json");
     std::fs::write(&path, serde_json::to_vec(&serde_json::json!({ "watches": watches })).unwrap()).unwrap();
-    let store = WatchStore::load(path, &seal());
+    let store = WatchStore::load(path, seal());
     (dir, store)
 }
 
@@ -23,7 +23,7 @@ fn a_signed_watch_that_is_on_and_has_a_model_runs() {
 #[test]
 fn no_file_is_no_watch() {
     let dir = tempfile::tempdir().unwrap();
-    assert!(WatchStore::load(dir.path().join("mail-watch.json"), &seal()).list().is_empty());
+    assert!(WatchStore::load(dir.path().join("mail-watch.json"), seal()).list().is_empty());
 }
 
 #[test]
@@ -64,5 +64,5 @@ fn an_unknown_field_fails() {
     let mut value = serde_json::to_value(watch()).unwrap();
     value["account"]["starttls"] = true.into();
     std::fs::write(&path, serde_json::to_vec(&serde_json::json!({ "watches": [value] })).unwrap()).unwrap();
-    assert!(WatchStore::load(path, &seal()).list().is_empty());
+    assert!(WatchStore::load(path, seal()).list().is_empty());
 }

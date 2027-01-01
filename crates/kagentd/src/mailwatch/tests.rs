@@ -6,18 +6,21 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use chrono::{DateTime, Local, TimeZone};
 
-use super::claim::{Receipt, Receipts};
+use super::claim::Receipts;
 use super::log::Log;
-use super::look::{Reader, Shelf};
+use super::look::{Incoming, Reader, Shelf};
 use super::state::States;
 use super::store::{bare, KIND};
 use super::{Account, Auth, Deliver, Sender, Watch, WatchPolicy};
 use crate::triggers::seal::Seal;
 
 mod gate;
+mod live;
 mod look;
 mod open;
+mod reader;
 mod rig;
+mod service;
 mod store;
 
 pub const HOST: &str = "imap.example.com";
@@ -62,13 +65,16 @@ fn signed(w: Watch) -> Watch {
 #[derive(Default)]
 struct FakeReader {
     asked: Mutex<Vec<(String, String)>>,
+    /// The whole of each message it was given.
+    given: Mutex<Vec<Vec<u8>>>,
     fails: bool,
 }
 
 #[async_trait]
 impl Reader for FakeReader {
-    async fn read(&self, _watch: &Watch, sender: &str, receipt: &Receipt) -> Result<Option<String>, &'static str> {
-        self.asked.lock().unwrap().push((sender.to_string(), receipt.key.clone()));
+    async fn read(&self, _watch: &Watch, mail: &Incoming<'_>) -> Result<Option<String>, &'static str> {
+        self.asked.lock().unwrap().push((mail.sender.to_string(), mail.key.to_string()));
+        self.given.lock().unwrap().push(mail.raw.to_vec());
         match self.fails {
             true => Err("the model gave no answer"),
             false => Ok(Some("sess_1".into())),

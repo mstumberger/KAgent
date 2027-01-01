@@ -1389,3 +1389,24 @@ Owner's UI token only (an agent token gets 403). A paired phone passes to `GET /
 | POST `/api/sessions/:id/research/:rid/write` | | 202 `{id}`: the report of an `interrupted` one from what it had found; 409 in any other state |
 
 Event: `{"type":"researchUpdated","sessionId","id","state":"running|done|partial|failed|interrupted","step":"plan|search|read|write","pages","cost"}`.
+
+## 38. Mailbox watches (v0.0.4, `mail-watch.md` section 10)
+
+Owner token only (an agent token gets 403). Every answer passes the redactor. No route returns a password, a subject, a body or the
+address of a sender that was refused.
+
+| Route | Body | Answer |
+|---|---|---|
+| GET `/api/mail-watches` | | `{watches: [WatchView], problem: string \| null}`; `problem`: why the file cannot be used |
+| POST `/api/mail-watches` | `{name, account {host, user, port?, mailbox?, pollSeconds?}, senders [{address, tools?}], auth {server}, what, model?, deliver?, maxBytes?, policy?}` | `201` the view, `enabled: false` always; 400 naming the rule or an unknown field; 409 a taken name |
+| PUT `/api/mail-watches/:id` | the whole form and `enabled` | the view; 409 when `enabled` and the watch has no password, no model or no Check that passed for this account and this `auth.server` |
+| DELETE `/api/mail-watches/:id` | | 204: the watch and its password |
+| PUT `/api/mail-watches/:id/password` | `{password}` (1 to 1024 characters, no control character) | 204; the count of refused logins starts again |
+| POST `/api/mail-watches/:id/check` | | `{passed, connected, reason?, idle, headers, dmarc?}` |
+| GET `/api/mail-watches/:id/decisions` | | `{decisions: [{at, slot, decision, reason, count?, key?}]}`, oldest first |
+| POST `/api/mail-watches/:id/receipts/:hash/read` | | `{hash, at, state, reason, session}`: Read now of a receipt that is `claimed` or `failed`; 404; 409 when it was read, the mailbox was numbered anew, the message is gone or is another, or it does not pass today's tests |
+| POST `/api/mail-watches/:id/mismatch/dismiss` | | 204 |
+
+`WatchView`: the watch of `mail-watch.md` section 2 without `mac`, and `problem`, `hasPassword`, `checked`, `passwordRefused`,
+`mismatch`, `receipts: [{hash, at, state, reason, session}]` (the newest 50). Events: `mailWatchChanged` after a change of the owner's,
+`mailRead {watch, session}` after an answer was stored.

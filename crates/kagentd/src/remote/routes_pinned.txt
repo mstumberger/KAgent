@@ -58,6 +58,15 @@ stepUp POST /triggers/{id}/receipts/{hash}/start
 stepUp POST /triggers/{id}/mismatch/dismiss
 pass GET /triggers
 pass GET /triggers/{id}/decisions
+stepUp POST /mail-watches
+stepUp PUT /mail-watches/{id}
+stepUp DELETE /mail-watches/{id}
+stepUp PUT /mail-watches/{id}/password
+stepUp POST /mail-watches/{id}/check
+stepUp POST /mail-watches/{id}/receipts/{hash}/read
+stepUp POST /mail-watches/{id}/mismatch/dismiss
+pass GET /mail-watches
+pass GET /mail-watches/{id}/decisions
 stepUp POST /runs/{id}/export
 stepUp PUT /sessions/{id}/context/off
 pass GET /seccheck

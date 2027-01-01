@@ -29,8 +29,10 @@ here.
 6. **Tick the stage** in section F and add decisions to section E. Nothing else.
 7. Never commit or push (owner's rule). Never write to Jira.
 8. No em dashes in any text.
-9. **Rust version.** The workspace says `rust-version = "1.95.0"` (`Cargo.toml`), the oldest toolchain the tree builds on, and cargo refuses an
-   older one. The tree is checked on 1.95.0 and on current stable (1.100.1 at the time of writing) with `RUSTFLAGS="-D warnings"`: `cargo check
+9. **Rust version.** The workspace says `rust-version = "1.98.0"` (`Cargo.toml`), the oldest toolchain the tree builds on, and cargo refuses an
+   older one. It was 1.95.0 until 2027-01-01: the owner raised it for `mail-parser`, which reads the body of a message for the mailbox watch
+   (`specs/mail-watch.md` section 15) and asks for 1.98. Since then the tree was built and tested on 1.101.0 only; a check on 1.98.0 itself is
+   open. Before that the tree was checked on 1.95.0 and on current stable (1.100.1 at the time of writing) with `RUSTFLAGS="-D warnings"`: `cargo check
    --workspace --all-targets` on both, `cargo test --workspace` on both, and `cargo check --release -p kagentd`. Use a separate `CARGO_TARGET_DIR`
    for each compiler. There is no `rust-toolchain.toml` on purpose: with rustup present it makes cargo download a toolchain by itself.
    Tests never depend on what is installed: whether the training validator runs clippy is set by the test (`training.md` section 6).

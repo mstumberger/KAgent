@@ -64,6 +64,7 @@ pub fn unattended_session(origin: SessionOrigin) -> Option<&'static str> {
         SessionOrigin::Telegram => Some("Telegram"),
         SessionOrigin::Subagent => Some("a subagent"),
         SessionOrigin::Run => Some("a workflow"),
+        SessionOrigin::Mail => Some("a mailbox watch"),
         SessionOrigin::Chat | SessionOrigin::Voice | SessionOrigin::Alert => None,
     }
 }
@@ -123,7 +124,7 @@ mod tests {
         }
         // The owner's decision of 2026-12-16: in full from voice a command that cannot be read out is asked too (KAgent's summary).
         assert_eq!(root_confirmation(Full, Origin::Voice), RootConfirm::Spoken, "no fallback to the card in full");
-        for o in [SessionOrigin::Task, SessionOrigin::Telegram, SessionOrigin::Subagent, SessionOrigin::Run] {
+        for o in [SessionOrigin::Task, SessionOrigin::Telegram, SessionOrigin::Subagent, SessionOrigin::Run, SessionOrigin::Mail] {
             assert!(unattended_session(o).is_some(), "{o:?}");
         }
         for o in [SessionOrigin::Chat, SessionOrigin::Voice, SessionOrigin::Alert] {

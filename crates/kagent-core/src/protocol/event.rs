@@ -142,6 +142,11 @@ pub enum AgentEvent {
     /// The task list was saved: a task added, changed, claimed or finished
     /// (automations.md section 3).
     TasksChanged,
+    /// A mailbox watch was saved, or its state changed (mail-watch.md section 8).
+    MailWatchChanged,
+    /// A reader's answer was stored in `session`.
+    #[serde(rename_all = "camelCase")]
+    MailRead { watch: String, session: String },
     /// A run of a task was recorded; `run` is a `TaskRun` (api.md section 6).
     #[serde(rename_all = "camelCase")]
     TaskRun { task_id: String, run: serde_json::Value },

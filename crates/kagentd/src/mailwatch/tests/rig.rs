@@ -13,6 +13,8 @@ pub struct Mail {
     /// As the server writes it: `01-Jan-2027 11:00:00 +0100`.
     pub arrived: String,
     pub headers: Vec<u8>,
+    /// What follows the headers.
+    pub body: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -41,7 +43,7 @@ pub fn proven(from: &str) -> Vec<u8> {
 }
 
 pub fn mail(uid: u32, headers: Vec<u8>) -> Mail {
-    Mail { uid, size: 2048, arrived: "01-Jan-2027 11:00:00 +0100".into(), headers }
+    Mail { uid, size: 2048, arrived: "01-Jan-2027 11:00:00 +0100".into(), headers, body: b"Please pay invoice 12 by Friday.\r\n".to_vec() }
 }
 
 pub fn friend(uid: u32) -> Mail {
@@ -123,6 +125,12 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, rig: Shared) {
                     let cut = if r.oversend { m.headers.len() } else { m.headers.len().min(most) };
                     out.extend(format!("* {seq} FETCH (UID {uid} BODY[HEADER]<0> {{{cut}}}\r\n").into_bytes());
                     out.extend(&m.headers[..cut]);
+                    out.extend(b")\r\n");
+                } else if let Some(most) = what.strip_prefix("(UID BODY.PEEK[]<0.").and_then(|r| r.strip_suffix(">)")).and_then(|n| n.parse::<usize>().ok()) {
+                    let whole = [m.headers.as_slice(), m.body.as_slice()].concat();
+                    let cut = if r.oversend { whole.len() } else { whole.len().min(most) };
+                    out.extend(format!("* {seq} FETCH (UID {uid} BODY[]<0> {{{cut}}}\r\n").into_bytes());
+                    out.extend(&whole[..cut]);
                     out.extend(b")\r\n");
                 } else {
                     known = false;
