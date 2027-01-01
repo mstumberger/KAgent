@@ -80,17 +80,17 @@ pub struct Receipts {
     seal: Seal,
 }
 
-fn make_dir(dir: &Path) -> std::io::Result<()> {
+pub(crate) fn make_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)
 }
 
 /// The entries of a folder are on the disk.
-fn sync_dir(dir: &Path) -> std::io::Result<()> {
+pub(crate) fn sync_dir(dir: &Path) -> std::io::Result<()> {
     File::open(dir)?.sync_all()
 }
 
 /// Make the file, exclusively, and fill it. One that could not be filled is taken away again: else its event was used up and started nothing.
-pub(super) fn create(path: &Path, fill: impl FnOnce(&mut File) -> std::io::Result<()>) -> std::io::Result<()> {
+pub(crate) fn create(path: &Path, fill: impl FnOnce(&mut File) -> std::io::Result<()>) -> std::io::Result<()> {
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
     fill(&mut file).inspect_err(|_| {
         let _ = std::fs::remove_file(path);

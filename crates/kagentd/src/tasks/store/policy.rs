@@ -146,6 +146,15 @@ pub enum Word {
     InvalidEvent,
     /// Too many runs that started each other.
     ChainLimit,
+    // Of a message of a mailbox watch (mail-watch.md section 9):
+    /// The message cannot be read as one, or has not exactly one sender.
+    InvalidMessage,
+    /// The message is larger than what is fetched.
+    TooLarge,
+    /// More new messages at once than one look reads.
+    TooMany,
+    /// The message was claimed and its reading failed.
+    Failed,
 }
 
 impl std::fmt::Display for Word {
@@ -167,6 +176,10 @@ impl std::fmt::Display for Word {
             Self::PermissionWider => "permission_wider",
             Self::InvalidEvent => "invalid_event",
             Self::ChainLimit => "chain_limit",
+            Self::InvalidMessage => "invalid_message",
+            Self::TooLarge => "too_large",
+            Self::TooMany => "too_many",
+            Self::Failed => "failed",
         })
     }
 }

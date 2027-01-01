@@ -1,0 +1,135 @@
+//! One look at a mailbox (mail-watch.md sections 4 to 6): which messages are new, and for each, in order, the tests that can say no
+//! before anything of its body is fetched: age, size, the sender, the proof, the pause, the day's limit, the claim.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use chrono::{DateTime, Duration, Local};
+use tokio::io::{AsyncRead, AsyncWrite};
+
+use super::claim::{key, Claim, Receipt, ReceiptState, Receipts};
+use super::gate::{self, BAD_HEADERS, MAX_HEADER_BYTES};
+use super::imap::{Client, Error, Mailbox, GONE};
+use super::log::Log;
+use super::state::{mark, Seen, States};
+use super::Watch;
+use crate::tasks::store::policy::Word;
+
+/// A message that arrived longer ago is not read (by the server's arrival time, never the sender's `Date`).
+pub const MAX_AGE_HOURS: i64 = 48;
+/// A larger message is not fetched at all.
+pub const MAX_SIZE: u64 = 1024 * 1024;
+/// The most messages one look handles; more are not read later either.
+pub const MAX_PER_LOOK: usize = 20;
+
+pub const OLD: &str = "older than 48 hours";
+pub const LARGE: &str = "larger than 1 MiB";
+pub const MANY: &str = "more new messages at once than one look reads";
+pub const PAUSE: &str = "the pause after the last message is not over";
+pub const DAY: &str = "the most messages of a day were read";
+pub const AGAIN: &str = "this message was claimed before";
+pub const OTHER: &str = "this message's number was claimed before with other headers";
+
+/// What reads a claimed message. `Ok`: the conversation its answer is in, or none when there was nothing to tell. `Err`: a fixed sentence.
+#[async_trait]
+pub trait Reader: Send + Sync {
+    async fn read(&self, watch: &Watch, sender: &str, receipt: &Receipt) -> Result<Option<String>, &'static str>;
+}
+
+/// What a look writes to and asks.
+pub struct Shelf {
+    pub receipts: Receipts,
+    pub log: Log,
+    pub states: States,
+    pub now: Arc<dyn Fn() -> DateTime<Local> + Send + Sync>,
+    pub reader: Arc<dyn Reader>,
+}
+
+/// Look once. The first look of a mailbox, of another account or after the server reset the mailbox records where it stands and reads nothing.
+pub async fn look<S: AsyncRead + AsyncWrite + Unpin>(client: &mut Client<S>, watch: &Watch, mailbox: Mailbox, shelf: &Shelf) -> Result<(), Error> {
+    let account = mark(&watch.account);
+    let mut seen = match shelf.states.get(&watch.id) {
+        Some(seen) if seen.account == account && seen.uidvalidity == mailbox.uidvalidity => seen,
+        _ => {
+            let baseline = Seen { account, uidvalidity: mailbox.uidvalidity, next: mailbox.uidnext, refused: 0 };
+            return shelf.states.save(&watch.id, &baseline).map_err(|_| "what was seen could not be stored".into());
+        }
+    };
+    let new = client.search_from(seen.next).await?;
+    if new.len() > MAX_PER_LOOK {
+        shelf.log.note(&watch.id, (shelf.now)(), Word::TooMany, MANY, None);
+    }
+    for uid in new.iter().take(MAX_PER_LOOK) {
+        one(client, watch, mailbox.uidvalidity, *uid, shelf).await?;
+        seen.next = uid.saturating_add(1);
+        shelf.states.save(&watch.id, &seen).map_err(|_| "what was seen could not be stored")?;
+    }
+    if let Some(last) = new.last().filter(|_| new.len() > MAX_PER_LOOK) {
+        seen.next = last.saturating_add(1);
+        shelf.states.save(&watch.id, &seen).map_err(|_| "what was seen could not be stored")?;
+    }
+    Ok(())
+}
+
+/// One new message. `Err` is a failure of the connection or the disk: the look ends and the message comes again at the next one.
+async fn one<S: AsyncRead + AsyncWrite + Unpin>(client: &mut Client<S>, watch: &Watch, uidvalidity: u32, uid: u32, shelf: &Shelf) -> Result<(), Error> {
+    let now = (shelf.now)();
+    let note = |word: Word, reason: &str, key: Option<String>| shelf.log.note(&watch.id, now, word, reason, key);
+    let meta = match client.meta(uid).await {
+        Ok(meta) => meta,
+        // Deleted between the search and now.
+        Err(Error::Failed(why)) if why == GONE => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    if now.signed_duration_since(meta.arrived) > Duration::hours(MAX_AGE_HOURS) {
+        note(Word::TooOld, OLD, None);
+        return Ok(());
+    }
+    if meta.size > MAX_SIZE {
+        note(Word::TooLarge, LARGE, None);
+        return Ok(());
+    }
+    let Some(headers) = client.header(uid, MAX_HEADER_BYTES).await? else {
+        note(Word::InvalidMessage, BAD_HEADERS, None);
+        return Ok(());
+    };
+    let sender = match gate::decide(watch, &headers) {
+        Ok(sender) => sender,
+        Err(no) => {
+            note(no.word, no.reason, None);
+            return Ok(());
+        }
+    };
+    let key = key(&watch.id, uidvalidity, uid);
+    if shelf.receipts.last(&watch.id).is_some_and(|last| now.signed_duration_since(last) < Duration::seconds(watch.policy.cooldown_sec.into())) {
+        note(Word::Cooldown, PAUSE, Some(key));
+        return Ok(());
+    }
+    if shelf.receipts.today(&watch.id, now) >= watch.policy.max_per_day as usize {
+        note(Word::DailyLimit, DAY, Some(key));
+        return Ok(());
+    }
+    let mut receipt = match shelf.receipts.claim(&watch.id, uidvalidity, uid, &headers, now).map_err(|_| "a receipt could not be written, so the message is not read")? {
+        Claim::Mine(receipt) => *receipt,
+        Claim::Duplicate => {
+            note(Word::Duplicate, AGAIN, Some(key));
+            return Ok(());
+        }
+        Claim::Mismatch => {
+            note(Word::PayloadMismatch, OTHER, Some(key));
+            return Ok(());
+        }
+    };
+    match shelf.reader.read(watch, &sender, &receipt).await {
+        Ok(session) => (receipt.state, receipt.session) = (ReceiptState::Read, session),
+        Err(why) => {
+            (receipt.state, receipt.reason) = (ReceiptState::Failed, Some(why.to_string()));
+            note(Word::Failed, why, Some(key));
+        }
+    }
+    // The claim is on the disk already: a receipt that cannot be updated stays "claimed, never read", and the message is not read again.
+    if let Err(e) = shelf.receipts.save(&watch.id, &receipt) {
+        tracing::warn!(watch = %watch.id, "a receipt could not be updated: {e}");
+    }
+    Ok(())
+}

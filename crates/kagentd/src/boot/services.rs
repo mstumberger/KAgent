@@ -170,10 +170,15 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     // Event triggers (triggers.md): off until the owner makes one and switches it on; nothing is started here.
     let starter = Arc::new(triggers::start::EngineStarter(runs.clone()));
     let key = crate::runs::key::load_or_create(&paths.config.join("runs.secret")).inspect_err(|e| tracing::warn!("the key of the runs cannot be used, so no trigger fires: {e}")).ok();
-    let triggers = Arc::new(triggers::fire::Triggers::new(&paths.config.join("triggers.json"), &paths.data.join("triggers"), starter, Arc::new(chrono::Local::now), Some(audit.clone()), triggers::seal::Seal::new(key)));
+    let triggers = Arc::new(triggers::fire::Triggers::new(&paths.config.join("triggers.json"), &paths.data.join("triggers"), starter, Arc::new(chrono::Local::now), Some(audit.clone()), triggers::seal::Seal::new(key.clone())));
     triggers.follow_runs(runs.engine.clone(), events.subscribe());
     triggers.follow_github(readiness.runner());
     let cards = crate::tasks::runner::AgentRunner { agent: agent.clone(), runs: Some(runs.engine.clone()), keeper: None, events: events.clone() };
     triggers.follow_cards(Arc::new(cards), runs.engine.clone());
+    // The mailbox watches (mail-watch.md): no route writes one in this version, so none is on and nothing connects.
+    let watched = crate::mailwatch::run::start(&paths.config, &paths.data, triggers::seal::Seal::new(key));
+    if watched > 0 {
+        tracing::info!("{watched} mailboxes are watched");
+    }
     Ok(Started { watch_cancel, sentinel, notifier, bots, calendar, local_models, ocr, training, hub_datasets, screen_watch, tracker, markets, readiness, triggers })
 }
