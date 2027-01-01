@@ -15,6 +15,8 @@ pub const FAR: u64 = 999_999_999_999_999;
 
 pub const STARTED: &str = "the first look: nothing written before it is judged";
 pub const ROTATED: &str = "the log was rotated: lines between the passes may be missing";
+/// Said after the number of bytes of a jump to the end.
+pub const WEB_SKIPPED: &str = "bytes of the web log were skipped";
 pub const WEB_BEHIND: &str = "behind: the web log grew faster than it was read";
 pub const LOGINS_BEHIND: &str = "behind: the login log grew faster than it was read";
 pub const LOGINS_SKIPPED: &str = "the login lines up to now were skipped";
@@ -128,7 +130,7 @@ impl Cursor {
                     self.web_behind += 1;
                     note(WEB_BEHIND);
                     if self.web_behind >= BEHIND_MAX {
-                        note(&format!("{} bytes of the web log were skipped", size.saturating_sub(self.offset)));
+                        note(&format!("{} {WEB_SKIPPED}", size.saturating_sub(self.offset)));
                         (self.offset, self.web_behind) = (size, 0);
                     }
                 } else {

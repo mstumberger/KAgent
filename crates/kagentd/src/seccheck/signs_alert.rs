@@ -7,15 +7,20 @@ use std::time::Duration;
 use super::settings::Target;
 use super::signs_judge::Sign;
 use super::signs_rules::*;
-use super::signs_window::{ALERTS_MAX, COOLDOWN_SECS};
+use super::signs_window::{ALERTS_MAX, COOLDOWN_SECS, DECOYS_MAX};
 use crate::watch::{Hit, Severity};
 
 pub const INSIDE: &str = "The source is an address inside your network.";
+/// Said instead of a source for a decoy of a server behind a proxy.
+pub const SOURCE_UNKNOWN: &str = "The server is behind a proxy, so the source is not known.";
 
-/// Private, loopback and link-local addresses: judged like any other, and said.
+/// Under the line that refuses an address.
+pub const REFUSE_WARNING: &str = "Not if this is your own address, a proxy or a shared network: a link on another page can make anyone's browser ask for the path.";
+
+/// Private, loopback, link-local, carrier-grade NAT and unique-local addresses: judged like any other, and said.
 pub fn inside(address: IpAddr) -> bool {
     match address {
-        IpAddr::V4(a) => a.is_private() || a.is_loopback() || a.is_link_local(),
+        IpAddr::V4(a) => a.is_private() || a.is_loopback() || a.is_link_local() || (a.octets()[0] == 100 && a.octets()[1] & 0xc0 == 64),
         IpAddr::V6(a) => a.is_loopback() || (a.segments()[0] & 0xfe00) == 0xfc00 || (a.segments()[0] & 0xffc0) == 0xfe80,
     }
 }
@@ -34,6 +39,12 @@ fn shown(address: IpAddr) -> String {
 
 fn title(sign: &Sign, label: &str) -> String {
     let (n, other) = (sign.count, sign.other);
+    if sign.rule == DECOY {
+        return match sign.source.map(shown) {
+            Some(source) => format!("{label}: {source} asked for a decoy path"),
+            None => format!("{label}: a decoy path was asked for"),
+        };
+    }
     let Some(source) = sign.source.map(shown) else { return format!("{label}: one account failed to log in from {n} addresses") };
     match sign.rule {
         PROBE_BURST => format!("{label}: {source} asked for {n} missing or sensitive paths in 5 min"),
@@ -50,6 +61,15 @@ fn evidence(sign: &Sign) -> String {
     let mut lines = vec![format!("from {} to {}", moment(sign.from), moment(sign.to)), format!("count: {}", sign.count)];
     if let Some(source) = sign.source {
         lines.push(format!("source: {}", shown(source)));
+        // No line that would refuse the inside of the owner's own network.
+        if sign.rule == DECOY && !inside(source) {
+            // The address as the standard library prints the parsed one, never text of the log. An IPv6 source is a whole /64.
+            let what = if source.is_ipv6() { "network" } else { "address" };
+            lines.push(format!("to refuse this {what} in nginx: `deny {};`", shown(source)));
+            lines.push(REFUSE_WARNING.to_string());
+        }
+    } else if sign.rule == DECOY {
+        lines.push(SOURCE_UNKNOWN.to_string());
     }
     if !sign.sources.is_empty() {
         lines.push(format!("sources: {}", list(sign.sources.iter().map(|a| shown(*a)).collect())));
@@ -66,7 +86,8 @@ fn evidence(sign: &Sign) -> String {
 
 pub fn hit(sign: &Sign, target: &Target) -> Hit {
     let rule = rule_of(sign.rule);
-    let source = sign.source.map_or_else(|| format!("spread-{}", sign.ordinal), shown);
+    let spread = || if sign.rule == DECOY { "proxy".to_string() } else { format!("spread-{}", sign.ordinal) };
+    let source = sign.source.map_or_else(spread, shown);
     let all_inside = match sign.source {
         Some(a) => inside(a),
         None => !sign.sources.is_empty() && sign.sources.iter().all(|a| inside(*a)),
@@ -79,6 +100,22 @@ pub fn hit(sign: &Sign, target: &Target) -> Hit {
         title: title(sign, &target.label),
         cause,
         evidence: evidence(sign),
+        proposal: String::new(),
+        threshold: None,
+        cooldown: Duration::from_secs(COOLDOWN_SECS.unsigned_abs()),
+    }
+}
+
+/// The addresses that asked for a decoy past `DECOYS_MAX` of one pass, counted: a decoy alert all the same.
+pub fn more_decoys(further: usize, target: &Target) -> Hit {
+    let rule = rule_of(DECOY);
+    Hit {
+        rule: rule.id,
+        key: format!("signs:{}:{}:more", rule.id, target.id),
+        severity: rule.severity,
+        title: format!("{}: decoy paths were asked for from {further} further addresses", target.label),
+        cause: rule.says.to_string(),
+        evidence: format!("At most {DECOYS_MAX} addresses an hour are told one by one."),
         proposal: String::new(),
         threshold: None,
         cooldown: Duration::from_secs(COOLDOWN_SECS.unsigned_abs()),

@@ -377,7 +377,9 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   - A second factor on every admin login
   - Every request for an object checks who owns it
-  - Limits per account and per source on login and recovery
+  - Limits per source and per account, with a lock that grows, on login, recovery and sensitive routes
+  - Decoy paths on a server whose logs are watched
+  - No surprises in the list of subdomains and open services
   - A backup that was restored once as a test
   - Keys have the least rights they need and a date to be changed
   - The packages your products use are updated on a schedule

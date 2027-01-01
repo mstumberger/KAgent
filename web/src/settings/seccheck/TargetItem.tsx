@@ -3,6 +3,7 @@
 import { Badge } from "../ui";
 import type { Check, Target, WatchedServer } from "./api";
 import CopyLine from "./CopyLine";
+import DecoyBox from "./DecoyBox";
 import Downloads from "./Downloads";
 import SignsBox from "./SignsBox";
 import { checkTitle, day, KIND, moment, OUTCOME, PROOF } from "./words";
@@ -20,12 +21,13 @@ interface Props {
   onRun: (check: string) => void;
   onStop: (run: string) => void;
   onRemove: () => void;
+  onDecoys: (make: boolean) => void;
 }
 
 /** The check that proves a site has its own button, "Verify". */
 const PROOF_CHECK = "proof";
 
-export default function TargetItem({ target, checks, watched, saving, onSigns, enabled, busy, error, onVerify, onRun, onStop, onRemove }: Props) {
+export default function TargetItem({ target, checks, watched, saving, onSigns, enabled, busy, error, onVerify, onRun, onStop, onRemove, onDecoys }: Props) {
   const { proof, lastRun, kind } = target;
   const proven = proof.state === "proven";
   const open = lastRun?.state === "running" ? lastRun : undefined;
@@ -114,6 +116,7 @@ export default function TargetItem({ target, checks, watched, saving, onSigns, e
       )}
       <Downloads of="targets" id={target.id} label="Download the report" />
       {kind === "server" && (proven || target.signs?.on) && <SignsBox target={target} watched={watched} enabled={enabled} saving={saving} onSigns={onSigns} />}
+      {kind === "server" && target.signs?.on && <DecoyBox target={target} enabled={enabled} busy={busy || saving} onMake={() => onDecoys(true)} onRemove={() => onDecoys(false)} />}
     </article>
   );
 }

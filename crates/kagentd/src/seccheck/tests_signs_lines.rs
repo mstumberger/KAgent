@@ -2,6 +2,7 @@
 
 use std::net::IpAddr;
 
+use super::signs_decoys::Decoys;
 use super::signs_class::{class, Keys, LOGIN_ENDS, PROBES};
 use super::signs_event::{Login, Method, PathClass};
 use super::signs_lines::{login, web, Parsed, LINE_MAX};
@@ -83,11 +84,11 @@ fn other_sshd_lines_are_not_logins_and_a_line_without_a_time_is_not_understood()
 #[test]
 fn a_web_line_gives_fields_only_and_another_format_is_not_understood() {
     let keys = Keys::default();
-    let Parsed::Event(e) = web(&access("203.0.113.9", "bob [x] y", "POST /shop/login?next=/a HTTP/1.1", "401"), &keys) else { panic!() };
+    let Parsed::Event(e) = web(&access("203.0.113.9", "bob [x] y", "POST /shop/login?next=/a HTTP/1.1", "401"), &keys, &Decoys::default()) else { panic!() };
     assert_eq!((e.at, e.source, e.method, e.status, e.bytes, e.class), (AT, ip("203.0.113.9"), Method::Post, 401, 512, PathClass::Login));
-    let Parsed::Event(e) = web(&access("203.0.113.9", "-", "\\x16\\x03\\x01", "400"), &keys) else { panic!() };
+    let Parsed::Event(e) = web(&access("203.0.113.9", "-", "\\x16\\x03\\x01", "400"), &keys, &Decoys::default()) else { panic!() };
     assert_eq!((e.method, e.class), (Method::Other, PathClass::Other));
-    let Parsed::Event(e) = web(&access("203.0.113.9", "-", "PROPFIND / HTTP/1.1", "405"), &keys) else { panic!() };
+    let Parsed::Event(e) = web(&access("203.0.113.9", "-", "PROPFIND / HTTP/1.1", "405"), &keys, &Decoys::default()) else { panic!() };
     assert_eq!(e.method, Method::Other);
     for bad in [
         access("web.example", "-", "GET / HTTP/1.1", "200"),
@@ -95,18 +96,18 @@ fn a_web_line_gives_fields_only_and_another_format_is_not_understood() {
         b"203.0.113.9 - - [15/Jan/2027:09:00:00 +0100] \"GET / HTTP/1.1\" 200 5\n".to_vec(),
         b"{\"remote\":\"203.0.113.9\"}\n".to_vec(),
     ] {
-        assert!(matches!(web(&bad, &keys), Parsed::Unparsed), "{}", String::from_utf8_lossy(&bad));
+        assert!(matches!(web(&bad, &keys, &Decoys::default()), Parsed::Unparsed), "{}", String::from_utf8_lossy(&bad));
     }
     // A line over the cap is read up to its status: a long one does not hide its sender.
     let long = access("203.0.113.9", "-", &format!("GET /{} HTTP/1.1", "a".repeat(LINE_MAX)), "404");
-    let Parsed::Event(e) = web(&long, &keys) else { panic!() };
+    let Parsed::Event(e) = web(&long, &keys, &Decoys::default()) else { panic!() };
     assert_eq!((e.source, e.status), (ip("203.0.113.9"), 404));
 }
 
 #[test]
 fn paths_fall_into_their_classes() {
     let keys = Keys::default();
-    let of = |target: &str| class(target, 200, &keys);
+    let of = |target: &str| class(target, 200, &keys, &Decoys::default());
     for target in ["/.env", "/blog/.ENV", "/.git/config", "/a/.git/objects/x", "/wp-admin/", "/phpmyadmin", "/backup.zip?x=1"] {
         assert_eq!(of(target), PathClass::Sensitive, "{target}");
     }
@@ -116,9 +117,9 @@ fn paths_fall_into_their_classes() {
     assert_eq!(of("/api/order/17"), PathClass::Numbered { number: 17, under: keys.hash("/api/order") });
     assert_eq!(of("/api/order/17/?full=1"), of("/api/order/17"));
     for (target, status) in [("/files/", 403), ("/files/", 404), ("/files?C=M;O=D", 200), ("/?C=N&O=A", 200)] {
-        assert_eq!(class(target, status, &keys), PathClass::Listing, "{target}");
+        assert_eq!(class(target, status, &keys, &Decoys::default()), PathClass::Listing, "{target}");
     }
-    assert_eq!((of("/files/"), of("/"), class("/", 403, &keys)), (PathClass::Other, PathClass::Other, PathClass::Other));
+    assert_eq!((of("/files/"), of("/"), class("/", 403, &keys, &Decoys::default())), (PathClass::Other, PathClass::Other, PathClass::Other));
     for target in ["/index.html", "/a/17x", "/search?q=/.env", "/.well-known/security.txt", "/99999999999999999999999"] {
         assert_eq!(of(target), PathClass::Other, "{target}");
     }
@@ -140,12 +141,12 @@ fn the_pinned_paths_are_still_in_the_list_they_came_from() {
         assert!(LOGIN_ENDS.contains(&path), "{path}");
     }
     for path in site.iter().chain(&PROBES).copied() {
-        assert_eq!(class(path, 200, &keys), PathClass::Sensitive, "{path}");
+        assert_eq!(class(path, 200, &keys, &Decoys::default()), PathClass::Sensitive, "{path}");
     }
     for path in LOGIN_ENDS {
-        assert_eq!(class(path, 200, &keys), PathClass::Login, "{path}");
+        assert_eq!(class(path, 200, &keys, &Decoys::default()), PathClass::Login, "{path}");
     }
-    assert_ne!(class(SECURITY_TXT, 200, &keys), PathClass::Sensitive);
+    assert_ne!(class(SECURITY_TXT, 200, &keys, &Decoys::default()), PathClass::Sensitive);
 }
 
 /// G5: what comes out of the parser can hold no text of a line.

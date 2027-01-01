@@ -33,7 +33,7 @@ fn the_settings_tool_sees_the_switch_only_and_the_section_is_protected() {
 
 #[test]
 fn a_paired_phone_is_refused_every_route_and_the_setting_even_with_a_step_up() {
-    let routes = [("GET", "/seccheck"), ("POST", "/seccheck/settings/confirm"), ("POST", "/seccheck/targets"), ("DELETE", "/seccheck/targets/{id}"), ("POST", "/seccheck/targets/{id}/verify"), ("POST", "/seccheck/targets/{id}/run"), ("POST", "/seccheck/runs/{id}/stop"), ("GET", "/seccheck/runs/{id}"), ("GET", "/seccheck/findings"), ("GET", "/seccheck/guide"), ("POST", "/seccheck/findings/{id}/state"), ("GET", "/seccheck/findings/{id}/evidence/{sha}"), ("POST", "/seccheck/findings/{id}/retest"), ("POST", "/seccheck/findings/{id}/ticket"), ("GET", "/seccheck/findings/{id}/export"), ("GET", "/seccheck/targets/{id}/export")];
+    let routes = [("GET", "/seccheck"), ("POST", "/seccheck/settings/confirm"), ("POST", "/seccheck/targets"), ("DELETE", "/seccheck/targets/{id}"), ("POST", "/seccheck/targets/{id}/verify"), ("POST", "/seccheck/targets/{id}/run"), ("POST", "/seccheck/targets/{id}/decoys"), ("DELETE", "/seccheck/targets/{id}/decoys"), ("POST", "/seccheck/runs/{id}/stop"), ("GET", "/seccheck/runs/{id}"), ("GET", "/seccheck/findings"), ("GET", "/seccheck/guide"), ("POST", "/seccheck/findings/{id}/state"), ("GET", "/seccheck/findings/{id}/evidence/{sha}"), ("POST", "/seccheck/findings/{id}/retest"), ("POST", "/seccheck/findings/{id}/ticket"), ("GET", "/seccheck/findings/{id}/export"), ("GET", "/seccheck/targets/{id}/export")];
     for (method, route) in routes {
         assert!(matches!(of(method, route), Class::Refused(_)), "{method} {route}");
     }

@@ -55,6 +55,11 @@ impl SecCheck {
         }
         if t.kind == Kind::Server {
             v["signs"] = self.signs_view(&t.id)?;
+            // The owner's page is the one place the decoys are shown (section 19.8 Y3).
+            let decoys = self.store.decoys(&t.id).map_err(internal)?;
+            if !decoys.is_empty() && self.config().signs.server(&t.id).is_some() {
+                v["decoys"] = json!({"paths": decoys.paths(), "robots": decoys.robots(), "nginx": decoys.nginx()});
+            }
         }
         Ok(v)
     }
@@ -103,6 +108,16 @@ async fn add(State(s): Sec, Json(body): Json<Value>) -> Answer {
 
 async fn remove(State(s): Sec, Path(id): Path<String>) -> Answer {
     s.remove_target(&id)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn make_decoys(State(s): Sec, Path(id): Path<String>) -> Answer {
+    let target = s.make_decoys(&id)?;
+    ok(s.view(&target)?)
+}
+
+async fn remove_decoys(State(s): Sec, Path(id): Path<String>) -> Answer {
+    s.remove_decoys(&id)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -198,6 +213,7 @@ pub fn routes<S: Clone + Send + Sync + 'static>(sec: Arc<SecCheck>) -> Router<S>
         .route("/seccheck/targets/{id}", delete(remove))
         .route("/seccheck/targets/{id}/verify", post(verify))
         .route("/seccheck/targets/{id}/run", post(run))
+        .route("/seccheck/targets/{id}/decoys", post(make_decoys).delete(remove_decoys))
         .route("/seccheck/runs/{id}/stop", post(stop))
         .route("/seccheck/runs/{id}", get(one_run))
         .route("/seccheck/findings", get(findings))

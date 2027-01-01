@@ -995,6 +995,22 @@
      "notTried": true
     },
     {
+     "id": "decoy-paths",
+     "area": "Settings and safety",
+     "title": "Decoy paths that catch somebody looking around your server",
+     "text": "For a server whose logs KAgent watches, you can make four addresses that nothing links to and no honest visitor asks for. A request for one is a high alert at once. KAgent shows you the lines to add to the site yourself. It changes nothing on the server and blocks nobody.",
+     "steps": [
+      "Open Settings, then Security checks, and switch on Watch this server's logs for attack signs.",
+      "Under Decoy paths, press Make decoy paths.",
+      "Copy the first block of lines into the file of the site that tells search engines what not to visit.",
+      "If you use nginx, you can add the other lines to answer these addresses with a plain notice.",
+      "The first look after switching on reads nothing, so wait until the logs were read once before you try it.",
+      "Ask for one address from a place that is not trusted. The alert comes under Alerts at the next look (5 to 20 minutes)."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "import-instructions",
      "area": "Settings and safety",
      "title": "Import instruction files of other agents",

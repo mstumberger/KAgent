@@ -30,7 +30,7 @@ export default function SignsBox({ target, watched, enabled, saving, onSigns }: 
       </Row>
       {mine && (
         <>
-          <Row label="This server is behind a proxy" hint="Behind a proxy the log holds the proxy's address: web rules are off.">
+          <Row label="This server is behind a proxy" hint="Behind a proxy the log holds the proxy's address: web rules are off, but for decoy paths.">
             <Toggle title="This server is behind a proxy" checked={mine.behindProxy} disabled={saving} onChange={(on) => void put([...others, { target: target.id, behindProxy: on }])} />
           </Row>
           <div role="status">

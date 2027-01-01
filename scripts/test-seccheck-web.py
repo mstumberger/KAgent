@@ -13,6 +13,7 @@ import asyncio, glob, json, os, shutil, sqlite3, subprocess, sys, tempfile, time
 import daemon_lib
 from picker_page_web_lib import dd_set
 from picker_web_lib import launch_chrome, open_page, remove_profile, report
+import seccheck_decoys_web_lib as decoys
 import seccheck_s8_web_lib as s8
 import seccheck_this_pc_web_lib as this_pc
 
@@ -292,6 +293,9 @@ async def run(page, home, results):
     await page.send("Page.reload")
     await page.until(f"!!({server}) && !!({signs})", "the server again")
     results["the switch and the box are kept"] = await page.js(f"[...{watch}].map(c => c.checked).join() === 'true,true'")
+    await decoys.run(page, results, press, server)
+    wide += await shots(page, "decoys")
+    await decoys.leave(page, results, press, server)
     # This computer: only while security checks are off, so no look at this machine's processes can run.
     await this_pc.run(page, results)
     trusted = CARD % json.dumps("Trusted addresses")
@@ -376,6 +380,7 @@ async def main():
                 time.sleep(0.2)
         chrome = launch_chrome(CDP, profile)
         ws, page, reader = await open_page(CDP)
+        await page.send("Page.addScriptToEvaluateOnNewDocument", source=decoys.TAP)
         await page.send("Page.addScriptToEvaluateOnNewDocument", source=f"try {{ localStorage.setItem('kagent.token', {json.dumps(token)}); }} catch (e) {{}}")
         await page.send("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
         await page.send("Page.navigate", url=f"{BASE}/settings/security-checks")

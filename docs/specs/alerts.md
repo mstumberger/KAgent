@@ -229,11 +229,14 @@ health rule, so acknowledging one through the agent asks every time (section 1.1
 | `srv-object-walk` | numbered paths walked, mostly refused or missing | high | 5 min | 20 paths |
 | `srv-multi-stage` | probing and two of looking, listing, refused logins from one source | high | 10 min | 3 of 4 stages |
 | `srv-persists-after-refusal` | goes on after being refused | review | 10 min | 20 refusals, then 20 more requests |
+| `srv-decoy-touch` | a decoy path of the server is asked for (`security-checks.md` section 19.8); never cut by the 5 alerts of a pass | high | 10 min | 1 request |
 | `srv-signs-more` | further sources past the 5 alerts of one pass of one server, counted | review | - | 5 alerts |
 | `srv-signs-unread` | the logs of a server could not be read 3 times in a row | info | - | 3 passes |
 
 An IPv6 source is its /64. The half of `srv-login-spray` about one account has the dedupe key `signs:srv-login-spray:<target>:spread-<n>`,
-`n` a number held in memory for that account (never its name or hash). `srv-signs-more` has `signs-more:<target>`.
+`n` a number held in memory for that account (never its name or hash). `srv-signs-more` has `signs-more:<target>`. Behind a proxy
+`srv-decoy-touch` has no source and the key `signs:srv-decoy-touch:<target>:proxy`; the addresses past 20 of one pass are one alert with
+`signs:srv-decoy-touch:<target>:more`.
 
 `srv-signs-unread` has the dedupe key `signs-unread:<target>` and the fixed reason of the connection, or "neither log could be read on
 the server", as its cause. One log lost for 3 passes while the other is read has `signs-unread:<target>:auth` or `:access`.

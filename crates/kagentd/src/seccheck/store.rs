@@ -85,6 +85,7 @@ impl Store {
              CREATE TABLE IF NOT EXISTS retest_totals(finding TEXT PRIMARY KEY, total INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS seal(id INTEGER PRIMARY KEY CHECK(id = 1), sha256 TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS signs(target TEXT PRIMARY KEY, data TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS decoys(target TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY(target, path));
              CREATE TABLE IF NOT EXISTS keys(id INTEGER PRIMARY KEY CHECK(id = 1), key BLOB NOT NULL);",
         )?;
         // A store made before runs kept whether they were partial.
@@ -166,7 +167,7 @@ impl Store {
         for table in ["retests", "retest_totals", "finding_tickets"] {
             c.execute(&format!("DELETE FROM {table} WHERE finding IN (SELECT id FROM findings WHERE target=?1)"), [target])?;
         }
-        for table in ["runs", "findings", "assets", "signs"] {
+        for table in ["runs", "findings", "assets", "signs", "decoys"] {
             c.execute(&format!("DELETE FROM {table} WHERE target=?1"), [target])?;
         }
         c.execute("DELETE FROM proofs WHERE target=?1", [target])?;

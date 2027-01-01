@@ -138,6 +138,7 @@ export default function SecurityChecks({ title, description }: SectionProps) {
                   onRun={(check) => act(t.id, () => secApi.run(t.id, check))}
                   onStop={(run) => act(t.id, () => secApi.stop(run))}
                   onRemove={() => setRemoving(t)}
+                  onDecoys={(make) => act(t.id, () => (make ? secApi.makeDecoys(t.id) : secApi.removeDecoys(t.id)))}
                 />
               ))}
             </GroupCard>

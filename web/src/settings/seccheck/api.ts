@@ -26,6 +26,8 @@ export interface Target {
   lastRun?: Run;
   /** A server: the attack signs switch and what the last pass said. */
   signs?: { on: boolean; behindProxy: boolean; last?: SignsPass };
+  /** A watched server: its decoy paths with the lines to put there. The owner's secret. */
+  decoys?: { paths: string[]; robots: string[]; nginx: string[] };
 }
 /** Fixed sentences and counts of the daemon: never a line of a log. */
 export interface SignsPass {
@@ -113,6 +115,8 @@ export const secApi = {
   remove: (target: string) => api.del(`/api/seccheck/targets/${id(target)}`),
   verify: (target: string) => api.post<Target>(`/api/seccheck/targets/${id(target)}/verify`),
   run: (target: string, check: string) => api.post<{ runId: string }>(`/api/seccheck/targets/${id(target)}/run`, { check }),
+  makeDecoys: (target: string) => api.post<Target>(`/api/seccheck/targets/${id(target)}/decoys`),
+  removeDecoys: (target: string) => api.del(`/api/seccheck/targets/${id(target)}/decoys`),
   stop: (run: string) => api.post(`/api/seccheck/runs/${id(run)}/stop`),
   setState: (finding: string, body: { state: "accepted"; reason: string; until: string } | { state: "open" }) =>
     api.post<Finding>(`/api/seccheck/findings/${id(finding)}/state`, body),

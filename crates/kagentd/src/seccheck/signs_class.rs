@@ -4,6 +4,7 @@
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 
+use super::signs_decoys::Decoys;
 use super::signs_event::PathClass;
 use super::site_files::FILES;
 
@@ -34,8 +35,12 @@ fn sorts_a_listing(query: &str) -> bool {
 
 /// The class of a request target and the status it was answered with. The path and the query are not kept. A page view of an address that
 /// ends in `/` is no folder listing: that takes a listing's sort query, or a folder other than `/` that was refused or is not there.
-pub fn class(target: &str, status: u16, keys: &Keys) -> PathClass {
+pub fn class(target: &str, status: u16, keys: &Keys, decoys: &Decoys) -> PathClass {
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    // Before every other class, and on the path as it was written (section 19.8 Y4).
+    if decoys.matches(path) {
+        return PathClass::Decoy;
+    }
     let lower = path.to_ascii_lowercase();
     let end = lower.trim_end_matches('/');
     if lower.contains("/.git/") || FILES.iter().any(|f| end.ends_with(&f.path.to_ascii_lowercase())) || PROBES.iter().any(|p| end.ends_with(p)) {

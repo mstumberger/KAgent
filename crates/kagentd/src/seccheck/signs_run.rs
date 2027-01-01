@@ -11,9 +11,11 @@ use tokio_util::sync::CancellationToken;
 
 use super::server_script::{SIGNS_ROWS, SIGNS_VERSION};
 use super::settings::{Kind, Target};
-use super::signs_alert::{hit, more};
+use super::signs_alert::{hit, more, more_decoys};
 use super::signs_class::Keys;
-use super::signs_cursor::{Cursor, LOGINS_BEHIND, WEB_BEHIND, WEB_SHORT};
+use super::signs_decoys::Decoys;
+use super::signs_event::PathClass;
+use super::signs_cursor::{Cursor, LOGINS_BEHIND, ROTATED, WEB_BEHIND, WEB_SHORT, WEB_SKIPPED};
 use super::signs_lines::{self, Parsed, LINE_MAX};
 use super::signs_read::{read, Read, Row};
 use super::signs_store::{Record, Report};
@@ -36,8 +38,10 @@ pub const PARTLY: &str = "not everything could be read";
 /// A line stamped further ahead of the server's clock than this is not judged.
 pub const AHEAD_SECS: u64 = 120;
 pub const BEHIND: &str = "behind";
+/// Said of a pass that did not read everything of a server with decoys.
+pub const DECOY_MISSED: &str = "a request for a decoy path may be in what was not read";
 pub const NOT_COMBINED: &str = "most lines of the web log are not in the combined format: those were not judged";
-pub const PROXY: &str = "behind a proxy the log holds the proxy's address: web rules are off";
+pub const PROXY: &str = "behind a proxy the log holds the proxy's address: web rules are off, but for decoy paths";
 
 /// The wait between two looks for a due server: stretched while idle and on battery (footprint.md sections 4 and 7.3).
 pub fn signs_wait() -> Duration {
@@ -46,9 +50,16 @@ pub fn signs_wait() -> Duration {
 
 impl SecCheck {
     /// Forgets where the logs of every server that is not watched were read up to: switched on again, nothing written meanwhile is
-    /// judged. Called after each change of the settings and before each look.
+    /// judged, and removes the decoys of a server the owner switched off. Called after each change of the settings and before each look.
     pub fn signs_prune(&self) {
         let config = self.config();
+        // Decoys stay while the feature is off, and a section changed outside KAgent removes none (section 19.8 Y3).
+        if !self.changed_outside() {
+            let watched: Vec<&str> = config.signs.servers.iter().map(|s| s.target.as_str()).filter(|id| config.target(id).is_some()).collect();
+            if let Err(e) = self.store.decoys_keep_only(&watched) {
+                tracing::warn!("attack signs: the decoys of a server switched off could not be removed: {e}");
+            }
+        }
         self.stop_passes(|target| config.enabled && config.signs.server(target).is_some());
         let keep: Vec<&str> = if config.enabled { config.signs.servers.iter().map(|s| s.target.as_str()).collect() } else { Vec::new() };
         if let Err(e) = self.store.signs_keep_only(&keep) {
@@ -144,7 +155,8 @@ impl Signs {
             return;
         }
         let now = self.sec.now();
-        let (Ok(record), Ok(proof)) = (self.sec.store.signs_record(id), self.sec.store.proof(target)) else {
+        // Without the decoys nothing is read: the position would move past a request for one.
+        let (Ok(record), Ok(proof), Ok(decoys)) = (self.sec.store.signs_record(id), self.sec.store.proof(target), self.sec.store.decoys(id)) else {
             tracing::warn!("attack signs: the store could not be read");
             return;
         };
@@ -187,7 +199,7 @@ impl Signs {
                     self.alerts.hit(unread(target, &why));
                 }
             }
-            Ok(answer) => self.judge(target, &answer, now, &mut record, windows),
+            Ok(answer) => self.judge(target, &answer, now, &decoys, &mut record, windows),
         }
         if let Err(e) = self.sec.store.signs_keep(id, &record) {
             tracing::warn!("attack signs: the position could not be kept: {e}");
@@ -195,7 +207,7 @@ impl Signs {
     }
 
     /// The answer into fields, the fields into the window, the window through the rules.
-    fn judge(&self, target: &Target, answer: &Read, now: i64, record: &mut Record, windows: &mut HashMap<String, Window>) {
+    fn judge(&self, target: &Target, answer: &Read, now: i64, decoys: &Decoys, record: &mut Record, windows: &mut HashMap<String, Window>) {
         let config = self.sec.config();
         let Some(server) = config.signs.server(&target.id) else { return };
         // A first pass starts with an empty window too.
@@ -205,8 +217,11 @@ impl Signs {
         let mut notes = Vec::new();
         let logins = record.cursor.take_logins(&answer.logins, answer.clock, &mut notes);
         let web = record.cursor.take_web(&answer.web, &mut notes);
+        if !decoys.is_empty() && notes.iter().any(|n| n == ROTATED || n.ends_with(WEB_SKIPPED)) {
+            notes.push(DECOY_MISSED.to_string());
+        }
         let logins = parsed(&logins, |l| signs_lines::login(l, &self.keys));
-        let web = parsed(&web, |l| signs_lines::web(l, &self.keys));
+        let web = parsed(&web, |l| signs_lines::web(l, &self.keys, decoys));
         let unparsed = logins.unparsed + web.unparsed;
         let (mut logins, foreign, mut web) = (logins.events, web.foreign, web.events);
         let read = logins.len() + web.len();
@@ -226,7 +241,7 @@ impl Signs {
             state = BEHIND;
         }
         if server.behind_proxy {
-            web.clear();
+            web.retain(|e| e.class == PathClass::Decoy);
             notes.push(PROXY.to_string());
         } else if foreign {
             // What did parse is judged all the same.
@@ -256,6 +271,9 @@ impl Signs {
         let trusted = config.signs.networks();
         for sign in window.judge(server.behind_proxy, &|a| trusted.iter().any(|n| n.holds(a)), now) {
             self.alerts.hit(hit(&sign, target));
+        }
+        if window.further_decoys > 0 {
+            self.alerts.hit(more_decoys(window.further_decoys, target));
         }
         if window.further > 0 {
             self.alerts.hit(more(window.further, target));
