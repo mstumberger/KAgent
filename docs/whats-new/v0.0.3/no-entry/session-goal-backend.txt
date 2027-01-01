@@ -1,0 +1,1 @@
+The goal of a conversation, part 1: the daemon can keep a goal and start the next turn by itself, but the window has no way to set or show one yet, so nothing can be seen there.
