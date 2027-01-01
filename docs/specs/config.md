@@ -295,6 +295,8 @@ them, they are in the message line.
   worklogId, result, commentChars}`; never the comment's text, never the credential.
 - A `telegram` record (v0.0.3, bots.md section 10) is `{event: stranger | paired | pairing refused | approval, ...}` with the sender's id, the chat
   and the type of the update; never the text of a message.
+- A call of a mailbox watch's reader (v0.0.4, `mail-watch.md` section 7 rule 7) is a `toolCall` record of the session `mail-watch` with
+  `{origin: "mail", watch, tool, status, made}` and nothing else: no input, no summary, no word of the mail.
 - A `toolCall` record's `data` carries `origin` (v0.0.3): `chat`, `voice`, `telegram` (a turn started by the owner's message there) or `agent` (a call
   of an outside agent through MCP, session `mcp`). The `approval` record's `via` is as
   before; the card of an `agent` call has a summary that starts "Outside agent (MCP): ".

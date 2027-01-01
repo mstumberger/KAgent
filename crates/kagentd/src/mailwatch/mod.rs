@@ -17,6 +17,7 @@ pub mod look;
 pub mod message;
 pub mod reader;
 pub mod reader_live;
+pub mod reader_tools;
 pub mod run;
 pub mod service;
 pub mod state;

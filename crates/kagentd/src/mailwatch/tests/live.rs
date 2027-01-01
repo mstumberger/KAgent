@@ -98,16 +98,18 @@ fn caps(ask: Option<i64>, day: Option<i64>) -> Caps {
 async fn ask(model: Model, book: Book, price: Priced, caps: Caps) -> (Result<String, &'static str>, Arc<Model>, Arc<Book>, Arc<Purse>) {
     let (model, book, purse) = (Arc::new(model), Arc::new(book), Arc::new(Purse { price, caps, answered: AtomicUsize::new(0) }));
     let brain = LiveBrain { model: model.clone(), spend: purse.clone(), routes: book.clone(), limit: Duration::from_millis(200) };
-    let out = brain.ask(&Ask { model: "local::small", watch: "mw_0000abcd", system: "the rules".into(), user: "the mail".into() }).await;
+    let tools = vec![kagent_core::tool::ToolSpec { name: "tickets_read".into(), description: "d".into(), input_schema: serde_json::json!({}) }];
+    let out = brain.ask(&Ask { model: "local::small", watch: "mw_0000abcd", system: "the rules".into(), messages: vec![kagent_core::protocol::Message::user("the mail")], tools }).await.map(|r| r.text);
     (out, model, book, purse)
 }
 
 #[tokio::test]
-async fn one_request_without_tools_goes_out_as_unattended_work_of_a_task() {
+async fn a_request_goes_out_as_unattended_work_of_a_task_with_the_readers_tools_only() {
     let (out, model, book, purse) = ask(Model::default(), Book::default(), Priced::Free, caps(None, None)).await;
     assert_eq!(out.as_deref(), Ok("Billing wants 40 EUR."));
     let (request, source) = model.seen.lock().unwrap()[0].clone();
-    assert!(request.tools.is_empty() && request.messages.len() == 1 && request.messages[0].content == "the mail");
+    // What the reader declared is what goes out: nothing is added from the agent's registry.
+    assert!(request.tools.len() == 1 && request.tools[0].name == "tickets_read" && request.messages.len() == 1 && request.messages[0].content == "the mail");
     assert_eq!((request.system.as_str(), request.model_ref.as_str(), request.options.max_output_tokens, source), ("the rules", "local::small", Some(900), CallSource::Task));
     // The reserve is asked as for unattended work, and the money is counted against the watch.
     assert_eq!(book.asked.lock().unwrap().clone(), vec![("mail-watch-mw_0000abcd".to_string(), "local::small".to_string(), true)]);
