@@ -15,17 +15,20 @@ const switchedOn = (p: Pending) => {
   return on.length > 0 ? `After Confirm these are on: ${on.join(", ")}.` : "After Confirm every switch is off.";
 };
 
-export default function ChangedOutside({ pending, onDone }: { pending?: Pending; onDone: () => void }) {
+export default function ChangedOutside({ revision, pending, onDone }: { revision: string; pending?: Pending; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const confirm = () => {
     setBusy(true);
     setError("");
     secApi
-      .confirm()
-      .then(onDone)
+      .confirm(revision)
       .catch((e: unknown) => setError(why(e)))
-      .finally(() => setBusy(false));
+      .finally(() => {
+        setBusy(false);
+        // After a refusal too: the list may be another one by now.
+        onDone();
+      });
   };
   return (
     <GroupCard title="Confirm your list">

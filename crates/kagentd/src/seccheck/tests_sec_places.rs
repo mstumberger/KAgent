@@ -119,7 +119,7 @@ async fn a_target_written_into_the_settings_file_is_not_run() {
     for id in [&forged.id, &real.id] {
         assert_eq!(next.start(id, "inventory", "owner").await.err().unwrap().code, "off", "{id}");
     }
-    next.confirm_settings().unwrap();
+    next.confirm_settings(None).unwrap();
     assert_eq!(next.start(&forged.id, "inventory", "owner").await.err().unwrap().code, "not_found", "gone with Confirm");
     next.start(&real.id, "inventory", "owner").await.unwrap().done.await.unwrap();
 }

@@ -2948,4 +2948,6 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 3. **[auto]** A signed run, export, switch, target and decoy list each leave a record with the device and no secret; the same proof again is refused.
 4. **[auto]** The phone is revoked while its run goes on: the run ends as stopped and says why.
 5. **[auto]** The tool `security_check` and the `settings` tool stay refused in a turn of a phone.
-6. **[owner]** On your own phone: look at the list, start a check with your fingerprint, show the decoy paths, export a report.
+6. **[auto]** A list is changed at the computer while the phone's Step-up waits: the phone's signed change, and its signed confirm, are refused with `revision_changed` and the
+   change at the computer stays. The same the other way round, and between two windows.
+7. **[owner]** On your own phone: look at the list, start a check with your fingerprint, show the decoy paths, export a report.

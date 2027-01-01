@@ -162,7 +162,7 @@ fn the_switch_is_the_owners_and_a_change_from_outside_does_not_count() {
     a.r.settings.write().unwrap().extra.get_mut("seccheck").unwrap()["targets"] = targets;
     assert!(!a.r.sec.cloud_allowed(&t.id) && a.r.sec.changed_outside());
     assert_eq!(a.r.sec.set_cloud_code(&t.id, true, "owner").err().map(|e| e.code), Some("changed_outside"));
-    a.r.sec.confirm_settings().unwrap();
+    a.r.sec.confirm_settings(None).unwrap();
     assert!(!a.r.sec.cloud_allowed(&t.id) && !a.r.sec.changed_outside(), "Confirm does not switch it on");
     a.r.sec.set_cloud_code(&t.id, true, "owner").unwrap();
     assert!(a.r.sec.cloud_allowed(&t.id));

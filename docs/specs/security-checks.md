@@ -97,6 +97,25 @@ value, saves and seals. A first start with no seal and the default section is se
 While it differs, the `settings` tool's `get` shows the switch as it is in force, not as the file holds it: `enabled: false` with one
 sentence that the section was changed outside KAgent and waits for the owner's confirmation on the page.
 
+**The revision (security work).** The lists in `signs` are saved whole, so a request made from an older look would put back what somebody took out since
+(a removed trusted address is trusted again), and a confirm would seal a section its sender never saw. So every look has a revision, and a request names the one it was made from.
+
+- **R1.** `GET /seccheck` answers with `revision`: 64 hex digits, the SHA-256 of a fixed first line and the whole section as it stands (the targets and the
+  switches too, not as they count while it waits for a confirm). A section that cannot be read has one as well, of its raw text. It is not the seal, holds nothing that the same answer does not show,
+  and is made from the same copy of the section as the lists beside it, so a list and a revision of two moments never stand in one answer.
+- **R2.** `PUT /api/settings` takes it as `seccheck.revision`, next to the keys it changes, and `POST /seccheck/settings/confirm` as `{revision}`. It is in the body, so a
+  Step-up signs it with the change (`remote.md` section 9.3); there is no header for it. It is never stored. A daemon from before it refuses the key in `PUT /api/settings` and saves nothing.
+- **R3.** It is compared with the section as it stands under the lock under which the change is saved, after everything that can wait. Another one: 409 `revision_changed`, nothing of the
+  request is saved (other settings in the same body neither), nothing is sealed. The sender looks again and decides again; no client repeats the change by itself.
+- **R4.** One that is no text is 400 `bad_revision`, and so is another key in the body of a confirm: a spelling mistake never counts as "no revision".
+- **R5. Without a revision** a request does what it did before: it is taken, and can overwrite a change it did not see. This is for the app and the pages from before 2027-01-01.
+  **How it becomes required:** when the app that sends it is released and the Gateway's `minApp` (`remote.md` section 8.5) is at least that version, a request without one is refused with 400
+  `revision_missing`, for the window and a phone alike. It stays optional for a body that only switches off (`enabled`, `cloudReports` or `signs.thisPc` to `false` and nothing else):
+  that puts back nothing, and switching off must not wait for a second look.
+- The page sends it with every change but such a switching off. After a refusal it says the daemon's sentence, reads the section again and shows the lists as they are now. What was typed over a list that is another one now is dropped; over one that is the same it stays.
+- The routes of one target (add, remove, decoys, `cloud-code`) need none: each changes the one thing it names, under the same lock.
+- Limit: the daemon reads `settings.json` when it starts. An edit of the file while it runs is not seen, by the revision neither.
+
 A section is validated before it is saved, and nothing is saved when that fails: a default label is one cleaned, trimmed line of the value,
 and a host name is measured as stored (punycode).
 
@@ -1397,6 +1416,7 @@ Stop passes because it only ends something. The rows are pinned (`remote/routes_
   asset, caveat, fix, state and dates, the hash, role and size of each evidence piece, the ticket's key and the retests; the assets (hosts, addresses, files); what was not
   checked; the guide with its results; the trusted addresses and programs, and the counts for this PC. The owner decided so; an unlocked phone in other hands
   shows where his things are weak.
+- A phone reads the `revision` with the list (section 4) and sends it back in the body it signs. It tells the phone nothing that P4 does not.
 - Every answer that can hold a target, a finding or a secret, and the downloads, are `Cache-Control: no-store`, for the window too. In a settings answer or event a phone still reads `{enabled}` only.
 
 ### 22.3 What is recorded, and whose work it is
@@ -1422,6 +1442,8 @@ Stop passes because it only ends something. The rows are pinned (`remote/routes_
 Every route of the router has a class, read from its source; each Step-up route is refused through the real door without one and runs once with one; planted tokens
 and decoy paths are in no passing answer and in the signed ones; an agent token is refused on every route, and KAgent's MCP server reaches none of the new ones; the settings key needs a Step-up from a phone and is
 refused to the tool; every record names the device and holds no secret; a revoke ends the run; the real daemon behind the real Gateway, with a signing phone.
+The revision (section 4): for each list and for the confirm, from the window and from a phone, a change between the look and the write is kept and the write refused; also a change after the
+record and before the save; a signed body with another revision is refused by the door.
 
 ### 22.5 Limits
 
@@ -1429,4 +1451,5 @@ refused to the tool; every record names the device and holds no secret; a revoke
 - A Step-up shows the owner what the app says he signs: for a request the daemon gives no text of its own (`remote.md` section 9.3).
 - A server check from a phone can wait for the proof of the server before it answers (section 18.2). The app must bear a slow answer; when the connection is lost
   before the check has begun, the run is stopped.
+- A phone app from before the revision can still overwrite a change it did not see (section 4, R5).
 - What a phone added, accepted or switched stays after a revoke, as everything a phone leaves behind (`remote.md` section 10.2); the records name it.

@@ -392,6 +392,9 @@ first three are done first.
 - [x] Security checks S10, daemon side: every feature on a paired phone (`specs/security-checks.md` section 22). Built: plain reads and Stop pass, every
   action, every secret and the settings key need a Step-up, `GET /seccheck/targets/:id/secrets`, the self test by a route, records that name the
   phone, a revoke stops its runs. Not verified: a real phone, a real Gateway from outside, a real server check started from afar.
+- [x] Security checks: a change or a confirm made from an older look is refused, not written over what changed since (`specs/security-checks.md` section 4, the revision).
+  Built: `revision` in `GET /seccheck`, in the settings body and in the confirm, compared under the lock of the save; the page sends it. Not verified: a real phone.
+- [ ] Security checks, the revision becomes required (section 4, R5): when the phone app that sends it is released and the Gateway's `minApp` is at least that version.
 - [ ] Security checks S10, the phone app: its pages (the app's own repository), with the classes and shapes of section 22.
 - [ ] Security checks, vulnerable packages offline (section 16.7): needs `osv-scanner` and its offline database installed by the owner.
 

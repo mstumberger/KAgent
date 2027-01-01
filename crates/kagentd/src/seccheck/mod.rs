@@ -36,6 +36,7 @@ pub mod phone;
 pub mod proof;
 pub mod report;
 pub mod retest;
+pub mod revision;
 pub mod runs;
 pub mod seal;
 pub mod selftest;
@@ -106,7 +107,7 @@ impl Refusal {
 
     pub fn status(&self) -> StatusCode {
         match self.code {
-            "bad_target" | "bad_state" | "bad_project" | "bad_format" | "unknown_check" | "wrong_kind" => StatusCode::BAD_REQUEST,
+            "bad_target" | "bad_revision" | "bad_state" | "bad_project" | "bad_format" | "unknown_check" | "wrong_kind" => StatusCode::BAD_REQUEST,
             "not_found" => StatusCode::NOT_FOUND,
             "audit_failed" | "selftest_failed" | "evidence_mismatch" | "internal" => StatusCode::INTERNAL_SERVER_ERROR,
             _ => StatusCode::CONFLICT,
@@ -218,8 +219,14 @@ impl SecCheck {
     /// The section as it counts now: one that cannot be read is off, and one changed outside KAgent has the switch,
     /// `cloudReports` and every `cloudCode` off.
     pub fn config(&self) -> SeccheckSection {
-        let mut section = self.deps.settings.read().unwrap().seccheck_config();
-        if !self.matches_seal(&section) {
+        let section = self.deps.settings.read().unwrap().seccheck_config();
+        let sealed = self.matches_seal(&section);
+        Self::in_force(section, sealed)
+    }
+
+    /// What counts of a section that is sealed, or is not.
+    fn in_force(mut section: SeccheckSection, sealed: bool) -> SeccheckSection {
+        if !sealed {
             (section.enabled, section.cloud_reports) = (false, false);
             section.targets.iter_mut().for_each(|t| t.cloud_code = false);
         }
@@ -295,6 +302,8 @@ mod tests_proof;
 pub mod tests_retest;
 #[cfg(test)]
 mod tests_retest_unread;
+#[cfg(test)]
+mod tests_revision;
 #[cfg(test)]
 mod tests_runs;
 #[cfg(test)]

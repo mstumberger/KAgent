@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { events } from "../../events";
 import CardState from "../form/CardState";
 import type { SectionProps } from "../registry";
-import { secApi, why, type Kind, type Target } from "../seccheck/api";
+import { madeFrom, secApi, why, type Kind, type Target } from "../seccheck/api";
 import AddTarget from "../seccheck/AddTarget";
 import ChangedOutside from "../seccheck/ChangedOutside";
 import FindingItem from "../seccheck/FindingItem";
@@ -38,19 +38,21 @@ export default function SecurityChecks({ title, description }: SectionProps) {
     found.reload();
   };
 
-  // The attack signs' lists are saved whole, so their controls wait until a save is read back: `stale` is what was on the page then.
+  // A change names the revision on the page, and the attack signs' lists are saved whole, so the controls wait until a save is read back:
+  // `stale` is what was on the page then.
   const [lock, setLock] = useState<{ stale: unknown } | null>(null);
   const shown = useRef(view.data);
   shown.current = view.data;
   const saving = lock !== null && (lock.stale === null || (lock.stale === view.data && !view.error));
-  const saveSigns = async (patch: object) => {
+  const save = async (patch: object) => {
     setLock({ stale: null });
-    await saveSettings("seccheck", { signs: patch });
+    await saveSettings("seccheck", madeFrom(shown.current?.revision, patch));
     const refused = saveError();
     setLock({ stale: shown.current });
-    view.reload();
+    refresh();
     return refused;
   };
+  const saveSigns = (patch: object) => save({ signs: patch });
 
   // The passes over a watched server or this computer happen on their own: the page looks again now and then.
   const watched = (view.data?.targets ?? []).filter((t) => t.signs?.on).map((t) => ({ target: t.id, behindProxy: !!t.signs?.behindProxy }));
@@ -115,8 +117,8 @@ export default function SecurityChecks({ title, description }: SectionProps) {
         {view.data && guide && <Guide />}
         {view.data && !guide && (
           <>
-            {view.data.changedOutside && <ChangedOutside pending={view.data.pending} onDone={refresh} />}
-            <SwitchCard enabled={view.data.enabled} cloudReports={view.data.cloudReports} onSaved={refresh} />
+            {view.data.changedOutside && <ChangedOutside revision={view.data.revision} pending={view.data.pending} onDone={refresh} />}
+            <SwitchCard enabled={view.data.enabled} cloudReports={view.data.cloudReports} saving={saving} onSave={save} />
             <GroupCard title="Your list">
               {targets.length === 0 && (
                 <EmptyState
@@ -145,8 +147,8 @@ export default function SecurityChecks({ title, description }: SectionProps) {
                 />
               ))}
             </GroupCard>
-            {targets.some((t) => t.kind === "server") && <TrustedCard key={view.data.trusted.join(" ")} trusted={view.data.trusted} saving={saving} onSigns={saveSigns} />}
-            <ThisPcCard key={`pc:${view.data.thisPc.trustedPrograms.join(" ")}`} thisPc={view.data.thisPc} enabled={view.data.enabled} saving={saving} onSigns={saveSigns} />
+            {targets.some((t) => t.kind === "server") && <TrustedCard trusted={view.data.trusted} saving={saving} onSigns={saveSigns} />}
+            <ThisPcCard thisPc={view.data.thisPc} enabled={view.data.enabled} saving={saving} onSigns={saveSigns} />
             <AddTarget onAdd={add} />
             <GroupCard title="Findings">
               <CardState load={found}>

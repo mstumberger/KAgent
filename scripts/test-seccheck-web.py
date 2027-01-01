@@ -3,7 +3,7 @@
 kagentd on a temporary KAGENT_HOME (its own port, never 7878), in headless Chrome. No mock and no real host: the repository is made
 by the suite in the daemon's temporary home, and the website is a name under `.invalid`, so its Verify is refused.
 
-It covers: the self test; the deep audit with a model of the suite's own (seccheck_audit_web_lib.py); this computer's switch and trusted programs (seccheck_this_pc_web_lib.py), retests, a ticket, the downloads and the hardening guide (seccheck_s8_web_lib.py); the empty state (off), add and check a repository (finding with its caveat, accept, evidence, a changed evidence file,
+It covers: the self test; the deep audit with a model of the suite's own (seccheck_audit_web_lib.py); this computer's switch and trusted programs (seccheck_this_pc_web_lib.py), a change made elsewhere between the look and the save (seccheck_revision_web_lib.py), retests, a ticket, the downloads and the hardening guide (seccheck_s8_web_lib.py); the empty state (off), add and check a repository (finding with its caveat, accept, evidence, a changed evidence file,
 a failed check, "Not checked"), the secrets check on a made-up value that must be nowhere in the page, a website with its proof instruction and a refused Verify, a server with its proof instruction (its Verify is never pressed: no ssh is started), hostile names as
 plain text, Stop on a check that waits, the question after the settings were changed outside, removing with a question, keyboard and labels, no sideways scroll at 360 px, no page error.
 Screenshots (360 and 1280 px, dark and light) go to KAGENT_SC_SHOTS, else a temporary folder that a clean run removes.
@@ -15,6 +15,7 @@ from picker_page_web_lib import dd_set
 from picker_web_lib import launch_chrome, open_page, remove_profile, report
 import seccheck_audit_web_lib as audit
 import seccheck_decoys_web_lib as decoys
+import seccheck_revision_web_lib as revision
 import seccheck_s8_web_lib as s8
 import seccheck_this_pc_web_lib as this_pc
 
@@ -253,6 +254,7 @@ async def run(page, home, results):
     results["changed outside: it says what Confirm switches on"] = await has(page, "After Confirm these are on: security checks")
     results["changed outside: the switch counts as off"] = not await page.js(f"{switch}.checked")
     wide += await shots(page, "changed")
+    await revision.confirm(page, results, press, CARD % json.dumps("Confirm your list"), BASE)
     await press(page, CARD % json.dumps("Confirm your list"), "Confirm")
     await page.until(f"!({CARD % json.dumps('Confirm your list')}) && {switch}.checked", "confirmed")
     results["Confirm takes the question away and the switch is on again"] = True
@@ -321,6 +323,7 @@ async def run(page, home, results):
     await page.send("Page.reload")
     await page.until(f"!!({trusted})", "the card again")
     results["the trusted addresses are kept"] = await page.js(f"({trusted}).querySelector('textarea').value === '198.51.100.7\\n203.0.113.0/24'")
+    await revision.lists(page, results, press, type_in, trusted, BASE)
     # Two switches pressed one right after the other: the list is saved whole, so the second waits until the first is read back.
     await add(page, "server", "my-other", "Other server")
     other = TARGET % json.dumps("Other server")
@@ -403,6 +406,10 @@ async def main():
         refused = [e for e in bad if "status of 400" in e and e.endswith("/api/settings")]
         if len(refused) == 2:
             bad = [e for e in bad if e not in refused]
+        # And two were made from an older look on purpose: a list and a confirm.
+        older = [e for e in bad if "status of 409" in e and e.endswith(("/api/settings", "/seccheck/settings/confirm"))]
+        if len(older) == 2:
+            bad = [e for e in bad if e not in older]
         if bad:
             print("   errors:", bad[:5])
         results["no page error"] = not bad

@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use super::signs_run;
 use super::settings::{self, Kind, SeccheckSection, Target, TARGETS_MAX};
-use super::{git, host, internal, Refusal, SecCheck};
+use super::{git, host, internal, revision, Refusal, SecCheck};
 use crate::net::guard::clean;
 
 /// A repository as stored: an existing folder inside the home (not the home itself) by its real path, with a `.git` that KAgent's
@@ -43,7 +43,13 @@ impl SecCheck {
     /// be read is never overwritten. The owner's change is sealed, unless the section had been changed outside before it: then only
     /// `confirm` seals it again.
     fn edit<T>(&self, confirm: bool, change: impl FnOnce(&mut SeccheckSection) -> Result<T, Refusal>) -> Result<T, Refusal> {
+        self.edit_seen(None, confirm, change)
+    }
+
+    /// `edit` for a request that names the revision it was made from (section 4, R3).
+    fn edit_seen<T>(&self, seen: Option<&str>, confirm: bool, change: impl FnOnce(&mut SeccheckSection) -> Result<T, Refusal>) -> Result<T, Refusal> {
         let mut s = self.deps.settings.write().unwrap();
+        revision::check(seen, &s)?;
         let mut section = s.seccheck_section().map_err(|e| Refusal::new("unreadable", format!("settings.seccheck cannot be read, so it is not changed: {e}")))?;
         let seal = confirm || self.matches_seal(&section);
         let out = change(&mut section)?;
@@ -76,10 +82,10 @@ impl SecCheck {
 
     /// The owner confirms the list after a change from outside: the section is read and validated again, a target without a proof row
     /// goes, and it is sealed. The record before it says which switches are in force from then on; it is made of the very section that is
-    /// saved, under the settings lock.
-    pub fn confirm_settings(&self) -> Result<(), Refusal> {
+    /// saved, under the settings lock. `seen`: the revision of the section the owner looked at.
+    pub fn confirm_settings(&self, seen: Option<&str>) -> Result<(), Refusal> {
         let mut recorded = None;
-        let done = self.edit(true, |section| {
+        let done = self.edit_seen(seen, true, |section| {
             self.confirmable(section)?;
             let record = json!({"phase": "settings-confirm", "inForce": switches(section)});
             self.record_change(record.clone())?;
@@ -92,14 +98,10 @@ impl SecCheck {
         done
     }
 
-    /// What a confirm would put in force, while the section waits for one (section 4). `None`: nothing waits, or it cannot be read.
-    pub(super) fn pending(&self) -> Result<Option<Value>, Refusal> {
-        let Ok(mut section) = self.deps.settings.read().unwrap().seccheck_section() else { return Ok(None) };
-        if self.matches_seal(&section) {
-            return Ok(None);
-        }
+    /// What a confirm of this section would put in force (section 4).
+    pub(super) fn pending(&self, mut section: SeccheckSection) -> Result<Value, Refusal> {
         self.confirmable(&mut section)?;
-        Ok(Some(switches(&section)))
+        Ok(switches(&section))
     }
 
     #[cfg(test)]
