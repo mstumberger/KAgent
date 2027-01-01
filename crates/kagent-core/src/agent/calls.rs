@@ -3,6 +3,7 @@
 //! MCP callers.
 
 mod execute;
+mod record;
 mod spoken;
 
 use std::path::Path;
@@ -26,6 +27,12 @@ pub(super) enum Passed {
     Unasked,
     /// A card was answered with a yes. `signed`: by the owner's click at the machine, or by a phone's Step-up.
     Answered { signed: bool },
+}
+
+/// The SHA-256 of `bytes`, in hex.
+fn sha256(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
 impl Agent {
@@ -331,12 +338,6 @@ impl Agent {
         let (content, summary) = (self.without_credentials(&content), self.without_credentials(&summary));
         let allow_entry = self.permissions.allow_list().take_run(&call.id);
         if let Some(audit) = &self.audit {
-            let output_sha256: String = {
-                use sha2::Digest;
-                let mut h = sha2::Sha256::new();
-                h.update(content.as_bytes());
-                h.finalize().iter().map(|b| format!("{b:02x}")).collect()
-            };
             let mut data = serde_json::json!({
                 "callId": call.id,
                 "turnId": turn_id,
@@ -346,7 +347,7 @@ impl Agent {
                 "status": format!("{status:?}").to_lowercase(),
                 "summary": summary,
                 "durationMs": started.elapsed().as_millis() as u64,
-                "outputSha256": output_sha256,
+                "outputSha256": sha256(content.as_bytes()),
             });
             // The name of the token of an outside agent (agent-integration.md section 4).
             if let Some(caller) = self.callers.get(&call.id) {

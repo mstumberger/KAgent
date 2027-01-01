@@ -17,10 +17,17 @@ pub const LIVE_REFUSAL: &str = "not executed: in voice you do not start workers,
 pub const BRAIN_REFUSAL: &str = "not executed: a spoken request does not start workers or plans directly. File it as a ticket with tickets add (kind, project, done_when and the owner's answers); in a live session the live model's hand_off does the same. The work starts from the ready ticket.";
 
 /// Tools the live speech model is not given (kubernetes.md section 6: a cluster's text would go to its provider); a brain turn from voice has them.
-pub const NOT_LIVE_TOOLS: [&str; 1] = ["kube"];
+pub const NOT_LIVE_TOOLS: [&str; 2] = ["kube", "security_check"];
 
 /// What the live model is told when it calls one of them.
 pub const NOT_LIVE_REFUSAL: &str = "not executed: this tool is not for the live voice. Use think, or tell the owner to ask in the chat.";
+
+/// Tools no turn from voice has at all (security-checks.md section 10): a `think` or pipeline voice turn neither, so no spoken yes
+/// ever stands behind one.
+pub const NOT_VOICE_TOOLS: [&str; 1] = ["security_check"];
+
+/// What a brain turn from voice is told when it calls one of them.
+pub const NOT_VOICE_REFUSAL: &str = "not executed: this tool is not used by voice. Tell the owner to ask in the chat.";
 
 pub fn is_orchestration(name: &str) -> bool {
     ORCHESTRATION_TOOLS.contains(&name)
@@ -31,6 +38,9 @@ pub fn is_orchestration(name: &str) -> bool {
 pub fn refusal(name: &str, origin: Origin, live: bool) -> Option<&'static str> {
     if live && NOT_LIVE_TOOLS.contains(&name) {
         return Some(NOT_LIVE_REFUSAL);
+    }
+    if origin == Origin::Voice && NOT_VOICE_TOOLS.contains(&name) {
+        return Some(NOT_VOICE_REFUSAL);
     }
     if origin != Origin::Voice || !is_orchestration(name) {
         return None;
@@ -55,6 +65,8 @@ mod tests {
         }
         assert_eq!(refusal("kube", Origin::Voice, true), Some(NOT_LIVE_REFUSAL), "the live model never reads a cluster");
         assert_eq!(refusal("kube", Origin::Voice, false), None, "a brain turn from voice does");
+        assert_eq!(refusal("security_check", Origin::Voice, false), Some(NOT_VOICE_REFUSAL), "no voice turn starts a check");
+        assert_eq!(refusal("security_check", Origin::Chat, false), None);
         for name in ["agent_wait", "agent_stop", "workflow_stop", "workflow_status", "tickets", "audio_control", "doctor", "packages"] {
             assert_eq!(refusal(name, Origin::Voice, true), None, "{name} is a direct command or a read");
         }

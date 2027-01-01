@@ -44,6 +44,9 @@ HOLD = {"path": None, "arrived": threading.Event(), "go": threading.Event()}
 ROOT_VIEW = {"helper": "missing", "privilege": "sudo", "info": None, "expectedApi": 2, "daemonVersion": "test", "older": False, "rootShell": "unknown",
              "note": "the root helper is not installed", "commands": {"reinstall": ["# must print nothing: the agent can write this folder, so build the helper only from committed code you have read", "git -C /src/KAgent status --porcelain crates/kagent-priv Cargo.lock", "# the commit the helper is built from: read its changes to crates/kagent-priv first", "git -C /src/KAgent log -1 --format=%H -- crates/kagent-priv", "cd /src/KAgent", "cargo build --release -p kagent-priv", "sudo install -o root -g root -m 0755 target/release/kagent-priv /usr/local/libexec/kagent-priv"],
              "enable": ["sudo mkdir -p /etc/kagent && sudo touch /etc/kagent/allow-root-shell"], "disable": ["sudo rm -f /etc/kagent/allow-root-shell"]}}
+# What `GET /api/resources` answers when a suite has no route of its own: nothing held but the daemon.
+RESOURCES = {"gpus": [], "memory": {"availableMb": 20000, "swapUsedMb": 0, "swapTotalMb": 8000}, "others": {"gpuMb": None, "swapMb": 0},
+             "held": [{"id": "daemon", "kind": "daemon", "name": "KAgent's daemon", "state": "running", "busy": False, "gpuMb": None, "ramMb": 90, "swapMb": 0, "freeable": False, "why": "the daemon itself"}]}
 # Routes a suite adds to the mock: callables (method, path, body) -> (status, body) or None; checked before the daemon routes.
 ROUTES = []
 # The model keys the page saved with PUT /api/settings (chooser.md section 1), in order, as JSON text.
@@ -437,6 +440,9 @@ class Mock(BaseHTTPRequestHandler):
         # The root helper's routes never reach the test daemon (api.md section 29): the mock answers them.
         if path == "/api/root" and method == "GET":
             return self.send(200, ROOT_VIEW)
+        if path == "/api/resources" and method == "GET":
+            # The card "GPU and memory" of System, Overview (resources.md): never the test daemon, which would read this machine.
+            return self.send(200, RESOURCES)
         if path == "/api/package/stop" and method == "POST":
             CALLS.append("POST /api/package/stop")
             return self.send(200, {"ok": True, "message": "stop requested: it stops only while nothing is being installed"})

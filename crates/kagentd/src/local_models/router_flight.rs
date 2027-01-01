@@ -18,6 +18,7 @@ pub(crate) struct Flight(Weak<LocalModels>);
 impl Drop for Flight {
     fn drop(&mut self) {
         let Some(lm) = self.0.upgrade() else { return };
+        lm.touch_own_router();
         let due = {
             let mut st = lm.router.st.lock().unwrap();
             st.in_flight = st.in_flight.saturating_sub(1);
@@ -61,6 +62,28 @@ impl LocalModels {
         Err(format!("{model} is not a model of KAgent's router: only files of the models folder are served (Settings -> Models -> Local models)"))
     }
 
+    /// The pid of KAgent's router while it runs.
+    pub(crate) fn router_pid(&self) -> Option<u32> {
+        self.router.st.lock().unwrap().proc.as_ref().map(|p| p.pid)
+    }
+
+    /// Whether a request, a Load or a measurement of the router is under way.
+    pub(crate) fn router_in_flight(&self) -> bool {
+        self.router.st.lock().unwrap().in_flight > 0
+    }
+
+    pub(crate) fn measuring_now(&self) -> bool {
+        !self.measuring.lock().unwrap().is_empty()
+    }
+
+    /// The models KAgent's router says it has in memory now (none when it does not run; asking it loads and wakes nothing).
+    pub(crate) async fn router_held(&self) -> Vec<super::router_view::ModelState> {
+        if self.router_access().is_none() {
+            return Vec::new();
+        }
+        self.router_models().await.into_iter().filter(|m| matches!(m.status.as_str(), "loaded" | "loading" | "sleeping")).collect()
+    }
+
     /// The models folder is not ready: KAgent's own router (its child, by its pid; never another llama-server, never the owner's
     /// service) stops and says why (models-folder.md section 2).
     pub(crate) async fn stop_for_folder(&self, why: &str) {
@@ -71,6 +94,12 @@ impl LocalModels {
         let mut st = self.router.st.lock().unwrap();
         st.state = RState::Failed;
         st.error = Some(why.to_string());
+    }
+
+    /// A Load or a request used KAgent's router now (the sleeper counts its idle time from it, resources.md section 3a).
+    fn touch_own_router(&self) {
+        let (provider, model) = crate::resources::sleeper::OWN_USE;
+        self.providers.in_flight.touch(provider, model);
     }
 
     /// A request begins: counted in flight at once, unless a waiting restart is past its bound; then it waits at the gate until the
@@ -86,6 +115,7 @@ impl LocalModels {
                 let overdue = st.pending_since.is_some_and(|t| t.elapsed() >= self.router_cfg.restart_bound);
                 if !overdue {
                     st.in_flight += 1;
+                    self.touch_own_router();
                     return Ok(Flight(Arc::downgrade(self)));
                 }
                 st.in_flight == 0

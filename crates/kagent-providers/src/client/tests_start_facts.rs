@@ -126,6 +126,6 @@ async fn the_read_at_start_never_names_a_model_so_a_router_cannot_load_one() {
     assert!(client.store.facts.due("custom", "m"), "nothing is held back for the model's own read");
     *f.props.lock().unwrap() = Some(props(16_384));
     ask(&client, "custom::m").await.unwrap();
-    assert!(f.gets()[1].starts_with("GET /props?model=m "), "the first request reads per model: {:?}", f.gets());
+    assert!(f.gets()[1].starts_with("GET /props?model=m&autoload=false "), "the first request reads per model: {:?}", f.gets());
     assert_eq!(store.resolve("custom::m").unwrap().config.context_window, 16_384);
 }

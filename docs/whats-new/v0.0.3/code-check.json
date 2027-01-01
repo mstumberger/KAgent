@@ -1,0 +1,14 @@
+{
+ "area": "Settings and safety",
+ "title": "Find leaked passwords and unsafe settings in your code",
+ "text": "Three new checks for a code folder of yours: keys and passwords written in its files, those still in its history, and unsafe files and settings. A found value is never shown or stored: you get the file, the line and what to change.",
+ "steps": [
+  "Open Settings, then Security checks, and switch it on.",
+  "Add a code folder of yours.",
+  "Press Run next to Leaked secrets, in the files or in the history.",
+  "Press Run next to Unsafe files and settings.",
+  "Change a found password where it is used first, then clean up."
+ ],
+ "pictures": [],
+ "notTried": true
+}

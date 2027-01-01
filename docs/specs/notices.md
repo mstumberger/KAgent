@@ -130,3 +130,10 @@ summary.
 A button (`action` or one of `actions`) whose `path` is not under `/api/` is a place of the window, not a request: pressing it opens that view
 (`/time` opens the Time view) and, when `body.open` is text, the item of the view it names (the Time view opens that day, `YYYY-MM-DD`). Nothing is
 posted, and the toast closes. A path that names no view does nothing.
+
+## 9. What cannot be read in the owner's files (v0.0.3, 2026-12-30)
+
+A guard in `settings.json` or `allow-list.json` that is misspelt or damaged (`config.md` section 2.1) is a `warn` notice with the key
+`guard:<file>:<key>`. The daemon read the file before any page was there, so the notices are not sent once: `/ws` sends them right after
+`hello` to every page that connects, as long as the problem is there. The same key is the same toast, so a page that connects again only
+counts it up.

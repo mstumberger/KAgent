@@ -85,6 +85,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/disk/cleanup/{group}", get(crate::disk_cleanup_api::get_one))
         .route("/disk/cleanup/{group}/list", post(crate::disk_cleanup_api::post_list).delete(crate::disk_cleanup_api::delete_list))
         .route("/disk/cleanup/{group}/remove", post(crate::disk_cleanup_api::post_remove))
+        .route("/resources", get(crate::resources::http::get))
+        .route("/resources/free", post(crate::resources::http::free))
         .route("/footprint", get(crate::footprint_api::get))
         .route("/footprint/unit", get(crate::footprint_api::get_unit).post(crate::footprint_api::post_unit))
         .route("/footprint/growth", get(crate::footprint_growth::get))
@@ -298,6 +300,12 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/local-models/router", get(crate::local_models::runtime_http::router))
         .route("/local-models/router/load", post(crate::local_models::runtime_http::load))
         .route("/local-models/router/unload", post(crate::local_models::runtime_http::unload))
+        .route("/local-models/router/start", post(crate::local_models::runtime_http::start))
+        .route("/local-models/router/stop", post(crate::local_models::runtime_http::stop))
+        .route("/local-models/router/restart", post(crate::local_models::runtime_http::restart))
+        .route("/local-models/router/free", post(crate::local_models::runtime_http::free))
+        .route("/local-models/strata", get(crate::local_models::runtime_http::strata))
+        .route("/local-models/strata/{what}", post(crate::local_models::runtime_http::strata_do))
         .route("/local-models/library/measure", post(crate::local_models::runtime_http::measure))
         .route("/local-models/library/file", delete(crate::local_models::library_http::delete_file))
         .route("/local-models/catalog", delete(crate::local_models::library_http::remove_catalog))
@@ -433,6 +441,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .merge(crate::remote::http::routes(state.remote.clone()))
         .merge(crate::net::guard::http::routes(state.net.clone()))
         .merge(crate::net::guard::http_owner::routes(state.net.clone()))
+        .merge(crate::seccheck::http::routes(state.seccheck.clone()).layer(axum::Extension(state.tickets.clone())))
         // A path under /api that matches no route is a 404 of the API, never the page (shell.md section 7).
         .fallback(api_not_found);
     let api_routes = guard_api(api_routes, (Arc::new(state.token.clone()), state.remote.clone()));

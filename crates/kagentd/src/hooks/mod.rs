@@ -129,9 +129,42 @@ fn after(a: Option<String>, b: Option<String>) -> Option<String> {
 
 #[async_trait]
 impl ToolHooks for HookHub {
-    /// `PreToolUse`. The hooks run in the order they are stored; the first denial ends
-    /// the call and the hooks after it; an `ask` from any of them asks.
+    /// `PreToolUse`, and an `ask` for every call while the hooks of the file cannot be read: one of them may have guarded it
+    /// (hooks.md section 3).
     async fn pre(&self, session_id: &str, call: &ToolCall, assessment: &CallAssessment) -> HookInput {
+        let mut out = self.pre_hooks(session_id, call, assessment).await;
+        let unreadable = self.settings.read().unwrap().hooks_unreadable();
+        if let (Some(why), HookVerdict::Allow) = (unreadable, out.verdict) {
+            out.verdict = HookVerdict::Ask;
+            out.reason = format!("your hooks in settings.json cannot be read ({why}), so nothing says whether one of them guards this call");
+        }
+        out
+    }
+
+    /// `PostToolUse`: `call` is what ran (the input a `PreToolUse` hook put in its place included).
+    async fn post(&self, session_id: &str, call: &ToolCall, output: &str, is_error: bool, duration_ms: u64) -> Option<String> {
+        let hooks = self.section().matching(Event::PostToolUse, &call.name);
+        if hooks.is_empty() {
+            return None;
+        }
+        let via = self.via_of(session_id);
+        let mut context = None;
+        for hook in &hooks {
+            let payload = payload(Event::PostToolUse, session_id, via, json!({ "tool": call.name, "input": redact_input(&call.input), "output": output, "isError": is_error, "durationMs": duration_ms }));
+            if hook.r#async {
+                self.start_async(hook, payload, session_id, true);
+                continue;
+            }
+            context = after(context, self.teller.run(hook, &payload, session_id).await.or_allow().additional_context);
+        }
+        context
+    }
+}
+
+impl HookHub {
+    /// The `PreToolUse` hooks run in the order they are stored; the first denial ends
+    /// the call and the hooks after it; an `ask` from any of them asks.
+    async fn pre_hooks(&self, session_id: &str, call: &ToolCall, assessment: &CallAssessment) -> HookInput {
         let hooks = self.section().matching(Event::PreToolUse, &call.name);
         if hooks.is_empty() {
             return HookInput::ALLOW;
@@ -165,25 +198,6 @@ impl ToolHooks for HookHub {
             }
         }
         out
-    }
-
-    /// `PostToolUse`: `call` is what ran (the input a `PreToolUse` hook put in its place included).
-    async fn post(&self, session_id: &str, call: &ToolCall, output: &str, is_error: bool, duration_ms: u64) -> Option<String> {
-        let hooks = self.section().matching(Event::PostToolUse, &call.name);
-        if hooks.is_empty() {
-            return None;
-        }
-        let via = self.via_of(session_id);
-        let mut context = None;
-        for hook in &hooks {
-            let payload = payload(Event::PostToolUse, session_id, via, json!({ "tool": call.name, "input": redact_input(&call.input), "output": output, "isError": is_error, "durationMs": duration_ms }));
-            if hook.r#async {
-                self.start_async(hook, payload, session_id, true);
-                continue;
-            }
-            context = after(context, self.teller.run(hook, &payload, session_id).await.or_allow().additional_context);
-        }
-        context
     }
 }
 

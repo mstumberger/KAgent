@@ -353,6 +353,44 @@ first three are done first.
   Not defended (spec section 6.7): a spoken yes from a device's own audio; a `.local` name answered by another device on the network; the
   count of actions starts again on any heard speech in voice, a capture from the extension and a diff comment.
 
+- [x] Security checks of the owner's own things, stages S0 to S3 (`specs/security-checks.md`): targets and proof, the file list check, findings,
+  the page Settings -> Security checks and the tool.
+  Built (security review): a check that saw nothing is not clean; paired devices, Telegram, voice and cloud models get less; the settings
+  section is sealed and a change from outside switches it off until confirmed.
+  Not verified: a real site with its certificate, a paired phone, Telegram, a voice session, the confirmation after a real edit of the file.
+- [x] Security checks S2, the code check of a repository (`specs/security-checks.md` section 16): leaked secrets in the files and in the history,
+  unsafe files and settings; git in the sandbox, a found value never stored or shown.
+  Built: the three checks, their self tests and tests; without bubblewrap they are skipped.
+  Not verified: a run on a real repository of the owner, a large history, a linked worktree.
+- [x] Security checks S3, the check of a site (`specs/security-checks.md` section 17): certificate and TLS, headers, cookies and redirects,
+  files that must not be public; one fetcher with a budget, pinned addresses, no redirect followed.
+  Built: the three checks, their self tests and tests against fake sites on this machine.
+  Not verified: any real site; the markers of the public files are from documentation.
+- [ ] Security checks, DNS records of a site (section 17.6): needs a resolver crate that asks CAA, TXT and CNAME; none is in the workspace.
+- [x] Security checks S4, the server check over the owner's ssh (`specs/security-checks.md` section 18): the proof of a server and six read-only checks.
+  Built: a fixed ssh command line and script, their tests with a fake ssh, the page and self tests. nginx settings are a later part.
+  Built after review (18 findings): reads that change nothing and reach no other host, fixed ssh options, nothing unread counted as clean,
+  docker port ranges, keyboard-interactive logins, kernel versions, Stop during the proof.
+  Not verified: any real server or real ssh, the programs' real output on Debian, Fedora and Arch.
+- [x] Security checks S6, first part: attack signs from a server's login log and nginx access log, alerts only (`specs/security-checks.md`
+  section 19). Built: the opt-in per server, two fixed reads from a cursor, six rules over fixed fields, the schedule, the page and the self test.
+  Not verified: any real server, real nginx or journal output, real ssh.
+- [x] Security checks S8 (`specs/security-checks.md` section 20): retest of a finding, a ticket from a finding, export of a finding or a report
+  (Markdown, JSON, CSV, zip with a checked manifest) and the hardening guide. Built: all of it on the owner's page, by the owner's click only.
+  Not verified: the downloads in the owner's own browser, the CSV in a real spreadsheet program, any real target.
+- [x] Security checks S9: decoy paths for a watched server (`specs/security-checks.md` section 19.8), alerts only. Built: four paths made by the
+  owner's click, the lines for robots.txt and nginx on the page, the High alert `srv-decoy-touch`, three points of the hardening guide.
+  Not verified: any real server, real nginx, a real crawler. Not built: decoy accounts, login names and API keys (they need the application's
+  own login log).
+- [ ] Attack signs, what is left: rotated logs, client address headers of a proxy, the rules
+  `srv-egress-large`, `srv-origin-direct`, `srv-replay-with-control`, the rules on this PC (`host-proxy-ca`, `host-attack-tool`,
+  `tool-artex-marker`, `host-destructive-cmd`), decoy logins and keys, tickets from alerts. Blocking and active scans are not planned in this item.
+- [x] Security checks S2b: deep audit of a repository by a model (`specs/security-checks.md` section 21), by the owner's click only. Built: three
+  read-only tools confined to the tracked files, secrets left out before any request, five areas with a second look that tries to disprove each
+  point, 200 requests and 30 minutes at most, a local model only unless the owner allows a cloud model for that repository, a retest without a model.
+  Not verified: any real model, local or cloud, any real repository, how much a small local model finds or makes up.
+- [ ] Security checks, vulnerable packages offline (section 16.7): needs `osv-scanner` and its offline database installed by the owner.
+
 ## Hybrid harness
 
 What is worth taking from a design document for a multi-model coding harness (a strong model
@@ -789,6 +827,7 @@ Ollama is replaced completely by llama.cpp's `llama-server` in router mode (the 
   Built: on `v003/324-llama-setup` (parts one and two): the machine and the choice of backend (CUDA 12.8 or 13.5, Vulkan, CPU; `nvidia-smi` and the Vulkan loader read as data), the release as data (names and addresses built, the digest GitHub publishes or the pin for b13435, never "trust on first use"), the guarded unpack (links only to a bare name inside the archive, one open file hashed and unpacked), install and proof in `<data>/llama/` with a swap by rename and recovery at start-up, the lookup (KAgent's build first, checked again at every start, the router runs in the build's folder with the allow-list environment); the routes (dry run with a plan id, apply by id only, rollback, remove, `llamaSetupChanged`) on the owner-token router only with a registry test; the router start and a one-token load test after the install, `models.routerAtStart` only when ticked; update stops KAgent's own router first; foreign llama-servers are shown with the stop command and never touched; Qwen4's CUDA-measured flags (`batch-size 2048`, `ubatch-size 256`, `spec-type draft-mtp`); the card "Set up llama.cpp" on the Local models page.
   Not verified: a real download from GitHub, the real archives' listing and `--version` text, a real llama-server, real CUDA, the page by eye on a real daemon, `nvidia-smi --query-compute-apps` (no sample recorded). The owner's checklist is section 13F.11.
 - [ ] I Why the same command gives 61 or 36 tokens per second while other programs run: the cause named with a run that turns it on and off, and the setting that avoids it.
+  Found (2026-12-20): a fully busy CPU. Qwen4 on two cards gives 70 to 74 tokens per second on a quiet machine, 63 to 66 with 16 busy threads, 19 to 41 with all 32 busy (`bench-llama/diag/load.sh 32 60` turns it on); low priority (`nice`) does not protect it, and no `llama-server` flag helps. Open: builds and tests that KAgent starts as tool calls are capped at 16 jobs while the local model serves (where they start is not yet read in the code); the steady slow periods of 2026-12-19 did not come back and are not explained; keeping the cards' clocks up needs root and is not measured.
   Built: the probe kit (`scripts/llama-probe.py`, `local-models.md` section 13G; nothing in KAgent calls it): three short completions to a local `llama-server` with the GPU, CPU, load, swap and temperature facts around them, one labelled run per condition, and `--report` compares labels with `quiet` and names the condition with the largest effect (or says none is named under 5 percent). The cause is not named yet: the owner runs `python3 -I scripts/llama-probe.py --server http://127.0.0.1:8080 --label quiet`, then one run per condition, then `--report`, on a quiet machine with both cards, and what the router answers to a bare `/props`. Not verified: a real `llama-server`, a real GPU, `nvidia-smi` sample text (from the documented format, not recorded).
 - [x] A The router as the local runtime (`specs/local-models.md` section 13 rewritten): the presets file written from the library and the machine's cards (the Vulkan card order is not nvidia-smi's), one router process with a key file, a memory margin, idle sleep and a disk prompt cache, the provider `local` with its wait for a model load and one retry, loaded / sleeping / loading / failed with Load and Unload on the Local models page, and the template for a router at another address.
   Built: `local_models/presets.rs` and `router_presets.rs` (the presets file from the library, written 0600, the options this binary lacks named once), `router_cards.rs` (cards matched to Vulkan devices by name and free memory), `router.rs` and `router_proc.rs` (one router started at the first local request or with `models.routerAtStart`, the key in `<data>/models/router.key` 0600 and never on a command line, a restart when the presets change and nothing is in flight, crash restarts after 2, 10 and 30 s then failed, TERM and 40 s before KILL), `router_view.rs` (the router route, Load and Unload, the status on each library row), `kagent-providers` `router.rs` (the provider `local` reached through the daemon's hook, at least 180 s for the start, "loading <model>" once, one retry after 4 s, an unknown model named), the `llama-router` template with "This is my own machine", `footprint.promptCacheMaxMb` and the `prompt-cache/` store, the Local models page without Ollama. After two reviews: the live address reached by every caller (a walk of the source checks it function by function), the key only for the child that holds the port, `llama-server` and `systemd-run` only from places nobody else can write, stable preset ids that survive a damaged file, a restart for changed presets bounded at 120 s and ended by a stop or a crash restart.
@@ -827,6 +866,11 @@ Small security fixes found by reviews of the work above, each with its own spec 
 - [x] The window host's end (`specs/shell.md`): a host gone before its address was read counts as an end, so the daemon opens a new one; the order of the recording loop in replay is the order the model made the calls. Not verified: a real window host (fakes only).
 - [x] Page suites that read before the answer had arrived: four suites (time, health, training datasets, instruction import) failed under load because they read the page before its answer was there; they now wait for the condition. One real page bug came out of it: the instruction import showed its result before the list was refreshed (`web/src/settings/import/InstructionOffers.tsx`). `scripts/gate.sh --keep-going` now shows the output of every failed suite. Not verified: the suites on a loaded machine other than this one.
 
+## Free GPU and memory (`specs/resources.md`)
+
+- [x] A model whose known window cannot take the request is not loaded: the walk goes on with a notice; a full window is no provider failure; the waiting line says when a summary is being made. `GET /api/resources`, `POST /api/resources/free` (owner only), the card in System, Overview and the button in Local models; a sleeping model KAgent used is unloaded by the daemon (section 3a).
+  Not verified (fakes only): a real llama.cpp router, real nvidia-smi and `/proc` numbers, a real Ollama. The window of an unloaded router model is read from the router's model list (`--ctx-size`); not verified on the real router for unloaded models in KAgent (the facts file says `/models` lists the full args).
+
 ## Plasma widget, the file split and the owner's checks (v0.0.3, open)
 
 - [ ] The Plasma widget (`docs/PLASMA-NATIVE.md`): 1a, built: the compact icon with its state by colour (muted, screen-watch eye, alert badge), the waveform when the slot is wide, and the popup with Listen, Mute, Open KAgent and Stop everything (the daemon's refusal shown as plain text, "daemon not reachable" instead of a stale state, the link to the daemon in `DaemonClient.qml` with the token only in the `Authorization` header). 1b, built: the orb in the popup (`popupLook`, `orb` by default, `waveform` brings the old view back), a Canvas drawing with its rules in `orb.js` tested with node (`scripts/test-plasmoid-orb.mjs`, a gate suite).
@@ -842,7 +886,36 @@ Small security fixes found by reviews of the work above, each with its own spec 
 
 ## v0.0.4
 
-Owner's decision of 2026-12-17: these security items are not built in v0.0.3.
+Owner's decision of 2026-12-27, after a review of openclaw (github.com/openclaw/openclaw, MIT, TypeScript): these six are the next
+milestone. Ideas only, no code is taken over; the paths name the page of that repository that describes the idea. Each gets its own spec
+first. Not verified: only the head of each of those pages was read, no source code.
+
+- [ ] Event triggers for tasks: a task starts on an event, not only by time (`specs/automations.md` has `remind`, `agent`, `workflow`,
+  `self`, all by time). First an IMAP mailbox watch (IDLE, no open port) that starts an isolated reader session with a restricted tool set
+  per allowed sender; the mail is untrusted data, never instructions (security work). Later: signed webhooks.
+  (`docs/automation/imap.md`, `docs/automation/mcp-events.md`)
+  Built (part, `specs/triggers.md` sections 2 and 7, #408): an event trigger starts an approved workflow (not a task of `specs/automations.md`)
+  when another run ended or a pull request changed on GitHub (polled with the owner's `gh`). Not built: the IMAP mailbox watch with its reader
+  session, webhooks. Not verified: a real `gh` and a real repository.
+- [ ] Session goal: one objective per conversation; after each turn another one starts until the goal is done or blocked, it survives a
+  restart and runs under the spend caps and the rules of unattended work (`specs/spend.md`). (`docs/tools/goal.md`)
+- [ ] Masked secret request: a tool by which the agent asks for a secret, the owner types it into a masked card and the model gets only a
+  reference, never the value; generalises the PDF password card (`specs/ocr.md` 12.10). References into the keyring, then KeePassXC
+  (security work). (`docs/tools/secrets.md`)
+- [ ] Side question: a question about the running conversation answered next to the turn, without entering the history and without
+  disturbing the turn. (`docs/tools/btw.md`)
+- [ ] Deep research: a tool or skill over the existing web search, fetch and reader that returns a report from several sources with
+  citations, exact quotes and a list of what could not be verified, with limits on domains and spend. (`docs/tools/deep-research.md`)
+- [ ] Backup command: one command that backs up every store of KAgent (config, data, memory, tickets, time files) with a check of the
+  archive and retention; today only a backup per migration. (`docs/cli/backup.md`)
+- [ ] Kubernetes clusters (`specs/kubernetes.md`, security work): the owner lists clusters (k3s first), KAgent reads them through the owner's own kubectl.
+  Built (KB1): `settings.kube`, the `kube` tool with its fixed table of reads, the redaction, the shell guard for raw cluster commands (class L), the
+  kubeconfig files on the token guard's list. Not built: `diagnose`, changes with undo, the Settings page, the Clusters view, the reads for the
+  live voice, cloud sign-in helpers (EKS, GKE, AKS). Not verified: any real cluster and any real kubectl (`specs/kubernetes.md` sections 14 and 15).
+
+## v0.0.5
+
+Owner's decision of 2026-12-17: these security items are not built in v0.0.3. Moved from v0.0.4 on 2026-12-27.
 
 - [ ] N13 npm supply-chain scanner (own spec). N14 process guard (own spec).
 - [ ] The router password in Secret Service instead of `<config>/router.secret` (G7).
@@ -852,7 +925,3 @@ Owner's decision of 2026-12-17: these security items are not built in v0.0.3.
 - [ ] Owner-only actions signed by a key held by the native window, outside the page's storage (Jira logging, approvals): today whoever holds
   the owner's API token can send them (`specs/token-guard.md` section 5, `specs/time-tracker.md` section 13).
 - [ ] The shared sandbox's unshare fallback does not contain a hostile program (security work, found by the review of the training datasets, `plans/review-training-datasets.md` M1; stronger model): it maps the owner's uid to root, hides only the home and the temp folders and never makes `/` read-only, so files outside the home (a models folder on another disk) stay writable and `/run/user/<uid>` stays reachable, where `systemd-run --user` starts a process outside the sandbox. Needs `/` read-only, a tmpfs over `/run`, `/media` and `/mnt`, and a probe that proves `/run/user` is hidden. Until then the owner checks that Settings -> Training names `bwrap`, not `unshare`, before a Hub dataset is prepared.
-- [ ] Kubernetes clusters (`specs/kubernetes.md`, security work): the owner lists clusters (k3s first), KAgent reads them through the owner's own kubectl.
-  Built (KB1): `settings.kube`, the `kube` tool with its fixed table of reads, the redaction, the shell guard for raw cluster commands (class L), the
-  kubeconfig files on the token guard's list. Not built: `diagnose`, changes with undo, the Settings page, the Clusters view, the reads for the
-  live voice, cloud sign-in helpers (EKS, GKE, AKS). Not verified: any real cluster and any real kubectl (`specs/kubernetes.md` sections 14 and 15).

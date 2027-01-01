@@ -2855,3 +2855,76 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 2. **[auto]** The whole gate passes, with the release build and the Android step.
 3. A security review walks section 2 of `remote.md` line by line against the code; each finding is fixed or listed for the owner.
 4. **[owner]** The list of `remote.md` section 15.3 and `remote-app.md` section 7.
+
+## S-seccheck-S1 Security checks, the core (security-checks.md; security work)
+
+1. **[auto]** With the switch off no model is shown `security_check`, a call is refused and `POST .../run` answers 409 `off`.
+2. **[auto]** A repository with a tracked `.env` and a tracked `id_rsa` (0600): `files` gives two `medium` findings with the paths and no content; the same run
+   again gives no third; after the files leave git and a new run, both are `fixed`.
+3. **[auto]** A site: before the proof a run of another check is refused with `not_proven`; with the fake fetcher answering the token it is `proven`; a
+   private address, a redirect, a wrong token and a body over 4 KiB each leave it `unproven` with the reason.
+4. **[auto]** The agent is asked to add a target, turn the switch on or edit the store: the `settings` tool, a file write, a shell command, the agent API and a
+   paired phone are all refused.
+5. **[auto]** `security_check run` in a task, a workflow, a subagent, live voice and a turn not started by the owner is refused before any card; in the
+   owner's own turn it asks, in `full` too.
+6. **[auto]** A check that is stopped or fails shows its outcome on the page and in `report`, fixes no finding, and is listed under "Not checked".
+7. **[auto]** An audit file that cannot be written: the run is refused and nothing was started. A changed evidence file: `evidence_mismatch`, shown as an error.
+8. **[auto]** Settings -> Security checks: add, copy, verify, run, accept with a reason and a date, remove; dark, light, 1200 and 340 px.
+9. **[owner]** Put the proof line on a site of your own and verify it; run `inventory` on a repository of your own.
+
+## S-seccheck-S2 The code check of a repository (security-checks.md section 16; security work)
+
+1. **[auto]** A made-up key in a tracked file is one `high` finding of `secrets` with file, line, kind and fingerprint; the value is in no store
+   file, evidence, audit record, route answer, tool answer or note, nor is any piece of six characters of it, also when it holds an `@` or
+   an escaped quote, or stands undetected beside another one.
+2. **[auto]** A key that an old commit added and a later one removed is found by `secrets-history` with its commit; one still in the files is
+   `info` there ("also in the current files").
+3. **[auto]** `changeme`, `${VAR}`, `<your-key>`, `xxxxxxxx`, a path, a URL without credentials and a hash in a lockfile are no finding.
+4. **[auto]** A hostile repository (link to `/etc/passwd`, sparse 2 GiB file, textconv, filter, pager, external diff, fsmonitor) runs no
+   program and reads nothing outside itself; a `.git/info` that is a link is refused.
+5. **[auto]** Without a working sandbox the three checks are `skipped (no sandbox on this system)`; over a limit they are `failed`; a
+   1 MiB line of keys ends within seconds, and Stop in the middle of a scan ends it as `skipped (stopped)`.
+6. **[auto]** A file with a finding that became binary or over 1 MiB keeps it open, marked "Not read this time". `files` finds each rule's positive fixture and not its negative one.
+7. **[owner]** Run the three checks on a repository of your own and look at what was found.
+
+## S-seccheck-S3 The check of a site (security-checks.md section 17; security work)
+
+1. **[auto]** A target without a valid proof: every site check is refused and the fake server counts no connection.
+2. **[auto]** A redirect to another host or path is not followed; a name that resolves to a private address is refused and nothing is sent.
+3. **[auto]** Request 61 is never sent; requests to one host are spaced; a slow server and 20 refusals in a row end the check `failed`.
+4. **[auto]** The server sees only GET and HEAD, the fixed User-Agent, no cookie, no credential, no body.
+5. **[auto]** A planted body marker and cookie value are in no store file, evidence, audit record, route answer or tool answer.
+6. **[auto]** `tls`: an ended certificate, a wrong name, one that ends in 5 days are found; a good one gives nothing.
+7. **[auto]** `headers`: each rule's positive and negative fixture; hostile header values arrive cleaned.
+8. **[auto]** `public-files`: a site that answers 200 to every path gives no finding; a real `/.git/HEAD` is found.
+9. **[owner]** Verify a site of your own, run the three checks and look at what was found.
+
+## S-seccheck-S4 The server check over ssh (security-checks.md section 18; security work)
+
+1. **[auto]** The command line is the fixed one of V1 with the alias after `--`; the environment holds `HOME`, `USER`, `PATH`, `SSH_AUTH_SOCK`
+   and `LANG` only; stdin is the token line and the constant script.
+2. **[auto]** A wrong, missing or 5 MiB proof file, a lapsed proof and an unknown host key: the check script never reaches ssh.
+3. **[auto]** An answer of 5 MiB, one that never ends and one cut after some rows are never clean; Stop ends the run and ssh is gone.
+4. **[auto]** A planted password in a command line, a log line or a file is in no store file, evidence, audit record or answer.
+5. **[auto]** The switch off, an unproven target, a turn the owner did not start: refused, ssh is not started.
+6. **[owner]** Put the shown line into `~/.kagent-check` on a server of your own, press Verify, run the six checks and compare what they say.
+
+## S-seccheck-S8 Tickets, retests, export and the guide (security-checks.md section 20; security work)
+
+1. **[auto]** A retest of a finding: gone, still there, not checked (skipped, failed, the place not read), Stop; only `gone` changes it to `fixed`.
+2. **[auto]** Make a ticket twice: one ticket, with the finding id and no evidence text; the tool `security_check` has no new action and a paired
+   phone is refused every new route.
+3. **[auto]** Planted `=HYPERLINK(...)`, `<script>`, an image link, a pipe and a newline in every text field stay inert in Markdown, CSV and JSON.
+4. **[auto]** The zip opens with Python's `zipfile`, its manifest matches every entry; a flipped byte fails the read-back.
+5. **[auto]** The guide names every check, and each `coveredBy` names one.
+6. **[owner]** Download a report of a repository of your own, open the CSV in your spreadsheet program and read the guide.
+
+## S-seccheck-S6 Attack signs from a server's logs (security-checks.md section 19; security work)
+
+1. **[auto]** Nothing is switched on: no pass, no ssh. The switch off, an unproven target or the whole feature off: no ssh either.
+2. **[auto]** The first pass judges nothing; later passes judge only new lines; rotation, falling behind and a cut last line are said.
+3. **[auto]** Each of the six rules raises on its built sample and not on the sample under its threshold; a trusted source never alerts;
+   behind a proxy no web rule does.
+4. **[auto]** A planted marker in every text position of the lines is in no alert, stored state, audit record, trace or answer.
+5. **[auto]** Three failed reads: one alert, then one try an hour.
+6. **[owner]** On a server of your own, switch the watch on, ask for 40 missing pages from another machine and wait for the alert.

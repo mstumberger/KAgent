@@ -27,6 +27,8 @@ READ = [
     ("docs/specs/pr-readiness.md", "crates/kagentd/src/readiness/gh_tests.rs", "a test compares the code with it (include_str!)"),
     ("docs/specs/remote.md", "crates/kagent-core/src/remote/tests.rs", "a test compares the code with it (include_str!)"),
     ("docs/specs/remote-vectors.json", "crates/kagentd/src/remote/tests_vectors.rs", "a test reads it"),
+    ("docs/specs/security-checks.md", "crates/kagentd/src/seccheck/tests_host_said.rs", "a test compares the code with it (include_str!)"),
+    ("docs/GUIDE.md", "crates/kagentd/src/seccheck/tests_guide.rs", "a test compares the hardening guide with it"),
 ]
 # crates/kagent-gateway/tests/program.rs asks git for these names in the WHOLE repository (no signing key, no password of one).
 READ_NAMES = (".jks", ".keystore", ".p12", ".pfx", ".pepk", ".gradle", ".kts", ".properties", ".sh", ".py", ".yml")
@@ -41,6 +43,7 @@ ROOT_READERS = {
     "crates/kagentd/src/readiness/walk_tests.rs": "crates",
     "crates/kagent-core/tests/testprog_guard.rs": "crates, window",
     "crates/kagent-core/tests/open_flags_guard.rs": "crates, window",
+    "crates/kagent-core/tests/self_test/gate.rs": "crates, window",
     "crates/kagent-core/src/gitsafe_tests.rs": "crates",
     "crates/kagent-core/src/gitsafe/push_tests.rs": "crates",
     "crates/kagent-core/src/workflow/push_step_tests.rs": "crates",

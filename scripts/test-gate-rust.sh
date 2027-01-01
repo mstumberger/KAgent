@@ -1,9 +1,15 @@
 # Sourced by scripts/test-gate.sh, whose helpers it uses (docs/specs/factory.md section 11.2.1): which changes leave the Rust steps out, and
 # that every doubt runs them. The stand-ins of the four steps write their name into a file, so "ran" is seen, not read off a line. The sweep has its
 # own tests and is slow (it reads every process), so it is left out here; the long table of paths asks the script that decides, not the gate.
-# Alone its folders are empty names, and its git commands would work on the repository it stands in.
-[ -n "${work:-}" ] && [ "$0" != "${BASH_SOURCE[0]}" ] || { echo "$(basename "${BASH_SOURCE[0]}") is a part of scripts/test-gate.sh: run that one" >&2; exit 2; }
+# Only for sourcing: run alone there is no $work and no mk, a fixture's path comes out empty, and `git -C ""` and `cd ""` act on the repository
+# one stands in (this once moved a real branch). So nothing below runs unless test-gate.sh is the one reading it.
+if [ "${BASH_SOURCE[0]}" = "$0" ] || [[ ${work:-} != */kagent-gate-selftest.?????? ]] || [ ! -d "${work:-}" ] || ! declare -F mk >/dev/null; then
+  echo "${BASH_SOURCE[0]}: only scripts/test-gate.sh reads this file; run scripts/gate.sh instead" >&2
+  exit 2
+fi
 ran="$work/ran"
+# A fixture is a folder under $work and nothing else: what follows resets and cleans it.
+fixture() { [ -n "${1:-}" ] && [ -d "$1" ] && [[ $1 == "$work"/* ]] || { echo "test-gate-rust: '${1:-}' is not a fixture repository" >&2; exit 2; }; }
 rust() { # rust DIR ARGS: the gate with stand-ins that note that they ran; $out, $rc and $did (the Rust steps that ran, in order)
   : >"$ran"
   out=$(KAGENT_GATE_CMD_CLIPPY="echo clippy >>'$ran'" KAGENT_GATE_CMD_TESTS="echo tests >>'$ran'" KAGENT_GATE_CMD_WINDOW="echo window >>'$ran'" KAGENT_GATE_CMD_RELEASE="echo release >>'$ran'" \
@@ -11,16 +17,16 @@ rust() { # rust DIR ARGS: the gate with stand-ins that note that they ran; $out,
   did=$(tr '\n' ' ' <"$ran")
 }
 every="clippy tests window daemon release "
-save() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@t commit -qm "${2:-change}"; }
+save() { fixture "${1:-}"; git -C "${1:?}" add -A && git -C "${1:?}" -c user.name=t -c user.email=t@t commit -qm "${2:-change}"; }
 branch() { # a repository with crates/, web/ and docs/ on master, and a branch "work" on it
-  local d; d=$(mk "$1"); mkdir -p "$d/crates/a/src" "$d/web/src" "$d/docs"
+  local d; d=$(mk "$1"); fixture "$d"; mkdir -p "$d/crates/a/src" "$d/web/src" "$d/docs"
   echo 'fn a() {}' >"$d/crates/a/src/lib.rs"; echo 'export {}' >"$d/web/src/a.ts"; echo '# Notes' >"$d/docs/notes.md"; echo plans/ >"$d/.gitignore"
-  save "$d" tree; git -C "$d" checkout -qb work; echo "$d"
+  save "$d" tree; git -C "${d:?}" checkout -qb work; echo "$d"
 }
 all_ran() { [ "$did" = "$every" ] && ! has "$out" 'no file a Rust step reads'; }
 
-d=$(branch r-web); echo 'export const x = 1' >"$d/web/src/a.ts"; echo '{}' >"$d/web/tsconfig.json"; save "$d"; rust "$d"
-tip=$(git -C "$d" rev-parse --short=12 master)
+d=$(branch r-web); fixture "$d"; echo 'export const x = 1' >"$d/web/src/a.ts"; echo '{}' >"$d/web/tsconfig.json"; save "$d"; rust "$d"
+tip=$(git -C "${d:?}" rev-parse --short=12 master)
 check "a web-only change leaves clippy, tests, window and release out; the daemon is built and the token scan runs" "$([ $rc = 0 ] && [ "$did" = "scan daemon " ] && echo 0 || echo 1)" "$did $out"
 check "each of the four has its line, and the last line names them and the reason" "$([ "$(grep -cE '^\[gate\] (clippy|tests|window|release) +left out .*no file a Rust step reads changed against '"$tip" <<<"$out")" = 4 ] && has "$(tail -1 <<<"$out")" "clippy tests window release (no file a Rust step reads changed against $tip; --all runs them)" && echo 0 || echo 1)" "$out"
 rust "$d" --all; check "--all runs every step" "$([ $rc = 0 ] && all_ran && echo 0 || echo 1)" "$did $out"
@@ -29,26 +35,26 @@ check "KAGENT_GATE_ALL=1 runs every step" "$([ $rc = 0 ] && all_ran && echo 0 ||
 rust "$d" --only release; check "a step named in --only runs" "$([ $rc = 0 ] && [ "$did" = "release " ] && echo 0 || echo 1)" "$did $out"
 scan="echo THE-ADDRESS; exit 1"; rust "$d"; scan=""
 check "a token scan that fails is a failure of the tests step, with its output" "$([ $rc = 1 ] && has "$out" THE-ADDRESS && has "$out" 'FAILED at tests' && echo 0 || echo 1)" "$out"
-git -C "$d" checkout -q master; git -C "$d" reset -q --hard work; rust "$d"
+git -C "${d:?}" checkout -q master; git -C "${d:?}" reset -q --hard work; rust "$d"
 check "HEAD is the base (master itself): every step runs" "$([ $rc = 0 ] && all_ran && echo 0 || echo 1)" "$did $out"
 
-d=$(branch r-docs); echo more >>"$d/docs/notes.md"; save "$d"; rust "$d"
+d=$(branch r-docs); fixture "$d"; echo more >>"$d/docs/notes.md"; save "$d"; rust "$d"
 check "a docs-only change leaves the four out and needs no token scan" "$([ $rc = 0 ] && [ "$did" = "daemon " ] && echo 0 || echo 1)" "$did $out"
 
-d=$(branch r-crates); echo 'fn b() {}' >>"$d/crates/a/src/lib.rs"; echo 'export const x = 1' >"$d/web/src/a.ts"; save "$d"; rust "$d"
+d=$(branch r-crates); fixture "$d"; echo 'fn b() {}' >>"$d/crates/a/src/lib.rs"; echo 'export const x = 1' >"$d/web/src/a.ts"; save "$d"; rust "$d"
 check "a change under crates/ and web/ runs every step" "$([ $rc = 0 ] && all_ran && echo 0 || echo 1)" "$did $out"
 
 # Each of these beside a committed web change.
-d=$(branch r-kinds); echo 'export const x = 1' >"$d/web/src/a.ts"; save "$d"; clean=$(git -C "$d" rev-parse HEAD)
+d=$(branch r-kinds); fixture "$d"; echo 'export const x = 1' >"$d/web/src/a.ts"; save "$d"; clean=$(git -C "${d:?}" rev-parse HEAD)
 one() { # one NAME COMMAND: COMMAND (run in the tree) makes every step run; the tree is put back
-  (cd "$d" && eval "$2"); out=$(python3 -B "$d/scripts/gate_rust.py" --root "$d" --base master 2>&1)
+  fixture "$d"; (cd "${d:?}" && eval "$2"); out=$(python3 -B "$d/scripts/gate_rust.py" --root "$d" --base master 2>&1)
   check "$1: every step runs" "$([[ "$out" == "RUN "* ]] && echo 0 || echo 1)" "$out"
-  git -C "$d" reset -q --hard "$clean"; git -C "$d" clean -qfd
+  git -C "${d:?}" reset -q --hard "$clean"; git -C "${d:?}" clean -qfd
 }
 whole() { # whole NAME COMMAND: the same through the gate itself
-  (cd "$d" && eval "$2"); rust "$d"
+  fixture "$d"; (cd "${d:?}" && eval "$2"); rust "$d"
   check "$1: the four steps ran" "$([ $rc = 0 ] && all_ran && echo 0 || echo 1)" "$did $out"
-  git -C "$d" reset -q --hard "$clean"; git -C "$d" clean -qfd
+  git -C "${d:?}" reset -q --hard "$clean"; git -C "${d:?}" clean -qfd
 }
 whole "an untracked Rust file" "echo 'fn n() {}' >crates/a/src/new.rs"
 whole "a file of web/ that the daemon holds" "mkdir -p web/src/settings/coders; echo '{}' >web/src/settings/coders/models.json"
@@ -60,7 +66,7 @@ one "a staged Rust file" "echo '// x' >>crates/a/src/lib.rs; git add -A"
 one "a deleted Rust file" "git rm -q crates/a/src/lib.rs"
 one "a Rust file moved into web/ (its old name counts)" "git mv crates/a/src/lib.rs web/src/lib.txt"
 one "a Rust file git was told not to look at" "git update-index --skip-worktree crates/a/src/lib.rs"
-git -C "$d" update-index --no-skip-worktree crates/a/src/lib.rs
+git -C "${d:?}" update-index --no-skip-worktree crates/a/src/lib.rs
 for f in web/public/whats-new/x-1.png docs/whats-new/list.json docs/WHATS-NEW.md docs/specs/remote.md docs/specs/remote-vectors.json docs/specs/alerts.md docs/specs/pr-readiness.md \
   config/providers.builtin.json skills/one/SKILL.md scripts/x.txt plasmoid/a.qml extension/a.ts assets/a.txt Cargo.toml Cargo.lock .cargo/config.toml rust-toolchain.toml \
   window/src/main.rs web/deep/key.jks web/run.sh docs/tool.py a-new-folder/a.txt; do
@@ -69,10 +75,10 @@ done
 rust "$d"; check "... and with none of them the four are left out" "$([ $rc = 0 ] && [ "$did" = "scan daemon " ] && echo 0 || echo 1)" "$did $out"
 
 # No base, a wrong base, no answer.
-git -C "$d" branch -q -m master trunk; rust "$d" --keep-going
+git -C "${d:?}" branch -q -m master trunk; rust "$d" --keep-going
 check "no base: every step runs" "$(all_ran && has "$out" 'no base to compare with' && echo 0 || echo 1)" "$did $out"
 rust "$d" --base no-such-ref --keep-going; check "a base that does not exist: every step runs" "$(all_ran && echo 0 || echo 1)" "$did $out"
-git -C "$d" checkout -q trunk; git -C "$d" checkout -qb side; echo side >>"$d/docs/notes.md"; save "$d" side; git -C "$d" checkout -q work
+git -C "${d:?}" checkout -q trunk; git -C "${d:?}" checkout -qb side; echo side >>"$d/docs/notes.md"; save "$d" side; git -C "${d:?}" checkout -q work
 rust "$d" --base side --keep-going; check "a base that is not an ancestor of HEAD: every step runs" "$(all_ran && echo 0 || echo 1)" "$did $out"
 rust "$d" --base trunk; check "a base named in --base counts like a found one" "$([ $rc = 0 ] && [ "$did" = "scan daemon " ] && echo 0 || echo 1)" "$did $out"
 # An answer that would leave the steps out, but for its exit status. The script itself is a change: its own rule is not what is tested here.
@@ -83,8 +89,8 @@ check "without the script that decides every step runs, and the gate fails" "$([
 
 # The guard: a read of a repository file that the set does not name fails the links step, and nothing is left out.
 planted() { # planted NAME TEXT WANT WORDS: TEXT on master in a Rust test, then a docs-only branch
-  local d; d=$(mk "$1"); mkdir -p "$d/crates/a/tests" "$d/docs"; printf '%s\n' "$2" >"$d/crates/a/tests/t.rs"; echo x >"$d/docs/new.md"; save "$d" tree
-  git -C "$d" checkout -qb work; echo y >>"$d/docs/new.md"; save "$d"
+  local d; d=$(mk "$1"); fixture "$d"; mkdir -p "$d/crates/a/tests" "$d/docs"; printf '%s\n' "$2" >"$d/crates/a/tests/t.rs"; echo x >"$d/docs/new.md"; save "$d" tree
+  git -C "${d:?}" checkout -qb work; echo y >>"$d/docs/new.md"; save "$d"
   out=$(python3 -B "$d/scripts/gate_rust.py" --root "$d" --base master 2>&1)
   check "$4, and every step runs" "$([[ "$out" == "RUN "* ]] && has "$out" "$3" && echo 0 || echo 1)" "$out"
 }
@@ -113,13 +119,6 @@ echo 'import a_lib' >"$c/scripts/test-deep-web.py"; echo 'import b_lib' >"$c/scr
 printf 'import b_lib\nimport d_lib\n' >"$c/scripts/c_lib.py"; echo 'x = 1' >"$c/scripts/d_lib.py"; echo 'import json' >"$c/scripts/test-other-web.py"
 out=$(cd "$repo/scripts" && python3 -B -c 'import sys, gate_suites as g; print(*g.touched(sys.argv[1], g.suites(sys.argv[1]), {"scripts/d_lib.py"}))' "$c" 2>&1)
 check "--fast picks a suite whose library is reached through a longer chain, and no other" "$([ "$out" = "test-deep-web.py" ] && echo 0 || echo 1)" "$out"
-
-# The parts of this test, started alone (from an empty folder that is no repository): they stop before their first command.
-mkdir -p "$work/alone"
-for part in test-gate-rust.sh test-gate-lanes.sh; do
-  out=$(cd "$work/alone" && env -u work bash "$repo/scripts/$part" 2>&1); rc=$?
-  check "$part alone names the script to run and does nothing" "$([ $rc = 2 ] && has "$out" 'run that one' && [ -z "$(ls -A "$work/alone")" ] && echo 0 || echo 1)" "$out"
-done
 
 # Two scripts that say what they need before they start anything.
 out=$(cd "$repo" && KAGENT_DIST="$c/none" timeout 30 python3 -B scripts/test-shell-web.py 2>&1); rc=$?

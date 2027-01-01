@@ -1,0 +1,1 @@
+The llama.cpp setup offers the Vulkan build on a system whose glibc is too old for the CUDA builds (Ubuntu 22.04), instead of a download that cannot run.

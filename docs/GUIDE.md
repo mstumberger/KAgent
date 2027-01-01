@@ -339,6 +339,61 @@ Each of these is a card on Settings, What's new, with the same steps.
   **Start**. A file leaves the old place only after the new one is proven the same; **Cancel** stops after the file being moved. Files of
   other programs in the folder are never moved or removed.
 
+- **Security checks of your own things**: Settings, **Security checks**, switch it on, add a code folder of yours and press **Run**. Each
+  finding says how sure it is and what to do; **Accept** one with a reason and an end date if it is fine. A website can be added and proven
+  yours; then three checks look at its certificate, its security headers and files that must not be public. A server of your ssh settings can be
+  added and proven the same way; six checks then only read it and never use `sudo`. No findings is not proof of safety: read **Not checked**.
+
+  ![Findings of a code folder](../web/public/whats-new/security-checks-1.png)
+
+- **Deep audit of a repository**: on a code folder of your list, press **Start a deep audit**. A model on this computer reads the code, area by
+  area, and a second reading tries to prove each point wrong. It uses at most 200 model requests and 30 minutes and changes nothing. Lines that
+  look like a secret are left out before the model sees them. A cloud model reads the code only after you switch that on for this very folder. A
+  repository with more than 2,000 text files is refused. What it finds was read, not tested: look at the lines yourself. **Retest** says whether
+  the same lines are still there.
+
+- **Watch a server for attack signs**: on a proven server, switch on **Watch this server's logs for attack signs**. About every 5 minutes
+  KAgent reads the new lines of its login log and its nginx access log over SSH and raises an alert for password guessing, a login after many
+  failures, probing for paths, walking records by number and the like. It only alerts: nothing is blocked and no line is kept. Tick **This
+  server is behind a proxy** when the web log holds the proxy's address, and put your own addresses under **Trusted addresses**. No alert is not
+  proof that nothing happened. When a log cannot be read for want of rights, the last pass says which group to add your user to; KAgent never
+  does that itself.
+
+- **Hardening guide**: on the page Security checks, press **Hardening guide**. Each point says why it matters, which check covers it (with that
+  check's last result for each of your targets) or that you check it by hand, and how. A check that found nothing is not proof of safety.
+
+  Covered by a check:
+
+  - Check only what is yours, and prove it
+  - Know what each repository holds
+  - No keys or passwords in the code
+  - No keys or passwords left in the history
+  - No key files in git, no debug or open settings in production
+  - A valid certificate and current TLS on every site
+  - The browser is told to be careful
+  - The site serves no private files
+  - Only what must be reached listens
+  - Logins over ssh use keys, not passwords
+  - Security updates are installed
+  - Services run, a firewall is on, containers are kept narrow
+  - Secret files are closed to others and the disk has room
+  - The server's logs reach back before today
+
+  By hand:
+
+  - A second factor on every admin login
+  - Every request for an object checks who owns it
+  - Limits per source and per account, with a lock that grows, on login, recovery and sensitive routes
+  - Decoy paths on a server whose logs are watched
+  - No surprises in the list of subdomains and open services
+  - A backup that was restored once as a test
+  - Keys have the least rights they need and a date to be changed
+  - The packages your products use are updated on a schedule
+  - Logs are kept long enough to look back
+  - You know who is called and what is switched off when an alert is real
+  - Staging is separated from production
+  - Nobody shares an account
+
 ## When something goes wrong
 
 - A voice session says "Voice error": open Settings, Voice, and check that a live model is chosen and its provider has a key.

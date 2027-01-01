@@ -69,6 +69,7 @@ pub mod task_file;
 mod turn;
 mod unasked;
 pub mod vision;
+pub mod window;
 
 pub use crate::context::sanitize_history;
 use crate::compact::Step;
@@ -202,15 +203,7 @@ impl Agent {
             let hint = declare::hint_of(&state.messages.lock().await);
             let n_declared = self.declared(session_id, self.tools_for(session_id), &hint).len();
             let answer_schema = self.restriction(session_id).and_then(|r| r.answer_schema);
-            let tools = if answer_schema.is_some() || last || pause.words_only() { Vec::new() } else { self.request_tools(session_id, &hint, config.context_tokens) };
-            // A declared tool stays declared until the next compaction (agent-loop.md D.1): kept now, not for the empty set of the last request.
-            if !tools.is_empty() {
-                self.keep_declared(session_id, &tools, config.context_tokens);
-            }
-            if tools.len() < n_declared && iteration == 1 {
-                tracing::info!(session_id, kept = tools.len(), of = n_declared, "small context window: advertising a reduced tool set");
-            }
-            let tools_chars: usize = tools.iter().map(|t| t.description.len() + t.input_schema.to_string().len()).sum();
+            let mut tools = if answer_schema.is_some() || last || pause.words_only() { Vec::new() } else { self.request_tools(session_id, &hint, config.context_tokens) };
             // Plan mode (plan-todo.md section 2), read before every request: the session
             // enters and leaves it while a turn runs. Both blocks are built here and never
             // kept in `config`, so a compaction or a fallback cannot lose them.
@@ -224,6 +217,27 @@ impl Agent {
             if let Some(plan) = approved_plan.as_ref() {
                 system.push_str(&crate::plan::approved_prompt(&plan.text));
             }
+            // A model whose window is known and cannot take even the smallest request is not asked, so it is not loaded either
+            // (resources.md section 1): tools are reduced first, then the walk moves on.
+            if let Some(window) = self.model.known_window(&config.model_ref).await {
+                match window::fit(system.len(), &state.messages.lock().await, tools, window, &hint) {
+                    Ok(fitting) => tools = fitting,
+                    Err(need) => {
+                        let said = self.pass_small_model(session_id, &mut config, &mut walk, window, need)?;
+                        tracing::info!(session_id, "{said}");
+                        iteration -= 1;
+                        continue;
+                    }
+                }
+            }
+            // A declared tool stays declared until the next compaction (agent-loop.md D.1): kept now, not for the empty set of the last request.
+            if !tools.is_empty() {
+                self.keep_declared(session_id, &tools, config.context_tokens);
+            }
+            if tools.len() < n_declared && iteration == 1 {
+                tracing::info!(session_id, kept = tools.len(), of = n_declared, "small context window: advertising a reduced tool set");
+            }
+            let tools_chars: usize = tools.iter().map(|t| t.description.len() + t.input_schema.to_string().len()).sum();
             let budget = history_budget_tokens(
                 config.context_tokens,
                 config.options.max_output_tokens.unwrap_or(4_096) as usize,
@@ -231,7 +245,7 @@ impl Agent {
                 tools_chars,
             );
             // Summarized or trimmed first (compaction.md sections 1 and 4), old payloads shortened (context.md section 4.3).
-            let (mut messages, head) = self.request_history(session_id, state, &config, budget, cancel).await?;
+            let (mut messages, head) = self.request_history(session_id, turn_id, state, &config, budget, cancel).await?;
             // A note of recalled memories goes only with what this turn's project rule allows (memory.md section 12.3).
             self.recall_rule(session_id, &mut messages);
             // The images of the last 6 messages as pixels, the rest as their descriptions (vision.md section 2).
@@ -252,7 +266,7 @@ impl Agent {
             // What the request carries, for the context view (context.md section 2): counted now, completed by the answer.
             let view = self.context_of(session_id, &request, head, config.context_tokens);
             // The spend guard, enforced here before anything is sent (spend.md section 3): the estimate is the daemon's own count.
-            let built = spend::card::Built { session_id, state, config: &config, tokens: view.used, last, cancel };
+            let built = spend::card::Built { session_id, turn_id, state, config: &config, tokens: view.used, last, cancel };
             match self.spend_gate(built, spend_ctx.as_ref(), &mut turn_spend).await {
                 spend::Gate::Send => {}
                 spend::Gate::Again => {
@@ -314,7 +328,12 @@ impl Agent {
                         iteration -= 1;
                         continue;
                     }
-                    Step::Fail => {}
+                    Step::Fail => {
+                        // A full window that compaction could not solve, with no model left (resources.md section 1).
+                        if let Some(said) = window::full_window_text(&config.model_ref, &format!("{e:#}"), None) {
+                            anyhow::bail!(said);
+                        }
+                    }
                 }
             }
             let response = response?;

@@ -114,6 +114,11 @@ fn section(s: &Settings) -> Result<RemoteSection, Refusal> {
     s.extra.get(KEY).map_or_else(|| Ok(RemoteSection::default()), |v| RemoteSection::from_value(v.clone()))
 }
 
+/// Why `settings.remote` cannot be read, when it cannot: remote access is off then.
+pub fn unreadable(s: &Settings) -> Option<String> {
+    section(s).err().map(|why| why.to_string())
+}
+
 /// The mode the settings name; settings that cannot be read are off.
 pub fn mode(s: &Settings) -> Mode {
     section(s).map(|r| r.mode).unwrap_or_default()

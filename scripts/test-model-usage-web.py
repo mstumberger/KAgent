@@ -118,8 +118,8 @@ async def menu_checks(env, results, t, theme):
     results[f"{t}: '...' says it has a menu and that it is closed"] = await page.js(f"{MORE('m')}.getAttribute('aria-haspopup') === 'menu' && {MORE('m')}.getAttribute('aria-expanded') === 'false'")
     await page.js(f"{MORE('m')}.click()")
     await page.until("!!document.querySelector('.menu')", "the menu")
-    results[f"{t}: the menu has Edit, Usage and Delete in that order"] = await page.js(MENU_ITEMS) == ["Edit", "Usage", "Delete"]
-    results[f"{t}: Delete is under a line, in the destructive colour, and '...' says open"] = await page.js(f"(() => {{ const d = [...document.querySelectorAll('.menu [role=menuitem]')][2]; return d.classList.contains('danger') && d.previousElementSibling.getAttribute('role') === 'separator' && {MORE('m')}.getAttribute('aria-expanded') === 'true'; }})()")
+    results[f"{t}: the menu has Edit, Edit tags, Usage and Delete in that order"] = await page.js(MENU_ITEMS) == ["Edit", "Edit tags", "Usage", "Delete"]
+    results[f"{t}: Delete is under a line, in the destructive colour, and '...' says open"] = await page.js(f"(() => {{ const d = [...document.querySelectorAll('.menu [role=menuitem]')][3]; return d.classList.contains('danger') && d.previousElementSibling.getAttribute('role') === 'separator' && {MORE('m')}.getAttribute('aria-expanded') === 'true'; }})()")
     await page.shot(f"menu-{t.replace(' ', '-')}")
     await page.key("Escape", "Escape", 27)
     await page.until("!document.querySelector('.menu')", "the menu closed")

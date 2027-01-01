@@ -86,7 +86,7 @@ type AuditRecord = /* config.md section 6 */;
 | POST `/api/voice/listen-marker` | none | `{marker}`: a marker for the owner's own click (the tray's Listen with no window, `scripts/kagent-overlay.sh --talk`); the caller opens the window with `listen=<marker>`; same rules as above, but the session it starts is not "started at login" (`voice.md` section 14.3) |
 | POST `/api/ui/ticket` | none | `{ticket, expiresInSecs: 30}`: a one-time ticket for a launcher that opens a window with `#ticket=<id>` (`shell.md` section 10.4) |
 | POST `/api/ticket/redeem` | `{ticket}` | `{token}` once. No bearer (the ticket is the credential): loopback peer only, no `Origin` or the daemon's own, the Host check still applies. 401 `ticket_refused` for a used, expired or unknown ticket; 403 for another peer or origin (`shell.md` section 10.4) |
-| POST `/api/ui/window` | `{mode: compact\|full\|hidden}` or `{maximize: true\|false\|"toggle"}` | `{ok}`: the daemon's window into that mode (started when needed). With `maximize`: `{ok, maximized}`, the main window maximized or restored by the window manager; only in full mode, else `{ok: false, error}` (`shell.md` section 10.9) |
+| POST `/api/ui/window` | `{mode: compact\|full\|hidden}` or `{maximize: true\|false\|"toggle"}` or `{minimize: true}` | `{ok}`: the daemon's window into that mode (started when needed). With `maximize`: `{ok, maximized}`, the main window maximized or restored by the window manager; only in full mode, else `{ok: false, error}` (`shell.md` section 10.9). With `minimize`: the main window minimized, it stays in the taskbar; the same refusal |
 | POST `/api/ui/frame` | `{drag: "move"\|"resize:<edge>"\|"stop"}` | `{ok}`: an in-process drag of the widget or the frameless main window (`shell.md` sections 10.3, 10.9). `{ok: false, error}` in hidden mode and for a maximized main window |
 | POST `/api/ui/ready` | none | `{ok}`: the page's first paint or a layout switch is done; the daemon shows its window (opacity 1) if it held it. Changes nothing else (`shell.md` section 10.8) |
 | GET `/api/voice/providers` | | `{providers: [catalog entry + hasKey], stt: {provider, model, url, missing}, tts: {provider, model, voice, url, missing}, engine, usage, elevenlabs: {region, regions: [{id, host}]}}` (`voice-providers.md` section 6); a key is never in it |
@@ -542,6 +542,9 @@ None of them is reachable from a tool: a download, a registration or a server st
 | GET `/api/local-models/router` | | `{state: notInstalled\|stopped\|starting\|running\|failed, port, error, restarts, skipped, models: [{id, path, status, failed, exitCode}]}` (`local-models.md` section 13.7); never starts the router or wakes a model |
 | POST `/api/local-models/router/load` | `{model}` | 202: starts the router when needed, then loads the preset; 404 not a preset, 409 llama-server not installed |
 | POST `/api/local-models/router/unload` | `{model}` | 204 once the model's process ended; 409 the router is not running or the model is not loaded |
+| POST `/api/local-models/router/start`, `/stop`, `/restart`, `/free` | `{force?}` for stop | 204, 204, 200 `{waiting}`, 200 `{unloaded, failed}`; 409 says why (`local-models.md` section 13.7a) |
+| GET `/api/local-models/strata` | | `{services, op}`: the saved services of the owner's Strata (`local-models.md` section 13H.2) |
+| POST `/api/local-models/strata/{what}` | `{service}`, or `{path, name, context, downloadGb?}` | `start`, `restart`, `add` 202; `stop`, `free` 204; `plan` 200 `{service, title, port, downloadGb, text}`; 404 another word or service; 409 says why |
 | POST `/api/local-models/library/measure` | `{path}` | 200 `{tokensPerSecond, memoryMb, at}` |
 | GET `/api/local-models/folder` | | `{path, state, message, freeMb}`: `state` is `ready`, `missing`, `changed` or `unsafe` (models-folder.md section 2); `message` is the one sentence when it is not ready |
 | POST `/api/local-models/folder` | `{path}` | 200 the new state. The owner's change of `models.dir` through the one way to change settings (the same checks as `PUT /api/settings`): 400 a refused value or a folder that does not exist, is not a folder or is not safe (KAgent never makes it), 409 a download, a migration, a training run or an OCR install is going. The router stops and starts again from the new folder (`models.routerAtStart`). Agent tokens get 403 |
@@ -924,6 +927,15 @@ A fix is not a route: the window calls the tool through `POST /api/ui/tools/heal
 | `POST /api/footprint/sweep` | the owner's click: one growth sweep now; `{at, trimmed, skipped, errors, stores}`; 409 while one runs |
 | `POST /api/footprint/unit` | the owner's click: adds the missing limit lines to the installed unit and runs `daemon-reload`; `{added, status, note}`; 409 under `KAGENT_HOME` |
 
+
+## 15.3 GPU and memory (resources.md)
+
+Owner only (`/api`): an agent token gets 403, `/api/agent/*` and MCP have no such route, there is no tool for the model.
+
+| Method and path | What |
+|---|---|
+| `GET /api/resources` | `{gpus: [{index, name, usedMb, totalMb}], memory: {availableMb, swapUsedMb, swapTotalMb}, held: [{id, kind: "ownRouter" \| "router" \| "ollama" \| "helper" \| "daemon", name, state, busy, gpuMb, ramMb, swapMb, freeable, why}], others: {gpuMb, swapMb}}`. A number that cannot be read is null. Loads and wakes nothing |
+| `POST /api/resources/free` | `{force?}` (unknown fields refused): unloads what is idle, with `force` also what is busy; `{freed: [{name, gpuMb, ramMb, swapMb}], skipped: [{name, why}], failed: [{name, why}], before, after}`; 409 while a run is under way. Written to the audit log (kind `resources`) |
 
 ## 16. The browser extension (v0.0.3)
 
@@ -1320,3 +1332,30 @@ Owner token only (an agent token gets 403). Every answer passes the redactor; th
 | POST `/api/triggers/:id/mismatch/dismiss` | | the view, `mismatch: null` |
 
 The Run's JSON has `trigger {id, key, depth}` and `event` when a trigger started it.
+
+## 36. Security checks (`security-checks.md` section 11)
+
+Owner's UI token only (an agent token gets 403); every route answers 403 to a paired phone. Errors are `{error: {code, message}}`.
+
+| Method and path | Body | Answer and errors |
+|---|---|---|
+| GET `/api/seccheck` | | `{enabled, cloudReports, changedOutside, targets, checks, notChecked, trusted, thisPc {on, trustedPrograms, stuck?, last?: {at, processes, beyond, unread, found, certsSkipped}}}` (`security-checks.md` section 19.7); a target of kind `server` has `signs {on, behindProxy, last?: {at, state, notes, judged, unparsed, dropped}}` (`security-checks.md` section 19) |
+| POST `/api/seccheck/settings/confirm` | | 204: the list is validated, targets without a proof row go, the section is sealed (`security-checks.md` section 4); 409 `unreadable` |
+| POST `/api/seccheck/targets` | `{kind, value, label?}` | 201, the target; 400 `bad_target`; 409 `duplicate`, `too_many` |
+| DELETE `/api/seccheck/targets/:id` | | 204; 404 `not_found`; 409 `busy` |
+| POST `/api/seccheck/targets/:id/decoys` | | the target, with `decoys {paths, robots, nginx}` (`security-checks.md` section 19.8): made, or replaced by new ones; 404; 400 `wrong_kind`; 409 `off`. Only the owner's page reads the decoys: a server target of `GET /api/seccheck` holds them too |
+| DELETE `/api/seccheck/targets/:id/decoys` | | 204; 404 |
+| POST `/api/seccheck/targets/:id/audit` | | 202 `{runId}`: a deep audit of a repository (`security-checks.md` section 21); 404; 400 `wrong_kind`; 409 `off`, `changed_outside`, `no_model`, `not_proven`, `lapsed`, `busy`; 500 `audit_failed` |
+| POST `/api/seccheck/targets/:id/cloud-code` | `{on}` | the target. A target of kind `repo` has `audit {cloudCode, model? {name, local}, problem?, modelIfCloud? {name, local} (while the switch is off: the model with it on), requestsMax, minutesMax, going? {run, requests, area, areas, since}, last?: a run}`; 404; 400 `wrong_kind`, `bad_state`; 409 `changed_outside`; 500 `audit_failed` |
+| POST `/api/seccheck/targets/:id/verify` | | the target; 404; 409 `not_proven`, `address_refused`, `changed_outside`; 500 `audit_failed` |
+| POST `/api/seccheck/targets/:id/run` | `{check}` | 202 `{runId}`; 404; 400 `unknown_check`, `wrong_kind`; 409 `off`, `not_proven`, `lapsed`, `busy`; 500 `audit_failed` |
+| POST `/api/seccheck/runs/:id/stop` | | `{state}`; 404; 409 `not_running` |
+| GET `/api/seccheck/runs/:id` | | `{id, target, at, endedAt?, state, checks: [{check, version, outcome, why?}]}`; 404 |
+| GET `/api/seccheck/findings?target=&state=` | | `{findings, assets, notChecked}`; a finding also has `ticket?`, `retests`, `retestsTotal`, and one of a deep audit `claim?` (a model's words) |
+| POST `/api/seccheck/findings/:id/state` | `{state: "accepted", reason, until}` or `{state: "open"}` | the finding; 400 `bad_state`; 404 |
+| GET `/api/seccheck/findings/:id/evidence/:sha` | | `{sha256, role, size, text}`; 404; 500 `evidence_mismatch` |
+| POST `/api/seccheck/findings/:id/retest` | | 202 `{runId}`; 404; 409 `off`, `not_proven`, `lapsed`, `busy`, `changed_outside`; 500 `audit_failed` (`security-checks.md` section 20.3) |
+| POST `/api/seccheck/findings/:id/ticket` | `{project}` (a folder or `inbox`) | `{ticket, created}`; 400 `bad_project`; 404; 409 `ticket_refused`; 500 `audit_failed` (20.2) |
+| GET `/api/seccheck/findings/:id/export?format=` | | a download, `md`, `json`, `csv` or `zip`; 400 `bad_format`; 404; 409 `too_large`; 500 `evidence_mismatch`, `audit_failed` (20.4) |
+| GET `/api/seccheck/targets/:id/export?format=` | | the same for the report of a target |
+| GET `/api/seccheck/guide` | | `{points: [{id, point, why, coveredBy, check?, howToCheckByHand, results: [{target, said}]}]}` (20.5) |

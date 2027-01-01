@@ -165,7 +165,7 @@ pub fn last_line(text: &str, key: &str) -> String {
 }
 
 fn signal_group(pid: u32, signal: &str) {
-    let _ = kagent_core::footprint::std_command("kill").args([format!("-{signal}"), format!("-{pid}")]).status();
+    let _ = kagent_core::footprint::std_command("kill").args([format!("-{signal}"), "--".into(), format!("-{pid}")]).status();
 }
 
 /// TERM to the process group, up to `wait` for it to end (a router waits for a load in progress), then KILL. True when TERM was enough.

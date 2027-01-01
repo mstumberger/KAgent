@@ -2,6 +2,7 @@
 //! the owner's routes (`http.rs`) and the owner's click on a card's Always (`AllowSink::remember`). Every entry is
 //! checked again when the file is read; one that fails is kept, shown with the reason, and never matches.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -10,6 +11,8 @@ use serde_json::{json, Value};
 
 use kagent_core::allowlist::{check_entry, entry_words, literal_entry, match_command, new_id, recheck, Entry, EntryInput, Source, MAX_ENTRIES};
 use kagent_core::permission::PermissionEngine;
+
+use crate::settings::Problem;
 
 pub mod http;
 pub mod migrate;
@@ -53,12 +56,61 @@ pub struct AllowFile {
     pub entries: Vec<Entry>,
     #[serde(default)]
     pub migration: Option<Migration>,
+    /// Entries that cannot be read (a misspelt field): never matched, kept in the file as they are until the owner corrects or removes them.
+    #[serde(skip)]
+    unread: Vec<Unread>,
+    /// Keys of the file nobody reads, kept as they are.
+    #[serde(flatten)]
+    extra: BTreeMap<String, Value>,
+}
+
+/// An entry of the file that cannot be read, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Unread {
+    raw: Value,
+    why: String,
+}
+
+impl Unread {
+    fn text(&self, key: &str) -> &str {
+        self.raw.get(key).and_then(Value::as_str).unwrap_or("")
+    }
+}
+
+/// The keys of the file.
+const KEYS: [&str; 3] = ["version", "entries", "migration"];
+
+/// Why an entry is not read, with the field it was probably meant to have.
+fn why_unread(raw: &Value, e: &serde_json::Error) -> String {
+    let known: Vec<String> = Entry::FIELDS.iter().map(|f| f.to_string()).collect();
+    match raw.as_object().and_then(|m| m.keys().find(|k| !known.contains(k))) {
+        Some(key) => format!("unknown field \"{key}\"{}", crate::settings::hint(key, &known)),
+        None => e.to_string(),
+    }
+}
+
+/// The file, entry by entry: one that cannot be read does not take the others with it.
+fn parse(bytes: &[u8]) -> serde_json::Result<AllowFile> {
+    let mut raw: Value = serde_json::from_slice(bytes)?;
+    let (mut entries, mut unread) = (Vec::new(), Vec::new());
+    if let Some(list) = raw.get_mut("entries").and_then(Value::as_array_mut) {
+        for raw in std::mem::take(list) {
+            match serde_json::from_value::<Entry>(raw.clone()) {
+                Ok(e) => entries.push(e),
+                Err(e) => unread.push(Unread { why: why_unread(&raw, &e), raw }),
+            }
+        }
+    }
+    let file: AllowFile = serde_json::from_value(raw)?;
+    Ok(AllowFile { entries, unread, ..file })
 }
 
 pub struct AllowStore {
     path: PathBuf,
     file: Mutex<AllowFile>,
     engine: OnceLock<Arc<PermissionEngine>>,
+    /// Why the whole file was set aside at the start, when it was.
+    set_aside: Option<String>,
 }
 
 pub(crate) fn now() -> String {
@@ -69,15 +121,33 @@ impl AllowStore {
     /// Read `<config>/allow-list.json`; missing: empty. A file that cannot be read is kept aside (`.bad`), never lost.
     pub fn open(config: &Path) -> Arc<Self> {
         let path = config.join(FILE);
+        let mut set_aside = None;
         let file = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+            Ok(bytes) => parse(&bytes).unwrap_or_else(|e| {
                 tracing::warn!("allow list: {} cannot be read ({e}); kept as {FILE}.bad, starting empty", path.display());
                 let _ = std::fs::rename(&path, config.join(format!("{FILE}.bad")));
+                set_aside = Some(e.to_string());
                 AllowFile::default()
             }),
             Err(_) => AllowFile::default(),
         };
-        Arc::new(Self { path, file: Mutex::new(file), engine: OnceLock::new() })
+        for u in &file.unread {
+            tracing::warn!("allow list: the entry '{}' is not loaded: {}", u.text("id"), u.why);
+        }
+        Arc::new(Self { path, file: Mutex::new(file), engine: OnceLock::new(), set_aside })
+    }
+
+    /// What of the file cannot be read, for the owner (config.md section 2.1).
+    pub fn problems(&self) -> Vec<Problem> {
+        let file = self.snapshot();
+        let known: Vec<String> = KEYS.iter().map(|k| k.to_string()).collect();
+        let aside = self.set_aside.iter().map(|e| Problem::new(FILE, "", format!("the file cannot be read ({e}). It is kept as {FILE}.bad, and the list started empty.")));
+        let keys = file.extra.keys().map(|k| Problem::new(FILE, k, format!("\"{k}\" is not a key of the file{}. It is not used.", crate::settings::hint(k, &known))));
+        let entries = file.unread.iter().map(|u| {
+            let name = [u.text("id"), u.text("program"), "without an id"].into_iter().find(|t| !t.is_empty()).unwrap_or_default().to_string();
+            Problem::new(FILE, &name, format!("the entry {name} is not loaded: {}. It allows nothing until it is corrected.", u.why))
+        });
+        aside.chain(keys).chain(entries).collect()
     }
 
     /// The engine follows this store from now on: its active entries, and this store as its sink.
@@ -97,7 +167,11 @@ impl AllowStore {
     fn save(&self, file: &AllowFile) -> Result<(), String> {
         let mut f = file.clone();
         f.version = 1;
-        let bytes = serde_json::to_vec_pretty(&f).map_err(|e| e.to_string())?;
+        let mut v = serde_json::to_value(&f).map_err(|e| e.to_string())?;
+        if let Some(entries) = v.get_mut("entries").and_then(Value::as_array_mut) {
+            entries.extend(f.unread.iter().map(|u| u.raw.clone()));
+        }
+        let bytes = serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?;
         kagent_core::atomic::write_with(&self.path, &bytes, kagent_core::atomic::Options::PRIVATE).map_err(|e| format!("{}: {e}", self.path.display()))
     }
 
@@ -133,6 +207,11 @@ impl AllowStore {
                 v["refused"] = json!(refused);
                 v
             })
+            .chain(file.unread.iter().map(|u| {
+                let program = u.text("program");
+                json!({"id": u.text("id"), "program": program, "args": [], "note": u.text("note"), "source": "owner", "addedAt": u.text("addedAt"), "uses": 0,
+                    "words": program, "active": false, "refused": format!("{}: correct it in {FILE} and restart KAgent, or remove it", u.why)})
+            }))
             .collect();
         let migration = file.migration.as_ref();
         json!({
@@ -180,9 +259,10 @@ impl AllowStore {
 
     pub fn remove(&self, id: &str) -> Result<(), String> {
         self.change(|f| {
-            let before = f.entries.len();
+            let before = f.entries.len() + f.unread.len();
             f.entries.retain(|e| e.id != id);
-            if f.entries.len() == before {
+            f.unread.retain(|u| u.text("id") != id);
+            if f.entries.len() + f.unread.len() == before {
                 return Err(format!("no entry {id}"));
             }
             Ok(())

@@ -11,6 +11,7 @@
 pub mod drag;
 pub(crate) mod card_notice;
 pub(crate) mod apply;
+pub(crate) mod browser_procs;
 mod mode_ops;
 pub(crate) mod closing;
 mod fallback;

@@ -130,7 +130,7 @@ pub fn answered(data: &mut Value, by: Option<RemoteOrigin>) {
 /// `data` with the device behind it, for the kinds that carry one.
 pub(super) fn stamp(kind: AuditKind, mut data: Value) -> Value {
     let carries = match kind {
-        AuditKind::ToolCall | AuditKind::Change | AuditKind::Undo | AuditKind::Worklog => true,
+        AuditKind::ToolCall | AuditKind::ToolStart | AuditKind::Change | AuditKind::Undo | AuditKind::Worklog | AuditKind::Seccheck => true,
         // The record of a card names who answered (`answered`), never who started the turn.
         AuditKind::Approval => data.get("requestId").is_none(),
         _ => false,
@@ -159,7 +159,7 @@ mod tests {
         let record = || json!({"tool": "shell"});
         assert_eq!(stamp(AuditKind::ToolCall, record()), record(), "the machine itself: the record is as it always was");
         scope(Some(phone()), async {
-            for kind in [AuditKind::ToolCall, AuditKind::Change, AuditKind::Undo, AuditKind::Worklog] {
+            for kind in [AuditKind::ToolCall, AuditKind::ToolStart, AuditKind::Change, AuditKind::Undo, AuditKind::Worklog] {
                 assert_eq!(stamp(kind, record())["remote"], json!({"device": "d_1a2b3c4d", "name": "Pixel", "remoteSession": "rs_5e6f7a8b"}), "{kind:?}");
             }
             assert_eq!(stamp(AuditKind::Alert, record()), record());

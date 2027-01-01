@@ -1,0 +1,14 @@
+{
+ "area": "Settings and safety",
+ "title": "Attack signs on this computer",
+ "text": "KAgent can watch the programs and local ports of this computer and alert when a program trusts a certificate that could read its traffic, or when the defaults of a known attack tool are there. Off until you switch it on. It only alerts, and an alert is a lead, not proof.",
+ "steps": [
+  "Open Settings, then Security checks.",
+  "Switch security checks on if they are off.",
+  "Under This computer, switch on Watch this computer for attack signs.",
+  "List programs of yours that use their own certificate under Programs with their own certificate.",
+  "Read the alerts under Alerts."
+ ],
+ "pictures": [],
+ "notTried": true
+}

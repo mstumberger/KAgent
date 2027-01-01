@@ -166,14 +166,14 @@ pub fn request_history(stored: &[Message], summary: Option<HistorySummary<'_>>, 
 
 /// Tool groups in the order they are kept when the window is small: diagnosis first,
 /// then changes, then the rest.
-pub const GROUP_PRIORITY: [&str; 23] = ["system", "kernel", "services", "hardware", "skills", "tasks", "agent", "coders", "memory", "files", "web", "media", "calendar", "home", "kube", "security", "change", "desktop", "shell", "trace", "network", "router", "other"];
+pub const GROUP_PRIORITY: [&str; 24] = ["system", "kernel", "services", "hardware", "skills", "tasks", "agent", "coders", "memory", "files", "web", "media", "calendar", "home", "kube", "seccheck", "security", "change", "desktop", "shell", "trace", "network", "router", "other"];
 
 pub fn spec_chars(t: &crate::tool::ToolSpec) -> usize {
     t.name.len() + t.description.len() + t.input_schema.to_string().len() + 40
 }
 
 /// Words that make a tool group relevant to the request (English and Slovenian stems).
-const GROUP_HINTS: [(&str, &[&str]); 22] = [
+const GROUP_HINTS: [(&str, &[&str]); 23] = [
     // The agent's own todo list, plan mode and subagents (a "todo" of the owner's is a task too).
     ("agent", &["todo", "to-do", "checklist", " plan", " agent", "subagent", "sub-agent", " worker", "in parallel", "delegate", "načrt", "seznam opravil", "podagent", "vzporedno", "ticket", "workflow", "usage limit", "local model"]),
     // A programming job for a coding tool (coders.md section 4).
@@ -186,6 +186,8 @@ const GROUP_HINTS: [(&str, &[&str]); 22] = [
     ("home", &["home assistant", "light", "lamp", "heating", "thermostat", "radiator", "blind", "curtain", "garage", "front door", "the door", "alarm", "vacuum", "the lock", "unlock", "in the house", "at home", "luč", "svetil", "ogrevanj", "termostat", "rolet", "garaž", "sesalnik", "odkleni", "zakleni", "doma"]),
     // The owner's Kubernetes clusters (kubernetes.md section 6).
     ("kube", &["kubernetes", "k8s", "k3s", "kubectl", "cluster", " pods", "deployment", "namespace", "rollout", "gruč"]),
+    // Checks of the owner's own repositories and sites (security-checks.md section 10).
+    ("seccheck", &["security check", "security scan", "vulnerab", "leaked", "secrets file", "my repo", "my site", "audit my", "varnostni pregled", "ranljiv"]),
     ("security", &["alert", "opozoril", "intrud", "hack", "honeytoken", "attack", "breach", "malware", "rootkit", "suspicious", "vdor", "napad", "sumljiv"]),
     ("trace", &["trace", "latency", "ebpf", "syscall", "who is writing", "what is writing", "retransmit", "stutter", " lag", "zatika"]),
     ("network", &["on my network", "network threat", "mining", "who is talking", "what is blocked", "live connections", "v omrežju", "omrežju"]),

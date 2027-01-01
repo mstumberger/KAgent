@@ -54,11 +54,11 @@ fn a_tag_changes_nothing_else_of_a_row() {
         let mut tagged = plain.clone();
         tagged["tags"] = json!(["red-team", "uncensored", "embedding", "decision"]);
         let mut with = fetched(vec![], tagged.clone());
-        assert_eq!(with[0].tags.len(), 4);
-        with[0].tags.clear();
+        assert_eq!(with[0].tags.listed.len(), 4);
+        with[0].tags.listed.clear();
         assert_eq!(with, fetched(vec![], plain.clone()), "a new row: the same roles, details and capabilities");
         let mut again = fetched(fetched(vec![], plain.clone()), tagged);
-        again[0].tags.clear();
+        again[0].tags.listed.clear();
         assert_eq!(again, fetched(fetched(vec![], plain.clone()), plain), "a row that was there");
     }
 }
@@ -66,11 +66,11 @@ fn a_tag_changes_nothing_else_of_a_row() {
 #[test]
 fn a_fetch_replaces_the_tags() {
     let rows = fetched(vec![], json!({"id": "m", "tags": ["red-team", "uncensored"]}));
-    assert_eq!(rows[0].tags, ["red-team", "uncensored"]);
+    assert_eq!(rows[0].tags.listed, ["red-team", "uncensored"]);
     let rows = fetched(rows, json!({"id": "m", "tags": ["security"]}));
-    assert_eq!(rows[0].tags, ["security"]);
+    assert_eq!(rows[0].tags.listed, ["security"]);
     let rows = fetched(rows, json!({"id": "m", "tags": []}));
-    assert!(rows[0].tags.is_empty());
+    assert!(rows[0].tags.listed.is_empty());
 }
 
 #[test]

@@ -65,6 +65,17 @@ EXTRA_TEMPLATES = [
         "voices": [],
     },
     {
+        # The owner's own Strata server (local-models.md section 13H): 8080 is the port `strata launch` takes by default.
+        "id": "strata",
+        "name": "Strata (local)",
+        "api": {"type": "openai-chat-completions", "baseUrl": "http://127.0.0.1:8080/v1",
+                "headers": {}},
+        "keyUrl": "",
+        "models": [],
+        "liveModels": [],
+        "voices": [],
+    },
+    {
         # A llama.cpp router at another address (local-models.md section 13.8): the owner types the address and the key. KAgent's
         # own router is a provider of this template too, made by the daemon (section 13.5).
         "id": "llama-router",
@@ -304,6 +315,8 @@ def main():
         rules.append({"match": {"model": ".*", "apiType": "openai-chat-completions", "baseUrl": base}, "config": {"contextWindow": 4096, "maxOutputTokens": 1024}})
     # Native Ollama: KAgent sends num_ctx itself; 16k fits a 7-8B model in 12 GB VRAM.
     rules.append({"match": {"model": ".*", "apiType": "ollama-native"}, "config": {"contextWindow": 16384, "maxOutputTokens": 4096, "supportsToolCall": True}})
+    # Strata takes these words (local-models.md section 13H) and its /props does not list them for every model.
+    rules.append({"match": {"model": ".*", "templateId": "strata"}, "config": {"reasoningLevels": ["off", "low", "high", "xhigh"]}})
     rules.extend(EXTRA_RULES)
 
     out = {

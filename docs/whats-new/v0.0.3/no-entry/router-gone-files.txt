@@ -1,0 +1,1 @@
+A model file deleted outside KAgent now leaves the router's list when a page of local models is opened.

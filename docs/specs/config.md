@@ -21,6 +21,7 @@
 | API port | 7878 | `KAGENT_PORT` (1024 and up), honoured only under `KAGENT_HOME` (the footprint test starts a daemon on a spare port) |
 | daemon unit | `~/.config/systemd/user/kagentd.service` | a new unit has `MemoryHigh=1G`, `MemoryMax=4G`, `CPUWeight=80`, `TasksMax=4096`; an installed one is never rewritten at the start except its `ExecStart` and `WorkingDirectory` lines, and gets the limits only by the owner's click (`POST /api/footprint/unit`) |
 | net | `<data>/net.sqlite` | |
+| security checks | `<data>/seccheck/` (0700): `seccheck.sqlite` (0600) and `evidence/<2 hex>/<sha256>` (0600) | section 38, `security-checks.md` |
 | usage | `<data>/usage.sqlite` | the counters of the providers (section 15) |
 | memory vectors | `<data>/memory-vectors.json` | the vectors of memory search by meaning, one per memory, each naming the model that made it (`memory.md` section 9) |
 | agent browser profile | `<data>/browser-profile/` | |
@@ -62,7 +63,7 @@ All writes of JSON config are atomic (tmp + rename) and keep mode 0600.
   "netguard": {"blocking": {"enabled": false, "defaultMinutes": 60, "maxDays": 7, "maxEntries": 200, "perMinute": 5, "perHour": 30}}
 }
 ```
-- Unknown keys are preserved on save (forward compatible).
+- Unknown keys are preserved on save (forward compatible), and said in a notice (section 2.1).
 - `options.reasoningLevel` is no longer read (S41): the effort is chosen per conversation
   (`SessionMeta.reasoningLevel`, section 12). The field stays so that a value in an old file
   survives a load and a save, as `options.maxOutputTokens` does since S40.
@@ -99,6 +100,30 @@ All writes of JSON config are atomic (tmp + rename) and keep mode 0600.
   2026-12-05: the spec follows the code; moving it is a TODO item).
 - `mikrotik.containment` (old, never read) is replaced by `netguard.blocking.enabled` (section 28); the old key is
   read only as that key's default when it is true.
+
+### 2.1 A guard that cannot be read (`settings/guards.rs`)
+
+A mistake in a file written by hand ends stricter, never looser, and the owner is told. The daemon starts, except where the table says so.
+
+| In the file | What holds until it is corrected |
+|---|---|
+| `toolOverrides.<tool>` with a word that is not `allow`, `ask` or `deny` | `deny` for that tool. Case and spaces around the word do not count (`"Deny"` is `deny`, and nothing is said) |
+| `toolOverrides` under a name no tool has | what it denies or asks for also holds for the tool whose name is one or two letters away; an `allow` counts for nothing |
+| a key at the top level that is a misspelling of `permissionMode` | read-only mode at the start; the owner can change the mode on the screen |
+| of `privilege` | `none` |
+| of `toolOverrides` | what it denies or asks for holds next to the well written key, the stricter of the two; an `allow` in it counts for nothing |
+| of `hooks`, or a `hooks` section that does not parse or validate | every tool call asks (`hooks.md` section 3); no hook of a damaged section runs, those of a well written section beside a misspelt key do |
+| of `netguard`, or a `netguard` section that does not parse or validate | blocking at the router is off (also with the old `mikrotik.containment`); a section that does not parse has the detection defaults |
+| a `remote` section that does not parse or validate | remote access is off |
+| any other unknown key at the top level | not used, kept |
+| `allow-list.json`: an entry with an unknown or damaged field | that entry matches nothing and stays in the file; the others hold (`allow-list.md` section 6) |
+| an unknown `permissionMode`, `toolOverrides` that is no object of texts, a damaged value or a near misspelling in another typed section, a file that is not JSON | the daemon does not start |
+
+- Two letters: the edit distance of `sections::closest`, case ignored.
+- Each row but the last is a notice of the level `warn` with the key `guard:<file>:<key>`, sent to every page that connects (`notices.md`
+  section 9). It names the file and the key, the known key when one is close, and what holds until then.
+- A change through `PUT /api/settings` is checked as before. A `hooks` or `netguard` section that was damaged in the file does not stop the
+  change of another setting; a change of the section itself is refused until the file is corrected, and so is a change of the hooks page.
 
 ## 3. providers.builtin.json (generated, read-only, shipped)
 
@@ -250,10 +275,18 @@ them, they are in the message line.
  "data": {"callId": "...", "tool": "sysctl", "input": {...redacted}, "status": "ok", "summary": "...", "durationMs": 42, "outputSha256": "..."},
  "prev": "<hash of seq 11>", "hash": "<sha256 hex>"}
 ```
-- `kind`: `toolCall | approval | change | undo | alert | containment | start | stop | hook | telegram | agent | worklog | remote`.
+- `kind`: `toolCall | toolStart | approval | change | undo | alert | containment | start | stop | hook | telegram | agent | worklog | remote | seccheck`.
+- A `toolStart` record (2026-12-30) is written right before a call runs, when its tool is not a read-only one or the call was judged a
+  change; `shell` is such a tool, so a command that only reads has one too. It is `{callId, turnId, origin, tool, input, inputSha256}`
+  (the redacted input as text, cut at 300 bytes, and the hash of all of it) with `originDetail` and `remote` as in `toolCall`. When it cannot be written the call is refused and
+  nothing runs (`agent/calls/record.rs`). The `toolCall` record follows at the end; a `toolStart` without one means that the daemon ended
+  while the tool worked. A read-only tool has the `toolCall` record alone. The cost is one more append (section "Writing" below: no wait for
+  the disk) of about 500 bytes and 0.1 ms (measured in a debug build).
+- A `seccheck` record (`security-checks.md` section 7): `{event, target, check, version, at, who}` before a run, the outcomes and finding counts after it;
+  also a target added or removed and a finding accepted or reopened. Never evidence content.
 - A `remote` record (v0.0.4, `remote.md` section 13), session `owner`: `{event, device?: {id, name}, ...}` for the Gateway key, a pairing, a refused
   handshake count, a Remote session, a remote request that changes something, a Step-up given or refused, a revoke, a start of a mode (`public: true`: the
-  warning was logged). A `toolCall`, `change`, `undo` or `approval` record with a Paired device behind it also has `remote: {device, name, remoteSession}`, an
+  warning was logged). A `toolCall`, `toolStart`, `change`, `undo` or `approval` record with a Paired device behind it also has `remote: {device, name, remoteSession}`, an
   `approval` then `stepUp: true|false`. Never a key, code, signature, push address, query or body.
 - A `worklog` record (v0.0.3, `time-tracker.md` section 13.8), session `owner`: `{via: "owner window", action, issue, date, start, seconds,
   worklogId, result, commentChars}`; never the comment's text, never the credential.
@@ -865,8 +898,8 @@ request that carries a project.
 
 ## 28. settings.netguard (v0.0.3, `network-guard.md` section 9)
 
-The whole section is a protected key of the `settings` tool: the agent cannot switch blocking on, raise a cap or edit a list. Unknown keys
-are refused. Keys arrive with the stage that reads them.
+The whole section is a protected key of the `settings` tool: the agent cannot switch blocking on, raise a cap or edit a list. A change with
+an unknown key is refused; one in the file switches blocking off (section 2.1). Keys arrive with the stage that reads them.
 
 | Key | Default | Range | Stage |
 |---|---|---|---|
@@ -1077,3 +1110,24 @@ The file and the folder are on the protect list like `settings.json` (`hooks.md`
 `{"enabled": false, "kubectl": "", "clusters": [{"name", "kubeconfig", "context", "production"}], "defaultCluster": "", "requestTimeoutSec": 15, "logs": {"maxLines": 200, "maxBytes": 65536}}`.
 Off by default. A protected key: only the owner's token changes it, never the `settings` tool. Each cluster is a kubeconfig file (empty: `~/.kube/config`) and one
 context of it; nothing under `/etc/rancher` is accepted. It holds no credential. The listed files are on the token guard's credential list.
+
+## 38. `settings.seccheck` and `<data>/seccheck/` (`security-checks.md` sections 4, 5 and 9)
+
+`{"enabled": false, "cloudReports": false, "targets": [{"id", "kind": "repo"|"site"|"server", "value", "label", "addedAt"}], "signs": {"servers": [{"target": "<target id>", "behindProxy": false}], "trusted": ["<address or network>"], "thisPc": false, "trustedPrograms": ["<process name>"]}}`. Off by default, at most
+50 targets, unknown keys refused; a section that cannot be read counts as off. A protected key: only the owner's window changes it, never the agent's file
+tools, the `settings` tool, a task, a hook, an outside agent or a paired phone. `PUT /api/settings` changes `enabled` and `cloudReports` only; `targets`
+are written by the routes of `api.md` section 36. A target of kind `repo` may hold `"cloudCode": true` (absent: false): a deep audit may send this
+repository's code to a cloud model (`security-checks.md` section 21); it has a route of its own too.
+`signs` (attack signs, `security-checks.md` section 19; empty by default, left out of the file while empty) is changed by `PUT /api/settings`:
+at most 20 servers, each a target id once, and at most 50 trusted entries, each an IPv4 or IPv6 address or a network (`203.0.113.0/24`), a network at least /8 (IPv4) or /16 (IPv6);
+unknown keys and an entry that does not parse fail the save. Where a server's logs were read up to is in `seccheck.sqlite`.
+The owner's saves are sealed (a SHA-256 of the section in `seccheck.sqlite`); a section with another hash counts as off until it is confirmed
+(`security-checks.md` section 4).
+
+- `<data>/seccheck/seccheck.sqlite` (0600): proof states and site tokens, runs (kept 180 days), checks of a run, findings, assets, evidence rows,
+  the claim and the place of a review finding (section 21), retests (at most 50 a finding) and per finding the key of its ticket (`security-checks.md` section 20), and the decoy paths of a watched server
+  (the owner's secret, section 19.8).
+- `<data>/seccheck/evidence/<first 2 hex>/<sha256>` (0600): at most 64 KiB a file and 200 MB in all; removed only for findings `fixed` for 90 days, or
+  with their target by the owner.
+
+No file tool reads or writes the folder and a shell command that names it is refused.

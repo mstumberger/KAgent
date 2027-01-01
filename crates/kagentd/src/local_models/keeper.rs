@@ -44,6 +44,7 @@ pub struct Tracked {
     pub base: String,
     pub last_use: i64,
     pub keep_alive: u64,
+    pub in_flight: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -142,7 +143,7 @@ impl Keeper {
     /// The models KAgent keeps loaded and the last things the keeper did (the System page).
     pub fn snapshot(&self) -> (Vec<Tracked>, Vec<Note>) {
         let inner = self.inner.lock().unwrap();
-        let mut t: Vec<Tracked> = inner.uses.iter().map(|((b, m), u)| Tracked { model: m.clone(), base: b.clone(), last_use: u.ended, keep_alive: u.want }).collect();
+        let mut t: Vec<Tracked> = inner.uses.iter().map(|((b, m), u)| Tracked { model: m.clone(), base: b.clone(), last_use: u.ended, keep_alive: u.want, in_flight: u.in_flight }).collect();
         t.sort_by(|a, b| a.model.cmp(&b.model));
         (t, inner.notes.iter().cloned().collect())
     }

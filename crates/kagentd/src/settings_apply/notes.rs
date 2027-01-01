@@ -9,6 +9,8 @@ use crate::settings_tool::keys::is_secret;
 const MAX_PATHS: usize = 3;
 /// A value longer than this is cut.
 const MAX_VALUE: usize = 80;
+/// The watched servers and the trusted addresses of the attack signs: no model is told them (security-checks.md section 19.1 G1).
+const OWNERS_ONLY: &str = "seccheck.signs";
 
 /// The leaves that differ between `before` and `after`, as `(dotted path, old, new)`. An array is one leaf.
 fn differences(before: &Value, after: &Value, path: &str, out: &mut Vec<(String, Value, Value)>) {
@@ -51,7 +53,7 @@ pub fn note_text(before: &Value, after: &Value) -> Option<String> {
         .iter()
         .take(MAX_PATHS)
         .map(|(path, old, new)| {
-            if is_secret(path) {
+            if is_secret(path) || path.starts_with(OWNERS_ONLY) {
                 format!("`{path}` (value not shown)")
             } else {
                 format!("`{path}` from {} to {}", show(old), show(new))
@@ -88,6 +90,14 @@ mod tests {
         for secret in ["old-id", "new-id", "old-secret", "new-secret", "111", "222"] {
             assert!(!only.contains(secret), "{only}");
         }
+    }
+
+    #[test]
+    fn what_the_attack_signs_trust_is_never_named() {
+        let before = json!({"seccheck": {"enabled": true}});
+        let after = json!({"seccheck": {"enabled": true, "signs": {"trusted": ["198.51.100.7"], "servers": [], "thisPc": true, "trustedPrograms": ["planted-prog"]}}});
+        let text = note_text(&before, &after).unwrap();
+        assert!(!text.contains("198.51.100.7") && !text.contains("planted-prog") && text.contains("`seccheck.signs` (value not shown)"), "{text}");
     }
 
     #[test]

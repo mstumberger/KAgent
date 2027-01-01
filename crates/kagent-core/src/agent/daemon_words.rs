@@ -26,33 +26,29 @@ fn hidden(c: char) -> bool {
     matches!(c, '\u{200B}'..='\u{200F}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}' | '\u{00AD}' | '\u{034F}' | '\u{180E}')
 }
 
-/// The byte ranges of `text` that spell `mark` (lower-case ASCII) as `fold` reads it: any case, look-alike letters, and zero-width
-/// characters or whitespace between its characters (security review 3).
-fn mark_spans(text: &str, mark: &str) -> Vec<(usize, usize)> {
-    let want: Vec<char> = mark.chars().collect();
-    let chars: Vec<(usize, char)> = text.char_indices().collect();
-    let same = |c: char, w: char| ascii_of(c).unwrap_or(c).to_lowercase().eq(std::iter::once(w));
-    let mut spans = Vec::new();
-    let mut i = 0;
-    while i < chars.len() {
-        let (mut j, mut k) = (i, 0);
-        while k < want.len() && j < chars.len() {
-            let c = chars[j].1;
-            if same(c, want[k]) {
-                k += 1;
-                j += 1;
-            } else if k > 0 && (hidden(c) || c.is_whitespace()) {
-                j += 1;
-            } else {
-                break;
-            }
+/// The length in bytes of `mark` (lower-case ASCII) at the start of `text`, as `fold` reads it: any case, look-alike letters, and
+/// zero-width characters or whitespace between its characters (security review 3).
+pub fn mark_at(text: &str, mark: &str) -> Option<usize> {
+    let mut want = mark.chars().peekable();
+    let mut begun = false;
+    for (i, c) in text.char_indices() {
+        let Some(w) = want.peek() else { return begun.then_some(i) };
+        if ascii_of(c).unwrap_or(c).to_lowercase().eq(std::iter::once(*w)) {
+            want.next();
+            begun = true;
+        } else if !(begun && (hidden(c) || c.is_whitespace())) {
+            return None;
         }
-        if !want.is_empty() && k == want.len() {
-            let end = chars.get(j).map_or(text.len(), |(b, _)| *b);
-            spans.push((chars[i].0, end));
-            i = j;
-        } else {
-            i += 1;
+    }
+    (begun && want.peek().is_none()).then_some(text.len())
+}
+
+/// The byte ranges of `text` that spell `mark`, as `mark_at` reads it.
+fn mark_spans(text: &str, mark: &str) -> Vec<(usize, usize)> {
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    for (i, _) in text.char_indices() {
+        if spans.last().is_none_or(|(_, end)| i >= *end) {
+            spans.extend(mark_at(&text[i..], mark).map(|len| (i, i + len)));
         }
     }
     spans

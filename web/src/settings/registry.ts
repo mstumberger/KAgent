@@ -23,6 +23,7 @@ import ProjectRules from "./sections/ProjectRules";
 import Projects from "./sections/Projects";
 import Watchers from "./sections/Watchers";
 import NetworkSection from "./sections/Network";
+import SecurityChecks from "./sections/SecurityChecks";
 import TimeTracker from "./sections/TimeTracker";
 import TrackerHours from "./sections/TrackerHours";
 import TrackerBreaks from "./sections/TrackerBreaks";
@@ -58,6 +59,7 @@ import CalendarPlaces from "./sections/CalendarPlaces";
 import MorningReport from "./sections/MorningReport";
 import LocalModels from "./sections/LocalModels";
 import LlamaCpp from "./sections/LlamaCpp";
+import Strata from "./sections/Strata";
 import Ollama from "./sections/Ollama";
 import Ocr from "./sections/Ocr";
 import ModelDownloads from "./sections/ModelDownloads";
@@ -243,6 +245,16 @@ export const SECTIONS: Section[] = [
     keywords: ["llama.cpp", "llama-server", "router", "build", "update", "CUDA", "Vulkan", "runtime", "gguf"],
     icon: "terminal",
     component: LlamaCpp,
+  },
+  {
+    id: "strata",
+    title: "Strata",
+    group: "Models and voice",
+    parent: "models",
+    description: "Your own Strata: its server, its saved services and their memory, and a downloaded model added.",
+    keywords: ["strata", "MoE", "offload", "RAM", "server", "large model", "CUDA", "local"],
+    icon: "terminal",
+    component: Strata,
   },
   {
     id: "ollama",
@@ -632,6 +644,15 @@ export const SECTIONS: Section[] = [
     keywords: ["router", "mikrotik", "lan", "routeros", "traffic flow", "ipfix", "honeypot", "security"],
     icon: "shield",
     component: NetworkSection,
+  },
+  {
+    id: "security-checks",
+    title: "Security checks",
+    group: "Watching",
+    description: "Check your own code folders, websites and servers for weak spots. Off until you switch it on.",
+    keywords: ["security", "scan", "vulnerability", "secrets", "leak", "repository", "website", "proof", "findings", "varnost", "pregled"],
+    icon: "shield",
+    component: SecurityChecks,
   },
   {
     id: "markets",

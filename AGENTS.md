@@ -65,6 +65,7 @@ local runtime are built or in review there; S39 is not built. What is planned be
 | `docs/specs/local-models.md` | recommended local models and their download (S47) |
 | `docs/specs/models-folder.md` | the models folder: one folder for every model file, its refused values, the pin and the four states, the guard `admit` every load and write goes through, the layout under `kagent/`, foreign files, no duplication, Move, the Models folder card (security work, v0.0.3) |
 | `docs/specs/screen-watch.md` | screen watch (S48) |
+| `docs/specs/self-test.md` | what KAgent proves about itself against hostile input: the cases, the test of each, the known gaps (security work) |
 | `docs/specs/chooser.md` | the model chooser: providers first, search, filters, used in every place a model is picked |
 | `docs/specs/usage.md` | usage counters and limits of the model in use: ring, card, bars, the `usage` tool |
 | `docs/specs/spend.md` | prices per model, the cost of every request (reported, estimated or unknown), the spend guard: the ask card (Send, Summarize first, Cancel), the caps, unattended work, `settings.spend` (security work) |
@@ -93,15 +94,17 @@ local runtime are built or in review there; S39 is not built. What is planned be
 | `docs/specs/import.md` | import of past sessions of other agents as conversations (v0.0.3) |
 | `docs/specs/routes.md` | routes (an ordered list of models for a job), rotation on a limit, named credentials, the reserve for unattended work (v0.0.3) |
 | `docs/specs/home-assistant.md` | Home Assistant: the setting and its token, the REST client, the `home` tool and its fixed table of actions, sensitive actions (locks, alarms, doors) that ask every time and never run unattended, the Settings card, voice (A-ha) |
+| `docs/specs/security-checks.md` | security checks of the owner's own things (security work): targets and proof of ownership, the fixed table of checks, runs, findings, evidence, the `security_check` tool, routes and page (S1); later stages named |
 | `docs/specs/kubernetes.md` | Kubernetes clusters, read only (security work): the list of clusters in `settings.kube`, how kubectl is found and run, the `kube` tool and its fixed table, redaction, raw cluster commands in the shell, the kubeconfig files (KB1) |
 | `docs/specs/remote.md` | remote access, the daemon and the Gateway (v0.0.4, security work): threats, `settings.remote`, the modes and every start refusal, TLS, the Gateway key and the routes refused to it, pairing, the Remote session and its limits, Step-up, revoke, audit, packaging |
 | `docs/specs/remote-app.md` | remote access, the Android app: what the phone keeps, connection states, voice from the phone, push, every view and settings page with its place, widgets, versions and the APK |
 | `docs/specs/decision.md` | decision models: recognised from the listing, refused for chat, the `decide` call and its limits, the protected setting `decisionModel`, the labels of market headlines (security work) |
 | `docs/specs/markets.md` | market watch: feeds, watchlist, prices, classification, urgency rules, alerts, the `market` tool (F1 to F3) |
+| `docs/specs/resources.md` | free the GPU, memory and swap: a model that cannot take a request is not loaded, what is held, the owner's Free button (v0.0.3) |
 | `docs/specs/network-guard.md` | the network guard: threats on the LAN through the MikroTik router, the safety rules S-01 to S-32, never-block set, caps, kill switch, registry, router write allowlist, untrusted router text, detection rules, tools, routes, live voice, the view, sniffer DNS and capture through the helper (N0 to N11) |
 | `docs/specs/ocr.md` | local OCR: the measurement (O0, sections 1-9; test set in `scripts/ocr-bench/`) and what was decided and built, both engines, install, `read_text`, `vision.images` (O1, O2; section 10) |
 | `docs/specs/office-documents.md` | the in-daemon reader of docx, odt, xlsx, ods, pptx, odp: parts, order, limits, refusals |
-| `docs/milestones/v0.0.3.md` | the current milestone: what is built, in flight, open, blocked on the owner, and moved to v0.0.4 |
+| `docs/milestones/v0.0.3.md` | the current milestone: what is built, in flight, open, blocked on the owner, and moved to v0.0.5 |
 | `docs/milestones/v0.0.2.md` | the previous milestone, kept as history |
 | `docs/TODO.md` | everything planned beyond the current milestone, one list |
 | `GLOSSARY.md` | the project's words (Owner, Brain, Watcher, Screen watch...) |

@@ -237,6 +237,7 @@ call it and note which consumer asked, for the System page).
 | `markets` (feeds and prices) | `markets/run.rs` | pass interval x4, at most 10 minutes (30 s becomes 2 minutes) | 30 s |
 | `screen_watch` (looks at the screen) | `screen_watch/run.rs` | the wait between looks x2, at most 60 s; the note says "on battery: every N s" | `everySec` |
 | `scan` (the setuid walks of `/usr /opt` and `/home`) | `sentinel/persistence.rs` | postponed until mains; the first baseline is not (a baseline must exist) | `scan_gate` as before |
+| `server_signs` (the reads of a server's logs for attack signs, `security-checks.md` section 19) | `seccheck/signs_run.rs` | interval x4, at most 10 minutes | 5 minutes, stretched by idle |
 | `weekly_check` (the weekly health check) | `tasks/store/claim.rs` | not started; its slot moves 30 minutes on, again and again until mains; "Run now" of the owner still runs it | at its slot |
 | `sweep` (7.2) | `footprint_growth.rs` | postponed until mains or 3 days overdue | every `sweepHours` |
 | `local_models` (keep-alive and idle stop) | `local_models/keeper.rs`, `local_models/router.rs` | keep-alive 30 s instead of `keepAliveMinutes`; the models of KAgent's llama.cpp router sleep after 1 minute idle instead of `models.idleMinutes` (read when the router starts) | the settings |
@@ -277,7 +278,7 @@ recorded model (no timer when none is recorded: nothing polls), then:
 Unload only runs when `unloadIdle` is true. The owner's "Unload" button of the Local models page is not changed. A scheduled task's end
 calls `keeper.task_ended(started)`: the models used since `started` are unloaded now, by the same three steps.
 The models of KAgent's llama.cpp router already sleep when idle (`--sleep-idle-seconds` from `models.idleMinutes`, `local_models/router.rs`,
-read when the router starts); on battery the limit is 1 minute. A request to a router provider never asks the keeper and never carries
+read when the router starts); on battery the limit is 1 minute. Sleeping is not enough: a sleeping model gives back the GPU but its process keeps gigabytes of swap, so the daemon unloads a sleeping model KAgent used, on its own router and on the owner's loopback router (`resources.md` section 3a; it follows `unloadIdle`). A request to a router provider never asks the keeper and never carries
 `keep_alive` (`local-models.md` section 13C.4); the one-off 30 s and the unload after a scheduled task have no router equivalent (not built).
 
 ### 7.5 Audit rotation
@@ -345,7 +346,17 @@ the router's remembered place.
   `localStorage` (`kagent.draft`) 300 ms after the last key and when the page is hidden or ends (`draft.ts`); it is put back when the
   composer opens and cleared by a send. The token is in the same storage as before.
 - **A pending approval** (section 8.6) is never answered by the closing of a window.
-- Not closed: the widget or the main window while shown; a window of an older daemon that this daemon adopts is closed by the same
+- **The browser behind its launcher** (`appwin/browser_procs.rs`). The daemon's child is not always the browser: `/usr/bin/brave-browser`
+  and `google-chrome` are shell scripts that start the browser as their own child and wait for it, and a Chromium of today moves itself
+  into a scope of its own. A signal to the child alone ends the script and leaves the window. So the close waits for, and signals, the
+  browser itself too: every process of this user with the argument `--user-data-dir=<data>/app-profile` and no `--type=` (the helpers end
+  with their browser), read from `/proc` (no program is started). The owner's own browser and the reader's have another profile and are
+  never matched (`main_pids`, pure, tested). What is left after the 3 s is killed.
+- **Quit ends the window** (the tray's Quit, `AppWindows::close_for_quit`): shown or hidden, by the steps of the "closed" row, before the
+  daemon stops itself. A window left behind has no border and no daemon behind its page, so nothing the owner could close it with
+  (found 2026-12-31: Quit ended the launcher script only and the widget stayed on the desktop). A stop of the unit (`systemctl stop`,
+  a restart, an update) still leaves the window for the next daemon to adopt (`scope.rs`).
+- Not closed: the widget or the main window while shown (Quit apart); a window of an older daemon that this daemon adopts is closed by the same
   rule once it is hidden (the count starts at the adoption).
 
 ### 8.2 Settings (`settings.footprint`, protected keys of the `settings` tool)

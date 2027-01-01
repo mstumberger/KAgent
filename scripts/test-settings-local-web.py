@@ -10,17 +10,18 @@ from library_web_lib import FITS, build, open_menu, close_menu, rec
 import local_setup_web_lib  # its import registers the mocked routes of the Set up llama.cpp card
 
 SHOTS = tempfile.gettempdir() + "/kagent-settings-local-shots"
-PAGES = ["local-models", "llama-cpp", "ollama", "model-downloads", "ocr"]
+PAGES = ["local-models", "llama-cpp", "strata", "ollama", "model-downloads", "ocr"]
 MACHINE = "This machine"
 # The cards of each page (their headings), in order.
 CARDS = {
     "local-models": [MACHINE, "Library", "Models folder"],
     "llama-cpp": ["llama-server (llama.cpp)", "Set up llama.cpp"],
+    "strata": ["Strata server", "Services", "Add a downloaded model"],
     "ollama": ["Ollama", "Installed models", "Move Ollama's models to llama.cpp"],
     "model-downloads": ["Recommended", "Find models", "Download from Hugging Face", "My list"],
     "ocr": ["Text from images (OCR)"],
 }
-READY = {"local-models": ".lm-folder", "llama-cpp": ".lm-setup", "ollama": ".lm-migrate", "model-downloads": ".lm-rec", "ocr": ".ocr-card"}
+READY = {"local-models": ".lm-folder", "llama-cpp": ".lm-setup", "strata": "[data-strata]", "ollama": ".lm-migrate", "model-downloads": ".lm-rec", "ocr": ".ocr-card"}
 HEADINGS = "[...document.querySelectorAll('.ui-section .ui-card h3')].map(h => h.textContent)"
 OCR = {"engine": "auto", "images": "picture", "canRead": False, "active": [],
        "ocria": {"state": "notInstalled", "installed": False, "sizeMb": 0, "progress": None, "error": None, "licenceSummary": "Its own licence.", "licenceUrl": "https://huggingface.co/llamaindex/OCRia-nano-1"},
@@ -35,6 +36,8 @@ def routes(method, path, body):
         return 200, {"path": "/home/me/models", "setting": "", "state": "ready", "message": None, "freeMb": 61704}
     if path == "/api/local-models/folder/move/status":
         return 200, {"run": None}
+    if path == "/api/local-models/strata":
+        return 200, {"services": [{"id": "launch-one", "name": "one", "model": "qwen4-balanced", "context": 32768, "port": 8090, "missing": [], "state": "ready", "url": "http://127.0.0.1:8090"}], "op": None}
     if path == "/api/local-models/migrate/runs":
         return 200, {"runs": []}
     if path == "/api/ocr":
@@ -44,7 +47,9 @@ def routes(method, path, body):
 
 def view():
     v = build(installed=["qwen2.5:7b-instruct", "gemma3:4b"])
-    v["runtimes"] = {"llamaServer": {"installed": False, "path": None, "options": [], "missing": [], "hint": "llama-server is not installed.", "router": {"state": "notInstalled", "port": None, "error": None, "restarts": 0, "skipped": [], "models": []}}}
+    v["runtimes"] = {"llamaServer": {"installed": False, "path": None, "options": [], "missing": [], "hint": "llama-server is not installed.", "router": {"state": "notInstalled", "port": None, "error": None, "restarts": 0, "skipped": [], "models": []}},
+                     "strata": {"installed": True, "version": "0.1.98", "state": "running", "url": "http://127.0.0.1:8090/v1", "wantsKey": False, "provider": None,
+                                "text": "Your Strata server runs at http://127.0.0.1:8090/v1. KAgent does not use it yet."}}
     return v
 
 

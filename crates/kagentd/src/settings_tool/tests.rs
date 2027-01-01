@@ -17,6 +17,9 @@ impl SettingsHost for TestHost {
     fn providers(&self) -> &ProviderStore {
         &self.providers
     }
+    fn seccheck_changed_outside(&self) -> bool {
+        false
+    }
     async fn apply(&self, patch: Value) -> Result<(), String> {
         crate::settings_apply::patch_and_save(&self.settings, &self.providers, &self.dir.path().join("settings.json"), patch, |_| {}).map(|_| ()).map_err(|e| e.2)
     }

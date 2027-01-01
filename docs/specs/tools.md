@@ -30,6 +30,13 @@ source of truth for names, input schemas, per-call assessment and output format.
   "done" before the effect exists (queued, asked, shown: say so), a refusal says what to
   do instead, and a list or text that is cut says how much was cut and how to get the
   rest (`util::more_note`, `util::cut_with_note`).
+- **A tool's own check** (`precheck`, before the card) has 20 seconds. One that gives no answer in time refuses the call, status `denied`,
+  and nothing runs: it may have been about to say no.
+- **A record before a change**: a call that is not read-only runs only after its `toolStart` record is in the audit log (`config.md` section 6).
+- **Fences**: text from outside that a tool wraps goes between a first line `[untrusted: ...]` and `[end of untrusted result]`
+  (`kagent_core::fence`: the web tools and MCP). `read_file` and `shell` have no fence; an imitation of a marker of KAgent's in their
+  output is opened by a round bracket instead, and a last line says so. The words of a daemon note are not changed anywhere: a result
+  that imitates them gets a flag line (`agent-loop.md` I.6).
 - **Missing program** (e.g. `nvidia-smi` absent): return `ok` with `unavailable:
   <program> not installed` for that section, never fail the whole tool.
 - **Per-call assessment** (`assess`): fields `read_only, needs_approval, always_ask,
@@ -1174,3 +1181,14 @@ agent (the `NEVER` list of `agent_api/allow.rs`), whatever `home.unattended` lis
 Off, or no cluster listed: the group's gate keeps the tool out of every model's tools and refuses a call. An input outside the table is refused before
 kubectl starts. Every answer with cluster text starts with the untrusted fence. Environment and ConfigMap values are sizes, a Secret is never read.
 Not for the live voice model in this version, and never to an outside agent (`NEVER` of `agent_api/allow.rs`). There is no action that changes a cluster.
+
+## 40. Security checks (group `seccheck`, behind `seccheck.enabled`; `security-checks.md` section 10)
+
+| Tool | Assess | Input | What |
+|---|---|---|---|
+| `security_check` | `list`, `report`, `selftest` RO, no card; `run` asks every time (answered by a click only, no spoken yes), no Always, no This session, refused before any card in a turn the owner's own message did not start, behind a paired device and in a Telegram conversation; details of `list` and `report` only in the owner's chat, in a turn of their message | `{action: "list"\|"report"\|"run"\|"selftest", target?, check?}` | the owner's registered targets: `list` them and the checks, `report` findings, `run` one check of the fixed table on one target, `selftest` the checks on built fixtures |
+
+`target` is a target id and `check` an id of the check table (`proof`, `inventory`); no address, path or flag is an input. Off: the group's gate keeps the
+tool out of every model's tools and refuses a call. In no voice group; never for subagents, workers, the agent API or MCP, and refused at execution there.
+Results are untrusted text under a fence; while `seccheck.cloudReports` is false a model that is not local gets outcomes and counts only. A report ends
+with "Not checked:" and "No findings is not proof of safety."

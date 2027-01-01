@@ -121,8 +121,28 @@ pub struct AppState {
     pub import_jobs: import::http::Jobs,
     /// The allow list of commands of the shell tool (allow-list.md): behind `/api/allow-list`, the owner's only.
     pub allow_list: Arc<allow_list::AllowStore>,
+    /// Security checks of the owner's own targets (security-checks.md).
+    pub seccheck: Arc<crate::seccheck::SecCheck>,
     /// Remote access (remote.md): the Gateway key, the Paired devices, the door for a phone. Off until the owner turns it on.
     pub remote: Arc<remote::Remote>,
     /// The projects the owner added (sidebar.md section 12): behind `/api/projects`.
     pub projects: Arc<projects::Registry>,
+}
+
+/// The names of the tools the daemon has now.
+pub fn tool_names(agent: &Agent) -> Vec<String> {
+    agent.tools().contracts().into_iter().map(|c| c.name).collect()
+}
+
+impl AppState {
+    pub fn tool_names(&self) -> Vec<String> {
+        tool_names(&self.agent)
+    }
+
+    /// What of the owner's guards cannot be read (config.md section 2.1): of `settings.json` as it is in force, and of the allow list.
+    pub fn problems(&self) -> Vec<settings::Problem> {
+        let mut out = self.settings.read().unwrap().problems(&self.tool_names());
+        out.extend(self.allow_list.problems());
+        out
+    }
 }

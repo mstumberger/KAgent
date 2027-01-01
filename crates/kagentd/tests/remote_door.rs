@@ -21,7 +21,7 @@ const PHONE: &str = "d_1a2b3c4d";
 const OTHER: &str = "d_5e6f7a8b";
 const OLD: &str = "d_00000001";
 /// Ten refusals in a row unpair a device (section 8.4), so the rows that count are asked by several.
-const ASKERS: [&str; 4] = ["d_000000a1", "d_000000a2", "d_000000a3", "d_000000a4"];
+const ASKERS: [&str; 5] = ["d_000000a1", "d_000000a2", "d_000000a3", "d_000000a4", "d_000000a5"];
 
 struct Daemon {
     child: Child,
@@ -190,6 +190,16 @@ async fn a_phone_reaches_what_it_may_and_the_key_is_nowhere_else() {
     assert_eq!(d.window(Method::PUT, "/api/settings", json!({"remote": {"mode": "public"}})).await.0, 400);
     let (status, made) = d.send(Method::POST, "/api/sessions", &[("authorization", &bearer), ("x-kagent-device", PHONE)], json!({})).await;
     assert!((200..300).contains(&status), "an ordinary route reaches its handler: {status} {made}");
+
+    // security-checks.md section 4: a phone reads the switch of the security checks and nothing else of them, in every settings answer.
+    let (status, added) = d.window(Method::POST, "/api/seccheck/targets", json!({"kind": "server", "value": "web1"})).await;
+    assert_eq!(status, 201, "{added}");
+    let as_phone = [("authorization", bearer.as_str()), ("x-kagent-device", PHONE)];
+    let state = d.send(Method::GET, "/api/state", &as_phone, Value::Null).await.1;
+    assert_eq!(state["settings"]["seccheck"], json!({"enabled": false}), "GET /state");
+    let saved = d.send(Method::PUT, "/api/settings", &as_phone, json!({})).await;
+    assert_eq!((saved.0, &saved.1["seccheck"]), (200, &json!({"enabled": false})), "PUT /settings");
+    assert_eq!(d.window(Method::GET, "/api/state", Value::Null).await.1["settings"]["seccheck"]["targets"][0]["value"], "web1", "the window sees it");
 
     // The end: every request 401, the devices stay listed.
     let devices = std::fs::read(d.config("remote-devices.json")).unwrap();

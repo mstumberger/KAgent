@@ -27,6 +27,8 @@ pub(super) struct Llama {
     pub script: Mutex<Vec<Vec<String>>>,
     /// What `/props` answers: `None` is a 404.
     pub props: Mutex<Option<Value>>,
+    /// What `/models` answers: `None` is a 404.
+    pub models: Mutex<Option<Value>>,
     pub n_ctx: u64,
     /// A full-window 400 makes `/props` tell the true window (a server that was restarted with another `-c`).
     pub heal: std::sync::atomic::AtomicBool,
@@ -117,7 +119,12 @@ pub(super) async fn fake(n_ctx: u64, answer_props: Option<Value>) -> (String, Ar
             tokio::spawn(async move {
                 let (head, body) = read_request(&mut sock).await;
                 f.heads.lock().unwrap().push(head.clone());
-                let raw = if head.starts_with("GET /props") {
+                let raw = if head.starts_with("GET /models") {
+                    match f.models.lock().unwrap().clone() {
+                        Some(m) => http(200, "application/json", &m.to_string()),
+                        None => http(404, "application/json", "{}"),
+                    }
+                } else if head.starts_with("GET /props") {
                     match f.props.lock().unwrap().clone() {
                         Some(p) => http(200, "application/json", &p.to_string()),
                         None => http(404, "application/json", r#"{"error":{"code":404,"message":"File Not Found"}}"#),
@@ -181,7 +188,7 @@ async fn a_server_on_this_machine_gives_its_window_after_a_request_and_the_owner
     assert_eq!((after.context_window, after.max_output_tokens), (16_384, 4_096), "the server's window, and a quarter of it for the output");
     let gets = f.gets();
     assert_eq!(gets.len(), 1, "one read, then it is fresh: {gets:?}");
-    assert!(gets[0].starts_with("GET /props?model=m ") && gets[0].to_ascii_lowercase().contains("authorization: bearer k"), "{}", gets[0]);
+    assert!(gets[0].starts_with("GET /props?model=m&autoload=false ") && gets[0].to_ascii_lowercase().contains("authorization: bearer k"), "{}", gets[0]);
 
     // The owner's own values win over the server's word.
     let dir2 = tempfile::tempdir().unwrap();

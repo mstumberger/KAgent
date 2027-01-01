@@ -22,7 +22,7 @@ const VIEWS: [&str; 12] = ["chat", "voice", "tasks", "tickets", "time", "runs", 
 /// Settings sections `show` may open (ui-settings.md section 3). The former tabs
 /// `providers` and `tools` are two of them. A stage that adds a section adds its id here
 /// and in `web/src/settings/registry.ts`.
-const SECTIONS: [&str; 67] = ["general", "root", "appearance", "models", "model-settings", "model-routes", "model-media", "local-models", "llama-cpp", "ollama", "model-downloads", "ocr", "usage", "voice", "voice-audio", "speech", "voice-thinking", "browser", "desktop", "window", "screen-watch", "footprint", "projects", "project-rules", "watchers", "network", "web", "skills", "memory", "tools", "tool-groups", "tool-list", "turn-limits", "agents", "coders", "coder-limits", "ticket-plans", "coder-review", "workflows", "workflow-sandbox", "workflow-publish", "workflow-scorecard", "tasks", "calendar", "calendar-places", "morning-report", "home-assistant", "hooks", "telegram", "telegram-notices", "telegram-voice", "remote-access", "remote-devices", "mcp", "import", "time-tracker", "tracker-hours", "tracker-breaks", "tracker-evidence", "tracker-jira", "markets", "market-feeds", "market-alerts", "outside-agents", "training", "about", "whats-new"];
+const SECTIONS: [&str; 69] = ["general", "root", "appearance", "models", "model-settings", "model-routes", "model-media", "local-models", "llama-cpp", "strata", "ollama", "model-downloads", "ocr", "usage", "voice", "voice-audio", "speech", "voice-thinking", "browser", "desktop", "window", "screen-watch", "footprint", "projects", "project-rules", "watchers", "network", "web", "skills", "memory", "tools", "tool-groups", "tool-list", "turn-limits", "agents", "coders", "coder-limits", "ticket-plans", "coder-review", "workflows", "workflow-sandbox", "workflow-publish", "workflow-scorecard", "tasks", "calendar", "calendar-places", "morning-report", "home-assistant", "hooks", "telegram", "telegram-notices", "telegram-voice", "remote-access", "remote-devices", "mcp", "import", "time-tracker", "tracker-hours", "tracker-breaks", "tracker-evidence", "tracker-jira", "markets", "market-feeds", "market-alerts", "outside-agents", "security-checks", "training", "about", "whats-new"];
 
 #[derive(Default)]
 pub struct UiHub {
@@ -140,6 +140,12 @@ pub mod http {
     pub async fn window(State(st): State<Arc<AppState>>, Json(body): Json<Value>) -> Json<Value> {
         if let Some(m) = body.get("maximize") {
             return maximize_for(&st.windows, m).await;
+        }
+        if body.get("minimize") == Some(&Value::Bool(true)) {
+            return match st.windows.minimize().await {
+                Ok(()) => Json(json!({"ok": true})),
+                Err(e) => Json(json!({"ok": false, "error": e})),
+            };
         }
         match body.get("mode").and_then(Value::as_str).and_then(crate::appwin::Mode::parse) {
             Some(m) => {

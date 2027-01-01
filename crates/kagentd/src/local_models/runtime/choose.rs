@@ -18,6 +18,10 @@ pub struct Choice {
 pub const NO_DRIVER: &str = "this machine has an NVIDIA card but its driver does not answer (nvidia-smi): install the NVIDIA driver from your distribution, then press Refresh. KAgent installs nothing.";
 pub const NO_LOADER: &str = "the Vulkan build needs the Vulkan loader: install your distribution's Vulkan loader (libvulkan1 or vulkan-loader), then press Refresh. KAgent installs nothing.";
 
+/// The oldest glibc the official CUDA builds run on: they are made on Ubuntu 24.04 and ask for GLIBC_2.38 (read from the files of
+/// b13435). The CPU and Vulkan builds are made on Ubuntu 22.04.
+const CUDA_GLIBC: (u32, u32) = (2, 38);
+
 fn vulkan(f: &Facts, why: String) -> Result<Choice, String> {
     if f.vulkan_loader {
         Ok(Choice { backend: Backend::Vulkan, why })
@@ -34,6 +38,9 @@ pub fn choose(f: &Facts) -> Result<Choice, String> {
     if let Some(d) = &f.nvidia {
         let (major, minor) = d.cuda;
         let shown = format!("{major}.{minor}");
+        if let Some((a, b)) = f.glibc.filter(|v| (major, minor) >= (12, 8) && *v < CUDA_GLIBC) {
+            return vulkan(f, format!("the CUDA builds need glibc {}.{} and this system has {a}.{b}: the Vulkan build, which uses the NVIDIA card too", CUDA_GLIBC.0, CUDA_GLIBC.1));
+        }
         return if (major, minor) >= (13, 5) {
             Ok(Choice { backend: Backend::Cuda135, why: format!("NVIDIA driver {} supports CUDA {shown}", d.version) })
         } else if (major, minor) >= (12, 8) {
@@ -80,6 +87,21 @@ mod tests {
         assert_eq!(pick(&Facts { arch: "x86_64".into(), ..Default::default() }), Ok(Backend::Cpu));
         let arm = Facts { arch: "aarch64".into(), ..nvidia((13, 5), true) };
         assert!(choose(&arm).unwrap_err().contains("x86_64 only"));
+    }
+
+    #[test]
+    fn a_glibc_older_than_the_cuda_builds_gets_the_vulkan_build() {
+        let with = |cuda, loader, glibc| choose(&Facts { glibc, ..nvidia(cuda, loader) });
+        // Ubuntu 22.04 (2.35), driver 595: the CUDA 12.8 build stopped with "GLIBC_2.38 not found".
+        let c = with((13, 2), true, Some((2, 35))).unwrap();
+        assert_eq!(c.backend, Backend::Vulkan);
+        assert_eq!(c.why, "the CUDA builds need glibc 2.38 and this system has 2.35: the Vulkan build, which uses the NVIDIA card too");
+        assert_eq!(with((13, 5), true, Some((2, 37))).unwrap().backend, Backend::Vulkan);
+        assert_eq!(with((13, 2), false, Some((2, 35))), Err(NO_LOADER.into()));
+        assert_eq!(with((13, 2), true, Some((2, 38))).unwrap().backend, Backend::Cuda128);
+        assert_eq!(with((13, 5), true, Some((3, 0))).unwrap().backend, Backend::Cuda135);
+        assert_eq!(with((13, 2), true, None).unwrap().backend, Backend::Cuda128, "no answer: as before");
+        assert!(with((12, 4), true, Some((2, 35))).unwrap().why.contains("older than 12.8"), "the driver is the reason there");
     }
 
     #[test]

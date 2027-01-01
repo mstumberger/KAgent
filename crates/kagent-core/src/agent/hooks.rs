@@ -238,6 +238,10 @@ impl Agent {
         }
         call.input = input;
         *assessment = self.named(session_id, tool.assess_for(&call.input, &self.site(session_id, &call.id, origin)));
+        // A path a hook put in is judged like the model's own (security-checks.md section 2).
+        if let Some(why) = crate::agent::hooks::protect::seccheck_refusal(&call.name, &call.input) {
+            return Err(HookRefusal::Denied(why));
+        }
         if let Some(reason) = self.child_refusal(session_id, &call.name, assessment) {
             return Err(HookRefusal::Denied(reason));
         }

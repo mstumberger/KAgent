@@ -1,6 +1,6 @@
 // The main window's buttons (shell.md sections 10.9, 10.12, 10.13): the window has no system frame, so the page draws them in KAgent's own window
-// only (`?app`; a browser tab and the widget have none). ONE group (`.winbtns`) at the window's top right: Shrink to widget, Minimize (Tauri host
-// only), Maximize or Restore, Close window. It is the last item of the side pane's header while that pane is open beside the view (SidePane.tsx),
+// only (`?app`; a browser tab and the widget have none). ONE group (`.winbtns`) at the window's top right: Shrink to widget, Minimize (the Tauri
+// host does it, else the daemon), Maximize or Restore, Close window. It is the last item of the side pane's header while that pane is open beside the view (SidePane.tsx),
 // otherwise the strip `.winbar` at the top of the view holds it. Close is the call "Hide to tray" made: the window goes away and KAgent keeps
 // running in the tray. The empty part of the strip and of the pane's header drags the window and a double click maximizes it (frame.ts).
 import { createContext, useContext } from "react";
@@ -14,7 +14,7 @@ export interface WindowControls {
   close: () => void;
   maximized: boolean;
   toggleMax: () => void;
-  minimize?: () => void;
+  minimize: () => void;
 }
 
 /** Set by App in KAgent's own window; null in a tab and in the widget. */
@@ -41,11 +41,9 @@ export function WindowButtons() {
       <button type="button" className="winbar-btn winbar-shrink" aria-label="Shrink to widget" title="Shrink to the small always-on-top widget" onClick={w.shrink}>
         <Icon name="shrink" size={16} />
       </button>
-      {w.minimize && (
-        <button type="button" className="winbar-btn winbar-min" aria-label="Minimize" title="Minimize the window" onClick={w.minimize}>
-          <Icon name="min" size={16} />
-        </button>
-      )}
+      <button type="button" className="winbar-btn winbar-min" aria-label="Minimize" title="Minimize the window" onClick={w.minimize}>
+        <Icon name="min" size={16} />
+      </button>
       <button type="button" className="winbar-btn winbar-max" aria-label={max.label} title={max.title} onClick={w.toggleMax}>
         <Icon name={max.icon} size={16} />
       </button>

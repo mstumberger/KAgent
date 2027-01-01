@@ -155,3 +155,19 @@ async fn closing_the_window_drops_its_script_and_a_new_launch_replaces_the_old_o
     w.close();
     assert!(w.keeper.lock().unwrap().is_none(), "nothing kept, nothing to unload");
 }
+
+#[test]
+fn no_script_of_the_window_keeps_a_kwin6_name_on_kwin5() {
+    use crate::appwin::{layout, maximize};
+    let mut scripts = vec![layout::kwin_close_script(), maximize::kwin_maximize_script(true), kwin_opacity_script(true)];
+    for mode in [Mode::Compact, Mode::Full, Mode::Hidden] {
+        scripts.push(layout::kwin_mode_script(mode, Place::Default));
+        scripts.push(kwin_watch_script(mode, Place::Default, true));
+    }
+    for s in scripts.iter().map(|s| kagent_core::tools::kwin::for_kwin5(s)) {
+        for six in ["windowList", "windowAdded", "activeWindow", "w.maximizedChanged"] {
+            assert!(!s.contains(six), "{six} is not in KWin 5: {s}");
+        }
+        assert!(s.contains("workspace.clientList()"), "{s}");
+    }
+}

@@ -37,6 +37,7 @@ impl Agent {
     pub(crate) async fn request_history(
         &self,
         session_id: &str,
+        turn_id: &str,
         state: &SessionState,
         config: &AgentConfig,
         budget_tokens: usize,
@@ -59,7 +60,7 @@ impl Agent {
         let mut summary = old.as_ref().map(|(text, upto)| (text.clone(), *upto));
         if let Plan::Summarize { tail_cut } = plan {
             let upto = stored_index(&stored, from, &tail, tail_cut);
-            match self.summarize_into(session_id, state, &config.model_ref, &summarizer_of(config, &compaction), old.as_ref().map(|(text, _)| text.as_str()), &without_notes(&tail[..tail_cut]), upto, cancel).await {
+            match self.summarize_into((session_id, Some(turn_id)), state, &config.model_ref, &summarizer_of(config, &compaction), old.as_ref().map(|(text, _)| text.as_str()), &without_notes(&tail[..tail_cut]), upto, cancel).await {
                 Ok(text) => summary = Some((text, upto)),
                 Err(e) => tracing::warn!(session_id, "history not summarized, trimming instead: {e:#}"),
             }
@@ -95,14 +96,14 @@ impl Agent {
 
     /// Everything before the last user message, summarized into the session's summary
     /// (by hand, or once on a capacity error). `Ok(None)`: there is nothing to summarize.
-    pub(crate) async fn compact_rest(&self, session_id: &str, state: &SessionState, config: &AgentConfig, cancel: &CancellationToken) -> Result<Option<CompactView>, String> {
+    pub(crate) async fn compact_rest(&self, (session_id, turn_id): (&str, Option<&str>), state: &SessionState, config: &AgentConfig, cancel: &CancellationToken) -> Result<Option<CompactView>, String> {
         let (stored, old) = history_of(state).await;
         let from = old.as_ref().map_or(0, |(_, upto)| *upto);
         let tail = sanitize_history(&stored[from.min(stored.len())..]);
         let Some(cut) = before_last_user(&tail) else { return Ok(None) };
         let upto = stored_index(&stored, from, &tail, cut);
         let text = self
-            .summarize_into(session_id, state, &config.model_ref, &summarizer_of(config, &self.compaction_config()), old.as_ref().map(|(text, _)| text.as_str()), &without_notes(&tail[..cut]), upto, cancel)
+            .summarize_into((session_id, turn_id), state, &config.model_ref, &summarizer_of(config, &self.compaction_config()), old.as_ref().map(|(text, _)| text.as_str()), &without_notes(&tail[..cut]), upto, cancel)
             .await
             .map_err(|e| format!("{e:#}"))?;
         Ok(Some(CompactView { summary: text, kept_messages: stored.len() - upto }))
@@ -118,7 +119,7 @@ impl Agent {
             return Err(CompactError::TooShort(format!("{} stored messages; compaction needs {}", stored.len(), MIN_MANUAL_MESSAGES)));
         }
         let config = self.config();
-        match self.compact_rest(session_id, &state, &config, &CancellationToken::new()).await {
+        match self.compact_rest((session_id, None), &state, &config, &CancellationToken::new()).await {
             Ok(Some(view)) => Ok(view),
             Ok(None) => match old.filter(|(_, upto)| *upto > 0) {
                 Some((text, upto)) => Ok(CompactView { summary: text, kept_messages: stored.len() - upto }),
@@ -130,7 +131,10 @@ impl Agent {
 
     /// Ask the summarizer and store its answer as the summary of the first `upto` stored
     /// messages, written before any request uses it.
-    async fn summarize_into(&self, session_id: &str, state: &SessionState, brain: &str, model_ref: &str, old: Option<&str>, messages: &[Message], upto: usize, cancel: &CancellationToken) -> anyhow::Result<String> {
+    async fn summarize_into(&self, (session_id, turn_id): (&str, Option<&str>), state: &SessionState, brain: &str, model_ref: &str, old: Option<&str>, messages: &[Message], upto: usize, cancel: &CancellationToken) -> anyhow::Result<String> {
+        if let Some(turn_id) = turn_id {
+            self.say_status(session_id, turn_id, format!("summarizing the earlier conversation with {} first", crate::agent::window::name_of(model_ref)));
+        }
         // Before the summary replaces the history, the task file holds where the work stands (agent-loop.md E.2).
         self.keep_task(session_id, state, 0, true).await;
         // The images of what is summarized become their descriptions, made now when there is none.
@@ -138,7 +142,12 @@ impl Agent {
         self.imageless(session_id, &mut messages, brain, cancel).await;
         // The summary request carries the session's folder (routes.md section 12.5): a compaction by hand runs outside a turn.
         let project = state.meta.lock().await.project.clone();
-        let (text, usage) = crate::model::CALL_PROJECT.scope(project, summarize_counted(self.model.clone(), model_ref, old, &messages, cancel.clone())).await?;
+        let summary = crate::model::CALL_PROJECT.scope(project, summarize_counted(self.model.clone(), model_ref, old, &messages, cancel.clone())).await;
+        // Done or failed: the waiting line stops saying so.
+        if let Some(turn_id) = turn_id {
+            self.say_status(session_id, turn_id, String::new());
+        }
+        let (text, usage) = summary?;
         // A worker's compaction counts toward its run like its answers do (workflows.md section 14.1).
         self.tap_usage(session_id, crate::workflow::usage::Reported::answer(model_ref, usage.input_tokens, usage.output_tokens, usage.cost));
         {
@@ -176,10 +185,11 @@ impl Agent {
         if crate::model::is_rule_refusal(&format!("{error:#}")) {
             return Step::Fail;
         }
-        let step = self.capacity_step(session_id, state, config, walk, error, recompacted, cancel).await;
+        let step = self.capacity_step((session_id, turn_id), state, config, walk, error, recompacted, cancel).await;
         if step != Step::Retry {
             let text = format!("{error:#}");
-            let provider_side = is_capacity_error(&text) || is_unreachable_error(&text) || is_relocked_error(&text);
+            let full_window = crate::agent::window::full_window_numbers(&text).is_some();
+            let provider_side = !full_window && (is_capacity_error(&text) || is_unreachable_error(&text) || is_relocked_error(&text));
             if let (true, Some(routes)) = (provider_side, self.routes()) {
                 let moved_to = (step == Step::Fallback).then_some(config.model_ref.as_str());
                 routes.failed(session_id, turn_id, &failed, ErrorClass::of(&text).name(), moved_to);
@@ -189,7 +199,7 @@ impl Agent {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn capacity_step(&self, session_id: &str, state: &SessionState, config: &mut AgentConfig, walk: &mut VecDeque<RouteStep>, error: &anyhow::Error, recompacted: bool, cancel: &CancellationToken) -> Step {
+    async fn capacity_step(&self, (session_id, turn_id): (&str, &str), state: &SessionState, config: &mut AgentConfig, walk: &mut VecDeque<RouteStep>, error: &anyhow::Error, recompacted: bool, cancel: &CancellationToken) -> Step {
         let text = format!("{error:#}");
         // A provider that cannot be reached at all: compacting would not help, the fallback is the way out. So it is for a free model
         // that stopped answering (it is locked again, models.md section 15): the same 403 would come back.
@@ -204,7 +214,7 @@ impl Agent {
             return Step::Fail;
         }
         if !recompacted && self.compaction_config().enabled {
-            match self.compact_rest(session_id, state, config, cancel).await {
+            match self.compact_rest((session_id, Some(turn_id)), state, config, cancel).await {
                 Ok(Some(_)) => {
                     tracing::warn!(session_id, "chat model {} could not take the request ({error:#}); the history is compacted and the request retried", config.model_ref);
                     return Step::Retry;
@@ -214,10 +224,23 @@ impl Agent {
             }
         }
         if !walk.is_empty() {
-            self.switch_to_fallback(session_id, config, walk, error);
+            // A full window is not a failure of the provider (resources.md section 1): its own notice, nobody is left out.
+            match crate::agent::window::full_window_numbers(&text) {
+                Some((need, window)) => {
+                    if self.pass_small_model(session_id, config, walk, window, need).is_err() {
+                        return Step::Fail;
+                    }
+                }
+                None => self.switch_to_fallback(session_id, config, walk, error),
+            }
             return Step::Fallback;
         }
         Step::Fail
+    }
+
+    /// The waiting line says what the wait is (a summary by another model can take long).
+    fn say_status(&self, session_id: &str, turn_id: &str, line: String) {
+        let _ = self.events.send(AgentEvent::keyed_notice("info", line, format!("turn:{turn_id}:status")).in_session(session_id));
     }
 
     /// The rest of the turn goes to the next model of the walk: the chat model is overloaded or out of quota (429/503), or its key is broken.

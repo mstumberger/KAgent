@@ -15,6 +15,8 @@ const GENESIS: &str = "000000000000000000000000000000000000000000000000000000000
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuditKind {
     ToolCall,
+    /// A tool call that is not read-only is about to run (config.md section 6). Its `ToolCall` record follows when it ended.
+    ToolStart,
     Approval,
     Change,
     Undo,
@@ -32,6 +34,10 @@ pub enum AuditKind {
     Worklog,
     /// Remote access: its key, its devices and their requests (remote.md section 13). Never a key, a hash, a code, a query or a body.
     Remote,
+    /// The owner's click on Free GPU and memory, with what was let go (resources.md section 3).
+    Resources,
+    /// A security check of the owner's own target: written before it starts and when it ends (security-checks.md section 7).
+    Seccheck,
 }
 
 impl AuditKind {
@@ -42,7 +48,10 @@ impl AuditKind {
             Self::Agent => "agent",
             Self::Worklog => "worklog",
             Self::Remote => "remote",
+            Self::Resources => "resources",
+            Self::Seccheck => "seccheck",
             Self::ToolCall => "toolCall",
+            Self::ToolStart => "toolStart",
             Self::Approval => "approval",
             Self::Change => "change",
             Self::Undo => "undo",
@@ -210,6 +219,14 @@ impl AuditLog {
         tail.last_hash = hash.clone();
         drop(tail);
         let _ = self.sync.lock().unwrap().send(());
+        Ok(hash)
+    }
+
+    /// `append`, and the record is on the disk when this returns: for a record that must precede what it names. It blocks for one
+    /// `fsync`.
+    pub fn append_synced(&self, kind: AuditKind, session_id: &str, data: Value) -> anyhow::Result<String> {
+        let hash = self.append(kind, session_id, data)?;
+        self.synced.lock().unwrap().sync_data()?;
         Ok(hash)
     }
 

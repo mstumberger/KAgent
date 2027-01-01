@@ -1,0 +1,8 @@
+.resources .fr-bar-row { display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-bottom: 6px; }
+.resources .fr-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resources .fr-bar { height: 8px; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.resources .fr-bar span { display: block; height: 100%; background: var(--accent); }
+.fr-held { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.fr-held th, .fr-held td { text-align: right; padding: 3px 6px; }
+.fr-held th:first-child, .fr-held td:first-child { text-align: left; overflow-wrap: anywhere; }
+.fr-run { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }

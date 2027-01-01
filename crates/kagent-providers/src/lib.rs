@@ -9,6 +9,7 @@ pub mod decide;
 pub mod discovery;
 pub mod embeddings;
 pub mod images;
+pub mod in_flight;
 pub mod jobs;
 pub mod keepalive;
 pub mod listing;
@@ -21,6 +22,7 @@ pub mod router;
 pub mod rules;
 pub mod sse;
 pub mod store;
+pub mod tags;
 pub mod usage;
 pub mod voice;
 

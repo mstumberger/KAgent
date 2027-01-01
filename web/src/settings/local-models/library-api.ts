@@ -112,6 +112,11 @@ export const routerApi = {
   view: () => api.get<RouterView>("/api/local-models/router"),
   load: (model: string) => api.post<void>("/api/local-models/router/load", { model }),
   unload: (model: string) => api.post<void>("/api/local-models/router/unload", { model }),
+  start: () => api.post<void>("/api/local-models/router/start", {}),
+  stop: (force = false) => api.post<void>("/api/local-models/router/stop", { force }),
+  /** `waiting`: it restarts when the request that runs now has ended. */
+  restart: () => api.post<{ waiting: boolean }>("/api/local-models/router/restart", {}),
+  free: () => api.post<{ unloaded: string[]; failed: { id: string; why: string }[] }>("/api/local-models/router/free", {}),
 };
 
 export const libraryApi = {

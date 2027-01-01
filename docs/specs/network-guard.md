@@ -403,8 +403,8 @@ The whole section is a protected key of the `settings` tool (S-31). Keys arrive 
 | `dns.sessionMinutes` | 10 | 1 to 10 (the owner decided on 10-minute sessions) | N9 |
 | `retentionDays.names` | 7 | 1 to 30 | N2 |
 
-`mikrotik.containment` is no longer documented; it is read only as the default of `blocking.enabled`. Unknown keys are refused
-(`deny_unknown_fields`).
+`mikrotik.containment` is no longer documented; it is read only as the default of `blocking.enabled`. An unknown key is refused in a change
+(`deny_unknown_fields`); one in the file switches blocking off, and the owner is told (`config.md` section 2.1).
 
 ## 10. Detection rules (N2; `alerts.md` section 5)
 

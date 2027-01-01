@@ -83,12 +83,28 @@ async function flush() {
   }
 }
 
+/** The page's text for a snapshot, without what is marked data-private (the decoy paths): a model reads snapshots. */
+function visibleText(): string {
+  const hidden = [...document.querySelectorAll<HTMLElement>("[data-private]")];
+  const before = hidden.map((e) => e.style.display);
+  hidden.forEach((e) => {
+    e.style.display = "none";
+  });
+  try {
+    return document.body.innerText.slice(0, 12000);
+  } finally {
+    hidden.forEach((e, i) => {
+      e.style.display = before[i];
+    });
+  }
+}
+
 function snapshot(requestId: string) {
   const top = document.querySelector(".widget-top, .sb-bar");
   const body = {
     view: getStore().view,
     url: location.pathname + location.search,
-    text: document.body.innerText.slice(0, 12000),
+    text: visibleText(),
     // Layout of the widget's top or the sidebar's top bar, for diagnosing missing controls.
     titlebar: top ? [...top.children].map((c) => `${c.tagName.toLowerCase()}.${c.className} ${Math.round(c.getBoundingClientRect().x)}+${Math.round(c.getBoundingClientRect().width)}`).join(" | ") : "",
     viewport: `${innerWidth}x${innerHeight} dpr ${devicePixelRatio}`,

@@ -31,6 +31,12 @@ pub fn patch_and_save(
     if patch.get("remote").is_some() {
         return Err(bad_request("remote access is changed in Settings -> Remote access"));
     }
+    // security-checks.md sections 4 and 19: the switch, `cloudReports` and `signs` only; the targets have routes of their own, with their rules.
+    if let Some(section) = patch.get(crate::seccheck::settings::KEY) {
+        if !section.as_object().is_some_and(|o| o.keys().all(|k| k == "enabled" || k == "cloudReports" || k == "signs")) {
+            return Err(bad_request("settings.seccheck: only enabled, cloudReports and signs are changed here; targets are added and removed in Settings -> Security checks"));
+        }
+    }
     // A model must have the role of the job it is given (models.md section 4).
     crate::api::check_model_roles(providers, &patch)?;
     // Routes (routes.md section 1): every entry's model exists and can do the job.
@@ -80,7 +86,7 @@ pub async fn apply_quiet(st: &Arc<AppState>, patch: Value) -> Result<Value, Http
     patch_and_save(&st.settings, &st.providers, &path, patch, |s| {
         st.agent.permissions().set_mode(s.permission_mode);
         st.agent.permissions().set_rules(s.rules.clone());
-        st.agent.permissions().set_overrides(crate::settings::parse_overrides(&s.tool_overrides));
+        st.agent.permissions().set_overrides(crate::settings::parse_overrides(&s.tool_overrides, &st.tool_names()));
         st.agent.set_tool_groups(Some(s.tool_groups.clone()));
         kagent_core::safety::talk::set_hotkeys(&s.voice_hotkeys());
         *st.services.desktop.write().unwrap() = s.desktop_prefs();
@@ -141,6 +147,9 @@ impl crate::settings_tool::SettingsHost for Host {
     }
     fn providers(&self) -> &ProviderStore {
         &self.0.providers
+    }
+    fn seccheck_changed_outside(&self) -> bool {
+        self.0.seccheck.changed_outside()
     }
     async fn apply(&self, patch: Value) -> Result<(), String> {
         apply_quiet(&self.0, patch).await.map(|_| ()).map_err(|e| e.2)

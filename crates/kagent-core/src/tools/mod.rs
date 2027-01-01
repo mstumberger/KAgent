@@ -18,6 +18,7 @@ pub mod input;
 pub mod hardware;
 pub mod health;
 pub mod kernel;
+pub mod kwin;
 pub mod media;
 pub mod message;
 pub mod net_capture;
@@ -120,6 +121,8 @@ pub fn group_of(name: &str) -> &'static str {
         "home" => "home",
         // Kubernetes clusters (kubernetes.md section 6), registered by the daemon; behind `kube.enabled` and a listed cluster.
         "kube" => "kube",
+        // Security checks of the owner's own targets (security-checks.md section 10), registered by the daemon; behind `seccheck.enabled`.
+        "security_check" => "seccheck",
         "package" | "measure" | "undo_change" | "list_changes" => "change",
         "audio_control" | "bluetooth_control" | "wifi" | "display" | "windows" | "notify" | "open" => "desktop",
         // `widget_show` (tools.md section 22) is registered by the daemon like `ui` and `sessions`.

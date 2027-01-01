@@ -60,6 +60,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Models and voice | `model-media` | Models / Media and recipes | The cards Media and Recipes (`media.md` sections 8.5 and 8.6) | v0.0.3 |
 | Models and voice | `local-models` | Models / Local models | What is on this machine: the graphics cards and memory, the installed models, the models folder (section 30) | S47, v0.0.3 |
 | Models and voice | `llama-cpp` | Models / llama.cpp | State, version and router, set up or update, the owner's own server (section 30) | v0.0.3 |
+| Models and voice | `strata` | Models / Strata | Whether the owner's Strata server is installed and runs, Use this server (section 30) | v0.0.3 |
 | Models and voice | `ollama` | Models / Ollama | State, address and how to start it, its models, the move out of its store (section 30) | v0.0.3 |
 | Models and voice | `model-downloads` | Models / Download models | Running downloads, recommended models, search on Hugging Face, my list (section 30) | v0.0.3 |
 | Models and voice | `ocr` | Models / Text from images | The OCR card (`ocr.md` section 10.4, section 30) | v0.0.3 |
@@ -112,6 +113,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Connections | `remote-devices` | Remote access / Paired devices | section 28: pairing a phone and the Paired devices | v0.0.4 |
 | Connections | `outside-agents` | Agents | section 21 | v0.0.3 |
 | Connections | `home-assistant` | Home Assistant | `home-assistant.md`: the address, the token and the switch | A-ha |
+| Connections | `security-checks` | Security checks | section 32: the switch, the targets and their proof, runs and findings | S1 |
 
 - The tasks themselves are in the Tasks tab (`automations.md`); the `tasks` section holds
   only the defaults of `settings.tasks` (decision of 2026-11-27).
@@ -122,7 +124,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
   compares the two lists).
 - A section with `parent` is a sub-page. The parents are a second list, `PARENTS:
   {id, title, group, icon}[]` in `settings/tree.ts`: **Models** (`models` "Providers",
-  `model-settings`, `model-routes`, `model-media`, `local-models`, `llama-cpp`, `ollama`, `model-downloads`, `ocr`), **Projects** (`projects`,
+  `model-settings`, `model-routes`, `model-media`, `local-models`, `llama-cpp`, `strata`, `ollama`, `model-downloads`, `ocr`), **Projects** (`projects`,
   `project-rules`), **About** (`about`, `whats-new`), **General** (`general`, `root`), **Desktop** (`desktop`, `window`, `screen-watch`, `footprint`),
   **Voice** (`voice`, `voice-audio`, `speech`, `voice-thinking`), **Telegram** (`telegram`, `telegram-notices`, `telegram-voice`), **Calendar**
   (`calendar`, `calendar-places`, `morning-report`), **Time tracker** (`time-tracker`, `tracker-hours`, `tracker-breaks`, `tracker-evidence`,
@@ -844,6 +846,7 @@ No route and no request body changes.
   and a button to Download models. A model of the library has no "Usage": the daemon does not say its provider and model id.
 - **llama.cpp** (`llama-cpp`): a status card (state, version, router, one line when options are missing or it is not installed),
   the owner's own server, "Set up llama.cpp".
+- **Strata** (`strata`): a status card (state, version, address, what to do next) and "Use this server" (`local-models.md` section 13H).
 - **Ollama** (`ollama`): a status card (state, address; when it does not answer, how to start it; "Check again"), its installed
   models (the actions in a "..." menu: Use for vision, Use as fallback, Use as Brain, Add to Models, Usage, Remove; a model that is
   not on the shipped list offers only Usage, when Settings -> Models has it), "Move Ollama's models to llama.cpp".
@@ -885,3 +888,24 @@ permission mode in use. The "Default profile" list of Limits and worktrees marks
 
 **Reads.** A page reads what it shows with `useLoad`: `GET /api/tools` (All tools, Tool groups), `GET /api/coders` (Coding agents, the profile
 list of the Limits card), the sandbox and the approvals (Sandbox, Publishing). A failure shows the daemon's words with "Try again".
+
+## 32. Settings -> Security checks (`security-checks.md`, stage S1)
+
+Page `security-checks` (`settings/sections/SecurityChecks.tsx`, parts in `web/src/settings/seccheck/`; `ui.rs` `SECTIONS` holds it). It follows section 27.
+It reads `GET /api/seccheck` and `GET /api/seccheck/findings` with `useLoad`, saves the two switches through `PUT /api/settings` and everything else through
+its own routes. A refusal stands, word for word, on the card it belongs to.
+
+| Card | What is there |
+|---|---|
+| Changed outside | only when `changedOutside`: "The settings file was changed outside KAgent. Look at the list, then confirm." with a Confirm button |
+| Security checks | the switch `enabled`; "Cloud models may read findings" (`cloudReports`, off; turning it on asks `Confirm danger`, naming that paths and findings go to the provider) |
+| Targets | per target: label, kind, value, proof state (`unproven`, `proven` with when and how, `lapsed`, and why a last look failed); for a site the two places the line `kagent-check=<token>` can stand, with Copy and Verify (the DNS one only if built); for a server, while it is not proven, the file `~/.kagent-check` and its line with Copy, and Verify; one button per check of its kind (Run, or Stop while it runs); the last run with each check's outcome and reason; Remove (`Confirm danger`: its findings and evidence go too) |
+| Deep audit (in a repository of the list) | what it does and its limits; the switch "This repository's code may be sent to a cloud model" (`cloudCode`, off; turning it on asks `Confirm danger`, which names the model the settings give now); the model that would read it, or why there is none; Start, or Stop with the area and the requests used; how the last one ended, "Ended early" for a partial one |
+| Add target | kind, value (`Field`), label, one Add button; a refusal under the field |
+| Findings | per finding: severity, state, title, where (as plain text), caveat, fix, the evidence, and of a deep audit the claim after "Written by a model, not checked:"; Accept (reason and end date, at most 180 days), Open again; Retest, the list of retests newest first; a project select with Make a ticket; Download as Markdown, JSON, CSV or zip (`security-checks.md` section 20) |
+| Report download | per target in the list: Download the report as Markdown, JSON, CSV or zip |
+| Hardening guide | a button opens it in place of the other cards: each point with why, the check that covers it or "by hand", how to check by hand, and per target the last result |
+| Not checked | always shown, also with no findings: what `notChecked` lists (the daemon's own plain sentences, naming a target by its label), then "No findings is not proof of safety." |
+
+Severity and outcome are words, not colour alone. A skipped or failed check is never shown with the look of a passed one. Every string from a target is
+shown as plain text.

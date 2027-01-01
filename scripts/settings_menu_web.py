@@ -8,11 +8,11 @@ MENU = [
     ("Models and voice", ["Models>", "Voice>", "Usage", "Training"]),
     ("Agent", ["Skills", "Memory", "Tools and permissions>", "Subagents", "Coding agents>", "Workflows>", "Automations", "Hooks", "MCP servers", "Import"]),
     ("Work", ["Projects>", "Time tracker>", "Calendar>"]),
-    ("Watching", ["Watchers", "Network", "Markets>"]),
+    ("Watching", ["Watchers", "Network", "Security checks", "Markets>"]),
     ("Connections", ["Browser", "Web", "Telegram>", "Remote access>", "Agents", "Home Assistant"]),
 ]
 SUB = {"models": ("Models", "Providers"), "model-settings": ("Models", "Model settings"), "model-routes": ("Models", "Routes"),
-       "model-media": ("Models", "Media and recipes"), "local-models": ("Models", "Local models"), "llama-cpp": ("Models", "llama.cpp"),
+       "model-media": ("Models", "Media and recipes"), "local-models": ("Models", "Local models"), "llama-cpp": ("Models", "llama.cpp"), "strata": ("Models", "Strata"),
        "ollama": ("Models", "Ollama"), "ocr": ("Models", "Text from images"), "model-downloads": ("Models", "Download models"),
        "projects": ("Projects", "Projects"), "project-rules": ("Projects", "Project rules"), "about": ("About", "About"),
        "whats-new": ("About", "What's new"), "general": ("General", "General"), "root": ("General", "Root access"),

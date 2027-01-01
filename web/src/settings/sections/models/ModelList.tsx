@@ -11,6 +11,7 @@ import ModelUsageDialog from "./ModelUsageDialog";
 import NotUsed from "./NotUsed";
 import RowMenu from "./RowMenu";
 import { testModel, useMarks, useRunning } from "./modelTest";
+import TagsDialog from "./TagsDialog";
 import TestAll from "./TestAll";
 import { bareId, contextLabel, decides, isNotUsed, priceLabel, rolesInUse, warnsTag, type Run } from "./present";
 
@@ -41,6 +42,7 @@ export default function ModelList({
   // The model whose usage is shown, by id: the row is read from the list, so it is as fresh as the list.
   const [usageFor, setUsageFor] = useState<string | null>(null);
   const usageOf = p.models.find((m) => m.id === usageFor);
+  const [tagsFor, setTagsFor] = useState<ModelRow | null>(null);
   const ids = p.models.map((m) => m.id);
   const matching = p.models.filter((m) => (!onlyEnabled || m.enabled) && m.id.toLowerCase().includes(filter.toLowerCase()));
   // The rows the provider's list says no job uses are a group of their own, apart from the rows with a switch.
@@ -171,6 +173,7 @@ export default function ModelList({
                 onOpen={(anchor) => setMenu({ id: m.id, anchor })}
                 onClose={() => setMenu(null)}
                 onEdit={() => setDialog({ model: m })}
+                onTags={() => setTagsFor(m)}
                 onUsage={() => setUsageFor(m.id)}
                 onDelete={() => {
                   setNotRemoved("");
@@ -195,6 +198,18 @@ export default function ModelList({
         />
       )}
 
+      {tagsFor && (
+        <TagsDialog
+          p={p}
+          model={tagsFor}
+          known={p.models.flatMap((m) => m.ownTags ?? [])}
+          onClose={() => setTagsFor(null)}
+          onSaved={() => {
+            setTagsFor(null);
+            reload();
+          }}
+        />
+      )}
       {dialog && (
         <ModelDialog
           mode={dialog.model ? "edit" : "new"}

@@ -24,6 +24,8 @@ pub struct Facts {
     pub amd_card: bool,
     pub vulkan_loader: bool,
     pub tar: bool,
+    /// The version of the system's glibc; `None` when it did not say.
+    pub glibc: Option<(u32, u32)>,
 }
 
 /// The library folders looked at when `ldconfig` does not answer.
@@ -46,11 +48,24 @@ async fn vulkan_loader() -> bool {
     LIB_DIRS.iter().any(|d| std::fs::symlink_metadata(Path::new(d).join("libvulkan.so.1")).is_ok())
 }
 
+/// `glibc 2.35` (`getconf GNU_LIBC_VERSION`) -> (2, 35).
+pub fn parse_glibc(out: &str) -> Option<(u32, u32)> {
+    let mut parts = out.trim().strip_prefix("glibc ")?.split('.');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
+async fn glibc() -> Option<(u32, u32)> {
+    let kagent_core::platform::trusted::Found::Trusted(getconf) = kagent_core::platform::trusted::find("getconf") else { return None };
+    let run = kagent_core::footprint::tokio_command(&getconf).arg("GNU_LIBC_VERSION").env_clear().kill_on_drop(true).output();
+    let out = tokio::time::timeout(Duration::from_secs(5), run).await.ok()?.ok()?;
+    parse_glibc(&String::from_utf8_lossy(&out.stdout[..out.stdout.len().min(200)]))
+}
+
 impl Facts {
     /// This machine now; `gpus` are the cards of section 8.
     pub async fn probe(gpus: &[Gpu]) -> Facts {
         let drm = tokio::task::spawn_blocking(|| gpu::read_drm(Path::new("/sys/class/drm"))).await.unwrap_or_default();
-        let (nvidia, vulkan_loader) = tokio::join!(gpu::probe_nvidia_driver(), vulkan_loader());
+        let (nvidia, vulkan_loader, glibc) = tokio::join!(gpu::probe_nvidia_driver(), vulkan_loader(), glibc());
         Facts {
             arch: std::env::consts::ARCH.to_string(),
             nvidia,
@@ -58,6 +73,7 @@ impl Facts {
             amd_card: gpus.iter().any(|g| g.source == "sysfs") || gpu::has_vendor(&drm, "0x1002"),
             vulkan_loader,
             tar: matches!(kagent_core::platform::trusted::find("tar"), kagent_core::platform::trusted::Found::Trusted(_)),
+            glibc,
         }
     }
 }
@@ -142,7 +158,7 @@ fn address(hex: &str) -> Option<IpAddr> {
 }
 
 /// The base URL of a server that listens on `at`: a socket on every address is reached through the loopback one.
-fn url_of(at: SocketAddr) -> String {
+pub(super) fn url_of(at: SocketAddr) -> String {
     let ip = match at.ip() {
         IpAddr::V4(ip) if ip.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
         IpAddr::V6(ip) if ip.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
@@ -152,7 +168,7 @@ fn url_of(at: SocketAddr) -> String {
 }
 
 /// Whether the arguments carry one of `names`, as `--name value` or `--name=value`. Only the names are looked at.
-fn has_flag(cmdline: &[u8], names: &[&str]) -> bool {
+pub(super) fn has_flag(cmdline: &[u8], names: &[&str]) -> bool {
     cmdline.split(|b| *b == 0).skip(1).any(|a| names.iter().any(|n| a.strip_prefix(n.as_bytes()).is_some_and(|rest| rest.is_empty() || rest[0] == b'=')))
 }
 
@@ -174,13 +190,13 @@ pub fn listening(tcp: &str) -> HashMap<u64, SocketAddr> {
         .collect()
 }
 
-struct Proc {
+pub(super) struct Proc {
     ppid: u32,
-    cmdline: Vec<u8>,
+    pub(super) cmdline: Vec<u8>,
     argv0: String,
 }
 
-fn read_proc(root: &Path) -> HashMap<u32, Proc> {
+pub(super) fn read_proc(root: &Path) -> HashMap<u32, Proc> {
     let mut out = HashMap::new();
     for e in std::fs::read_dir(root).into_iter().flatten().flatten() {
         let Some(pid) = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else { continue };
@@ -199,7 +215,7 @@ fn is_llama(p: &Proc) -> bool {
 }
 
 /// The `socket:[inode]` links of `<root>/<pid>/fd`.
-fn sockets(root: &Path, pid: u32) -> Vec<u64> {
+pub(super) fn sockets(root: &Path, pid: u32) -> Vec<u64> {
     std::fs::read_dir(root.join(pid.to_string()).join("fd"))
         .into_iter()
         .flatten()

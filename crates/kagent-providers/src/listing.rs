@@ -89,19 +89,15 @@ fn plain(body: &Value) -> Vec<Fetched> {
         .collect()
 }
 
-/// At most this many tags of a model are kept, each at most this long.
-const MAX_TAGS: usize = 8;
-const MAX_TAG_CHARS: usize = 24;
-
 /// The entry's `tags`: untrusted text, so only short plain words are kept, lower-cased, each once. Anything else is dropped.
 fn tags_of(entry: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for tag in entry.get("tags").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
         let tag = tag.to_ascii_lowercase();
-        let plain = !tag.is_empty() && tag.len() <= MAX_TAG_CHARS && tag.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_');
-        if plain && !out.contains(&tag) {
+        // A list's tag has no dot: the rule of the list is a little narrower than the owner's.
+        if crate::tags::is_plain(&tag) && !tag.contains('.') && !out.contains(&tag) {
             out.push(tag);
-            if out.len() == MAX_TAGS {
+            if out.len() == crate::tags::MAX_TAGS {
                 break;
             }
         }

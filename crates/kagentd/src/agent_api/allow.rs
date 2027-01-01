@@ -28,6 +28,8 @@ pub const NEVER: &[&str] = &[
     "home",
     // kubernetes.md section 1: nor the owner's clusters.
     "kube",
+    // security-checks.md section 10: a check, and what one found, are the owner's.
+    "security_check",
     // media.md section 9.3: a paid media job asks the owner every time, and an outside agent's run (a pre-approved proposal included)
     // is never where he answers (review 2 of media jobs, SH4).
     "create_video", "create_music",

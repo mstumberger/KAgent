@@ -1,10 +1,11 @@
-// The "..." button at the end of a model row and its menu (models.md section 7.4): Edit, Usage, Delete. The list holds which menu is open.
+// The "..." button at the end of a model row and its menu (models.md section 7.4): Edit, Tags, Usage, Delete. The list holds which menu is open.
 import { useRef } from "react";
 import Icon from "../../../components/Icon";
 import Menu, { type MenuItem } from "../../../components/Menu";
 
 const ITEMS: MenuItem[] = [
   { id: "edit", label: "Edit", icon: "pencil" },
+  { id: "tags", label: "Edit tags", icon: "list" },
   { id: "usage", label: "Usage", icon: "chart" },
   { id: "delete", label: "Delete", icon: "trash", danger: true, separated: true },
 ];
@@ -16,6 +17,7 @@ export default function RowMenu({
   onOpen,
   onClose,
   onEdit,
+  onTags,
   onUsage,
   onDelete,
 }: {
@@ -27,6 +29,7 @@ export default function RowMenu({
   onOpen: (anchor: DOMRect) => void;
   onClose: () => void;
   onEdit: () => void;
+  onTags: () => void;
   onUsage: () => void;
   onDelete: () => void;
 }) {
@@ -38,7 +41,7 @@ export default function RowMenu({
         type="button"
         className="pv-mini pv-iconbtn"
         disabled={busy}
-        title="Edit, usage, delete"
+        title="Edit, tags, usage, delete"
         aria-label={`More for ${name}`}
         aria-haspopup="menu"
         aria-expanded={anchor !== null}
@@ -55,7 +58,7 @@ export default function RowMenu({
             onClose();
             if (restore) button.current?.focus();
           }}
-          onPick={(id) => (id === "edit" ? onEdit() : id === "usage" ? onUsage() : onDelete())}
+          onPick={(id) => (id === "edit" ? onEdit() : id === "tags" ? onTags() : id === "usage" ? onUsage() : onDelete())}
         />
       )}
     </>

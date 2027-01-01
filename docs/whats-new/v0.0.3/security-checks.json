@@ -1,0 +1,16 @@
+{
+ "area": "Settings and safety",
+ "title": "Security checks of your own things",
+ "text": "KAgent can check a code folder of yours for key and secrets files that are tracked in git, and tells you what to do. A website can be added and proven yours. It is off until you switch it on.",
+ "steps": [
+  "Open Settings, then Security checks, and switch it on.",
+  "Add a code folder of yours, then press Run next to it.",
+  "Read each finding: how sure it is and what to do about it.",
+  "Accept a finding with a reason and an end date if it is fine.",
+  "Read Not checked: no findings is not proof of safety."
+ ],
+ "pictures": [
+  "security-checks-1"
+ ],
+ "notTried": true
+}

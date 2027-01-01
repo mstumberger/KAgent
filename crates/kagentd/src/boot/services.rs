@@ -31,13 +31,18 @@ pub(super) struct Started {
 
 pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, agents: &Agents) -> anyhow::Result<Started> {
     let Stores { providers, events, audit, alerts, .. } = stores;
-    let Tools { net, task_store, workflow_access, read_text_cell, web, calendar_cell, local_models_cell, time_cell, market_cell, screen_watch_cell, priv_client, services, settings_arc, usage, speech, tickets, mcp, .. } = tools;
+    let Tools { net, task_store, workflow_access, read_text_cell, web, calendar_cell, local_models_cell, time_cell, market_cell, screen_watch_cell, priv_client, services, settings_arc, usage, speech, tickets, mcp, seccheck, .. } = tools;
     let Agents { keeper, agent, coders, runs, .. } = agents;
     // Watchers: journal stream + periodic checks (S13).
     let watch_cancel = tokio_util::sync::CancellationToken::new();
     if settings_arc.read().unwrap().extra.get("watchers").and_then(|w| w.get("enabled")).and_then(serde_json::Value::as_bool) != Some(false) {
-        watch::sources::start(alerts.clone(), watch_cancel.clone(), priv_client.status() == "installed", paths.data.clone());
+        // Attack signs on this PC (security-checks.md section 19.7): nothing is read until the owner switches it on.
+        let this_pc = crate::seccheck::host_pass::ThisPc::new(seccheck.clone(), alerts.clone(), crate::seccheck::host_read::Root::system());
+        watch::sources::start(alerts.clone(), watch_cancel.clone(), priv_client.status() == "installed", paths.data.clone(), this_pc);
     }
+
+    // Attack signs of the owner's servers (security-checks.md section 19): nothing is read until the owner switches a server on.
+    crate::seccheck::signs_run::start(crate::seccheck::signs_run::Signs::new(seccheck.clone(), alerts.clone()), watch_cancel.clone());
 
     // Intrusion detection: persistence baseline, honeytokens (opt-in), heartbeat (S14).
     let sentinel = sentinel::Sentinel::new(paths.data.clone(), alerts.clone());
@@ -69,6 +74,8 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     calendar::change::register_undo(&calendar, services);
     let local_models = local_models::LocalModels::new(providers.clone(), settings_arc.clone(), events.clone());
     local_models.restore();
+    // A sleeping model still holds swap: it is unloaded (resources.md section 3a).
+    crate::resources::sleeper::Sleeper::new(local_models.clone()).start();
     // A migration of Ollama's models the daemon stopped in is marked `interrupted` by `server::serve`, once the port is bound (local-models.md
     // section 13D.4): a second daemon on this data folder that cannot bind must change nothing of a live run.
     // A finished download of the llama.cpp setup completes it (local-models.md section 13F.7); only the owner's apply starts one. What a crash

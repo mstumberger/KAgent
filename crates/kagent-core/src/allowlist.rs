@@ -55,9 +55,10 @@ pub enum Source {
     Migrated,
 }
 
-/// An entry of the list, as stored in `<config>/allow-list.json`.
+/// An entry of the list, as stored in `<config>/allow-list.json`. A field nobody knows refuses the entry: without it the entry would match
+/// another command than the one it was written for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Entry {
     pub id: String,
     /// The absolute, resolved path of the program.
@@ -92,6 +93,9 @@ pub struct EntryInput {
 }
 
 impl Entry {
+    /// The fields of an entry, as the file has them.
+    pub const FIELDS: [&'static str; 9] = ["id", "program", "args", "rest", "note", "source", "addedAt", "uses", "lastUsed"];
+
     /// The same program and patterns (an entry is not added twice).
     pub fn same_rule(&self, other: &Entry) -> bool {
         self.program == other.program && self.args == other.args && self.rest == other.rest

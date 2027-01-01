@@ -21,7 +21,7 @@ fn same_server(a: &str, b: &str) -> bool {
 }
 
 /// The owner's provider at `url`: `{id, name, enabled}`.
-fn provider_at(store: &ProviderStore, url: &str) -> Value {
+pub(super) fn provider_at(store: &ProviderStore, url: &str) -> Value {
     let file = store.providers();
     let found = file.order.iter().filter_map(|id| file.providers.get(id)).find(|p| same_server(&p.api.base_url, url));
     found.map(|p| json!({"id": p.id, "name": p.name, "enabled": p.enabled})).unwrap_or(Value::Null)

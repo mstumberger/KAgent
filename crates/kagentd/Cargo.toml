@@ -10,6 +10,8 @@ kagent-core = { path = "../kagent-core" }
 kagent-providers = { path = "../kagent-providers" }
 # Inflates the parts of a docx or an odt (ocr/office_zip.rs); already in the lock through other crates, no new package.
 flate2 = "1"
+# malloc_trim after Free GPU and memory (resources.md section 3); the same libc the other crates use, nothing new is downloaded.
+libc = "0.2"
 anyhow.workspace = true
 async-trait.workspace = true
 regex.workspace = true
@@ -31,6 +33,11 @@ reqwest.workspace = true
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # The proof and the signatures of a pairing (remote.md section 7.3). The same ring that rustls uses: no new crate is downloaded.
 ring = "0.17"
+# The site checks (security-checks.md section 17): the handshake and the certificate they read, with the web roots reqwest already trusts.
+# All three are in Cargo.lock already: nothing new is downloaded.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+x509-parser = "0.18"
+webpki-roots = "1"
 # The QR code of a pairing code, as a matrix the window draws (remote.md section 7.1). No image or SVG feature.
 qrcode = { version = "0.14.1", default-features = false }
 serde.workspace = true
