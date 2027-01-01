@@ -8,10 +8,14 @@ use super::{outer_env, scoped_as, short_id, speech, strict, system_args, Probe};
 use crate::gitsafe;
 
 /// Flags before the subcommand, on top of `gitsafe`'s: no replaced objects, no attributes file named by the configuration, no file
-/// below 512 MiB taken for binary by its size, no commit graph (a file that can name other parents than the commits do), and at most
+/// below 512 MiB taken for binary by its size nor by the repository's own configuration, no commit graph (a file that can name other parents than the commits do), and at most
 /// 1 GiB of packs mapped at a time, so a large history fits the memory limit.
-const PRE: [&str; 9] = ["--no-replace-objects", "-c", "core.attributesFile=/dev/null", "-c", "core.bigFileThreshold=512m", "-c", "core.commitGraph=false", "-c", "core.packedGitLimit=1g"];
-/// The object id of the empty tree: as the source of attributes, no `.gitattributes` of the repository is read.
+const PRE: [&str; 11] = ["--no-replace-objects", "-c", "core.attributesFile=/dev/null", "-c", "core.bigFileThreshold=512m", "-c", "core.commitGraph=false", "-c", "core.packedGitLimit=1g", "-c", "diff.default.binary=auto"];
+/// An empty folder of the sandbox. `git log` runs in it, as its work tree and without an index: git then finds no `.gitattributes`, where
+/// it looks for them in the work tree and the index. This works with every git.
+const EMPTY: &str = "/kagent-empty";
+/// The object id of the empty tree: as the source of attributes, no `.gitattributes` of the repository is read. Git before 2.41 ignores
+/// it, so `EMPTY` does not rely on it.
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 /// The same tree in a repository with SHA-256 object names; git refuses the name of the other kind.
 const EMPTY_TREE_SHA256: &str = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
@@ -74,8 +78,8 @@ fn folders(dir: &Path) -> Result<(Vec<PathBuf>, Vec<PathBuf>), Refused> {
 }
 
 /// The whole command line (pure but for the look at the git folders): `bwrap ... -- prlimit ... -- git -C <dir> ...`. Without a
-/// `scope` around it, `prlimit` bounds the memory.
-pub fn command_line(dir: &Path, prlimit: &Path, scope: bool, sha256: bool, git: &[String]) -> Result<Vec<String>, Refused> {
+/// `scope` around it, `prlimit` bounds the memory. `apart`: git's work tree is the folder `EMPTY`, and it has no index.
+pub fn command_line(dir: &Path, prlimit: &Path, scope: bool, sha256: bool, apart: bool, git: &[String]) -> Result<Vec<String>, Refused> {
     let s = |x: &str| x.to_string();
     let mut a: Vec<String> = ["bwrap", "--unshare-user", "--unshare-ipc", "--unshare-pid", "--unshare-net", "--unshare-uts", "--unshare-cgroup-try", "--die-with-parent", "--new-session", "--clearenv"].iter().map(|x| s(x)).collect();
     a.extend(system_args());
@@ -89,11 +93,20 @@ pub fn command_line(dir: &Path, prlimit: &Path, scope: bool, sha256: bool, git: 
         let p = p.display().to_string();
         a.extend([s("--tmpfs"), p.clone(), s("--remount-ro"), p]);
     }
+    if apart {
+        a.extend([s("--dir"), s(EMPTY)]);
+    }
     a.extend([s("--remount-ro"), s("/"), s("--chdir"), s("/")]);
     let ceiling = dir.parent().unwrap_or(dir).display().to_string();
     let env = [("PATH", "/usr/bin:/bin"), ("HOME", "/tmp"), ("LANG", "C.UTF-8"), ("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_CONFIG_NOSYSTEM", "1"), ("GIT_ATTR_NOSYSTEM", "1"), ("GIT_ATTR_SOURCE", if sha256 { EMPTY_TREE_SHA256 } else { EMPTY_TREE }), ("GIT_OPTIONAL_LOCKS", "0"), ("GIT_TERMINAL_PROMPT", "0"), ("GIT_NO_LAZY_FETCH", "1"), ("GIT_CEILING_DIRECTORIES", ceiling.as_str())];
     for (k, v) in env {
         a.extend([s("--setenv"), s(k), s(v)]);
+    }
+    if apart {
+        let own = [("GIT_DIR", dir.join(".git").display().to_string()), ("GIT_WORK_TREE", s(EMPTY)), ("GIT_INDEX_FILE", format!("{EMPTY}/index"))];
+        for (k, v) in own {
+            a.extend([s("--setenv"), s(k), v]);
+        }
     }
     a.push(s("--"));
     a.extend([prlimit.display().to_string(), format!("--cpu={CPU_SECONDS}"), s("--core=0"), s("--nofile=4096")]);
@@ -110,9 +123,15 @@ pub fn command_line(dir: &Path, prlimit: &Path, scope: bool, sha256: bool, git: 
 pub fn command(boxed: &Boxed, dir: &Path, sub: &str, args: &[&str]) -> Result<tokio::process::Command, Refused> {
     strict(&boxed.probe).map_err(|_| Refused::NoSandbox)?;
     let prlimit = boxed.prlimit.as_deref().ok_or(Refused::NoSandbox)?;
-    let git = gitsafe::argv(dir, &PRE, sub, args).map_err(|_| Refused::Repository)?;
+    // The one call that reads content; the others give names, and need the index.
+    let apart = sub == "log";
+    let mut pre = PRE.to_vec();
+    if apart {
+        pre.extend(["-C", EMPTY]);
+    }
+    let git = gitsafe::argv(dir, &pre, sub, args).map_err(|_| Refused::Repository)?;
     let scope = boxed.probe.scope;
-    let mut argv = command_line(dir, prlimit, scope, boxed.sha256, &git)?;
+    let mut argv = command_line(dir, prlimit, scope, boxed.sha256, apart, &git)?;
     if scope {
         argv = scoped_as(argv, &format!("kagent-seccheck-{}", short_id()), "KAgent code check", MEMORY_MB, TASKS_MAX);
     }

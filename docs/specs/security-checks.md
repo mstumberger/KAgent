@@ -405,8 +405,18 @@ the audit record first.
   the check is `failed (its .git is not one KAgent runs git in)`), cpu seconds limited. Inside it git is started with the argv of `gitsafe` (no hook, no fsmonitor, no transport, no
   external diff, no text conversion, no pager) and additionally `--no-replace-objects`, `core.attributesFile=/dev/null`,
   `core.bigFileThreshold=512m`, `core.commitGraph=false` (that file can name other parents than the commits do),
-  `core.packedGitLimit=1g`, `GIT_ATTR_SOURCE` set to the empty tree (no `.gitattributes` of the repository hides a change as binary),
+  `core.packedGitLimit=1g`, `diff.default.binary=auto` (that setting in the repository's own configuration would call every file binary),
   no global or system configuration.
+- **No `.gitattributes` of the repository hides a change as binary.** Two things see to it, each alone enough where it works:
+  - `GIT_ATTR_SOURCE` is set to the empty tree. Git knows it since 2.41 and an older one ignores it without a word, so it is not relied on.
+  - `git log`, the one call that reads content, runs in an empty folder of the sandbox, which is also its work tree (`GIT_WORK_TREE`), with
+    `GIT_DIR` naming the repository's `.git` and `GIT_INDEX_FILE` a file that is not there. Git looks for `.gitattributes` in the work tree and
+    then in the index, and finds none in either. This needs no particular version.
+
+  `--text` is not used: it would print every real binary file as text, which fills the 200 MB of section 16.3 with images and archives and
+  takes the count of binary changes out of the note. Git itself still tells a binary file by its content (a NUL byte near its start).
+  The other calls (`ls-files`, `ls-tree`, `rev-parse`, `symbolic-ref`, `for-each-ref`) give names only, which no attribute changes; they keep the
+  repository's folder and index.
 - **Memory**: each git call has its own systemd user scope with at most 2 GiB (no swap) and 64 processes. Where the probe found that such a
   scope does not work, `prlimit --as` gives each process at most 4 GiB of address space instead. A git that reaches it ends, and the check
   is `failed`.
@@ -521,7 +531,8 @@ A made-up secret is planted in a temporary repository (a tracked file, and an ol
 value is searched for in the store's files, the evidence folder, the audit records, the route answers, the tool's answers for a local and a
 cloud model and the run's note: no hit anywhere. Also: the fingerprint is the same in two runs and differs for another store key; a hostile
 repository (names with a newline and escape bytes, a 2 GiB sparse file, links to `/etc/passwd` and the home, `.gitattributes` with textconv
-and filter, `.git/config` with `core.pager`, `diff.external` and `core.fsmonitor`) runs no program; a check over a limit is `failed` and fixes
+and filter, `.git/config` with `core.pager`, `diff.external` and `core.fsmonitor`) runs no program; `*.py -diff` alone, in the top folder or a
+lower one, hides nothing in the history, nor does `diff.default.binary`, and a real binary file is still counted as one; a check over a limit is `failed` and fixes
 nothing; Stop ends it; no sandbox is `skipped` and no git is started.
 
 ### 16.7 Not built: vulnerable packages

@@ -19,7 +19,7 @@ fn without_bwrap_nothing_is_started() {
 fn the_line_cuts_the_network_binds_the_repository_read_only_and_hides_its_info_folder() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join(".git/info")).unwrap();
-    let line = command_line(dir.path(), Path::new("/usr/bin/prlimit"), true, false, &["git".into(), "log".into()]).unwrap();
+    let line = command_line(dir.path(), Path::new("/usr/bin/prlimit"), true, false, false, &["git".into(), "log".into()]).unwrap();
     let repo = dir.path().display().to_string();
     let has = |w: &[&str]| line.windows(w.len()).any(|x| x.iter().zip(w).all(|(a, b)| a == b));
     assert!(line[0] == "bwrap" && line.iter().any(|a| a == "--unshare-net") && line.iter().any(|a| a == "--clearenv"));
@@ -42,6 +42,23 @@ fn git_memory_is_capped() {
         assert_eq!(line[0] == "systemd-run" && has("--scope") && has("--property=MemoryMax=2048M") && has("--property=TasksMax=64"), scope, "{line:?}");
         assert_eq!(has("--as=4294967296"), !scope, "{line:?}");
         assert!(has("core.packedGitLimit=1g") && has("core.commitGraph=false"), "{line:?}");
+    }
+}
+
+/// Git before 2.41 ignores `GIT_ATTR_SOURCE`: the log runs where there is no `.gitattributes` to find.
+#[test]
+fn the_log_has_an_empty_work_tree_and_no_index_and_the_lists_keep_theirs() {
+    let dir = tempfile::tempdir().unwrap();
+    let boxed = Boxed { probe: Probe { mechanism: Some(Mechanism::Bwrap), scope: false, tried: Vec::new(), missing: None }, prlimit: Some("/usr/bin/prlimit".into()), sha256: false };
+    let gitdir = dir.path().join(".git").display().to_string();
+    for (sub, apart) in [("log", true), ("ls-files", false), ("ls-tree", false), ("rev-parse", false)] {
+        let command = command(&boxed, dir.path(), sub, &[]).unwrap();
+        let line: Vec<String> = command.as_std().get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        let has = |w: &[&str]| line.windows(w.len()).any(|x| x.iter().zip(w).all(|(a, b)| a == b));
+        for part in [&["--dir", "/kagent-empty"][..], &["--setenv", "GIT_WORK_TREE", "/kagent-empty"], &["--setenv", "GIT_INDEX_FILE", "/kagent-empty/index"], &["--setenv", "GIT_DIR", &gitdir], &["-C", "/kagent-empty"]] {
+            assert_eq!(has(part), apart, "{sub}: {part:?}");
+        }
+        assert!(has(&["-c", "diff.default.binary=auto"]), "{sub}");
     }
 }
 
