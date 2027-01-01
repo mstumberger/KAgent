@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -14,8 +15,8 @@ use serde_json::{json, Value};
 
 use super::checks::CHECKS;
 use super::export::{Download, Of};
-use super::settings::{Kind, Target};
-use super::{internal, phone, targets, Refusal, SecCheck};
+use super::settings::{Kind, SeccheckSection, Target};
+use super::{internal, phone, revision, targets, Refusal, SecCheck};
 use crate::tickets::Tickets;
 
 type Sec = State<Arc<SecCheck>>;
@@ -47,6 +48,10 @@ fn text<'a>(body: &'a Value, key: &str) -> Option<&'a str> {
 impl SecCheck {
     /// A target with its proof, its last run and, with `show`, its secrets (a phone is told what was left out: section 22.2).
     fn view(&self, t: &Target, show: bool) -> Result<Value, Refusal> {
+        self.view_in(&self.config(), t, show)
+    }
+
+    fn view_in(&self, config: &SeccheckSection, t: &Target, show: bool) -> Result<Value, Refusal> {
         let proof = self.store.proof(t).map_err(internal)?;
         let mut state = json!({"state": proof.state(self.now()).word()});
         for (key, value) in [("at", proof.last_success.map(Value::from)), ("how", proof.how.map(Value::from)), ("problem", proof.problem.map(Value::from))] {
@@ -66,7 +71,7 @@ impl SecCheck {
             v["audit"] = self.deep_view(t)?;
         }
         if t.kind == Kind::Server {
-            v["signs"] = self.signs_view(&t.id)?;
+            v["signs"] = self.signs_view(config, &t.id)?;
         }
         Ok(v)
     }
@@ -74,9 +79,8 @@ impl SecCheck {
 
 impl SecCheck {
     /// The signs on this PC: the owner's switch and list, and the counts of the last look.
-    fn this_pc_view(&self) -> Value {
-        let config = self.config();
-        let signs = config.signs;
+    fn this_pc_view(&self, config: &SeccheckSection) -> Value {
+        let signs = &config.signs;
         let mut v = json!({"on": signs.this_pc, "trustedPrograms": signs.trusted_programs});
         if let Some(last) = self.host_report().filter(|_| config.enabled && signs.this_pc) {
             v["last"] = json!(last);
@@ -88,8 +92,7 @@ impl SecCheck {
     }
 
     /// The attack signs of one server: the owner's switch and box, and what the last pass said (fixed sentences and counts).
-    fn signs_view(&self, target: &str) -> Result<Value, Refusal> {
-        let config = self.config();
+    fn signs_view(&self, config: &SeccheckSection, target: &str) -> Result<Value, Refusal> {
         let server = config.signs.server(target);
         let mut v = json!({"on": server.is_some(), "behindProxy": server.is_some_and(|s| s.behind_proxy)});
         if let Some(last) = self.store.signs_record(target).map_err(internal)?.and_then(|r| r.last) {
@@ -100,13 +103,19 @@ impl SecCheck {
 }
 
 async fn overview(State(s): Sec) -> Answer {
-    let config = s.config();
-    let targets: Vec<Value> = config.targets.iter().map(|t| s.view(t, phone::at_the_machine())).collect::<Result<_, _>>()?;
+    // The lists and their revision are of one moment (section 4, R1).
+    let (stands, revision) = {
+        let settings = s.deps.settings.read().unwrap();
+        (settings.seccheck_section().ok(), revision::of(&settings))
+    };
+    let sealed = stands.as_ref().is_some_and(|section| s.matches_seal(section));
+    let config = SecCheck::in_force(stands.clone().unwrap_or_default(), sealed);
+    let targets: Vec<Value> = config.targets.iter().map(|t| s.view_in(&config, t, phone::at_the_machine())).collect::<Result<_, _>>()?;
     let checks: Vec<Value> = CHECKS.iter().map(|c| json!({"id": c.id, "kinds": c.kinds, "title": c.title, "version": c.version})).collect();
-    let mut v = json!({"enabled": config.enabled, "cloudReports": config.cloud_reports, "changedOutside": s.changed_outside(), "targets": targets, "checks": checks, "notChecked": s.not_checked(|_| true)?, "trusted": config.signs.trusted, "thisPc": s.this_pc_view()});
+    let mut v = json!({"revision": revision, "enabled": config.enabled, "cloudReports": config.cloud_reports, "changedOutside": !sealed, "targets": targets, "checks": checks, "notChecked": s.not_checked(|_| true)?, "trusted": config.signs.trusted, "thisPc": s.this_pc_view(&config)});
     // What the switches are set to in the file, while they count as off until the owner confirms them.
-    if let Some(pending) = s.pending()? {
-        v["pending"] = pending;
+    if let Some(section) = stands.filter(|_| !sealed) {
+        v["pending"] = s.pending(section)?;
     }
     unkept(v)
 }
@@ -256,8 +265,8 @@ async fn guide(State(s): Sec) -> Answer {
     ok(s.guide()?)
 }
 
-async fn confirm(State(s): Sec) -> Answer {
-    s.confirm_settings()?;
+async fn confirm(State(s): Sec, body: Bytes) -> Answer {
+    s.confirm_settings(revision::of_confirm(&body)?.as_deref())?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

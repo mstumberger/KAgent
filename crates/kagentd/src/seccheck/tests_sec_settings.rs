@@ -91,7 +91,7 @@ fn only_confirm_turns_a_changed_section_on_again_and_it_drops_what_has_no_proof_
     assert!(r.sec.changed_outside() && !r.sec.config().enabled);
     r.sec.add_target(Kind::Server, "web1", None).unwrap();
     assert!(r.sec.changed_outside(), "an add is not a confirmation");
-    r.sec.confirm_settings().unwrap();
+    r.sec.confirm_settings(None).unwrap();
     assert!(!r.sec.changed_outside() && r.sec.config().enabled);
     let left: Vec<String> = r.sec.config().targets.iter().map(|t| t.id.clone()).collect();
     assert!(left.len() == 2 && !left.contains(&"t_0badf00d".to_string()), "{left:?}");

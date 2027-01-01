@@ -24,13 +24,14 @@ pub fn patch_and_save(
     settings: &RwLock<Settings>,
     providers: &ProviderStore,
     path: &Path,
-    patch: Value,
+    mut patch: Value,
     locked: impl FnOnce(&Settings),
 ) -> Result<Settings, HttpError> {
     // Whoever asks: remote access has a route of its own (remote.md section 3.2).
     if patch.get("remote").is_some() {
         return Err(bad_request("remote access is changed in Settings -> Remote access"));
     }
+    let seen = crate::seccheck::revision::take(&mut patch)?;
     // security-checks.md sections 4 and 19: the switch, `cloudReports` and `signs` only; the targets have routes of their own, with their rules.
     if let Some(section) = patch.get(crate::seccheck::settings::KEY) {
         if !section.as_object().is_some_and(|o| o.keys().all(|k| k == "enabled" || k == "cloudReports" || k == "signs")) {
@@ -47,6 +48,7 @@ pub fn patch_and_save(
     let mut s = settings.write().unwrap();
     // What was asked before this can take a while: a phone that was taken out meanwhile saves nothing any more.
     crate::seccheck::settings_put::still_here()?;
+    crate::seccheck::revision::check(seen.as_deref(), &s)?;
     let before = s.clone();
     s.patch(patch).map_err(bad_request)?;
     locked(&s);

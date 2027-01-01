@@ -88,3 +88,28 @@ async fn a_phone_uses_the_security_checks_with_a_signature_for_each_action_and_s
         assert!(!r.to_string().contains(&token) && !r.to_string().contains("example.org"), "{r}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_change_at_the_computer_while_the_phone_signs_is_not_overwritten() {
+    let s = Stage::up().await;
+    let a = Paired::new(&s).await;
+    s.settings(json!({"seccheck": {"enabled": true, "signs": {"trusted": ["198.51.100.7", "203.0.113.9"]}}})).await;
+    let seen = a.ask("GET /api/seccheck", "", b"").await.json()["revision"].clone();
+    assert!(seen.is_string(), "{seen}");
+    let more = |revision: &Value| json!({"seccheck": {"revision": revision, "signs": {"trusted": ["198.51.100.7", "203.0.113.9", "192.0.2.1"]}}}).to_string();
+    let signed = a.signs(&a.for_request("PUT", "/api/settings", more(&seen).as_bytes()).await);
+    // An address is taken out at the computer while the sheet is open.
+    s.settings(json!({"seccheck": {"revision": seen, "signs": {"trusted": ["198.51.100.7"]}}})).await;
+    let refused = a.ask("PUT /api/settings", &format!("{JSON}{signed}"), more(&seen).as_bytes()).await;
+    assert_eq!(refused.code(), (409, "revision_changed".into()));
+    assert_eq!(s.seccheck().await["trusted"], json!(["198.51.100.7"]));
+
+    // The revision is part of what was signed: another one on the way is another request.
+    let now = s.seccheck().await["revision"].clone();
+    let signed = a.signs(&a.for_request("PUT", "/api/settings", more(&seen).as_bytes()).await);
+    let swapped = a.ask("PUT /api/settings", &format!("{JSON}{signed}"), more(&now).as_bytes()).await;
+    assert_eq!(swapped.code(), (403, "step_up_mismatch".into()));
+    assert_eq!(s.seccheck().await["trusted"], json!(["198.51.100.7"]));
+    assert_eq!(signs_once(&a, "PUT", "/api/settings", &more(&now)).await.status, 200);
+    assert_eq!(s.seccheck().await["trusted"].as_array().unwrap().len(), 3);
+}
