@@ -204,6 +204,20 @@
      "notTried": false
     },
     {
+     "id": "deep-research",
+     "area": "Chat and conversations",
+     "title": "Deep research",
+     "text": "For a question one page cannot answer: KAgent searches, reads several pages and writes a report. It checks by code that every quote stands on its page and lists what it could not verify. It cannot tell whether a page is right. Pages, time and cost have limits.",
+     "steps": [
+      "Type /research and your question in a chat.",
+      "Check the question, the depth and the most it may cost, then press Start. The question goes to your search engines.",
+      "Follow the pages and the cost on the card. Stop writes the report from what was found so far.",
+      "Press Open the report, then a number like [1] to see the page's own words. Save writes a Markdown file."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "diagrams",
      "area": "Chat and conversations",
      "title": "Diagrams inside an answer",

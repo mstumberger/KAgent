@@ -226,6 +226,7 @@ the pane is not drawn and the 380 px are not reserved.
   with its icon and its title (at most 140 px, cut with an ellipsis) and its own `x`; the
   active one has the ice colour and a line of 2 px under it. The bar scrolls sideways
   when the tabs do not fit (no visible scrollbar).
+- **Research** (`components/research/ResearchPane.tsx`): the report of a deep research (research.md section 8).
 - **Subagent** (`components/work/SubagentPane.tsx`): the child session, read-only: under
   the tab bar its line (title, profile, state, time, Stop), then its messages with the
   bubbles and the tool cards of the conversation (`Bubble` and `ToolCard` move from

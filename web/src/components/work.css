@@ -130,7 +130,8 @@ aside.side-pane { flex: 0 0 380px; width: 380px; border-left: 1px solid var(--ri
 .pane-jump { position: absolute; right: 14px; bottom: 14px; width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35); }
 .side-scrim { display: none; }
 @media (max-width: 899px) {
-  aside.side-pane.overlay { position: absolute; right: 0; top: 0; bottom: 0; width: min(380px, 100vw); flex: none; z-index: 12; background: var(--panel); box-shadow: -8px 0 28px rgba(0, 0, 0, 0.4); }
+  /* The last five undo `.overlay` of pages.css, the widget's own: a pane as high as the screen was cut off below, and its text could not be selected. */
+  aside.side-pane.overlay { height: auto; align-items: stretch; justify-content: flex-start; gap: 0; user-select: auto; position: absolute; right: 0; top: 0; bottom: 0; width: min(380px, 100vw); flex: none; z-index: 12; background: var(--panel); box-shadow: -8px 0 28px rgba(0, 0, 0, 0.4); }
   .side-scrim { display: block; position: absolute; inset: 0; z-index: 11; background: rgba(0, 0, 0, 0.35); }
 }
 main { position: relative; }

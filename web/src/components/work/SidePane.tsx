@@ -9,9 +9,10 @@ import { useNarrow } from "../sidebar/useNarrow";
 import OutputPane from "./OutputPane";
 import PlanPane from "./PlanPane";
 import SubagentPane from "./SubagentPane";
+import ResearchPane from "../research/ResearchPane";
 import { activate, closeTab, tabsOf, useWork, type SideKind } from "./state";
 
-const ICON: Record<SideKind, string> = { subagent: "bot", plan: "list", output: "terminal" };
+const ICON: Record<SideKind, string> = { subagent: "bot", plan: "list", output: "terminal", research: "search" };
 
 export default function SidePane() {
   const s = useStore();
@@ -20,7 +21,7 @@ export default function SidePane() {
   const drag = useWindowDrag();
   const { tabs, active } = tabsOf(w, s.activeSession);
   if (s.view !== "chat" || !active) return null;
-  const body = active.kind === "subagent" ? <SubagentPane key={active.key} tab={active} /> : active.kind === "plan" ? <PlanPane key={active.key} tab={active} /> : <OutputPane key={active.key} tab={active} />;
+  const body = active.kind === "subagent" ? <SubagentPane key={active.key} tab={active} /> : active.kind === "plan" ? <PlanPane key={active.key} tab={active} /> : active.kind === "research" ? <ResearchPane key={active.key} tab={active} /> : <OutputPane key={active.key} tab={active} />;
   const owner = active.owner;
   return (
     <>

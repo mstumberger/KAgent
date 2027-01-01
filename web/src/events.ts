@@ -30,6 +30,8 @@ export type AgentEvent =
   | { type: "contextUsage"; sessionId: string; usage: import("./contextUsage").ContextUsage }
   /** The answer to a side question so far (side-question.md section 4); never part of the conversation. */
   | ({ type: "sideAnswer" } & import("./components/side/side").SideEvent)
+  /** A deep research moved on or ended (research.md section 7). */
+  | ({ type: "researchUpdated" } & import("./components/research/research").ResearchEvent)
   | { type: "planUpdated"; sessionId: string; active: boolean }
   /** The whole meta of a session whose model or effort changed (picker.md section 3). */
   | { type: "sessionMetaChanged"; sessionId: string; meta: import("./api").SessionMeta }

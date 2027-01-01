@@ -1,1 +1,0 @@
-Deep research runs in the daemon, but its window (the sheet, the progress and the report) comes with the next pull request, which adds the entry.

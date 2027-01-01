@@ -8,7 +8,7 @@ import { getStore, patch, useStore } from "../../store";
 import type { SessionInfo } from "../../settings/subagents/api";
 import { notify } from "../toasts";
 
-export type SideKind = "subagent" | "plan" | "output";
+export type SideKind = "subagent" | "plan" | "output" | "research";
 
 /** A tab of the side pane. `owner` is the session whose work it shows; `sessionId` the child, the plan's session or the session that started the task. */
 export interface SideTab {
@@ -78,6 +78,9 @@ export function useWork(): Work {
 export const subagentTab = (owner: string, child: { id: string; title: string }): SideTab => ({ key: `subagent:${child.id}`, kind: "subagent", owner, sessionId: child.id, title: child.title || "Subagent" });
 export const planTab = (owner: string): SideTab => ({ key: `plan:${owner}`, kind: "plan", owner, sessionId: owner, title: "Plan" });
 export const outputTab = (owner: string, task: BackgroundTaskView): SideTab => ({ key: `output:${task.id}`, kind: "output", owner, sessionId: task.sessionId, taskId: task.id, title: task.command });
+
+/** `taskId`: the research. */
+export const researchTab = (owner: string, id: string, question: string): SideTab => ({ key: `research:${id}`, kind: "research", owner, sessionId: owner, taskId: id, title: question });
 
 /** Open a tab, or make it the active one when it is open already. */
 export function openTab(tab: SideTab) {

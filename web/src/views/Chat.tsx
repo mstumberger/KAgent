@@ -41,7 +41,10 @@ import { voice } from "../voice/controller";
 import ForkHost from "../components/fork/ForkHost";
 import SidePanel from "../components/side/SidePanel";
 import { askSide, openSide } from "../components/side/side";
-import { sideArg } from "../commands";
+import ResearchSheet from "../components/research/ResearchSheet";
+import ResearchCards from "../components/research/ResearchCard";
+import { openSheet } from "../components/research/research";
+import { researchArg, sideArg } from "../commands";
 import EditBanner from "../components/fork/EditBanner";
 import ForkedLine from "../components/fork/ForkedLine";
 import { askEditName, useEditing } from "../components/fork/edit";
@@ -246,6 +249,7 @@ export default function Chat() {
           ))}
           {/* The answer being written is a bubble of its own, after everything stored. It was once also handed to the
               last stored message: the owner's question went blank and the answer filled into it. */}
+          {!subagent && <ResearchCards session={s.activeSession} onGrow={follow} />}
           {running && <StreamBubble sessionId={s.activeSession} onGrow={follow} />}
           {running && <WaitingLine sessionId={s.activeSession} onGrow={follow} />}
           {s.activeSession && <TurnEnd sessionId={s.activeSession} last={subagent ? null : info?.lastTurn} running={running} answered={endsWithAnswer(messages)} />}
@@ -279,6 +283,7 @@ export default function Chat() {
         ) : (
         <>
         <SidePanel session={s.activeSession} onMove={(q) => setText((t) => (t.trim() ? `${t}\n${q}` : q))} />
+        <ResearchSheet session={s.activeSession} />
         <UsageLine sessionId={s.activeSession} />
         <form
           className="composer"
@@ -296,6 +301,13 @@ export default function Chat() {
             if (side !== null && s.activeSession) {
               if (!side) openSide(s.activeSession);
               else if (!askSide(s.activeSession, side)) return notify("A side question is being answered: stop it or wait.");
+              setText("");
+              return;
+            }
+            // A research is no message: the attachments, an edit and the Plan toggle stay as they are (research.md).
+            const research = researchArg(text);
+            if (research !== null && s.activeSession) {
+              openSheet(s.activeSession, research);
               setText("");
               return;
             }

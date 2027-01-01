@@ -1,0 +1,45 @@
+/* Deep research (research.md): the sheet above the composer, the card, the line of a report and the report in the side pane. */
+.research-sheet { flex: 0 1 auto; min-height: 0; overflow-y: auto; margin: 0 max(16px, calc((100% - 792px) / 2)) 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--rim); border-radius: var(--radius-m); background: rgba(var(--glass-rgb), 0.7); }
+:root[data-theme="light"] .research-sheet { background: var(--paper); }
+.research-title { font-weight: 600; }
+.research-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; color: var(--dim); }
+.research-field textarea, .research-field input { width: 100%; box-sizing: border-box; font: inherit; font-size: 13.5px; color: var(--ink); resize: vertical; }
+.research-row .research-field { flex: 1 1 150px; }
+.research-row .research-cost { flex: 0 1 120px; }
+.research-row, .research-depths { display: flex; flex-wrap: wrap; gap: 8px; }
+.research-depths button { flex: 1 1 130px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
+.research-depths button span { font-size: 12px; color: var(--dim); }
+.research-depths button.on { border-color: var(--ice); background: rgba(var(--ice-rgb), 0.12); }
+.research-note { margin: 0; font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }
+.research-error { margin: 0; font-size: 13px; color: var(--bad); overflow-wrap: anywhere; }
+/* Start and Cancel stay in view when a small window makes the sheet scroll. */
+.research-buttons { position: sticky; bottom: -12px; margin-bottom: -12px; padding: 4px 0 12px; display: flex; justify-content: flex-end; gap: 8px; background: var(--panel); }
+:root[data-theme="light"] .research-buttons { background: var(--paper); }
+
+.research-card { flex-shrink: 0; align-self: stretch; max-width: 760px; padding: 8px 10px; display: flex; flex-direction: column; align-items: stretch; gap: 6px; border: 1px solid var(--rim); border-radius: var(--radius-m); }
+:root[data-theme="light"] .research-card { background: var(--card-light); }
+.research-card[data-state="running"] { border-color: rgba(var(--ice-rgb), 0.4); }
+.research-card > button { align-self: flex-start; }
+.research-line, .bubble.research-done { display: flex; align-items: center; gap: 8px; }
+.research-question { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13.5px; }
+.research-line button, .research-done button { flex: 0 0 auto; }
+.research-hide { border: none; background: transparent; color: var(--dim); }
+.research-status { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.research-step { color: var(--ink); }
+.research-bar { height: 3px; border-radius: 2px; background: var(--rim); overflow: hidden; }
+.research-bar i { display: block; height: 100%; background: var(--ice); transition: width 0.3s; }
+
+.pane-research { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.pane-research .pane-scroll { padding: 12px 14px; }
+.research-report { font-size: 13.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.research-report h2 { margin: 0 0 10px; font-size: 16px; }
+.research-report h3 { margin: 16px 0 6px; font-size: 13px; }
+.research-report p { margin: 0 0 6px; }
+.research-report ul { margin: 0; padding-left: 18px; }
+.research-ref { padding: 0 2px; border: none; background: transparent; color: var(--ice); font: inherit; font-size: 12px; cursor: pointer; }
+.research-ref[aria-expanded="true"] { background: rgba(var(--ice-rgb), 0.16); border-radius: 4px; }
+.research-mark { color: var(--signal); font-size: 12px; }
+.research-quote { margin: 0 0 10px; padding: 6px 10px; border-left: 2px solid var(--ice); background: rgba(var(--ice-rgb), 0.07); }
+.research-quote footer { margin-top: 4px; font-size: 12px; }
+.research-dim { color: var(--dim); }
+.research-foot { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-top: 1px solid var(--rim); font-size: 12px; color: var(--dim); }
