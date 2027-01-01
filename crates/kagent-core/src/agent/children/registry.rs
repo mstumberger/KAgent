@@ -32,6 +32,8 @@ const ORCHESTRATION: [&str; 11] = ["coder_run", "agent_run", "agent_wait", "agen
 /// Memory tools a child does not have: it reads memory but does not write it (memory.md section 12.7, `B.3`). What it learned comes
 /// back in its answer and the parent decides. The read-only memory tools (`memory_search`, `memory_get`, `session_search`) stay.
 const MEMORY_WRITE: [&str; 2] = ["memory_save", "memory_forget"];
+/// Tools no subagent and no worker has: a security check is the owner's (security-checks.md section 10).
+const CHILD_NEVER: [&str; 1] = ["security_check"];
 
 #[derive(Clone)]
 pub(super) struct Job {
@@ -226,6 +228,9 @@ impl Children {
         }
         if r.child && ORCHESTRATION.contains(&tool) {
             return Some("a subagent cannot start or manage subagents: do the work with your own tools and end with a complete answer".into());
+        }
+        if (r.child || r.worker) && CHILD_NEVER.contains(&tool) {
+            return Some("security checks are the owner's: a subagent or worker has no part in them".into());
         }
         if r.child && MEMORY_WRITE.contains(&tool) {
             return Some("a subagent does not write memory: put what you learned in your final answer, and the agent that started you decides what to save".into());

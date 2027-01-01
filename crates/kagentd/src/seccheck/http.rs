@@ -1,0 +1,136 @@
+//! The owner's routes (security-checks.md section 11, api.md section 36), relative to `/api`; `server.rs` puts them behind `guard_api`
+//! (an agent token gets 403) and `remote/class.rs` refuses every one to a paired phone.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use axum::extract::{Path, Query, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use serde_json::{json, Value};
+
+use super::checks::CHECKS;
+use super::settings::{Kind, Target};
+use super::{internal, Refusal, SecCheck};
+
+const WHO: &str = "owner";
+type Sec = State<Arc<SecCheck>>;
+type Answer = Result<Response, Refusal>;
+
+impl IntoResponse for Refusal {
+    fn into_response(self) -> Response {
+        (self.status(), Json(json!({"error": {"code": self.code, "message": self.message}}))).into_response()
+    }
+}
+
+fn ok(v: impl serde::Serialize) -> Answer {
+    Ok(Json(v).into_response())
+}
+
+fn text<'a>(body: &'a Value, key: &str) -> Option<&'a str> {
+    body.get(key).and_then(Value::as_str)
+}
+
+impl SecCheck {
+    /// A target with its proof, its token (a site) and its last run.
+    fn view(&self, t: &Target) -> Result<Value, Refusal> {
+        let proof = self.store.proof(t).map_err(internal)?;
+        let mut state = json!({"state": proof.state(self.now()).word()});
+        let server = (t.kind == Kind::Server).then(|| "proving a server is yours is not built yet".to_string());
+        for (key, value) in [("at", proof.last_success.map(Value::from)), ("how", proof.how.map(Value::from)), ("problem", proof.problem.or(server).map(Value::from))] {
+            if let Some(value) = value {
+                state[key] = value;
+            }
+        }
+        let mut v = serde_json::to_value(t).map_err(internal)?;
+        v["proof"] = state;
+        if t.kind == Kind::Site {
+            v["token"] = json!(proof.token);
+        }
+        if let Some(run) = self.store.last_run(&t.id).map_err(internal)? {
+            v["lastRun"] = serde_json::to_value(run).map_err(internal)?;
+        }
+        Ok(v)
+    }
+}
+
+async fn overview(State(s): Sec) -> Answer {
+    let config = s.config();
+    let targets: Vec<Value> = config.targets.iter().map(|t| s.view(t)).collect::<Result<_, _>>()?;
+    let checks: Vec<Value> = CHECKS.iter().map(|c| json!({"id": c.id, "kinds": c.kinds, "title": c.title, "version": c.version})).collect();
+    ok(json!({"enabled": config.enabled, "cloudReports": config.cloud_reports, "changedOutside": s.changed_outside(), "targets": targets, "checks": checks, "notChecked": s.not_checked(|_| true)?}))
+}
+
+async fn add(State(s): Sec, Json(body): Json<Value>) -> Answer {
+    let kind = body.get("kind").cloned().and_then(|k| serde_json::from_value::<Kind>(k).ok()).ok_or_else(|| Refusal::new("bad_target", "kind is repo, site or server"))?;
+    let value = text(&body, "value").ok_or_else(|| Refusal::new("bad_target", "value is missing"))?;
+    let target = s.add_target(kind, value, text(&body, "label"))?;
+    Ok((StatusCode::CREATED, Json(s.view(&target)?)).into_response())
+}
+
+async fn remove(State(s): Sec, Path(id): Path<String>) -> Answer {
+    s.remove_target(&id)?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn verify(State(s): Sec, Path(id): Path<String>) -> Answer {
+    let target = s.verify(&id, WHO).await?;
+    ok(s.view(&target)?)
+}
+
+async fn run(State(s): Sec, Path(id): Path<String>, Json(body): Json<Value>) -> Answer {
+    let started = s.start(&id, text(&body, "check").unwrap_or(""), WHO).await?;
+    Ok((StatusCode::ACCEPTED, Json(json!({"runId": started.run_id}))).into_response())
+}
+
+async fn stop(State(s): Sec, Path(id): Path<String>) -> Answer {
+    ok(json!({"state": s.stop(&id)?}))
+}
+
+async fn one_run(State(s): Sec, Path(id): Path<String>) -> Answer {
+    ok(s.store.run(&id).map_err(internal)?.ok_or_else(|| Refusal::new("not_found", "no run has this id"))?)
+}
+
+async fn findings(State(s): Sec, Query(q): Query<HashMap<String, String>>) -> Answer {
+    let (target, state) = (q.get("target").map(String::as_str).filter(|v| !v.is_empty()), q.get("state").map(String::as_str).filter(|v| !v.is_empty()));
+    ok(json!({
+        "findings": s.store.findings(target, state, s.now()).map_err(internal)?,
+        "assets": s.store.assets(target).map_err(internal)?,
+        "notChecked": s.not_checked(|_| true)?,
+    }))
+}
+
+async fn set_state(State(s): Sec, Path(id): Path<String>, Json(body): Json<Value>) -> Answer {
+    ok(s.store.set_state(&id, text(&body, "state").unwrap_or(""), text(&body, "reason"), text(&body, "until"), s.now())?)
+}
+
+async fn evidence(State(s): Sec, Path((id, sha)): Path<(String, String)>) -> Answer {
+    if !s.store.has_finding(&id).map_err(internal)? {
+        return Err(Refusal::new("not_found", "no finding has this id"));
+    }
+    let (row, text) = s.store.evidence(&id, &sha)?;
+    ok(json!({"sha256": row.sha256, "role": row.role, "size": row.size, "text": text}))
+}
+
+async fn confirm(State(s): Sec) -> Answer {
+    s.confirm_settings()?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+pub fn routes<S: Clone + Send + Sync + 'static>(sec: Arc<SecCheck>) -> Router<S> {
+    Router::new()
+        .route("/seccheck", get(overview))
+        .route("/seccheck/settings/confirm", post(confirm))
+        .route("/seccheck/targets", post(add))
+        .route("/seccheck/targets/{id}", delete(remove))
+        .route("/seccheck/targets/{id}/verify", post(verify))
+        .route("/seccheck/targets/{id}/run", post(run))
+        .route("/seccheck/runs/{id}/stop", post(stop))
+        .route("/seccheck/runs/{id}", get(one_run))
+        .route("/seccheck/findings", get(findings))
+        .route("/seccheck/findings/{id}/state", post(set_state))
+        .route("/seccheck/findings/{id}/evidence/{sha}", get(evidence))
+        .with_state(sec)
+}

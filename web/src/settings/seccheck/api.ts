@@ -1,0 +1,76 @@
+// The routes of the security checks (api.md section 36, security-checks.md section 11). Every string of a target or a finding
+// is data from a checked thing: the page draws it as text only.
+import { api } from "../../api";
+
+export type Kind = "repo" | "site" | "server";
+export interface RunCheck {
+  check: string;
+  outcome: string;
+  why?: string;
+  note?: string;
+}
+export interface Run {
+  id: string;
+  at: number;
+  endedAt?: number;
+  state: string;
+  checks: RunCheck[];
+}
+export interface Target {
+  id: string;
+  kind: Kind;
+  value: string;
+  label: string;
+  proof: { state: "unproven" | "proven" | "lapsed"; at?: number; how?: string; problem?: string };
+  token?: string;
+  lastRun?: Run;
+}
+export interface Check {
+  id: string;
+  kinds: Kind[];
+  title: string;
+}
+export interface Overview {
+  enabled: boolean;
+  cloudReports: boolean;
+  changedOutside: boolean;
+  targets: Target[];
+  checks: Check[];
+  notChecked: string[];
+}
+export interface EvidenceRow {
+  sha256: string;
+  role: string;
+  size: number;
+}
+export interface Finding {
+  id: string;
+  target: string;
+  severity: string;
+  title: string;
+  where: string;
+  caveat: string;
+  fix: string;
+  state: "open" | "accepted" | "fixed";
+  acceptedReason?: string;
+  acceptedUntil?: number;
+  evidence: EvidenceRow[];
+}
+
+const id = encodeURIComponent;
+
+export const secApi = {
+  overview: () => api.get<Overview>("/api/seccheck"),
+  findings: () => api.get<{ findings: Finding[] }>("/api/seccheck/findings"),
+  confirm: () => api.post("/api/seccheck/settings/confirm"),
+  add: (body: { kind: Kind; value: string; label: string }) => api.post<Target>("/api/seccheck/targets", body),
+  remove: (target: string) => api.del(`/api/seccheck/targets/${id(target)}`),
+  verify: (target: string) => api.post<Target>(`/api/seccheck/targets/${id(target)}/verify`),
+  run: (target: string, check: string) => api.post<{ runId: string }>(`/api/seccheck/targets/${id(target)}/run`, { check }),
+  stop: (run: string) => api.post(`/api/seccheck/runs/${id(run)}/stop`),
+  setState: (finding: string, body: { state: "accepted"; reason: string; until: string } | { state: "open" }) =>
+    api.post<Finding>(`/api/seccheck/findings/${id(finding)}/state`, body),
+  evidence: (finding: string, sha: string) => api.get<{ text: string }>(`/api/seccheck/findings/${id(finding)}/evidence/${id(sha)}`),
+};
+
+export const why = (e: unknown) => (e instanceof Error ? e.message : String(e));

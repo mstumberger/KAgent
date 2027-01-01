@@ -20,6 +20,7 @@ mod triggers;
 mod markets;
 mod home;
 mod kube;
+mod seccheck;
 mod tracker;
 mod usage;
 mod whats_new;

@@ -35,6 +35,7 @@ pub(super) struct Tools {
     pub(super) market_cell: markets::tool::MarketCell,
     pub(super) home: Arc<home::Home>,
     pub(super) kube: Arc<kube::Kube>,
+    pub(super) seccheck: Arc<crate::seccheck::SecCheck>,
     pub(super) usage_cell: usage::tool::UsageCell,
     pub(super) tickets_cell: tickets::tool::TicketsCell,
     pub(super) screen_watch_cell: screen_watch::tool::WatchCell,
@@ -152,6 +153,16 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
     // Kubernetes clusters (kubernetes.md): the tool reads `settings.kube` from the same cell and runs the owner's kubectl.
     let kube = kube::Kube::new(settings_cell.clone());
     registry.register(Arc::new(kube::tool::KubeTool::new(kube.clone())));
+    // Security checks (security-checks.md): the module is made once the settings are shared, below.
+    let seccheck_cell: crate::seccheck::tool::SecCell = Default::default();
+    let local = {
+        let providers = providers.clone();
+        Arc::new(move |ctx: &kagent_core::tool::ToolContext| {
+            let scope = ctx.content_rules().and_then(|r| r.scope_for_call(&ctx.session_id));
+            crate::seccheck::tool::all_local(&providers, scope.as_ref())
+        })
+    };
+    registry.register(Arc::new(crate::seccheck::tool::SecurityCheckTool::new(seccheck_cell.clone(), local).with_sessions(SessionStore::new(paths.sessions())?)));
     let usage_cell: usage::tool::UsageCell = Default::default();
     registry.register(Arc::new(usage::tool::UsageTool::new(usage_cell.clone())));
     // Tickets (tickets.md): the tool finds the store once it exists.
@@ -242,6 +253,17 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
     let _ = settings_cell.set(settings_arc.clone());
     // The listed kubeconfig files are credentials from the first call on (kubernetes.md section 8).
     kube::after_settings(&settings_arc.read().unwrap());
+    let seccheck = crate::seccheck::SecCheck::new(crate::seccheck::Deps {
+        settings: settings_arc.clone(),
+        settings_path: paths.settings(),
+        data: paths.data.join(kagent_core::agent::hooks::protect::SECCHECK_FOLDER),
+        home: std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default(),
+        resolver: Arc::new(crate::web::guard::SystemResolver),
+        fetcher: Arc::new(crate::seccheck::proof::PinnedFetcher::new()),
+        clock: Arc::new(|| chrono::Utc::now().timestamp()),
+        audit: audit.clone(),
+    })?;
+    let _ = seccheck_cell.set(seccheck.clone());
     // The vectors of the memories are made again when the embedding model in the settings is not the one that made them.
     memory.sync_in_background();
     {
@@ -350,6 +372,7 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
         market_cell,
         home,
         kube,
+        seccheck,
         usage_cell,
         tickets_cell,
         screen_watch_cell,

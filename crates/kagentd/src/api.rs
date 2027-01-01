@@ -49,7 +49,7 @@ pub async fn get_state(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
         "version": st.version,
         "buildCommit": crate::build_info::COMMIT,
         "buildTree": crate::build_info::TREE,
-        "settings": *st.settings.read().unwrap(),
+        "settings": crate::seccheck::settings::answer(serde_json::to_value(&*st.settings.read().unwrap()).unwrap_or_default()),
         "pendingApprovals": st.agent.broker().pending(),
         "running": running,
         "chatModelValid": chat_valid,
@@ -65,7 +65,13 @@ pub async fn get_state(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
 }
 
 pub async fn put_settings(State(st): State<Arc<AppState>>, Json(patch): Json<Value>) -> ApiResult<Response> {
-    Ok(ok_json(crate::settings_apply::apply(&st, patch).await?))
+    // security-checks.md section 4: the owner's change of the section is sealed, unless it had been changed outside before.
+    let seals = patch.get(crate::seccheck::settings::KEY).is_some() && !st.seccheck.changed_outside();
+    let after = crate::settings_apply::apply(&st, patch).await?;
+    if seals {
+        st.seccheck.seal_current();
+    }
+    Ok(ok_json(crate::seccheck::settings::answer(after)))
 }
 
 pub(crate) fn internal(e: anyhow::Error) -> HttpError {
@@ -269,6 +275,10 @@ pub fn answer_card(broker: &PermissionBroker, id: &str, body: &Value, proof: Opt
         "answer" => ApprovalDecision::Answer { answer: body.get("answer").cloned().ok_or_else(|| bad_request("answer required"))? },
         other => return Err(bad_request(format!("unknown decision '{other}'"))),
     };
+    // Some cards are the machine's alone (security-checks.md section 10). The broker refuses them too; this says why.
+    if kagent_core::audit::remote::current().is_some() && !matches!(d, ApprovalDecision::Deny { .. }) && broker.at_the_machine_only(id) {
+        return Err(HttpError(StatusCode::FORBIDDEN, "machine_only", "this card is answered at the machine only".into()));
+    }
     // From a phone a dangerous card needs a Step-up (remote.md section 9.2 A). The broker refuses it too; this says why.
     if kagent_core::audit::remote::current().is_some() && proof.is_none() && broker.step_up_needed(id, &d) {
         return Err(crate::remote::door::step_up_required());

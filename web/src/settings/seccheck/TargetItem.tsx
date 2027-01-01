@@ -1,0 +1,103 @@
+// One target of the list: what it is, whether it is proven yours, its checks and the last run. A check that was skipped or failed
+// is said so, with why.
+import { Badge } from "../ui";
+import type { Check, Target } from "./api";
+import CopyLine from "./CopyLine";
+import { checkTitle, day, KIND, moment, OUTCOME, PROOF } from "./words";
+
+interface Props {
+  target: Target;
+  checks: Check[];
+  enabled: boolean;
+  busy: boolean;
+  error?: string;
+  onVerify: () => void;
+  onRun: (check: string) => void;
+  onStop: (run: string) => void;
+  onRemove: () => void;
+}
+
+/** The check that proves a site has its own button, "Verify". */
+const PROOF_CHECK = "proof";
+
+export default function TargetItem({ target, checks, enabled, busy, error, onVerify, onRun, onStop, onRemove }: Props) {
+  const { proof, lastRun, kind } = target;
+  const proven = proof.state === "proven";
+  const open = lastRun?.state === "running" ? lastRun : undefined;
+  const mine = kind === "server" ? [] : checks.filter((c) => c.id !== PROOF_CHECK && c.kinds.includes(kind));
+  const blocked = !enabled ? "Switch on security checks above to run a check." : !proven ? "Prove it is yours to run a check." : "";
+  const problem = error ?? (kind === "server" ? undefined : proof.problem);
+  return (
+    <article className="sc-target" aria-label={target.label}>
+      <div className="sc-head">
+        <h4>{target.label}</h4>
+        <Badge tone="neutral">{KIND[kind]}</Badge>
+        {kind !== "server" && <Badge tone={PROOF[proof.state].tone}>{PROOF[proof.state].word}</Badge>}
+      </div>
+      <p className="hint sc-value">{target.value}</p>
+      {proof.at !== undefined && (
+        <p className="hint">
+          Last proven {day(proof.at)}: {proof.how === "file" ? "the file on the site holds your line." : "you added this folder yourself."}
+        </p>
+      )}
+      {kind === "server" && <p className="hint">Proof comes with the server check (not built yet)</p>}
+      {kind === "site" && !proven && target.token && (
+        <div className="sc-proof">
+          <p>
+            <b>Prove this site is yours.</b> Make a file on the site at this address, holding only this line. Then press Verify.
+          </p>
+          <CopyLine label="File address" text={`https://${target.value}/.well-known/kagent-check.txt`} />
+          <CopyLine label="Line in the file" text={`kagent-check=${target.token}`} />
+        </div>
+      )}
+      {kind === "site" && <p className="hint">Proving the site is yours is the only website check so far.</p>}
+      {problem && (
+        <p className="ui-inline-bad" role="alert">
+          {problem}
+        </p>
+      )}
+      <div className="sc-actions">
+        {(kind === "site" || (kind === "repo" && !proven)) && (
+          <button type="button" className={proven ? "" : "primary"} disabled={busy || !!open} onClick={onVerify}>
+            {kind === "site" && proven ? "Verify again" : "Verify"}
+          </button>
+        )}
+        {open ? (
+          <button type="button" onClick={() => onStop(open.id)}>
+            Stop
+          </button>
+        ) : (
+          mine.map((c) => (
+            <button key={c.id} type="button" disabled={busy || !!blocked} title={blocked || undefined} onClick={() => onRun(c.id)}>
+              Run: {c.title}
+            </button>
+          ))
+        )}
+        <button type="button" className="danger" disabled={busy || !!open} onClick={onRemove}>
+          Remove
+        </button>
+      </div>
+      {mine.length > 0 && blocked && <p className="hint">{blocked}</p>}
+      {lastRun && (
+        <div className="sc-run" role="status">
+          <p className="hint">
+            Last run, {moment(lastRun.at)}
+            {lastRun.state === "stopped" && ", stopped"}
+          </p>
+          <ul>
+            {lastRun.checks.map((c) => {
+              const outcome = OUTCOME[c.outcome] ?? { word: c.outcome, tone: "warn" as const };
+              return (
+                <li key={c.check}>
+                  <span>{checkTitle(checks, c.check)}</span> <Badge tone={outcome.tone}>{outcome.word}</Badge>
+                  {c.why && <span className="hint">Why: {c.why}</span>}
+                  {c.note && <span className="hint">{c.note}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </article>
+  );
+}

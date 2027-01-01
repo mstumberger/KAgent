@@ -160,6 +160,9 @@ pub fn needs_step_up(request: &ApprovalRequest, decision: &ApprovalDecision) -> 
     }
 }
 
+/// The tools whose cards are allowed at the machine only, by a click: no spoken yes, no phone, not Telegram.
+const AT_THE_MACHINE_ONLY: [&str; 1] = ["security_check"];
+
 /// Holds pending approvals. The UI answers through `resolve`; a cancelled turn or a
 /// timeout resolves the wait as a denial so the loop can always finish.
 pub struct PermissionBroker {
@@ -196,7 +199,11 @@ impl PermissionBroker {
     }
 
     /// `request_via`, and the Paired device that answered (for the audit record).
-    pub async fn request_answered(&self, request: ApprovalRequest, cancel: &CancellationToken) -> Answered {
+    pub async fn request_answered(&self, mut request: ApprovalRequest, cancel: &CancellationToken) -> Answered {
+        // Marked on the card itself, so that voice says it is answered on the screen (security-checks.md section 10).
+        if AT_THE_MACHINE_ONLY.contains(&request.tool.as_str()) {
+            (request.click_only, request.voice_ok) = (true, false);
+        }
         let (tx, rx) = oneshot::channel();
         let id = request.request_id.clone();
         self.pending.lock().unwrap().insert(id.clone(), (request.clone(), tx, std::time::Instant::now()));
@@ -236,6 +243,11 @@ impl PermissionBroker {
         self.pending.lock().unwrap().get(request_id).and_then(|(r, _, _)| step_up::content(r))
     }
 
+    /// Whether the card under this id is allowed at the machine only: no phone and not Telegram, with a Step-up too.
+    pub fn at_the_machine_only(&self, request_id: &str) -> bool {
+        self.tool_of(request_id).is_some_and(|t| AT_THE_MACHINE_ONLY.contains(&t.as_str()))
+    }
+
     /// The tool of the card that waits under this id.
     pub fn tool_of(&self, request_id: &str) -> Option<String> {
         self.pending.lock().unwrap().get(request_id).map(|(r, _, _)| r.tool.clone())
@@ -270,6 +282,11 @@ impl PermissionBroker {
                 }
                 phone.step_up = true;
             }
+        }
+        // security-checks.md section 10: a yes to these comes from the machine. A no is taken from anywhere.
+        let away = by.is_some() || via == ApprovalVia::Telegram;
+        if away && !matches!(decision, ApprovalDecision::Deny { .. }) && pending.get(request_id).is_some_and(|(r, _, _)| AT_THE_MACHINE_ONLY.contains(&r.tool.as_str())) {
+            return false;
         }
         // A root action is allowed only by the owner's click, or by his voice where the card says so (priv-ops.md section 8).
         if let Some((request, _, at)) = pending.get(request_id) {

@@ -1,0 +1,130 @@
+//! The owner's list of targets (security-checks.md sections 5 and 11): added and removed by the routes only, each with its proof state.
+
+use std::path::{Path, PathBuf};
+
+use super::settings::{self, Kind, SeccheckSection, Target, TARGETS_MAX};
+use super::{git, host, internal, Refusal, SecCheck};
+use crate::net::guard::clean;
+
+/// A repository as stored: an existing folder inside the home (not the home itself) by its real path, with a `.git` that KAgent's
+/// hardened git accepts.
+pub fn repo_folder(raw: &str, home: &Path) -> Result<PathBuf, String> {
+    let home = std::fs::canonicalize(home).map_err(|_| "the home folder cannot be read".to_string())?;
+    let written = match raw.trim().strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None => PathBuf::from(raw.trim()),
+    };
+    if !written.is_absolute() {
+        return Err("give the folder as an absolute path or with ~/".into());
+    }
+    let real = std::fs::canonicalize(&written).map_err(|_| "the folder does not exist".to_string())?;
+    if real == home || !real.starts_with(&home) {
+        return Err("the folder must be inside your home folder, and not the home folder itself".into());
+    }
+    if !real.is_dir() || real.to_str().is_none_or(|p| p.chars().any(char::is_control)) {
+        return Err("it is not a folder".into());
+    }
+    if std::fs::symlink_metadata(real.join(".git")).is_err() {
+        return Err("the folder has no .git".into());
+    }
+    match kagent_core::gitsafe::gitdir_problem(&real) {
+        Some(_) => Err("its .git is not one KAgent runs git in".into()),
+        // An empty or broken `.git`: git must see this very folder as a repository, not one above it.
+        None if !git::is_toplevel(&real) => Err("its .git is not the repository of this folder".into()),
+        None => Ok(real),
+    }
+}
+
+impl SecCheck {
+    /// Changes the section under the settings lock, validates and saves it; nothing is saved when that fails, and a section that cannot
+    /// be read is never overwritten. The owner's change is sealed, unless the section had been changed outside before it: then only
+    /// `confirm` seals it again.
+    fn edit<T>(&self, confirm: bool, change: impl FnOnce(&mut SeccheckSection) -> Result<T, Refusal>) -> Result<T, Refusal> {
+        let mut s = self.deps.settings.write().unwrap();
+        let mut section = s.seccheck_section().map_err(|e| Refusal::new("unreadable", format!("settings.seccheck cannot be read, so it is not changed: {e}")))?;
+        let seal = confirm || self.matches_seal(&section);
+        let out = change(&mut section)?;
+        section.validate().map_err(|e| Refusal::new("bad_target", e.to_string()))?;
+        let before = s.clone();
+        s.extra.insert(settings::KEY.into(), serde_json::to_value(&section).map_err(internal)?);
+        if let Err(e) = s.save(&self.deps.settings_path) {
+            *s = before;
+            return Err(internal(e));
+        }
+        if seal {
+            self.seal(&section).map_err(internal)?;
+        }
+        Ok(out)
+    }
+
+    /// The owner confirms the list after a change from outside: the section is read and validated again, a target without a proof row
+    /// goes, and it is sealed.
+    pub fn confirm_settings(&self) -> Result<(), Refusal> {
+        self.edit(true, |section| {
+            let mut kept = Vec::new();
+            for t in std::mem::take(&mut section.targets) {
+                if self.store.has_proof_row(&t).map_err(internal)? {
+                    kept.push(t);
+                }
+            }
+            section.targets = kept;
+            Ok(())
+        })
+    }
+
+    pub fn add_target(&self, kind: Kind, value: &str, label: Option<&str>) -> Result<Target, Refusal> {
+        let bad = |why: String| Refusal::new("bad_target", why);
+        let value = match kind {
+            Kind::Repo => repo_folder(value, &self.deps.home).map_err(bad)?.to_string_lossy().to_string(),
+            Kind::Site => host::site(value).map_err(bad)?,
+            Kind::Server => host::alias(value).map_err(bad)?,
+        };
+        let label = match label.map(str::trim).filter(|l| !l.is_empty()) {
+            Some(l) => settings::label(l).ok_or_else(|| bad("the label is one line of 1 to 60 characters".into()))?,
+            // Cut from the value: one line, nothing hidden, trimmed, as `validate` asks.
+            None => clean::line(&value, settings::LABEL_MAX).trim().to_string(),
+        };
+        let now = self.now();
+        let added_at = chrono::DateTime::from_timestamp(now, 0).unwrap_or_default().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let id = format!("t_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let target = Target { id, kind, value, label, added_at };
+        self.edit(false, |section| {
+            if section.targets.iter().any(|t| t.kind == target.kind && t.value == target.value) {
+                return Err(Refusal::new("duplicate", "this target is already on the list"));
+            }
+            if section.targets.len() >= TARGETS_MAX {
+                return Err(Refusal::new("too_many", format!("the list holds at most {TARGETS_MAX} targets")));
+            }
+            // A repository is proven by the registration itself; a site gets its token.
+            let token = if kind == Kind::Site { uuid::Uuid::new_v4().simple().to_string() } else { String::new() };
+            self.store.register(&target, &token, (kind == Kind::Repo).then_some(now)).map_err(internal)?;
+            section.targets.push(target.clone());
+            Ok(())
+        })?;
+        Ok(target)
+    }
+
+    /// Removes the target with everything kept about it.
+    pub fn remove_target(&self, id: &str) -> Result<(), Refusal> {
+        // Under the run map's lock, so no run starts on a target that is being removed.
+        let running = self.running();
+        if running.contains_key(id) {
+            return Err(Refusal::new("busy", "a run of this target is going on: stop it first"));
+        }
+        self.edit(false, |section| {
+            let at = section.targets.iter().position(|t| t.id == id).ok_or_else(no_target)?;
+            self.store.forget(id).map_err(internal)?;
+            section.targets.remove(at);
+            Ok(())
+        })
+    }
+
+    /// A target of the list by its id; an address or a free word is not one.
+    pub fn target(&self, id: &str) -> Result<Target, Refusal> {
+        self.config().target(id).cloned().ok_or_else(no_target)
+    }
+}
+
+fn no_target() -> Refusal {
+    Refusal::new("not_found", "no target of the list has this id")
+}

@@ -53,6 +53,32 @@ async def to_allowed(page):
     await page.js(f"{allow.CARD}.scrollIntoView({{block: 'start'}})")
 
 
+# ---- the security checks of the owner's own things: one invented folder and what the check of its file names found
+FOLDER = {"id": "t_0a1b2c3d", "kind": "repo", "value": HOME + "/projects/website", "label": "Website", "proof": {"state": "proven", "at": 1798588800, "how": "registered"},
+          "lastRun": {"id": "r_1", "at": 1798588800, "state": "done", "checks": [{"check": "inventory", "outcome": "ran", "note": "214 tracked files"}]}}
+
+
+def found(i, where):
+    return {"id": f"f_{i}", "target": FOLDER["id"], "severity": "medium", "title": "a key or secrets file is tracked in git", "where": where, "state": "open",
+            "caveat": "Found by the file name. The file was not opened, so it may hold nothing secret.",
+            "fix": "Take it out of git, keep it out with .gitignore, and change the key or password it holds: the history keeps the old one.",
+            "evidence": [{"sha256": f"{i}" * 64, "role": "proof", "size": len(where)}]}
+
+
+def security(method, path, body):
+    if method == "GET" and path == "/api/seccheck":
+        return 200, {"enabled": True, "cloudReports": False, "targets": [FOLDER], "checks": [{"id": "inventory", "kinds": ["repo"], "title": "List tracked files"}],
+                     "notChecked": ["no stage has built a check of the contents and history of files, of packages, of sites or of servers yet"]}
+    if method == "GET" and path == "/api/seccheck/findings":
+        return 200, {"findings": [found(1, ".env"), found(2, "deploy/server.pem")]}
+    return None
+
+
+async def to_findings(page):
+    await page.until("document.querySelectorAll('.sc-finding').length === 2", "the findings")
+    await page.js("document.querySelector('.sc-finding').closest('.ui-card').scrollIntoView({block: 'start'})")
+
+
 # ---- the health check and the Disk page, with this file's invented home
 def mine(value):
     return json.loads(json.dumps(value).replace("/home/me", HOME).replace('"me"', '"alex"'))
@@ -107,4 +133,5 @@ SCENES = [
     scene("health-disk-2", "Videos", hash="&view=system", after=scan_home, handlers=FOOTPRINT_ROUTES, sidebar=False, disk=mine(health.DISK),
           disk_polls=0, health=mine(health.REPORT)),
     scene("network-guard-1", "Mining traffic from smart-tv", hash="&view=network", before=guard, after=to_guard, handlers=NET_ROUTES, sidebar=False),
+    scene("security-checks-1", "A key or secrets file is tracked in git", hash="&view=settings&section=security-checks", after=to_findings, handlers=[security]),
 ]

@@ -21,6 +21,8 @@ pub const DEFAULT_TOOL_GROUPS: &[&str] = &[
     "home",
     // kubernetes.md section 6: the same, behind `kube.enabled` and a listed cluster.
     "kube",
+    // security-checks.md section 10: behind `seccheck.enabled`.
+    "seccheck",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -301,6 +303,10 @@ impl Settings {
             next.section::<crate::local_models::settings::ModelsSection>("models").and_then(|m| m.validate()).map_err(|e| e.to_string())?;
         }
         limits::check_silent_rounds(next.silent_rounds)?;
+        // Not in `validate_sections`: a section that cannot be read counts as off and the daemon still starts (security-checks.md section 4).
+        if patch.get(crate::seccheck::settings::KEY).is_some() {
+            next.seccheck_section().map_err(|e| e.to_string())?;
+        }
         // The code graph is switched on only with a checkout that holds its server (mcp-client.md section 10.2).
         if patch.get(crate::code_graph::setup::KEY).is_some() {
             let cg = next.section::<crate::code_graph::setup::CodeGraphSection>(crate::code_graph::setup::KEY).map_err(|e| e.to_string())?;

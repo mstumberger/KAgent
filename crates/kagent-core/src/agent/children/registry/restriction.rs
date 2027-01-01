@@ -44,8 +44,24 @@ impl Restriction {
         self.worker_refusal(tool).is_none()
             && !(self.child && ORCHESTRATION.contains(&tool))
             && !(self.child && MEMORY_WRITE.contains(&tool))
+            && !((self.child || self.worker) && CHILD_NEVER.contains(&tool))
             && (self.worker || !WORKER_ONLY.contains(&tool))
             && !(self.planner && tool == "report_progress")
             && self.groups.as_ref().map_or(!crate::tools::is_mcp(tool) || crate::tools::is_code_graph(tool), |groups| groups.iter().any(|g| g == crate::tools::group_of(tool)))
+    }
+}
+
+#[cfg(test)]
+mod seccheck_tests {
+    use super::Restriction;
+
+    /// security-checks.md section 10: no subagent and no worker has the tool, whatever its groups are.
+    #[test]
+    fn no_subagent_and_no_worker_has_the_security_check() {
+        let groups = Some(vec!["seccheck".to_string()]);
+        for r in [Restriction { child: true, groups: groups.clone(), ..Default::default() }, Restriction { worker: true, groups: groups.clone(), ..Default::default() }] {
+            assert!(!r.allows("security_check"), "{r:?}");
+        }
+        assert!(Restriction { groups, ..Default::default() }.allows("security_check"));
     }
 }

@@ -120,6 +120,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "home",
     // kubernetes.md section 3: which clusters KAgent reaches with whose sign-in, which program it runs for them, and whether it is on.
     "kube",
+    // security-checks.md section 4: what may be checked, whether it is on, and whether findings may reach a cloud model.
+    "seccheck",
     // remote.md section 3.3: who may reach this machine from outside; the agent sees the mode and changes nothing.
     "remote",
 ];
@@ -235,6 +237,8 @@ pub fn full_view(s: &Settings) -> Value {
     for (key, v) in sections {
         m.insert(key.into(), v);
     }
+    // The `settings` tool shows the switch only: the targets and `cloudReports` are the owner's (security-checks.md section 4).
+    m.insert("seccheck".into(), json!({"enabled": s.seccheck_config().enabled}));
     // What the file holds wins over a default; a default fills the gap.
     if let Value::Object(defaults) = known_defaults() {
         for (k, d) in defaults {

@@ -96,6 +96,9 @@ pub fn address_blocked(ip: IpAddr) -> bool {
             let o = a.octets();
             a.is_loopback() || a.is_private() || a.is_link_local() || a.is_multicast() || a.is_broadcast() || a.is_unspecified()
                 || (o[0] == 100 && (o[1] & 0xc0) == 64)
+                // "This network" (0/8), the reserved 240/4, the protocol block 192.0.0/24 (a cloud metadata address is there) and the
+                // platform address of a cloud (168.63.129.16).
+                || o[0] == 0 || o[0] >= 240 || (o[0], o[1], o[2]) == (192, 0, 0) || o == [168, 63, 129, 16]
         }
         IpAddr::V6(a) => {
             if a.is_loopback() || a.is_unspecified() {
@@ -106,6 +109,19 @@ pub fn address_blocked(ip: IpAddr) -> bool {
                 return address_blocked(IpAddr::V4(v4));
             }
             let s = a.segments();
+            // An IPv4 address inside NAT64 (64:ff9b::/96) or 6to4 (2002::/16) is judged as that address.
+            let four = |hi: u16, lo: u16| IpAddr::V4(std::net::Ipv4Addr::from((u32::from(hi) << 16) | u32::from(lo)));
+            if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                return address_blocked(four(s[6], s[7]));
+            }
+            if s[0] == 0x2002 {
+                return address_blocked(four(s[1], s[2]));
+            }
+            // The local NAT64 (64:ff9b:1::/48, which IPv4 address it holds depends on the network), the old site-local fec0::/10 and
+            // Teredo (2001::/32).
+            if s[..3] == [0x64, 0xff9b, 1] || (s[0] & 0xffc0) == 0xfec0 || s[..2] == [0x2001, 0] {
+                return true;
+            }
             (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80 || (s[0] & 0xff00) == 0xff00
         }
     }

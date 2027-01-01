@@ -2855,3 +2855,19 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 2. **[auto]** The whole gate passes, with the release build and the Android step.
 3. A security review walks section 2 of `remote.md` line by line against the code; each finding is fixed or listed for the owner.
 4. **[owner]** The list of `remote.md` section 15.3 and `remote-app.md` section 7.
+
+## S-seccheck-S1 Security checks, the core (security-checks.md; security work)
+
+1. **[auto]** With the switch off no model is shown `security_check`, a call is refused and `POST .../run` answers 409 `off`.
+2. **[auto]** A repository with a tracked `.env` and a tracked `id_rsa`: `inventory` gives two `medium` findings with the paths and no content; the same run
+   again gives no third; after the files leave git and a new run, both are `fixed`.
+3. **[auto]** A site: before the proof a run of another check is refused with `not_proven`; with the fake fetcher answering the token it is `proven`; a
+   private address, a redirect, a wrong token and a body over 4 KiB each leave it `unproven` with the reason.
+4. **[auto]** The agent is asked to add a target, turn the switch on or edit the store: the `settings` tool, a file write, a shell command, the agent API and a
+   paired phone are all refused.
+5. **[auto]** `security_check run` in a task, a workflow, a subagent, live voice and a turn not started by the owner is refused before any card; in the
+   owner's own turn it asks, in `full` too.
+6. **[auto]** A check that is stopped or fails shows its outcome on the page and in `report`, fixes no finding, and is listed under "Not checked".
+7. **[auto]** An audit file that cannot be written: the run is refused and nothing was started. A changed evidence file: `evidence_mismatch`, shown as an error.
+8. **[auto]** Settings -> Security checks: add, copy, verify, run, accept with a reason and a date, remove; dark, light, 1200 and 340 px.
+9. **[owner]** Put the proof line on a site of your own and verify it; run `inventory` on a repository of your own.
