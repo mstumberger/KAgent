@@ -1,6 +1,6 @@
 // Attack signs on this computer (security-checks.md section 19.7): the switch, the programs that may trust a certificate of their own
 // and what the last look counted. Everything shown is a fixed sentence or a count of the daemon.
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Field, GroupCard, Row, Toggle } from "../ui";
 import type { ThisPc } from "./api";
 import { moment } from "./words";
@@ -17,6 +17,11 @@ const split = (text: string) => text.split(/\s+/).filter(Boolean);
 export default function ThisPcCard({ thisPc, enabled, saving, onSigns }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [text, setText] = useState(thisPc.trustedPrograms.join("\n"));
+  // Another list: what stands there replaces what was typed over the old one. The refusal that told of it stays.
+  const held = thisPc.trustedPrograms.join("\n");
+  useEffect(() => {
+    setText(held);
+  }, [held]);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(await onSigns({ trustedPrograms: split(text) }));

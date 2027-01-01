@@ -70,6 +70,8 @@ export interface Pending {
   watchedServers: number;
 }
 export interface Overview {
+  /** Of the section as it stands: a change and a confirm name the one they were made from. */
+  revision: string;
   enabled: boolean;
   cloudReports: boolean;
   changedOutside: boolean;
@@ -137,7 +139,7 @@ export const secApi = {
   overview: () => api.get<Overview>("/api/seccheck"),
   findings: () => api.get<{ findings: Finding[] }>("/api/seccheck/findings"),
   selftest: () => api.post<{ lines: string[] }>("/api/seccheck/selftest", {}),
-  confirm: () => api.post("/api/seccheck/settings/confirm"),
+  confirm: (revision: string) => api.post("/api/seccheck/settings/confirm", { revision }),
   add: (body: { kind: Kind; value: string; label: string }) => api.post<Target>("/api/seccheck/targets", body),
   remove: (target: string) => api.del(`/api/seccheck/targets/${id(target)}`),
   verify: (target: string) => api.post<Target>(`/api/seccheck/targets/${id(target)}/verify`),
@@ -154,5 +156,12 @@ export const secApi = {
   guide: () => api.get<{ points: GuidePoint[] }>("/api/seccheck/guide"),
   evidence: (finding: string, sha: string) => api.get<{ text: string }>(`/api/seccheck/findings/${id(finding)}/evidence/${id(sha)}`),
 };
+
+/** Whether every value in it is `false`: nothing but switches that go off. */
+const switchesOff = (patch: object): boolean =>
+  !Array.isArray(patch) && Object.values(patch).every((v: unknown) => v === false || (typeof v === "object" && v !== null && switchesOff(v)));
+
+/** The change with the revision it was made from (security-checks.md section 4, R5): switching off goes without one, so it never waits for a second look. */
+export const madeFrom = (revision: string | undefined, patch: object) => (switchesOff(patch) ? patch : { revision, ...patch });
 
 export const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
