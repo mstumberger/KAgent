@@ -52,6 +52,7 @@ local runtime are built or in review there; S39 is not built. What is planned be
 | `docs/specs/automations.md` | scheduled tasks: the tasks module (S28) |
 | `docs/specs/bots.md` | Telegram bot (S29) |
 | `docs/specs/web.md` | web fetch and search tools (S30) |
+| `docs/specs/research.md` | deep research (v0.0.4, security work): the steps run by code, quotes checked against the page, limits on sites, pages and cost, outside text, unattended work |
 | `docs/specs/agents.md` | subagents and background tasks (S31) |
 | `docs/specs/hooks.md` | hooks (S32) |
 | `docs/specs/widgets.md` | inline HTML widgets (S33) |
