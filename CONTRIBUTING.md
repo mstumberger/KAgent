@@ -14,6 +14,10 @@ RUSTFLAGS="-D warnings" cargo test --workspace
 (cd web && pnpm install && npx tsc --noEmit -p tsconfig.app.json && pnpm lint)
 ```
 
+Before a pull request, run the gate: `scripts/gate.sh` runs every check of the repository in a
+fixed order and prints one line per step (`--fast` leaves out the release build, `--list`
+names the steps). A failing step is fixed at its cause, never silenced.
+
 The web suites drive the real window in headless Chrome against a mocked API. Build
 the window somewhere of your own, point `KAGENT_DIST` at it and run a suite from the
 repo root:
