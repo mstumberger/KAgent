@@ -217,7 +217,13 @@ async fn the_environment_is_the_short_list_and_never_holds_the_token_or_a_provid
     }
     assert!(env.contains("PATH=") && env.contains("TERM=dumb") && env.contains("FAKE_EXTRA=1"), "{env}");
     let names: Vec<&str> = env.lines().filter_map(|l| l.split('=').next()).collect();
-    assert!(names.iter().all(|n| super::env::ALLOW.contains(n) || ["TERM", "NO_COLOR", "FAKE_EXTRA", "PWD", "OLDPWD", "SHLVL", "_", "OUT"].contains(n)), "{names:?}");
+    // Under systemd the run is in a scope of its own, and systemd gives every command of a scope the id of that scope (coders.md
+    // section 1.2): the one name KAgent did not pass. It is the run's own, never the daemon's.
+    let own = |n: &str| n == "INVOCATION_ID" && crate::appwin::scope::under_systemd();
+    assert!(names.iter().all(|n| super::env::ALLOW.contains(n) || ["TERM", "NO_COLOR", "FAKE_EXTRA", "PWD", "OLDPWD", "SHLVL", "_", "OUT"].contains(n) || own(n)), "{names:?}");
+    if let Some(id) = env.lines().find_map(|l| l.strip_prefix("INVOCATION_ID=")) {
+        assert_ne!(Some(id.to_string()), std::env::var("INVOCATION_ID").ok(), "the run sees the id of its own scope, not the daemon's");
+    }
 }
 
 #[tokio::test]
