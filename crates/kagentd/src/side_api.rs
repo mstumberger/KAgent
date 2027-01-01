@@ -118,7 +118,7 @@ mod tests {
         let meta = store.create("t").await.unwrap();
         store.append(&meta.id, &[Message::user("hello")]).await.unwrap();
         let (events, _) = broadcast::channel(16);
-        let cfg = AgentConfig { model_ref: "p::m".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+        let cfg = AgentConfig { model_ref: "p::m".into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
         let agent = Agent::new(AgentDeps {
             services: None,
             hooks: None,
