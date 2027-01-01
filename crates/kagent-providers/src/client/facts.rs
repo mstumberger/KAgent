@@ -1,7 +1,7 @@
 //! Reading what a llama.cpp server on this machine says about itself (local-models.md section 13E.2).
 
 use super::ProvidersClient;
-use crate::config::ApiType;
+use crate::config::{ApiType, Machine};
 
 impl ProvidersClient {
     /// Ask a server on this machine for its window after a request to it (local-models.md section 13E.2): the daemon turns this on.
@@ -14,6 +14,24 @@ impl ProvidersClient {
     /// next `learn` (the 400 itself, then the retry after compaction) asks the server again.
     pub(super) fn forget_facts(&self, resolved_id: (&str, &str)) {
         self.store.facts.forget(resolved_id.0, resolved_id.1);
+    }
+
+    /// The window of `model_ref` when it is known (resources.md section 1): the owner's `contextWindow`, else the server's own
+    /// word, else what a router on this machine lists for a model it has not loaded yet. Reading that list loads nothing.
+    pub(super) async fn window_of(&self, model_ref: &str) -> Option<usize> {
+        let resolved = self.store.resolve(model_ref).ok()?;
+        let (provider, model) = (resolved.provider.id.as_str(), resolved.model.id.as_str());
+        let said = || self.store.facts.get(provider, model)?.n_ctx;
+        if let Some(window) = resolved.model.config.context_window.or_else(said) {
+            return (window > 0).then_some(window as usize);
+        }
+        // KAgent's own router has its presets' windows on its rows, and its address here is no address.
+        let listable = self.server_facts && resolved.provider.enabled && resolved.provider.machine != Some(Machine::Kagent) && resolved.api_type() == ApiType::OpenaiChatCompletions;
+        if listable && self.store.facts.presets_due(provider) && crate::router::ensure_reached(&resolved.provider).is_ok() {
+            let windows = crate::server_facts::read_preset_windows(&resolved.provider.api.base_url, &resolved.provider.api_key).await;
+            self.store.facts.put_presets(provider, windows);
+        }
+        self.store.facts.preset(provider, model).map(|w| w as usize)
     }
 
     /// Read `/props` of the server the request went to, when that is due; what it says is kept for the model's config. Never fails the turn.

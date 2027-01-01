@@ -1239,7 +1239,7 @@ catch-all rule (1,000,000 / 128,000) does not know, so the loop never compacted 
   a field that a rule with a model name of its own set (a local proxy on 127.0.0.1 serving `glm-5` keeps 200,000 / 64,000) is left alone. Ollama's and
   LM Studio's port rules (4,096 / 1,024) stay and come after it, so they still win, as before. `[::1]:11434` now gets 32,768 / 8,192 (it used to get the
   catch-all).
-- **The server's own word** (`kagent-providers/src/server_facts.rs`): `GET <root>/props?model=<id>` (a router answers per model; a single
+- **The server's own word** (`kagent-providers/src/server_facts.rs`): `GET <root>/props?model=<id>&autoload=false` (a router answers per model; a single
   server ignores the query), with the provider's key, only to the provider's own address when its host is a loopback IP literal (127.0.0.0/8, `::1`) or
   exactly `localhost` (a `*.localhost` name or any other name is refused for this read), no redirect followed (a redirect is a failed read), no proxy,
   3 seconds, at most 1 MiB. `default_generation_settings.n_ctx`
@@ -1247,6 +1247,10 @@ catch-all rule (1,000,000 / 128,000) does not know, so the loop never compacted 
   model reads images (`supportsImage`; anything else says nothing). The answer is data: only those are read. The read is made before the first request to a server that is not a router (so that request is sized by it) and after
   a request to a router (its model is loaded then; the read never starts one), and after a 400 (a full window), at most every 10 minutes for a good answer and every minute after a failure; a failure leaves the default rule. The
   result is kept in memory per provider and model, never written to `providers.json`.
+- **A router's model that is not loaded** (resources.md section 1): before the window check of a request, when the window is not known,
+  `GET <root>/models` is read under the same checks (loopback only, no redirect, no proxy, 3 seconds, 1 MiB) and cached for the same times.
+  Only the number after `--ctx-size` or `-c` in `status.args` is read (1,024 to 8,388,608); no args or a `--parallel` other than 1 is
+  unknown. It is used by that check only; `n_ctx` and the owner's `contextWindow` win over it.
 - **Order**: the rules, then what the provider's list says, then the server's word, then the owner's own `contextWindow` and `maxOutputTokens`
   of the model row. The owner always wins.
 - **The budget** (`context.rs history_budget_tokens`): the budget is the old one (the window less 10%, less the whole output limit, less the prompt and

@@ -175,6 +175,12 @@ pub trait ModelClient: Send + Sync {
     fn history_rules(&self, _model_ref: &str) -> HistoryRules {
         HistoryRules::default()
     }
+
+    /// The window of `model_ref` when it is KNOWN: the server's own word or the owner's `contextWindow` (resources.md section 1).
+    /// `None` when only a default rule says one. Default: not known.
+    async fn known_window(&self, _model_ref: &str) -> Option<usize> {
+        None
+    }
 }
 
 #[cfg(test)]

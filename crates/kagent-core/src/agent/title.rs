@@ -55,6 +55,11 @@ pub fn quick_title(text: &str) -> Option<String> {
     Some(titled)
 }
 
+/// The model that names a conversation: the first that is set of the fast model, the conversation's own and the chat model.
+fn title_model(fast: String, own: Option<String>, chat: String) -> String {
+    [Some(fast), own].into_iter().flatten().find(|m| !m.trim().is_empty()).unwrap_or(chat)
+}
+
 /// Clean a model's answer into a title: one line, no quotes/labels, max 60 chars.
 pub fn clean_summary(raw: &str) -> Option<String> {
     let line = raw.lines().map(str::trim).find(|l| !l.is_empty())?;
@@ -124,15 +129,17 @@ async fn apply_title(sessions: &super::Sessions, store: &crate::session::Session
 }
 
 impl super::Agent {
-    /// Ask the model for a short title in the background; the meta, the file and the UI
-    /// get it as soon as it is ready.
+    /// Ask for a short title in the background; the meta, the file and the UI get it as soon as it is ready. The fast model is
+    /// asked, else the conversation's own model, else the chat model: a title never makes a local router swap the model that is
+    /// about to answer for another one (resources.md section 1).
     pub(super) fn refine_title(&self, session_id: &str, text: String) {
-        let (model, model_ref) = (self.model.clone(), self.config().model_ref);
+        let (model, fast, chat) = (self.model.clone(), self.compaction_config().fast_model_ref, self.config().model_ref);
         let tap = self.usage_tap_now();
         let (refined, sessions, store, events, sid) = (self.refined.clone(), self.sessions.clone(), self.store.clone(), self.events.clone(), session_id.to_string());
         tokio::spawn(async move {
             // The title request carries the session's folder (routes.md section 12.5): this task is not the turn's.
-            let project = store.meta(&sid).await.ok().and_then(|m| m.project);
+            let (project, own) = store.meta(&sid).await.map(|m| (m.project, m.model)).unwrap_or_default();
+            let model_ref = title_model(fast, own, chat);
             let Some((t, usage)) = crate::model::CALL_PROJECT.scope(project, summarize_counted(model, &model_ref, &text)).await else { return };
             // A worker's title request counts toward its run like its answers do (workflows.md section 14.1).
             if let Some(tap) = tap {
@@ -164,6 +171,15 @@ pub type Refined = Arc<Mutex<HashMap<String, String>>>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fast_model_names_a_conversation_then_its_own_model_then_the_chat_model() {
+        let named = |fast: &str, own: Option<&str>| title_model(fast.into(), own.map(String::from), "p::chat".into());
+        assert_eq!(named("p::fast", Some("p::own")), "p::fast");
+        assert_eq!(named("", Some("p::own")), "p::own");
+        assert_eq!(named("", Some("")), "p::chat");
+        assert_eq!(named("", None), "p::chat");
+    }
 
     #[test]
     fn titles() {

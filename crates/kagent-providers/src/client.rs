@@ -149,6 +149,8 @@ impl ProvidersClient {
         if !resolved.provider.enabled {
             anyhow::bail!("provider '{}' is disabled", resolved.provider.id);
         }
+        // Counted while it runs: a model with a request in flight is not freed (resources.md section 3).
+        let _counted = self.store.in_flight.begin(&resolved.provider.id, &resolved.model.id);
         // Before anything is sent or started: a decision model writes no text (decision.md section 2), whatever its roles say.
         if resolved.model.is_decision() {
             anyhow::bail!("{}::{} is a decision model: it cannot chat", resolved.provider.id, resolved.model.id);
@@ -170,7 +172,9 @@ impl ProvidersClient {
         let router = crate::local::is_router(&resolved.provider);
         // A server on this machine that is not a router is asked for its window before the first request, so that the request is sized by
         // it; a router's model is loaded by the request first (a read would not start it), so a router is read after (local-models.md section 13E.2).
-        if !router && resolved.api_type() == ApiType::OpenaiChatCompletions && self.learn((&resolved.provider.id, &resolved.model.id), &resolved.provider.api.base_url, &resolved.provider.api_key).await {
+        // The owner's own llama.cpp router under another template, known by its model list (resources.md section 1).
+        let listed = !router && self.store.facts.lists_presets(&resolved.provider.id);
+        if !router && !listed && resolved.api_type() == ApiType::OpenaiChatCompletions && self.learn((&resolved.provider.id, &resolved.model.id), &resolved.provider.api.base_url, &resolved.provider.api_key).await {
             resolved.config = self.store.configs(&resolved.provider, &resolved.model).1;
         }
         let mut turn = router_turn::RouterTurn { flight, retried: false, deltas: deltas.clone(), cancel: cancel.clone() };
@@ -206,7 +210,7 @@ impl ProvidersClient {
                     }
                 } => r,
                 _ = cancel.cancelled() => anyhow::bail!("cancelled"),
-                _ = self.watch_loading(router, &resolved, &deltas) => unreachable!("the watch never ends"),
+                _ = self.watch_loading(router || listed, &resolved, &deltas) => unreachable!("the watch never ends"),
             };
             let Some(sent) = sent else {
                 anyhow::bail!("{} did not start answering within {} s (timed out)", resolved.provider.name, start_limit.unwrap_or_default().as_secs());
@@ -241,7 +245,8 @@ impl ProvidersClient {
                         // OpenRouter answers 402 when the key's credit is spent (usage.md section 10): said so, and told to the fallback as a quota.
                         anyhow::bail!("{} is out of credit (HTTP 402): {}", resolved.provider.name, util::short(&detail));
                     }
-                    if router {
+                    // For a router under another template only the one retry; its other answers follow the general rules.
+                    if router || (listed && crate::router::classify(status.as_u16(), &detail) == crate::router::Failure::RetryOnce) {
                         if let router_turn::Next::Again = self.after_router_failure(&mut resolved, &mut turn, status, &detail).await? {
                             continue;
                         }
@@ -337,6 +342,10 @@ impl ModelClient for ProvidersClient {
         let append_only = resolved.api_type() == ApiType::AnthropicMessages && resolved.provider.is_anthropic_api() && crate::adapters::anthropic_thinking::checks_history(&resolved.model.id);
         HistoryRules { append_only }
     }
+
+    async fn known_window(&self, model_ref: &str) -> Option<usize> {
+        self.window_of(model_ref).await
+    }
 }
 
 mod util {
@@ -361,5 +370,7 @@ mod tests_router;
 mod tests_llama;
 #[cfg(test)]
 mod tests_start_facts;
+#[cfg(test)]
+mod tests_window;
 #[cfg(test)]
 mod tests_decision;

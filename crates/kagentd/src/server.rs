@@ -85,6 +85,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/disk/cleanup/{group}", get(crate::disk_cleanup_api::get_one))
         .route("/disk/cleanup/{group}/list", post(crate::disk_cleanup_api::post_list).delete(crate::disk_cleanup_api::delete_list))
         .route("/disk/cleanup/{group}/remove", post(crate::disk_cleanup_api::post_remove))
+        .route("/resources", get(crate::resources::http::get))
+        .route("/resources/free", post(crate::resources::http::free))
         .route("/footprint", get(crate::footprint_api::get))
         .route("/footprint/unit", get(crate::footprint_api::get_unit).post(crate::footprint_api::post_unit))
         .route("/footprint/growth", get(crate::footprint_growth::get))

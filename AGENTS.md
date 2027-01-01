@@ -98,6 +98,7 @@ local runtime are built or in review there; S39 is not built. What is planned be
 | `docs/specs/remote-app.md` | remote access, the Android app: what the phone keeps, connection states, voice from the phone, push, every view and settings page with its place, widgets, versions and the APK |
 | `docs/specs/decision.md` | decision models: recognised from the listing, refused for chat, the `decide` call and its limits, the protected setting `decisionModel`, the labels of market headlines (security work) |
 | `docs/specs/markets.md` | market watch: feeds, watchlist, prices, classification, urgency rules, alerts, the `market` tool (F1 to F3) |
+| `docs/specs/resources.md` | free the GPU, memory and swap: a model that cannot take a request is not loaded, what is held, the owner's Free button (v0.0.3) |
 | `docs/specs/network-guard.md` | the network guard: threats on the LAN through the MikroTik router, the safety rules S-01 to S-32, never-block set, caps, kill switch, registry, router write allowlist, untrusted router text, detection rules, tools, routes, live voice, the view, sniffer DNS and capture through the helper (N0 to N11) |
 | `docs/specs/ocr.md` | local OCR: the measurement (O0, sections 1-9; test set in `scripts/ocr-bench/`) and what was decided and built, both engines, install, `read_text`, `vision.images` (O1, O2; section 10) |
 | `docs/specs/office-documents.md` | the in-daemon reader of docx, odt, xlsx, ods, pptx, odp: parts, order, limits, refusals |

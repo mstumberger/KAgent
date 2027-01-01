@@ -169,6 +169,13 @@ impl Agent {
         self.sessions.lock().unwrap().values().any(|s| s.running.lock().unwrap().is_some())
     }
 
+    /// The model each running turn asked last: a model of one of these is in use (resources.md section 3).
+    pub fn models_in_turns(&self) -> Vec<String> {
+        let sessions = self.sessions.lock().unwrap();
+        let running = sessions.values().filter(|s| s.running.lock().unwrap().is_some());
+        running.map(|s| s.asked.lock().unwrap().clone()).filter(|m| !m.is_empty()).collect()
+    }
+
     pub fn forget(&self, session_id: &str) {
         self.folders.forget(session_id);
         if let Some(s) = self.sessions.lock().unwrap().remove(session_id) {

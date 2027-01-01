@@ -39,7 +39,9 @@ const MARKERS: [&str; 19] = [
 const REACHES: [&str; 6] = [".reach(", "reach_provider(", "reach_entry(", "ensure_reached(", "router_access(", "ensure_router("];
 
 /// Files that read an address or a key but never dial KAgent's router, each with the reason.
-const NEVER_DIALS: [(&str, &str); 25] = [
+const NEVER_DIALS: [(&str, &str); 27] = [
+    ("kagentd/src/resources/read.rs", "what is held (resources.md): the owner's own routers and Ollama at this machine; a provider of KAgent's router is left out"),
+    ("kagentd/src/resources/router.rs", "asks and unloads the owner's own router, given its address by read.rs, never KAgent's router"),
     ("kagentd/src/media/jobs/mod.rs", "video and music jobs run on Google Gemini's Interactions API only: any other provider is refused before a request"),
     ("kagentd/src/media/jobs/runner.rs", "ends a job at Gemini with the Gemini provider's key (KAgent's router stores none)"),
     ("kagentd/src/media/jobtool.rs", "plans and asks for a Gemini job: reads whether the address is local and whether a key is set, dials nothing"),
@@ -69,7 +71,8 @@ const NEVER_DIALS: [(&str, &str); 25] = [
 
 /// Functions in other files that read an address or a key without reaching, each with the reason: they are given a model that their
 /// caller reached, or they compare and dial nothing.
-const GIVEN_REACHED: [(&str, &str, &str); 18] = [
+const GIVEN_REACHED: [(&str, &str, &str); 19] = [
+    ("kagent-providers/src/server_facts.rs", "read_preset_windows", "reads /models of the address `window_of` passed through `ensure_reached`, never KAgent's router, only when it is this machine"),
     ("kagentd/src/training/teacher.rs", "lookup", "compares the address to decide whether the teacher is on this machine, dials nothing"),
     ("kagent-providers/src/client.rs", "start_limit", "reads the host of the model `stream` reached, to pick a time limit"),
     ("kagent-providers/src/client.rs", "is_local_ollama", "reads the host of the model `stream` reached, for keep_alive"),
