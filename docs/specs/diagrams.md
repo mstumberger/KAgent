@@ -8,9 +8,9 @@ theme. The idea (typed data, exact refusals, a diagram that says whether it was 
 |---|---|---|
 | D1 | the tool, checks, store, route, `sequence`, `waterfall`, the skill `diagram-design` | this document, sections 1 to 8 |
 | D2 | `flow` with KAgent's own layered layout, zoom, path highlighting, export | built, section 9 |
-| D3 | a run's plan as a live graph, a run's workers as a waterfall | planned |
+| D3 | a run's plan as a live graph, a run's workers as a waterfall | built, section 10 |
 | D4 | `timeline`, where the time of a turn went, what changed | planned |
-| D5 | Mermaid fences (`flowchart`, `sequenceDiagram`) read into these types | planned |
+| D5 | Mermaid fences (`flowchart`, `sequenceDiagram`) read into these types | built, section 12 |
 
 A type that is not built is not in the schema, and a call that names it is refused with the types that exist.
 
@@ -187,3 +187,129 @@ Crossing lines are allowed and kept few. At the limits (40 nodes, 60 edges, 8 gr
 - Web: draws in both themes at 1280 and 700 px; hostile texts stay text; zoom, drag, choosing, path and Escape by mouse and by keyboard; the
   saved SVG parses and holds no script, link or outside address; the PNG has the expected size.
 - With a real local model: 10 requests, valid at the first call and after one repair. The aim is 8 of 10 after one repair.
+
+## 10. A run drawn (D3)
+
+The Runs page draws what it already reads of a run (`workflows.md` section 8). No new route, nothing of the model, nothing stored. Both drawings are the
+frame of section 5 with Full size and Save (9.6), load with the diagram code at the first use, and a drawing that throws says "diagram could not be
+drawn" and leaves the page whole. The badge says `live` while the run is not over (`done`, `failed`, `stopped`), else `measured`. All text of a run is
+set as text; kinds, tones and statuses come from fixed tables. The pure functions from a run to diagram data are in `web/src/views/runs/graphData.ts`
+and `timeData.ts`.
+
+### 10.1 The plan as a graph (Plan tab)
+
+- A switch "Table | Graph" (two buttons with `aria-pressed`) over the task table. Table is the default; the choice is kept in `localStorage`
+  (`kagent.runs.planView`). Everything else of the tab stays in both. The controls that stand in a row of the table (Retry, Continue, budget cards, the
+  worker picker) are in the table only.
+- A task is a node: id `t.id`, label its id and title (at most 60 characters, then an ellipsis), `sub` the word of its state, with ", round n" when the
+  round is over 1. An edge for each entry of `dependsOn`, from the task needed first to the one that waits. An unknown id, the task's own id and a
+  repeat are skipped.
+- Kind by state: `done` -> `ok`; `failed` -> `fail`; `waiting`, `blocked`, `parked` -> `wait`; else `step`. A page-only `tone` of the node (never set by
+  the check of a stored diagram) draws the border: `active` (implementing, in_review, changes, joining), `attention` (needs_owner), `off` (dropped,
+  stopped). The word in `sub` says the same, so colour never stands alone. Nothing moves.
+- When the run is read again the states change in place: what is chosen, the zoom and the scroll stay. A new layout is made only when something drawn
+  changed. A chosen node or path that is gone is cleared.
+- It opens as in 9.4, but down to 50%: the column is narrow, and a task that hides at the side is worse than small text.
+- Choosing a node lights it up as in 9.5. Below the drawing a line names the task (id, title, state) with "Open worker" and "Changes", under the
+  conditions of the table. A path shows no such line.
+- More than 40 tasks or 60 edges: "This plan is too large to draw; use the table."
+
+### 10.2 The time of a run (Overview tab, "Time", after the steps)
+
+- Source: `attempts` (15.1). The engine opens one before a task gets a worker and closes it on every end, pause and restart. `workers` is finer but not
+  always right: a session that is resumed for another round keeps its first record, with the old `endedAt` while it works again, and a cancelled worker
+  gets no `endedAt`. `rounds` carry no time. The planner has no times in the run, so it has no row.
+- A row per task that started (`startedAt`, else its first attempt), in plan order by start; its attempts under it, each with its number, how it ended and
+  its worker. Times are seconds from the first start.
+- A span without an end in a live run is `running`: its bar reaches to now and the words say "not over yet" (a parked task or one that needs the owner
+  is not at work, and its row's name says which). Now is taken again when the run is read and at most every 30 s while the window is visible; no timer
+  runs when no span is open. In a run that is over, a span without an end is `cancelled` up to the run's `updatedAt`.
+- Status: a task `done` is ok, `failed` error, `dropped` and `stopped` cancelled; an attempt `done` or `accepted` is ok, `failed` error, any other
+  outcome cancelled.
+- Bad times never throw. An unreadable start, or a start more than 60 s in the future (a clock that differs less is taken as now): the span is left out
+  (a task row stays when an attempt of it has a start). An unreadable end: the span is left out. An end before its start: the span has no length. An
+  end in the future is cut at now.
+- More than 200 spans: the tasks only (the first 200), with a line that says so. No span at all: no section.
+- A page-only flag `clock` of `Waterfall` (never set by the check of a stored diagram, which draws as before) writes times as "12 s", "4 min 9 s",
+  "1 h 12 min", on the axis too, with steps of 1, 2, 5, 10, 15, 30 s, the same in minutes, 1, 2, 6, 12, 24 h, then whole days. A page-only `now` says
+  how far open bars reach.
+
+### 10.3 Tests
+
+`scripts/runs_graph_web.py`, part of `scripts/test-runs-web.py`: the two functions without a browser (`scripts/runs-graph/main.ts`), and in the page the
+nodes, edges, kinds and tones against a mock run, an update that keeps choice, zoom and scroll, the keyboard, the two buttons, hostile titles, the
+approval state, 41 tasks, the rows of the waterfall (running, over, broken times, over 200 spans), the switch after a reload, both themes at 1280 and
+700 px without a sideways page scroll.
+
+## 12. Mermaid fences (D5)
+
+Models write a ```` ```mermaid ```` fence unasked. The page reads `flowchart`/`graph` and `sequenceDiagram` into the types of this document and draws
+them with the same frame. Anything else stays the code block it is without this. Nothing of the `mermaid` library is used; the reader is our own
+(`web/src/components/diagram/mermaid/`). The skill `diagram-design` is unchanged: the model should still use `diagram_show`.
+
+### 12.1 Whole or not at all
+
+The reader either understands every line or answers nothing and the fence stays code. It never draws a diagram that leaves out something that carries
+meaning. What is only look is skipped: comments `%%`, `%%{init}%%` directives, `config:` in the front matter, `classDef`, `class`, `:::name`, `style`,
+`linkStyle`, `autonumber`, `activate`, `deactivate`, `+`/`-` after an arrow, the direction (we draw top to bottom; `direction` inside a subgraph too),
+the stick figure of `actor`.
+
+### 12.2 Where
+
+- Only a closed fence whose language is `mermaid` (any case), in what is shown as Markdown. While the fence is still open, its code shows.
+- The reader and the drawing are part of the diagram chunk, loaded at the first such fence. While it loads, when the reader answers nothing and when
+  something throws: the code block, with no box and no error text.
+
+### 12.3 Flowchart
+
+- Header `flowchart` or `graph`, with or without `TB`, `TD`, `BT`, `LR`, `RL`. `;` ends a statement.
+- Nodes by id, with `[ ]` `( )` `([ ])` `[[ ]]` `[( )]` `(( ))` `{ }` `{{ }}` `[/ /]` `> ]`, with or without quotes; without a shape the label is the id.
+  The last shape of an id wins, as in Mermaid. An unquoted text may hold brackets that cannot be read as the shape's end.
+- Kind by the shape: `{ }` decision, `[( )]` store, `([ ])` and `(( ))` start, every other step.
+- Chains `A --> B --> C`, and `A & B --> C & D`.
+- Links `-->`, `-.->`, `==>`, `--x`, `--o` and their longer forms; text as `-->|text|` and `-- text -->`, `-. text .->`, `== text ==>`. Dotted is
+  `async`, an `x` end is `fail`, every other `normal`.
+- A link with no end (`---`, `-.-`, `===`) has no arrow in our type, so it is not read: no direction is invented.
+- `subgraph id [title]` (or `subgraph title`) ... `end` is a group, one level. A node named in it belongs to it.
+- `title` in the front matter, else "Flowchart".
+- Not read: an edge to or from a subgraph, a nested or empty subgraph, a node in two subgraphs, two subgraphs of one name, `click`, icons (`fa:`),
+  images, `<-->`, `o--o`, `~~~`, markdown strings, a shape by `@{ }`, the other shapes, any other line.
+
+### 12.4 Sequence
+
+- `participant` and `actor` with `as`; actors also by first use.
+- Arrows `->` `->>` call, `-->` `-->>` return (dashed), `-x` `--x` fail, `-)` `--)` async.
+- `title`, else "Sequence".
+- `Note left of|right of|over A[,B]:`, and the blocks `loop`, `alt`/`else`, `opt`, `par`/`and`, `critical`/`option`, `break`, each closed by `end`,
+  at most 4 deep, at most 80 notes and block lines together.
+- Not read: `box`, `create`, `destroy`, `link`, `links`, `rect`, `<<->>`, half arrows, central connections `()`, any other line.
+
+### 12.5 Text and limits
+
+- `#quot;`, `#35;`, `&amp;` and the like are decoded once; `<br>` and `<br/>` are a space; any other tag stays visible text; quotes round a text are
+  removed. Control characters and direction overrides are not read.
+- The result goes through the page's own checks (labels 60, title 80, 40 nodes, 60 edges, 8 groups, 2 to 12 actors, 1 to 40 messages); a note's and
+  a block's text is at most 60. Over a limit the fence stays code; no text is cut. Ids outside `[A-Za-z0-9._-]{1,40}` become `n1`, `n2`, ..., none
+  of them one the source uses.
+- A source over 20,000 characters is not read. The reader is a hand-written scanner, with no `eval`, linear in the length.
+
+### 12.6 Notes and blocks
+
+`Sequence` has one field only the page sets, `marks`: `{before: <message index>, kind: "note" | "open" | "part" | "close", text}` (a note also its
+actors and side). `parseDiagram` never sets it. Each mark is a row of its own, so it never covers a message, a label or another mark: a note is a box
+over its actors or beside its actor (what stands left of the first actor moves the drawing right); a block is a full-width row where it opens
+("loop: text"), where it is divided (dashed, "else: text") and where it ends ("end of loop"), each block inside another a step further in. Rows
+instead of a frame, because a frame's sides would cross a self message or a note. The text description names each in its place.
+
+### 12.7 The frame
+
+The title from the source, else "Flowchart" or "Sequence"; the badge "Mermaid" in place of the evidence, since no model vouches for it; a button
+"Show code" / "Show drawing" (`aria-pressed`) that puts the code block in the drawing's place, where it can be selected and copied. Full size and
+Save work as for every diagram, and are not offered while the code shows.
+
+### 12.8 Tests
+
+`scripts/diagram_mermaid_web.py`, run by `scripts/test-diagram-web.py`: every accepted construct with its exact result and every refusal, 300
+mutated sources and long runs of one character (no throw, under 5 s), 12 fences as models write them (at least 10 draw), the rows of notes and
+blocks at the limits; in the page both types in both themes at 1280 and 700 px, the fallback, an open fence, Show code, hostile labels, Full size
+and Save.

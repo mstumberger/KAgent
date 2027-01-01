@@ -2960,3 +2960,18 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
    picture, by mouse and by keyboard.
 3. **[local model, the coordinator]** "Draw how the parts of this project connect": the model calls `diagram_show` with `flow`; counted over 10 runs, 8 valid
    after one repair.
+
+## S-diagrams-D3 A run drawn (`diagrams.md` section 10)
+
+1. **[auto]** `scripts/test-runs-web.py` (`runs_graph_web.py`): the two functions without a browser; in the page the plan as a graph (kinds, tones, edges, an update
+   that keeps choice, zoom and scroll, keyboard, the two buttons, hostile titles, approval, 41 tasks, the choice after a reload) and the time of a run (running,
+   over, broken times, over 200 spans), both themes, 1280 and 700 px.
+2. **[owner]** On a real run: open Runs, the run, Plan, Graph, and watch a task change state; then Overview, Time, and compare the times with what happened.
+
+## S-diagrams-D5 Mermaid fences (`diagrams.md` section 12)
+
+1. **[auto]** `scripts/test-diagram-web.py` (or `python3 scripts/diagram_mermaid_web.py` for the part without a browser): every accepted construct and every
+   refusal, mutated sources, 12 realistic fences, notes and blocks at the limits; in the page both types, the fallback to code, an open fence, Show code,
+   hostile labels, Full size and Save, both themes at 1280 and 700 px.
+2. **[local model, the coordinator]** Ask for "a mermaid flowchart of a release" and "a mermaid sequence diagram of a login": the fence is drawn, or stays
+   code when it holds what is not read; counted over 10 answers.
