@@ -38,7 +38,7 @@ async fn each_change_and_each_secret_read_is_recorded_first_with_the_device_and_
         ("GET", format!("{of}/export?format=md"), String::new(), 200, json!({"phase": "export", "finding": finding.id, "format": "md"})),
         ("POST", format!("{of}/ticket"), json!({"project": "inbox"}).to_string(), 200, json!({"finding": finding.id})),
         ("POST", "/api/seccheck/selftest".into(), json!({"check": "server-listen"}).to_string(), 200, json!({"phase": "selftest", "check": "server-listen"})),
-        ("POST", "/api/seccheck/settings/confirm".into(), "{}".into(), 204, json!({"phase": "settings-confirm"})),
+        ("POST", "/api/seccheck/settings/confirm".into(), "{}".into(), 204, json!({"phase": "settings-confirm", "inForce": {"enabled": true, "cloudReports": false, "thisPc": false, "watchedServers": 1}})),
         ("DELETE", format!("{target}/decoys"), String::new(), 204, json!({"phase": "decoys-remove", "target": server.id})),
         ("DELETE", target.clone(), String::new(), 204, json!({"phase": "target-remove", "target": server.id})),
     ];
@@ -96,6 +96,31 @@ async fn a_change_that_is_refused_after_its_record_is_recorded_as_refused() {
     let records = p.sec.records.kept.lock().unwrap().clone();
     assert_eq!((records.len(), &records[0]["refused"], &records[1]["refused"]), (2, &Value::Null, &json!("duplicate")));
     assert_eq!(records[0]["target"], records[1]["target"]);
+}
+
+#[tokio::test]
+async fn what_waits_for_a_confirm_is_shown_before_it_and_recorded_with_it() {
+    let p = Phone::new().await;
+    let t = p.sec.sec.add_target(Kind::Server, "web1", None).unwrap();
+    p.sec.owner_sets(json!({"enabled": false}));
+    assert!(p.plain("GET", "/api/seccheck", "").await.1.get("pending").is_none());
+    // A program of the owner's account writes the file: everything on, and a watched server that no proof row knows.
+    let signs = json!({"thisPc": true, "servers": [{"target": t.id}, {"target": "t_0badf00d"}]});
+    p.sec.settings.write().unwrap().patch(json!({"seccheck": {"enabled": true, "cloudReports": true, "signs": signs}})).unwrap();
+    let pending = json!({"enabled": true, "cloudReports": true, "thisPc": true, "watchedServers": 1});
+    for (who, seen) in [("phone", p.plain("GET", "/api/seccheck", "").await.1), ("window", p.window("GET", "/api/seccheck", "").await.1)] {
+        assert_eq!((&seen["enabled"], &seen["cloudReports"], &seen["changedOutside"], &seen["pending"]), (&json!(false), &json!(false), &json!(true), &pending), "{who}");
+    }
+    p.sec.records.broken.store(true, SeqCst);
+    assert_eq!(answer(p.signed("POST", "/api/seccheck/settings/confirm", "{}").await).await.code(), (500, "audit_failed"));
+    assert!(p.sec.sec.changed_outside() && !p.sec.sec.config().enabled, "without its record nothing is confirmed");
+    p.sec.records.broken.store(false, SeqCst);
+    p.sec.records.kept.lock().unwrap().clear();
+    assert_eq!(answer(p.signed("POST", "/api/seccheck/settings/confirm", "{}").await).await.0, 204);
+    let records = p.sec.records.kept.lock().unwrap().clone();
+    assert_eq!((records.len(), &records[0]["inForce"], &records[0]["remote"]["device"]), (1, &pending, &json!(PHONE)));
+    let after = p.plain("GET", "/api/seccheck", "").await.1;
+    assert_eq!((&after["enabled"], &after["cloudReports"], &after["thisPc"]["on"], after.get("pending")), (&json!(true), &json!(true), &json!(true), None));
 }
 
 #[test]

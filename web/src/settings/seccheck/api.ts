@@ -63,10 +63,18 @@ export interface Check {
   kinds: Kind[];
   title: string;
 }
+export interface Pending {
+  enabled: boolean;
+  cloudReports: boolean;
+  thisPc: boolean;
+  watchedServers: number;
+}
 export interface Overview {
   enabled: boolean;
   cloudReports: boolean;
   changedOutside: boolean;
+  /** Only while changed outside: what a confirm puts in force. */
+  pending?: Pending;
   targets: Target[];
   checks: Check[];
   notChecked: string[];

@@ -103,7 +103,12 @@ async fn overview(State(s): Sec) -> Answer {
     let config = s.config();
     let targets: Vec<Value> = config.targets.iter().map(|t| s.view(t, phone::at_the_machine())).collect::<Result<_, _>>()?;
     let checks: Vec<Value> = CHECKS.iter().map(|c| json!({"id": c.id, "kinds": c.kinds, "title": c.title, "version": c.version})).collect();
-    unkept(json!({"enabled": config.enabled, "cloudReports": config.cloud_reports, "changedOutside": s.changed_outside(), "targets": targets, "checks": checks, "notChecked": s.not_checked(|_| true)?, "trusted": config.signs.trusted, "thisPc": s.this_pc_view()}))
+    let mut v = json!({"enabled": config.enabled, "cloudReports": config.cloud_reports, "changedOutside": s.changed_outside(), "targets": targets, "checks": checks, "notChecked": s.not_checked(|_| true)?, "trusted": config.signs.trusted, "thisPc": s.this_pc_view()});
+    // What the switches are set to in the file, while they count as off until the owner confirms them.
+    if let Some(pending) = s.pending()? {
+        v["pending"] = pending;
+    }
+    unkept(v)
 }
 
 async fn add(State(s): Sec, Json(body): Json<Value>) -> Answer {
@@ -252,7 +257,7 @@ async fn guide(State(s): Sec) -> Answer {
 }
 
 async fn confirm(State(s): Sec) -> Answer {
-    s.recorded(json!({"phase": "settings-confirm"}), || s.confirm_settings())?;
+    s.confirm_settings()?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

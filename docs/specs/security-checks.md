@@ -89,7 +89,8 @@ Module `crates/kagentd/src/seccheck/`, settings section `settings.seccheck`, too
 **The seal.** A card on `settings.json` can be allowed by mistake, and a program that runs as the owner can write the file. So whenever the
 owner's routes save the section (a target added or removed, the two switches), its seal (SHA-256 of the section's JSON) is stored in
 `seccheck.sqlite`. A section whose hash differs from the seal was changed outside KAgent: the feature counts as off, `cloudReports` as false, no
-run and no Verify starts, and `GET /seccheck` says `changedOutside: true`. An owner's change made while it differs is saved and does not seal it.
+run and no Verify starts, and `GET /seccheck` says `changedOutside: true` and, in `pending {enabled, cloudReports, thisPc, watchedServers}`, what a confirm puts in force
+(absent when the section cannot be read). The page names it above the button, and the audit record of the confirm holds the same values. An owner's change made while it differs is saved and does not seal it.
 Only `POST /seccheck/settings/confirm` does: it reads and validates the section again, drops every target without a proof row of its id, kind and
 value, saves and seals. A first start with no seal and the default section is sealed silently; no seal and another section is changed outside.
 
@@ -272,7 +273,7 @@ a code and one plain sentence.
 | Route | Body | Answer | Refusals |
 |---|---|---|---|
 | POST `/seccheck/settings/confirm` | | 204 (section 4) | 409 `unreadable` |
-| GET `/seccheck` | | `{enabled, cloudReports, changedOutside, targets, checks, notChecked}`; a target has `proof {state, at?, how?, problem?}`, `token?` (site), `lastRun?` | |
+| GET `/seccheck` | | `{enabled, cloudReports, changedOutside, pending?, targets, checks, notChecked}`; a target has `proof {state, at?, how?, problem?}`, `token?` (site), `lastRun?` | |
 | POST `/seccheck/targets` | `{kind, value, label?}` | 201, the target | 400 `bad_target`; 409 `duplicate`, `too_many` |
 | DELETE `/seccheck/targets/:id` | | 204 | 404 `not_found`; 409 `busy` |
 | POST `/seccheck/targets/:id/verify` | | the target | 404; 409 `not_proven`, `address_refused`, `changed_outside`; 500 `audit_failed` |
@@ -1403,13 +1404,15 @@ Stop passes because it only ends something. The rows are pinned (`remote/routes_
 - **P5.** An audit record of kind `seccheck` is on the disk before the work, with `remote: {device, name, remoteSession}` and `who: "phone:<device id>"` in place of
   `owner`: for a run, a retest, a deep audit, Verify, the cloud switch, a ticket, an export and the self test as before, and from S10 on also for a target added
   or removed, decoys made or removed, a finding accepted or opened again, the settings confirmed, and the switches. The record of the end of a run names the device too.
-- The record of the switches is `{phase: "settings", changed: {<key>: true | false | "changed"}}` with keys of a fixed list. An address, a program name, a
+- The record of the switches is `{phase: "settings", changed: {<key>: true | false | "changed"}}` with keys of a fixed list. That of a confirm is `{phase: "settings-confirm", inForce:
+  {enabled, cloudReports, thisPc, watchedServers}}`, with the values that hold from then on. An address, a program name, a
   decoy path, a token, a reason and the value or label of a target are in no record.
 - **P6.** For a phone, reading the secrets of a target, the words of a finding or an evidence piece is recorded too (`phase: "read"`), because a read has no other line.
 - When the record cannot be written, the request of a phone is refused with `audit_failed`. For the window the new records are a note: it is not kept from
   switching something off by a full disk.
 - **P7.** A run belongs to the device that started it (`remote.md` section 10.2): when the device is revoked or the Gateway key ends, the run ends as stopped, with
-  "the phone that started this was revoked", and is counted in `stoppedRuns`. Mode `off` stops nothing.
+  "the phone that started this was revoked", and is counted in `stoppedRuns`. A run whose check has not begun (the proof is still
+  being read again) ends with the request that asked for it: it has the same end in the list and its `end` record, and is not counted. Mode `off` stops nothing.
 - **P8.** The self test runs once at a time and for at most 120 s, and needs the switch `enabled`, as the tool does.
 
 ### 22.4 Tests

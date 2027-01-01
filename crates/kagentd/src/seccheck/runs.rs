@@ -69,34 +69,42 @@ fn second_look(why: &str) -> String {
     }
 }
 
-/// A run that is listed while its server is proved. It never stays `running`: dropped before the check begins (the caller gave up),
-/// it ends as stopped. A daemon that stops meanwhile is covered by `close_open_runs`, as for every run.
-struct Listed {
+/// A run whose start is in the audit log and whose check has not begun. It never stays open: dropped before that (the caller gave up, or
+/// its phone is out), it ends as stopped, in the log and in the list. A daemon that stops meanwhile is covered by `close_open_runs`.
+struct Begun {
     sec: Arc<SecCheck>,
     run_id: String,
+    target: String,
+    /// Whether it is in the list already: a server that is proved again first is.
+    listed: bool,
     over: bool,
 }
 
-impl Listed {
-    fn end(&self, state: &str, outcome: Outcome) {
-        if let Err(e) = self.sec.store.run_ended(&self.run_id, state, &outcome, None, self.sec.now()) {
-            tracing::warn!("security check: the end of a run could not be stored: {e}");
+impl Begun {
+    fn end(&mut self, code: &str, state: &str, outcome: Outcome) {
+        self.over = true;
+        if self.sec.audit(json!({"phase": "end", "run": self.run_id, "target": self.target, "refused": code})).is_err() {
+            tracing::warn!("security check: the audit record of the end of run {} could not be written", self.run_id);
+        }
+        if self.listed {
+            if let Err(e) = self.sec.store.run_ended(&self.run_id, state, &outcome, None, self.sec.now()) {
+                tracing::warn!("security check: the end of a run could not be stored: {e}");
+            }
         }
     }
 
     fn refused(mut self, refusal: &Refusal) {
-        self.over = true;
         match refusal.code {
-            "stopped" => self.end("stopped", Outcome::Skipped(why_stopped())),
-            _ => self.end("refused", Outcome::Failed(refusal.message.clone())),
+            "stopped" => self.end("stopped", "stopped", Outcome::Skipped(why_stopped())),
+            code => self.end(code, "refused", Outcome::Failed(refusal.message.clone())),
         }
     }
 }
 
-impl Drop for Listed {
+impl Drop for Begun {
     fn drop(&mut self) {
         if !self.over {
-            self.end("stopped", Outcome::Skipped(why_stopped()));
+            self.end("stopped", "stopped", Outcome::Skipped(why_stopped()));
         }
     }
 }
@@ -230,10 +238,10 @@ impl SecCheck {
         }
         self.audit(record)?;
         // A server that has to be proved again is listed before that, so the page has the run and its Stop during the read.
-        let mut listed = None;
+        let mut begun = Begun { sec: self.clone(), run_id: run_id.clone(), target: target.id.clone(), listed: false, over: false };
         if self.proves_first(&target, check)? {
             self.store.run_opened(&run_id, &target.id, check.id, check.version, self.now()).map_err(internal)?;
-            listed = Some(Listed { sec: self.clone(), run_id: run_id.clone(), over: false });
+            begun.listed = true;
         }
         // Stop also ends the proof that is read again before a run: the read is dropped, ssh is killed and nothing more is sent.
         let ready = tokio::select! {
@@ -244,18 +252,15 @@ impl SecCheck {
         let resolved = match ready {
             Ok(r) => r,
             Err(refusal) => {
-                let _ = self.audit(json!({"phase": "end", "run": run_id, "target": target.id, "refused": refusal.code}));
-                if let Some(listed) = listed {
-                    listed.refused(&refusal);
-                }
+                begun.refused(&refusal);
                 return Err(refusal);
             }
         };
-        match listed {
-            // `work` ends it from here on.
-            Some(mut listed) => listed.over = true,
-            None => self.store.run_opened(&run_id, &target.id, check.id, check.version, self.now()).map_err(internal)?,
+        if !begun.listed {
+            self.store.run_opened(&run_id, &target.id, check.id, check.version, self.now()).map_err(internal)?;
         }
+        // `work` ends it from here on.
+        begun.over = true;
         let (sec, id) = (self.clone(), run_id.clone());
         // The phone behind it goes along: the record of the end names it too.
         let done = tokio::spawn(remote::scope(remote::current(), async move { sec.work(slot, id, Job { target, check, resolved, retested, reader }).await }));

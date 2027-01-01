@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use serde_json::{json, Value};
+
 use super::signs_run;
 use super::settings::{self, Kind, SeccheckSection, Target, TARGETS_MAX};
 use super::{git, host, internal, Refusal, SecCheck};
@@ -58,21 +60,46 @@ impl SecCheck {
         Ok(out)
     }
 
-    /// The owner confirms the list after a change from outside: the section is read and validated again, a target without a proof row
-    /// goes, and it is sealed.
-    pub fn confirm_settings(&self) -> Result<(), Refusal> {
-        self.edit(true, |section| {
-            let mut kept = Vec::new();
-            for mut t in std::mem::take(&mut section.targets) {
-                // Confirming a list is no yes to sending code away (section 21.2).
-                t.cloud_code = false;
-                if self.store.has_proof_row(&t).map_err(internal)? {
-                    kept.push(t);
-                }
+    /// The section as a confirm puts it in force: without the targets that have no proof row.
+    fn confirmable(&self, section: &mut SeccheckSection) -> Result<(), Refusal> {
+        let mut kept = Vec::new();
+        for mut t in std::mem::take(&mut section.targets) {
+            // Confirming a list is no yes to sending code away (section 21.2).
+            t.cloud_code = false;
+            if self.store.has_proof_row(&t).map_err(internal)? {
+                kept.push(t);
             }
-            section.targets = kept;
+        }
+        section.targets = kept;
+        Ok(())
+    }
+
+    /// The owner confirms the list after a change from outside: the section is read and validated again, a target without a proof row
+    /// goes, and it is sealed. The record before it says which switches are in force from then on; it is made of the very section that is
+    /// saved, under the settings lock.
+    pub fn confirm_settings(&self) -> Result<(), Refusal> {
+        let mut recorded = None;
+        let done = self.edit(true, |section| {
+            self.confirmable(section)?;
+            let record = json!({"phase": "settings-confirm", "inForce": switches(section)});
+            self.record_change(record.clone())?;
+            recorded = Some(record);
             Ok(())
-        })
+        });
+        if let (Err(refusal), Some(record)) = (&done, recorded) {
+            self.record_refused(record, refusal.code);
+        }
+        done
+    }
+
+    /// What a confirm would put in force, while the section waits for one (section 4). `None`: nothing waits, or it cannot be read.
+    pub(super) fn pending(&self) -> Result<Option<Value>, Refusal> {
+        let Ok(mut section) = self.deps.settings.read().unwrap().seccheck_section() else { return Ok(None) };
+        if self.matches_seal(&section) {
+            return Ok(None);
+        }
+        self.confirmable(&mut section)?;
+        Ok(Some(switches(&section)))
     }
 
     #[cfg(test)]
@@ -118,7 +145,7 @@ impl SecCheck {
         if self.target(id)?.kind != Kind::Repo {
             return Err(Refusal::new("wrong_kind", "only a repository has this switch"));
         }
-        self.audit(serde_json::json!({"phase": "cloud-code", "target": id, "on": on, "at": self.now(), "who": who}))?;
+        self.audit(json!({"phase": "cloud-code", "target": id, "on": on, "at": self.now(), "who": who}))?;
         self.edit(false, |section| {
             let target = section.targets.iter_mut().find(|t| t.id == id).ok_or_else(no_target)?;
             target.cloud_code = on;
@@ -149,6 +176,12 @@ impl SecCheck {
     pub fn target(&self, id: &str) -> Result<Target, Refusal> {
         self.config().target(id).cloned().ok_or_else(no_target)
     }
+}
+
+/// The switches of a section, and how many servers' logs are read while it is on.
+fn switches(section: &SeccheckSection) -> Value {
+    let watched = section.signs.servers.iter().filter(|s| section.target(&s.target).is_some()).count();
+    json!({"enabled": section.enabled, "cloudReports": section.cloud_reports, "thisPc": section.signs.this_pc, "watchedServers": watched})
 }
 
 pub fn new_id() -> String {

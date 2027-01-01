@@ -250,6 +250,7 @@ async def run(page, home, results):
     await page.send("Page.navigate", url=f"{BASE}/settings/security-checks")
     await wait_text(page, "The settings file was changed outside KAgent. Look at the list, then confirm.")
     switch = "document.querySelector('input[aria-label=\"Use security checks\"]')"
+    results["changed outside: it says what Confirm switches on"] = await has(page, "After Confirm these are on: security checks")
     results["changed outside: the switch counts as off"] = not await page.js(f"{switch}.checked")
     wide += await shots(page, "changed")
     await press(page, CARD % json.dumps("Confirm your list"), "Confirm")

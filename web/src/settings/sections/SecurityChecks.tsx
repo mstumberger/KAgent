@@ -115,7 +115,7 @@ export default function SecurityChecks({ title, description }: SectionProps) {
         {view.data && guide && <Guide />}
         {view.data && !guide && (
           <>
-            {view.data.changedOutside && <ChangedOutside onDone={refresh} />}
+            {view.data.changedOutside && <ChangedOutside pending={view.data.pending} onDone={refresh} />}
             <SwitchCard enabled={view.data.enabled} cloudReports={view.data.cloudReports} onSaved={refresh} />
             <GroupCard title="Your list">
               {targets.length === 0 && (

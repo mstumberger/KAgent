@@ -1351,7 +1351,7 @@ Owner's UI token only (an agent token gets 403). A paired phone passes to `GET /
 
 | Method and path | Body | Answer and errors |
 |---|---|---|
-| GET `/api/seccheck` | | `{enabled, cloudReports, changedOutside, targets, checks, notChecked, trusted, thisPc {on, trustedPrograms, stuck?, last?: {at, processes, beyond, unread, found, certsSkipped}}}` (`security-checks.md` section 19.7); a target of kind `server` has `signs {on, behindProxy, last?: {at, state, notes, judged, unparsed, dropped}}` (`security-checks.md` section 19) |
+| GET `/api/seccheck` | | `{enabled, cloudReports, changedOutside, pending? {enabled, cloudReports, thisPc, watchedServers} (only while `changedOutside`: what a confirm puts in force), targets, checks, notChecked, trusted, thisPc {on, trustedPrograms, stuck?, last?: {at, processes, beyond, unread, found, certsSkipped}}}` (`security-checks.md` section 19.7); a target of kind `server` has `signs {on, behindProxy, last?: {at, state, notes, judged, unparsed, dropped}}` (`security-checks.md` section 19) |
 | POST `/api/seccheck/settings/confirm` | | 204: the list is validated, targets without a proof row go, the section is sealed (`security-checks.md` section 4); 409 `unreadable` |
 | POST `/api/seccheck/targets` | `{kind, value, label?}` | 201, the target; 400 `bad_target`; 409 `duplicate`, `too_many` |
 | DELETE `/api/seccheck/targets/:id` | | 204; 404 `not_found`; 409 `busy` |

@@ -250,3 +250,32 @@ async fn a_start_given_up_during_the_proof_leaves_no_running_run() {
     assert_eq!((run.state.as_str(), run.checks[0].outcome.as_str()), ("stopped", "skipped"));
     assert!(!r.sec.is_running(&t.id) && ended(&pid).await);
 }
+
+/// The same when it is the phone that goes: the request is dropped, and the log and the list say how the run ended (section 22.3 P7).
+#[tokio::test]
+async fn a_phone_that_is_out_during_the_proof_leaves_the_end_of_its_run() {
+    use kagent_core::audit::remote::{scope, RemoteOrigin, REVOKED};
+    let phone = RemoteOrigin { device: "d_1a2b3c4d".into(), name: "Pixel".into(), ..Default::default() };
+    let (r, f, t) = proven(&[]).await;
+    r.pass(2 * DAY);
+    f.plays("if [ -z \"$T\" ]; then echo $$ > \"$d/pid\"; exec sleep 30; fi");
+    let pid = r.dir.path().join(format!("call{}/pid", f.calls().len()));
+    // As the door does it: the handler runs for the phone until the phone is out.
+    let (sec, id, by) = (r.sec.clone(), t.id.clone(), phone.clone());
+    let request = tokio::spawn(async move {
+        let handler = scope(Some(by.clone()), async move { sec.start(&id, checks::SERVER_LISTEN, "phone").await.map(|s| s.run_id).map_err(|e| e.code) });
+        tokio::select! { biased; () = by.stay.over() => None, done = handler => Some(done) }
+    });
+    while std::fs::read_to_string(&pid).map_or(true, |s| !s.ends_with('\n')) {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    phone.stay.end();
+    assert_eq!(request.await.unwrap(), None);
+    let run = r.sec.store.last_run(&t.id).unwrap().unwrap();
+    assert_eq!((run.state.as_str(), run.checks[0].why.as_deref()), ("stopped", Some(REVOKED)));
+    let records = r.records.kept.lock().unwrap().clone();
+    let of_run: Vec<_> = records.iter().filter(|d| d["run"] == run.id.as_str()).collect();
+    assert_eq!(of_run.iter().map(|d| d["phase"].as_str().unwrap()).collect::<Vec<_>>(), ["start", "end"]);
+    assert_eq!((of_run[1]["refused"].as_str(), of_run[1]["remote"]["device"].as_str()), (Some("stopped"), Some("d_1a2b3c4d")));
+    assert!(!r.sec.is_running(&t.id) && ended(&pid).await);
+}
