@@ -121,8 +121,18 @@ def imports_of(root, name):
     return {f"scripts/{lib}.py" for lib in libs if os.path.exists(os.path.join(root, "scripts", lib + ".py"))}
 
 
+def libraries_of(root, name):
+    """Every library a suite reaches: those it imports, those they import, and so on (libraries that import each other are read once)."""
+    found, todo = set(), [name]
+    while todo:
+        new = imports_of(root, todo.pop()) - found
+        found |= new
+        todo += [os.path.basename(lib) for lib in new]
+    return found
+
+
 def touched(root, names, changed):
-    """The suites whose sources changed: the suite, a library it imports (one level), or a name of a changed web/src path found in it."""
+    """The suites whose sources changed: the suite, a library it reaches, or a name of a changed web/src path found in it."""
     daemon_changed = any(c.startswith(("crates/", "Cargo.")) for c in changed)
     tokens = set()
     for c in changed:
@@ -132,10 +142,7 @@ def touched(root, names, changed):
     out = []
     for n in names:
         text = open(os.path.join(root, "scripts", n), errors="replace").read().lower()
-        libs = imports_of(root, n)
-        for lib in list(libs):
-            libs |= imports_of(root, os.path.basename(lib))
-        if (daemon_changed and n in VOICE) or f"scripts/{n}" in changed or libs & set(changed) or any(re.search(r"\b" + re.escape(t) + r"\b", text) for t in tokens):
+        if (daemon_changed and n in VOICE) or f"scripts/{n}" in changed or libraries_of(root, n) & set(changed) or any(re.search(r"\b" + re.escape(t) + r"\b", text) for t in tokens):
             out.append(n)
     return out
 

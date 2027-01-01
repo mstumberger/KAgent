@@ -1413,7 +1413,7 @@ and `team-ticket` do). Approval, running and the fail-closed rules are those of 
   passed" with the step count; a run with none says "no gate".
 
 `--fast` is what the engine and a worker run after each round: no release build and only the suites whose sources changed (the suite's own
-file, a library it imports, or a name of the changed `web/src` path found in the suite). The owner and the reviewer run the whole gate
+file, a library it reaches through any number of imports, or a name of the changed `web/src` path found in the suite). The owner and the reviewer run the whole gate
 before a merge.
 
 ### 11.6 The suites
