@@ -11,6 +11,7 @@ import { refreshWatch } from "./screenWatch";
 import { refreshTracker } from "./tracker";
 import { readUsage } from "./usageLine";
 import { contextEvent } from "./contextUsage";
+import { onSideAnswer } from "./components/side/side";
 import { onResume } from "./idle";
 import { onBackgroundTask } from "./components/work/state";
 import { onToolProgress } from "./rootProgress";
@@ -117,6 +118,9 @@ export function handleEvent(ev: AgentEvent) {
     case "contextUsage":
       // The ring of the composer and its card (context.md section 3): kept outside the store, per session.
       contextEvent(ev.usage);
+      break;
+    case "sideAnswer":
+      onSideAnswer(ev);
       break;
     case "planUpdated":
       // The session entered or left plan mode (the agent, an approval, "Cancel plan").

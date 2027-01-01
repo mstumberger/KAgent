@@ -4,7 +4,7 @@
 import { useTracked } from "./storeTracked";
 import { api, ApiError, postPlan, putImagesNotice, putProject, putTodo, requestCompaction, type AddedProject, type ProjectView, type SessionMeta, type Message, type ApprovalRequest, type StateView, type TodoItem } from "./api";
 import { skillsApi, type SkillView } from "./skillsApi";
-import { builtinOf, projectArg } from "./commands";
+import { builtinOf, projectArg, sideArg } from "./commands";
 import { readPrefs, type SidebarView } from "./components/sidebar/prefs";
 import { voice } from "./voice/controller";
 import { resolveView, type View } from "./nav";
@@ -283,6 +283,8 @@ export async function sendMessage(text: string, plan = false, images: string[] =
   if (builtin === "new") return newSession();
   if (builtin === "compact") return compactSession();
   if (builtin === "plan") return;
+  // The composer of the chat asks it before it comes here; anywhere else it must not become a message (side-question.md).
+  if (sideArg(line) !== null) throw new Error("/btw works in the composer of the chat.");
   const id = store.activeSession;
   if (!id || (!line && images.length === 0 && documents.length === 0)) return;
   // The session of a subagent is read-only (agents.md section 6); the daemon refuses too.

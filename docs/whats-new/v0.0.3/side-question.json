@@ -1,0 +1,13 @@
+{
+ "area": "Chat and conversations",
+ "title": "Ask a side question while the work goes on",
+ "text": "Type /btw and a question to ask something about the open conversation, also while KAgent works. The answer shows in a panel above the box and never enters the conversation, so the work goes on as if you had not asked. It answers from what the conversation holds and runs nothing.",
+ "steps": [
+  "Type /btw and your question, for example: /btw which file was that?",
+  "Press Enter. The answer appears in the panel above the box.",
+  "Press Ask in the conversation to put the question into the box as a normal message.",
+  "Press Close when you are done. The answer is not kept."
+ ],
+ "pictures": [],
+ "notTried": true
+}

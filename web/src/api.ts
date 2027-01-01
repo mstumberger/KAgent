@@ -53,10 +53,13 @@ export async function captureToken(): Promise<Captured> {
 export class ApiError extends Error {
   status: number;
   code: string;
-  constructor(status: number, code: string, message: string) {
+  /** The whole body of the refusal: some carry more than a message (the price of a side question). */
+  data: Record<string, unknown>;
+  constructor(status: number, code: string, message: string, data: Record<string, unknown> = {}) {
     super(message);
     this.status = status;
     this.code = code;
+    this.data = data;
   }
 }
 
@@ -74,7 +77,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = data?.error ?? {};
-    throw new ApiError(res.status, err.code ?? "unknown", err.message ?? res.statusText);
+    throw new ApiError(res.status, err.code ?? "unknown", err.message ?? res.statusText, data);
   }
   return data as T;
 }

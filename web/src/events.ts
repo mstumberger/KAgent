@@ -28,6 +28,8 @@ export type AgentEvent =
   | { type: "taskUpdated"; sessionId: string; text: string }
   /** What the last model request of a session carried, with the answer's count (context.md section 2). */
   | { type: "contextUsage"; sessionId: string; usage: import("./contextUsage").ContextUsage }
+  /** The answer to a side question so far (side-question.md section 4); never part of the conversation. */
+  | ({ type: "sideAnswer" } & import("./components/side/side").SideEvent)
   | { type: "planUpdated"; sessionId: string; active: boolean }
   /** The whole meta of a session whose model or effort changed (picker.md section 3). */
   | { type: "sessionMetaChanged"; sessionId: string; meta: import("./api").SessionMeta }
