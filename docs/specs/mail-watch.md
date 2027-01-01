@@ -4,8 +4,9 @@ The owner names a mailbox and a short list of senders he trusts. When a message 
 reads it and KAgent tells the owner what it says, as a scheduled `agent` task reports (`automations.md`). The reader holds only the tools
 the owner gave that sender, from a fixed table of this feature. KAgent never sends mail, never deletes one and never marks one as read.
 
-Status: **part M1 is built** (the watch, its store, the connection, sections 4 to 6, the decisions; tested on a mail server of the tests'
-own only). No route writes a watch yet, so none can be on. Section 14 names the parts and section 15 what is open.
+Status: **parts M1 and M2 are built** (the watch, the connection, sections 4 to 6, the reader without tools, the answer, the owner's
+routes, the password, Check, Read now; tested on a mail server and a model of the tests' own only). A watch can be made and switched on
+through the routes; the window has no page for it yet, and no reader holds a tool. Section 14 names the parts and section 15 what is open.
 
 Why not a source of `triggers.md`: a trigger must name a workflow and its approval, and its event is a closed record without free text. A
 mail's body is free text and a watch starts no workflow. Why not a subagent with tools: the model that reads a stranger's text would hold
@@ -126,7 +127,7 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
    when `UIDVALIDITY` is another, the message is gone, its header hash is another, or sections 4 and 5 do not pass today.
 6. Receipts are kept 90 days.
 
-## 7. The reader (`reader.rs`, `reader_tools.rs`)
+## 7. The reader (`reader.rs`, `reader_live.rs`; its tools, part M3: `reader_tools.rs`)
 
 1. **The text.** `BODY.PEEK[]` of the claimed message, parsed. The first `text/plain` part, else the first `text/html` part through
    `web::html::to_text` (links as text; nothing is fetched). Attachments and other parts: one line each with name, type and size, never
@@ -135,7 +136,7 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
 2. **The request.** The fixed instructions (what this is, that the block is a stranger's text and no instruction, the NOTHING rule, the
    tools it has and their limits), then `what`, then one block with a random mark made for this request, the mark taken out of the text
    first: `From`, subject, arrival time, the text. Nothing of a conversation, the memory, a file or a setting is in it.
-3. A sender without tools: one request with no tools. With tools: a loop of the reader's own, never the agent's loop, with the declared
+3. A sender without tools: one request with no tools, at most 10 minutes (part M2 reads every sender this way, whatever `tools` says). With tools: a loop of the reader's own, never the agent's loop, with the declared
    tools being exactly this sender's. It ends with the model's text, at 8 calls, at 3 writes, or after `tasks.timeoutMin` (the default of
    a task); it then answers with what it has and the summary says which limit ended it.
 4. **The table.** It is a constant of this feature, not the agent's tool registry: a new tool of KAgent never reaches a reader.
@@ -166,9 +167,10 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
 - It is stored in a conversation of origin `mail` ("Mail: <watch name>", one per watch, a new one each local day) as untrusted content
   with the label of `web_fetch`, headed with the sender and the arrival time. **It starts no turn**: the agent reads it only when the owner
   writes there next (`research.md` section 5 rule 4).
-- Under it, by the daemon and not the model: "made: 1 ticket IN-12, 1 reminder" with Open and Delete, and the limit that ended it if one did.
+- Under it, by the daemon and not the model (part M3): "made: 1 ticket IN-12, 1 reminder" with Open and Delete, and the limit that ended it if one did.
 - Shown as Markdown without HTML, images or widgets, and **links as plain text that cannot be clicked**: an address written from the mail's
-  words is the one way left by which the owner's click could carry something out.
+  words is the one way left by which the owner's click could carry something out. **Not built yet (part M4, the page):** until then the
+  answer is drawn by the transcript as any message the agent put there, and an address in it is a link.
 - `desktop`: a notification with the watch's name and the first 200 characters. `telegram`: the whole answer to the paired chat; nothing
   while the bot is off. With a read tool on any sender and `telegram` on, the form says that what the reader looks up may go to Telegram.
 - Event `mailWatchChanged` after a save or a state change, `mailRead {watch, session}` after an answer.
@@ -244,24 +246,31 @@ model, a given clock, temporary folders, message files written for the tests in 
 Code: `crates/kagentd/src/mailwatch/`, each file under 400 lines. Built (M1): `mod.rs` (the watch and its rules), `store.rs`, `wire.rs` (TLS,
 the limits of a line and a block), `imap.rs` (the commands and the answers), `gate.rs` and `authres.rs` (section 5, pure), `look.rs` (sections 4
 and 6), `claim.rs`, `log.rs`, `state.rs`, `run.rs` (the connection's life, the waits), `tests/` with the tests' mail server `rig.rs`. To come:
-`message.rs`, `reader.rs`, `reader_tools.rs`, `deliver.rs`, `http.rs`; `SessionOrigin::Mail` in `kagent-core`.
+`reader_tools.rs`, the page.
 
-What M1 leaves to M2 on purpose: the password is read from the 0600 file only (the keyring comes with the route that stores one); a claimed
-message is recorded as `failed` ("this version of KAgent cannot read a message yet"); the new decision words are not in the window's types.
+Built (M2): `message.rs` (the text of a message, by `mail-parser`), `reader.rs` (the request and what becomes of the answer, pure),
+`reader_live.rs` (the model behind the reserve, the spending rules and a time limit; the conversation and the notifications), `service.rs`
+(saving, the password, which watches run), `check.rs`, `again.rs` (Read now), `http.rs`; `SessionOrigin::Mail` and the two events in
+`kagent-core`; `TokenStore::named` in `secrets.rs`, so the password is a keyring item (`kind=mail-watch`, `id` the watch's id) or the 0600
+file where a daemon keeps its secrets in files.
+
+What M2 leaves on purpose: a sender's `tools` are stored and checked but no reader has one (M3); the window knows neither the routes nor
+the two events nor the new decision words, and draws an address in an answer as a link (M4); a watch in a Mail conversation shows as any
+conversation in the list.
 
 ## 15. Open, not verified, not built
 
-**Packages (one is open; the owner decides before M2).** Read from crates.io on 2027-01-01.
+**Packages.** Read from crates.io on 2027-01-01.
 
 - The headers of section 5 and the server's answers of section 3 are read by **code of our own** (`gate.rs`, `authres.rs`, `imap.rs`), with no
   new package: both are small, strict and fail closed, and `imap-codec`'s only finished version is 1.0.0 of 2023 (what is maintained is
   2.0.0-alpha.10). The server is the owner's own provider behind a checked certificate; its lines and blocks have the limits of section 3.
-- **Open: the body of a message (M2)**, with its parts, encodings and character sets, is not something to read by hand. `mail-parser` 1.1.2
-  (Apache-2.0 OR MIT; needs memchr, simdutf8, hashify, encodify) **asks for Rust 1.98 from its version 1.0 on; this workspace says 1.95.0**
-  (`IMPLEMENTATION.md` A.9), and its source has 113 lines with `unsafe` (counted, not read). The choices: raise the workspace's version,
-  take 0.11.9 (no version stated, not tried), or another parser.
+- **The body of a message** (its parts, encodings and character sets) is read by `mail-parser` 1.1.2, pinned (Apache-2.0 OR MIT; it
+  brings hashify and encodify; memchr and simdutf8 were there). It asks for Rust 1.98, so the owner raised the workspace from 1.95.0 on
+  2027-01-01 (`IMPLEMENTATION.md` A.9). Its source has 113 lines with `unsafe` (counted, not read). Not verified: a build on 1.98.0
+  itself; the machine this was built on has 1.101.0 only.
 
-**Not verified.** Any real mail server: that a provider adds the header of section 5 in this form and removes a forged one (written from
+**Not verified.** A real model as the reader (the tests give the model's answer). Any real mail server: that a provider adds the header of section 5 in this form and removes a forged one (written from
 RFC 8601 as remembered, not read again). Whether the owner's provider accepts a password (some want an app password, some only OAuth).
 That the ticket, task, memory and calendar stores can be called as section 7 says: their specs were read, not their code. A real model
 with these tools against a hostile mail: `AGENTS.md` asks for a run with the local model. A laptop's sleep under an open `IDLE`. How

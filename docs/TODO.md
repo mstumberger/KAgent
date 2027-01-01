@@ -911,9 +911,10 @@ first. Not verified: only the head of each of those pages was read, no source co
   Built (part, `specs/triggers.md` sections 2 and 7, #408): an event trigger starts an approved workflow (not a task of `specs/automations.md`)
   when another run ended or a pull request changed on GitHub (polled with the owner's `gh`). Not built: the IMAP mailbox watch with its reader
   session, webhooks. Not verified: a real `gh` and a real repository.
-  Mailbox watch, `specs/mail-watch.md`. Built (part M1): the watch and its signed store, the read-only IMAP connection, the sender and proof
-  checks, the claim, the decisions. Not built: the routes, the reader and its tools, the page (no watch can be made yet). Not verified: any
-  real mail server.
+  Mailbox watch, `specs/mail-watch.md`. Built (parts M1 and M2): the watch and its signed store, the read-only IMAP connection, the sender
+  and proof checks, the claim, the decisions; the reader without tools, its answer in a conversation of its own, the owner's routes, the
+  password, Check, Read now. Not built: the reader's tools, the page (a watch is made through the routes only). Not verified: any real
+  mail server, a real model as the reader.
 - [ ] Session goal: one objective per conversation; after each turn another one starts until the goal is done or blocked, it survives a
   restart and runs under the spend caps and the rules of unattended work (`specs/spend.md`). (`docs/tools/goal.md`)
 - [ ] Masked secret request: a tool by which the agent asks for a secret, the owner types it into a masked card and the model gets only a
