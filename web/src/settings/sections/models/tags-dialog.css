@@ -1,0 +1,56 @@
+.tg-boxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+.tg-box {
+  border: 1px dashed var(--rim-strong);
+  border-radius: 8px;
+  padding: 10px;
+  min-width: 0;
+}
+.tg-box.over {
+  border-color: var(--ice);
+  background: color-mix(in srgb, var(--ice) 10%, transparent);
+}
+.tg-box h4,
+.tg-box p {
+  margin: 0 0 6px;
+}
+.tg-box ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 34px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--rim-strong);
+  border-radius: 999px;
+  cursor: grab;
+}
+.tg-chip.warns {
+  border-color: var(--warn);
+}
+.tg-chip button {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.tg-add {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.tg-add input {
+  flex: 1;
+  min-width: 0;
+}

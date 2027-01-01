@@ -21,6 +21,7 @@ pub mod router;
 pub mod rules;
 pub mod sse;
 pub mod store;
+pub mod tags;
 pub mod usage;
 pub mod voice;
 

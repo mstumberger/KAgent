@@ -56,8 +56,12 @@ export interface ModelRow {
   apiType?: string | null;
   effectiveApiType?: string;
   details?: ModelDetails | null;
-  /** The tags the server's list gives (models.md section 14.0): shown, never acted on. Absent from an older daemon. */
+  /** The tags that are shown (models.md section 14.0), never acted on; then where they come from. Absent from an older daemon. */
   tags?: string[];
+  listedTags?: string[];
+  autoTags?: string[];
+  ownTags?: string[];
+  hiddenTags?: string[];
   /** Free only inside OpenCode, and not yet answered: cannot be picked. */
   locked?: boolean;
   config: ModelConfigPatch;
