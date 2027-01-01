@@ -127,6 +127,7 @@ mod web;
 mod widgets;
 mod panels;
 mod diagrams;
+mod mailwatch;
 mod ws;
 
 

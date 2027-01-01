@@ -25,7 +25,7 @@ const CONFIG: &[(Class, &[&str])] = &[
     (
         Keep,
         &[
-            "settings.json", "providers.json", "projects.json", "allow-list.json", "allow-list-rules-backup.json", "check-approvals.json", "mcp.json", "triggers.json", "markets.json",
+            "settings.json", "providers.json", "projects.json", "allow-list.json", "allow-list-rules-backup.json", "check-approvals.json", "mcp.json", "triggers.json", "mail-watch.json", "markets.json",
             "market-rules.json", "skill-projects.json", "skill-sources.json", "telegram.json", "telegram-strangers.json", "telegram-pins.json", "telegram-unanswered.json", "agents", "coders",
             "workflows", "memory", "memory.bak-*", "models", "skills", "skills-imported",
         ],
@@ -47,7 +47,7 @@ const DATA: &[(Class, &[&str])] = &[
     (
         Keep,
         &[
-            "sessions", "audit.jsonl", "audit.*.jsonl", "changes", "alerts.json", "tasks.json", "tickets", "ticket-signals.json", "desk", "triggers", "runs", "outcomes.json", "scorecard.jsonl",
+            "sessions", "audit.jsonl", "audit.*.jsonl", "changes", "alerts.json", "tasks.json", "tickets", "ticket-signals.json", "desk", "triggers", "mail-watch", "runs", "outcomes.json", "scorecard.jsonl",
             "scorecard.backfilled", "review", "self", "comparisons", "evalsets", "backtests", "recordings", "answers", "plans", "widgets", "diagrams", "deep-research", "coders", "readiness", "sentinel", "migrations",
             "skill-usage.json", "code-graph.json", "capture-items.json", "push-addresses.json", "reader-sites.json", "calendar-state.json", "calls.json", "health-weekly-history.json", "training",
             "models/*.json", "models/root.json.previous", "models/modelfiles",

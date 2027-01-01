@@ -3,7 +3,7 @@
 //! is a stranger's: it is a closed, checked record (`kagent_core::workflow::event`) and never chooses anything.
 
 mod cards;
-mod claim;
+pub mod claim;
 mod filter;
 pub mod fire;
 pub mod http;
