@@ -2,6 +2,7 @@
 //! it, and the model gets a reference. The value passes through here once: from the route to the redactor and the keyring.
 
 pub mod http;
+pub mod run;
 pub mod tool;
 #[cfg(test)]
 mod tests;
@@ -50,6 +51,8 @@ impl Drop for Value {
 pub trait Vault: Send + Sync {
     async fn ready(&self) -> bool;
     async fn has(&self, name: &str) -> anyhow::Result<bool>;
+    /// The value, for the one program that is given it.
+    async fn get(&self, name: &str) -> anyhow::Result<Option<String>>;
     async fn set(&self, name: &str, value: &str) -> anyhow::Result<()>;
     async fn delete(&self, name: &str) -> anyhow::Result<()>;
     /// Every name with its value, to tell the redactor at start.
@@ -70,6 +73,10 @@ impl Vault for Keyring {
 
     async fn has(&self, name: &str) -> anyhow::Result<bool> {
         Ok(all::now(&item(name, "")).await?.is_some())
+    }
+
+    async fn get(&self, name: &str) -> anyhow::Result<Option<String>> {
+        all::now(&item(name, "")).await
     }
 
     async fn set(&self, name: &str, value: &str) -> anyhow::Result<()> {
@@ -183,6 +190,17 @@ impl SecretRequests {
     /// `DELETE /api/secret-request/:id`: the owner dismissed the card.
     pub fn dismiss(&self, id: &str) -> Result<(), Refused> {
         self.waiting.lock().unwrap().remove(id).map(drop).ok_or(NO_CARD)
+    }
+
+    /// The value of `name` for the one program that is given it; told to the redactor again on the way.
+    pub async fn value(&self, name: &str) -> Option<String> {
+        let value = self.vault.get(name).await.ok().flatten()?;
+        kagent_core::redact::note_raw(&format!("secret:{name}"), &value);
+        Some(value)
+    }
+
+    pub fn used(&self, session: &str, name: &str) {
+        self.note(session, "used", name);
     }
 
     /// The names, never a value.

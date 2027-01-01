@@ -161,7 +161,7 @@ pub fn needs_step_up(request: &ApprovalRequest, decision: &ApprovalDecision) -> 
 }
 
 /// The tools whose cards are allowed at the machine only, by a click: no spoken yes, no phone, not Telegram.
-const AT_THE_MACHINE_ONLY: [&str; 1] = ["security_check"];
+const AT_THE_MACHINE_ONLY: [&str; 2] = ["security_check", "secret_run"];
 
 /// Holds pending approvals. The UI answers through `resolve`; a cancelled turn or a
 /// timeout resolves the wait as a denial so the loop can always finish.

@@ -56,6 +56,7 @@ pub struct Exec<'a> {
     cwd: Option<String>,
     env_remove: Vec<String>,
     env_only: Option<Vec<(String, String)>>,
+    env_add: Vec<(String, String)>,
     stop_at: Option<usize>,
     ctx: &'a ToolContext,
 }
@@ -68,6 +69,7 @@ pub fn exec<'a, S: AsRef<str>>(ctx: &'a ToolContext, argv: &[S]) -> Exec<'a> {
         cwd: None,
         env_remove: Vec::new(),
         env_only: None,
+        env_add: Vec::new(),
         stop_at: None,
         ctx,
     }
@@ -95,6 +97,11 @@ impl Exec<'_> {
     /// The program gets these variables and no other: nothing of the daemon's environment (kubernetes.md section 4).
     pub fn env_only(mut self, vars: Vec<(String, String)>) -> Self {
         self.env_only = Some(vars);
+        self
+    }
+    /// The program gets these variables besides its environment: a secret for this one program (secret-request.md section 6).
+    pub fn env_add(mut self, vars: Vec<(String, String)>) -> Self {
+        self.env_add = vars;
         self
     }
     /// Kill the program as soon as stdout or stderr passes `bytes`, and keep the start (without it all output is collected, then cut).
@@ -142,6 +149,7 @@ impl Exec<'_> {
         if let Some(vars) = &self.env_only {
             cmd.env_clear().envs(vars.iter().map(|(k, v)| (k, v)));
         }
+        cmd.envs(self.env_add.iter().map(|(k, v)| (k, v)));
         let mut child = cmd.spawn().with_context(|| format!("failed to start {}", argv[0]))?;
         let pid = child.id();
         let _running = pid.map(RunningGuard::new);
