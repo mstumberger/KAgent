@@ -50,3 +50,14 @@ pub async fn keep(k: &Kept) -> anyhow::Result<()> {
     delete(&ss, attrs(k)).await?;
     put(&ss, &k.label, attrs(k), &k.value).await
 }
+
+/// Remove the entry under the name of `k`; it is no error when there is none.
+pub async fn forget(k: &Kept) -> anyhow::Result<()> {
+    let ss = connect().await.ok_or_else(|| anyhow::anyhow!("no keyring answers"))?;
+    delete(&ss, attrs(k)).await
+}
+
+/// Whether a keyring answers now.
+pub async fn answers() -> bool {
+    uses_keyring() && connect().await.is_some()
+}

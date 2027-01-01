@@ -1,0 +1,196 @@
+//! The masked secret request with a keyring of the tests' own (secret-request.md section 11): the value is nowhere but the vault.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use kagent_core::audit::AuditLog;
+use kagent_core::model::{CallSource, CALL_SOURCE};
+use kagent_core::protocol::AgentEvent;
+use kagent_core::session::{SessionOrigin, SessionStore};
+use kagent_core::tool::{Tool, ToolContext};
+use serde_json::json;
+use tokio::sync::broadcast;
+
+use super::tool::{SecretRequestTool, AT_THE_WINDOW, BAD_INPUT, NOT_GIVEN, NO_KEYRING};
+use super::*;
+
+const VALUE: &str = "hunter2-made-up-7719";
+
+#[derive(Default)]
+struct Table {
+    kept: Mutex<BTreeMap<String, String>>,
+    off: bool,
+}
+
+#[async_trait]
+impl Vault for Table {
+    async fn ready(&self) -> bool {
+        !self.off
+    }
+    async fn has(&self, name: &str) -> anyhow::Result<bool> {
+        Ok(self.kept.lock().unwrap().contains_key(name))
+    }
+    async fn set(&self, name: &str, value: &str) -> anyhow::Result<()> {
+        self.kept.lock().unwrap().insert(name.into(), value.into());
+        Ok(())
+    }
+    async fn delete(&self, name: &str) -> anyhow::Result<()> {
+        self.kept.lock().unwrap().remove(name);
+        Ok(())
+    }
+    async fn all(&self) -> anyhow::Result<Vec<(String, String)>> {
+        Ok(self.kept.lock().unwrap().clone().into_iter().collect())
+    }
+}
+
+struct Bench {
+    requests: Arc<SecretRequests>,
+    tool: SecretRequestTool,
+    vault: Arc<Table>,
+    events: broadcast::Receiver<AgentEvent>,
+    sessions: SessionStore,
+    chat: String,
+    dir: tempfile::TempDir,
+}
+
+async fn bench(off: bool) -> Bench {
+    let dir = tempfile::tempdir().unwrap();
+    let sessions = SessionStore::new(dir.path().join("sessions")).unwrap();
+    let chat = sessions.create("t").await.unwrap().id;
+    let vault = Arc::new(Table { off, ..Default::default() });
+    let (tx, events) = broadcast::channel(64);
+    let audit = Arc::new(AuditLog::open(&dir.path().join("audit.jsonl")).unwrap());
+    let mut requests = SecretRequests::new(vault.clone(), tx, Some(audit));
+    requests.wait = Duration::from_millis(300);
+    let requests = Arc::new(requests);
+    let tool = SecretRequestTool::new(requests.clone(), sessions.clone());
+    Bench { requests, tool, vault, events, sessions, chat, dir }
+}
+
+fn ctx(session: &str) -> ToolContext {
+    ToolContext { session_id: session.into(), ..ToolContext::standalone(Duration::from_secs(5), 10_000) }
+}
+
+/// The id of the card that was asked for.
+async fn card(events: &mut broadcast::Receiver<AgentEvent>) -> (String, String) {
+    loop {
+        if let AgentEvent::SecretRequest { id, state, .. } = events.recv().await.unwrap() {
+            return (id, state);
+        }
+    }
+}
+
+/// Every file under `dir` as one text.
+fn files(dir: &std::path::Path) -> String {
+    let mut out = String::new();
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+        if entry.path().is_dir() {
+            out.push_str(&files(&entry.path()));
+        } else {
+            out.push_str(&String::from_utf8_lossy(&std::fs::read(entry.path()).unwrap()));
+        }
+    }
+    out
+}
+
+#[tokio::test]
+async fn the_value_reaches_the_vault_and_the_model_gets_the_reference_only() {
+    let mut b = bench(false).await;
+    let call = b.tool.call(json!({"name": "shop-api", "reason": "to read the orders"}), ctx(&b.chat));
+    let typed = async {
+        let (id, state) = card(&mut b.events).await;
+        assert_eq!(state, "asked");
+        b.requests.answer(&id, VALUE.as_bytes()).unwrap();
+        // The card answers once.
+        assert_eq!(b.requests.answer(&id, VALUE.as_bytes()), Err(NO_CARD));
+    };
+    let (out, ()) = tokio::join!(call, typed);
+    let out = out.unwrap();
+    assert_eq!((out.content.as_str(), out.is_error), ("stored: secret:shop-api", false));
+    assert_eq!(b.vault.kept.lock().unwrap().get("shop-api").map(String::as_str), Some(VALUE));
+    // No event, no audit line and no file of the daemon's holds it; the redactor knows it.
+    let mut seen = String::new();
+    while let Ok(ev) = b.events.try_recv() {
+        seen.push_str(&serde_json::to_string(&ev).unwrap());
+    }
+    let written = files(b.dir.path());
+    assert!(seen.contains("\"state\":\"closed\"") && !seen.contains(VALUE) && !written.contains(VALUE));
+    assert!(written.contains("\"agentSecret\":\"stored\"") && written.contains("shop-api"));
+    let masked = kagent_core::redact::Masker::new(Vec::new).mask(&format!("the answer was {VALUE}."));
+    assert!(!masked.contains(VALUE), "{masked}");
+    // The list has the name and no value; delete removes it.
+    assert_eq!(b.requests.list().await.unwrap(), ["shop-api"]);
+    b.requests.delete("shop-api").await.unwrap();
+    assert!(b.vault.kept.lock().unwrap().is_empty());
+    assert_eq!(b.requests.delete("shop-api").await, Err((404, "no secret has this name")));
+    assert_eq!(b.requests.delete("../x").await, Err(BAD_NAME));
+}
+
+#[tokio::test]
+async fn a_bad_value_is_refused_with_fixed_words_and_the_card_still_waits() {
+    let mut b = bench(false).await;
+    let call = b.tool.call(json!({"name": "k", "reason": "r"}), ctx(&b.chat));
+    let typed = async {
+        let (id, _) = card(&mut b.events).await;
+        let long = "x".repeat(MAX_BYTES + 1);
+        for bad in [&b"short"[..], b"with\0nul-inside", &[0xff, 0xfe, 0xfd, 0xfc, 0xfb, 0xfa], long.as_bytes(), b"       "] {
+            assert_eq!(b.requests.answer(&id, bad), Err(BAD_VALUE));
+        }
+        b.requests.dismiss(&id).unwrap();
+    };
+    let (out, ()) = tokio::join!(call, typed);
+    assert_eq!(out.unwrap().content, NOT_GIVEN);
+    assert!(b.vault.kept.lock().unwrap().is_empty());
+    // Nobody answers: the same words after the wait.
+    assert_eq!(b.tool.call(json!({"name": "k", "reason": "r"}), ctx(&b.chat)).await.unwrap().content, NOT_GIVEN);
+}
+
+#[tokio::test]
+async fn only_a_turn_at_the_window_in_a_chat_can_ask() {
+    let mut b = bench(false).await;
+    let input = || json!({"name": "k", "reason": "r"});
+    for origin in [SessionOrigin::Task, SessionOrigin::Telegram, SessionOrigin::Voice, SessionOrigin::Subagent, SessionOrigin::Run] {
+        let other = b.sessions.create_with("o", origin, None).await.unwrap().id;
+        assert_eq!(b.tool.call(input(), ctx(&other)).await.unwrap().content, AT_THE_WINDOW, "{origin:?}");
+    }
+    let child = b.sessions.create_with("c", SessionOrigin::Chat, Some(b.chat.clone())).await.unwrap().id;
+    assert_eq!(b.tool.call(input(), ctx(&child)).await.unwrap().content, AT_THE_WINDOW);
+    // A task's turn or a goal turn in the owner's own chat, and a subagent's call.
+    for source in [CallSource::Task, CallSource::Subagent] {
+        let out = CALL_SOURCE.scope(source, b.tool.call(input(), ctx(&b.chat))).await.unwrap();
+        assert_eq!(out.content, AT_THE_WINDOW, "{source:?}");
+    }
+    assert!(b.events.try_recv().is_err(), "no card was raised for any of them");
+    for bad in [json!({"name": "Has Space", "reason": "r"}), json!({"name": "k", "reason": " "}), json!({"name": "k"}), json!({"name": "k", "reason": "r", "value": "x"}), json!({"name": "provider/openai", "reason": "r"})] {
+        assert_eq!(b.tool.call(bad, ctx(&b.chat)).await.unwrap().content, BAD_INPUT);
+    }
+}
+
+#[tokio::test]
+async fn without_a_keyring_nothing_is_asked_and_nothing_is_written() {
+    let mut b = bench(true).await;
+    assert_eq!(b.tool.call(json!({"name": "k", "reason": "r"}), ctx(&b.chat)).await.unwrap().content, NO_KEYRING);
+    assert!(b.events.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn a_name_that_exists_is_marked_replace_on_the_card() {
+    let mut b = bench(false).await;
+    b.vault.kept.lock().unwrap().insert("k".into(), "the-old-value-1".into());
+    let call = b.tool.call(json!({"name": "k", "reason": "r\u{202E}\nsecond line"}), ctx(&b.chat));
+    let typed = async {
+        loop {
+            if let AgentEvent::SecretRequest { id, replace, reason, .. } = b.events.recv().await.unwrap() {
+                assert!(replace && reason == "r second line");
+                b.requests.answer(&id, b"the-new-value-2").unwrap();
+                break;
+            }
+        }
+    };
+    let (out, ()) = tokio::join!(call, typed);
+    assert!(!out.unwrap().is_error);
+    assert_eq!(b.vault.kept.lock().unwrap().get("k").map(String::as_str), Some("the-new-value-2"));
+    assert!(files(b.dir.path()).contains("\"agentSecret\":\"replaced\""));
+}

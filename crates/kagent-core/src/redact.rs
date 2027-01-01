@@ -161,6 +161,15 @@ pub fn note(label: &str, value: &str) {
     }
 }
 
+/// `value` is the secret exactly as it is: nothing is read out of its shape (secret-request.md section 4).
+pub fn note_raw(label: &str, value: &str) {
+    let secret = Secret { label: label.to_string(), value: value.to_string() };
+    let mut noted = NOTED.write().unwrap();
+    if !value.is_empty() && !noted.contains(&secret) {
+        noted.push(secret);
+    }
+}
+
 /// Which texts of a JSON file are secrets.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Leaves {

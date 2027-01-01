@@ -214,6 +214,10 @@ pub enum AgentEvent {
     /// types it, and takes it away at `closed`. The event never carries the password.
     #[serde(rename_all = "camelCase")]
     DocumentPassword { session_id: String, id: String, name: String, attempt: u32, tries: u32, state: String },
+    /// The agent asks for a secret (secret-request.md section 4): the window shows a masked card (`state` `asked`) and takes it away at
+    /// `closed`. `name` and `reason` are the model's words. The event never carries the value, and a paired phone does not get it.
+    #[serde(rename_all = "camelCase")]
+    SecretRequest { session_id: String, id: String, name: String, reason: String, replace: bool, state: String },
 }
 
 impl AgentEvent {

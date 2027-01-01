@@ -111,6 +111,8 @@ pub struct AppState {
     pub research: Arc<research::Research>,
     /// The goals of conversations (session-goal.md).
     pub goals: Arc<crate::goal::Goals>,
+    /// The agent's requests for a secret and the values the keyring keeps for it (secret-request.md).
+    pub secret_requests: Arc<crate::secret_request::SecretRequests>,
     /// The subagent profiles behind `/api/agents` (agents.md).
     pub subagents: Arc<subagents::Subagents>,
     /// The coding agents (coders.md): the launcher of `coder_run` and the routes of Settings -> Coding agents.

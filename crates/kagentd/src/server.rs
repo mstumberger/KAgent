@@ -51,6 +51,9 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sessions/{id}/goal", put(crate::goal::http::put).delete(crate::goal::http::delete))
         .route("/sessions/{id}/goal/pause", post(crate::goal::http::pause))
         .route("/sessions/{id}/goal/resume", post(crate::goal::http::resume))
+        .route("/secret-request/{id}", post(crate::secret_request::http::answer).delete(crate::secret_request::http::dismiss))
+        .route("/agent-secrets", get(crate::secret_request::http::list))
+        .route("/agent-secrets/{name}", delete(crate::secret_request::http::delete))
         .route("/sessions/{id}/task", get(crate::task_api::get_task))
         .route("/sessions/{id}/context", get(crate::context_api::get_context))
         .route("/sessions/{id}/context/off", get(crate::context_off_api::get_off).put(crate::context_off_api::put_off))
@@ -501,6 +504,9 @@ pub async fn serve(state: Arc<AppState>) -> anyhow::Result<()> {
     state.local_models.recover_setup();
     // Goals go on only in the daemon that owns the port (session-goal.md section 9).
     state.goals.recover().await;
+    // The values the keyring keeps for the agent are told to the redactor (secret-request.md section 5).
+    let kept = state.secret_requests.clone();
+    tokio::spawn(async move { kept.recover().await });
     {
         let s = state.settings.read().unwrap();
         crate::startup::greet(&s.startup.greeting, &s.persona);

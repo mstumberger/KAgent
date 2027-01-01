@@ -65,6 +65,7 @@ pub(super) const REFUSED: &[(&str, &str, &str)] = &[
     ("/extension/pairing-code", "POST", "pairing of the browser extension"),
     ("/sessions/{id}/goal", "PUT", "a goal is set at the machine"),
     ("/sessions/{id}/goal/resume", "POST", "a goal is set at the machine"),
+    ("/secret-request/{id}", "POST DELETE", "a secret is typed at the machine"),
     ("/remote/key", "POST DELETE", REMOTE_ITSELF),
     ("/remote/settings", "PUT", REMOTE_ITSELF),
     ("/remote/pairing-code", "POST DELETE", REMOTE_ITSELF),

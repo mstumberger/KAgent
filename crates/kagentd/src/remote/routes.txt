@@ -37,6 +37,8 @@
 /sessions/{id}/todo | PUT |
 /sessions/{id}/goal | DELETE |
 /sessions/{id}/goal/pause | POST |
+/agent-secrets | GET |
+/agent-secrets/{name} |  | DELETE
 /sessions/{id}/task | GET |
 /sessions/{id}/context | GET |
 /sessions/{id}/context/off | GET | PUT
