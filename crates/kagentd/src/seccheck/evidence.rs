@@ -49,7 +49,7 @@ impl Store {
 
     /// `put_evidence` on the caller's connection, with `files()` held; `total` is what the store holds, read once per run and kept up here.
     pub fn write_evidence(&self, c: &Connection, total: &mut u64, finding: &str, role: &str, content: &str) -> Result<(), String> {
-        let content = crate::import::redact::secrets(content);
+        let content = super::code_patterns::redact_keeping_markers(content);
         let bytes = content.as_bytes();
         if bytes.len() > PIECE_MAX {
             return Err("a piece of evidence is larger than 64 KiB".into());

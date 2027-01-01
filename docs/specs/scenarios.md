@@ -2859,7 +2859,7 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 ## S-seccheck-S1 Security checks, the core (security-checks.md; security work)
 
 1. **[auto]** With the switch off no model is shown `security_check`, a call is refused and `POST .../run` answers 409 `off`.
-2. **[auto]** A repository with a tracked `.env` and a tracked `id_rsa`: `inventory` gives two `medium` findings with the paths and no content; the same run
+2. **[auto]** A repository with a tracked `.env` and a tracked `id_rsa` (0600): `files` gives two `medium` findings with the paths and no content; the same run
    again gives no third; after the files leave git and a new run, both are `fixed`.
 3. **[auto]** A site: before the proof a run of another check is refused with `not_proven`; with the fake fetcher answering the token it is `proven`; a
    private address, a redirect, a wrong token and a body over 4 KiB each leave it `unproven` with the reason.
@@ -2871,3 +2871,18 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 7. **[auto]** An audit file that cannot be written: the run is refused and nothing was started. A changed evidence file: `evidence_mismatch`, shown as an error.
 8. **[auto]** Settings -> Security checks: add, copy, verify, run, accept with a reason and a date, remove; dark, light, 1200 and 340 px.
 9. **[owner]** Put the proof line on a site of your own and verify it; run `inventory` on a repository of your own.
+
+## S-seccheck-S2 The code check of a repository (security-checks.md section 16; security work)
+
+1. **[auto]** A made-up key in a tracked file is one `high` finding of `secrets` with file, line, kind and fingerprint; the value is in no store
+   file, evidence, audit record, route answer, tool answer or note, nor is any piece of six characters of it, also when it holds an `@` or
+   an escaped quote, or stands undetected beside another one.
+2. **[auto]** A key that an old commit added and a later one removed is found by `secrets-history` with its commit; one still in the files is
+   `info` there ("also in the current files").
+3. **[auto]** `changeme`, `${VAR}`, `<your-key>`, `xxxxxxxx`, a path, a URL without credentials and a hash in a lockfile are no finding.
+4. **[auto]** A hostile repository (link to `/etc/passwd`, sparse 2 GiB file, textconv, filter, pager, external diff, fsmonitor) runs no
+   program and reads nothing outside itself; a `.git/info` that is a link is refused.
+5. **[auto]** Without a working sandbox the three checks are `skipped (no sandbox on this system)`; over a limit they are `failed`; a
+   1 MiB line of keys ends within seconds, and Stop in the middle of a scan ends it as `skipped (stopped)`.
+6. **[auto]** A file with a finding that became binary or over 1 MiB keeps it open, marked "Not read this time". `files` finds each rule's positive fixture and not its negative one.
+7. **[owner]** Run the three checks on a repository of your own and look at what was found.

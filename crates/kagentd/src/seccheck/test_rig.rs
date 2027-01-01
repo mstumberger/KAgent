@@ -89,6 +89,12 @@ pub struct Rig {
     pub sec: Arc<SecCheck>,
 }
 
+/// The real sandbox of this machine, probed once for the tests.
+pub fn sandbox() -> Arc<kagent_core::sandbox::Cached> {
+    static PROBED: std::sync::OnceLock<Arc<kagent_core::sandbox::Cached>> = std::sync::OnceLock::new();
+    PROBED.get_or_init(Default::default).clone()
+}
+
 pub fn deps(dir: &std::path::Path, net: &Arc<Net>, clock: &Arc<AtomicI64>, settings: &Arc<RwLock<Settings>>, records: &Arc<Records>) -> Deps {
     let c = clock.clone();
     Deps {
@@ -100,11 +106,12 @@ pub fn deps(dir: &std::path::Path, net: &Arc<Net>, clock: &Arc<AtomicI64>, setti
         fetcher: net.clone(),
         clock: Arc::new(move || c.load(Ordering::SeqCst)),
         audit: records.clone(),
+        sandbox: sandbox(),
     }
 }
 
 pub fn rig() -> Rig {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = tempfile::Builder::new().prefix("kagent-s2-").tempdir().unwrap();
     let home = dir.path().join("home");
     std::fs::create_dir_all(&home).unwrap();
     let (net, clock, settings) = (Arc::new(Net::default()), Arc::new(AtomicI64::new(START)), Arc::new(RwLock::new(Settings::defaults())));

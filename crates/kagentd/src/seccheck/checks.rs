@@ -5,17 +5,18 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::git;
+use super::code::CodeEnv;
+use super::code_files;
+use super::code_history;
+use super::code_tree;
+use super::git::Runner;
 use super::proof::{self, Fetcher, Look};
 use super::settings::Kind;
 use crate::net::guard::clean;
 use crate::web::guard::Resolver;
 
-/// More files of secret names than this in one run fails it.
-const FLAGGED_MAX: usize = 1000;
-const TITLE: &str = "a key or secrets file is tracked in git";
-const CAVEAT: &str = "Found by the file name. The file was not opened, so it may hold nothing secret.";
-const FIX: &str = "Take it out of git, keep it out with .gitignore, and change the key or password it holds: the history keeps the old one.";
+/// More findings than this in one run fails it.
+pub const FINDINGS_MAX: usize = 1000;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Check {
@@ -27,10 +28,16 @@ pub struct Check {
 
 pub const PROOF: &str = "proof";
 pub const INVENTORY: &str = "inventory";
+pub const SECRETS: &str = "secrets";
+pub const HISTORY: &str = "secrets-history";
+pub const FILES: &str = "files";
 
-pub const CHECKS: [Check; 2] = [
+pub const CHECKS: [Check; 5] = [
     Check { id: PROOF, kinds: &[Kind::Site], title: "Verify ownership", version: 1 },
     Check { id: INVENTORY, kinds: &[Kind::Repo], title: "List tracked files", version: 1 },
+    Check { id: SECRETS, kinds: &[Kind::Repo], title: "Leaked secrets in the files", version: 1 },
+    Check { id: HISTORY, kinds: &[Kind::Repo], title: "Leaked secrets in the history", version: 1 },
+    Check { id: FILES, kinds: &[Kind::Repo], title: "Unsafe files and settings", version: 1 },
 ];
 
 pub fn check(id: &str) -> Option<&'static Check> {
@@ -98,6 +105,15 @@ pub struct Found {
     pub asset: &'static str,
 }
 
+/// What a check did not read this time though it is there: what it said of it before is neither seen nor gone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unread {
+    /// Every finding of the file with this path.
+    File(Vec<u8>),
+    /// The one finding with these `raw` bytes.
+    Finding(Vec<u8>),
+}
+
 #[derive(Debug, Clone)]
 pub struct Report {
     pub outcome: Outcome,
@@ -105,25 +121,30 @@ pub struct Report {
     pub note: Option<String>,
     pub found: Vec<Found>,
     pub assets: Vec<NewAsset>,
+    pub unread: Vec<Unread>,
     /// Of the check `proof`.
     pub look: Option<Look>,
 }
 
 impl Report {
     pub fn ended(outcome: Outcome) -> Self {
-        Self { outcome, note: None, found: Vec::new(), assets: Vec::new(), look: None }
+        Self { outcome, note: None, found: Vec::new(), assets: Vec::new(), unread: Vec::new(), look: None }
     }
 }
 
 pub struct Tools {
     pub resolver: Arc<dyn Resolver>,
     pub fetcher: Arc<dyn Fetcher>,
+    pub code: CodeEnv,
 }
 
 pub async fn run(check: &Check, target: &Resolved, tools: &Tools) -> Report {
     match (check.id, target) {
         (PROOF, Resolved::Site { host, token }) => prove(host, token, tools).await,
         (INVENTORY, Resolved::Repo(dir)) => inventory(dir).await,
+        (SECRETS, Resolved::Repo(dir)) => code_tree::secrets(dir, &tools.code).await,
+        (HISTORY, Resolved::Repo(dir)) => code_history::history(dir, &tools.code).await,
+        (FILES, Resolved::Repo(dir)) => code_files::files(dir, &tools.code).await,
         // Fail closed (T-16).
         _ => Report::ended(Outcome::Failed("this check does not run on this target".into())),
     }
@@ -138,42 +159,6 @@ async fn prove(host: &str, token: &str, tools: &Tools) -> Report {
     report.assets.extend(look.redirect.iter().map(|h| NewAsset { kind: "host", value: h.clone(), raw: None, parent: under.clone(), in_scope: false }));
     report.look = Some(look);
     report
-}
-
-/// A tracked file whose name says it holds a key or secrets.
-pub fn secret_name(path: &str) -> bool {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    let lower = name.to_ascii_lowercase();
-    [".env", "id_rsa", "id_ed25519", "serviceAccountKey.json"].contains(&name) || [".pem", ".jks", ".p12"].iter().any(|e| lower.ends_with(e))
-}
-
-/// The names `git ls-files -z` gives, as bytes. No file is opened.
-async fn tracked(dir: &Path) -> Result<Vec<Vec<u8>>, &'static str> {
-    let (ok, bytes) = git::output(dir, "ls-files", &["-z"]).await?;
-    if bytes.len() as u64 > git::LIST_MAX {
-        return Err("the list of tracked files is too long to judge");
-    }
-    if !ok {
-        return Err("git could not list the tracked files");
-    }
-    let files: Vec<Vec<u8>> = bytes.split(|b| *b == 0).filter(|p| !p.is_empty()).map(<[u8]>::to_vec).collect();
-    // An index that is gone lists nothing and ends well: nothing seen is not nothing there.
-    if files.is_empty() && !nothing_committed(dir).await? {
-        return Err("the index is missing or empty");
-    }
-    Ok(files)
-}
-
-/// Whether the repository has no commit, or its last commit holds no file.
-async fn nothing_committed(dir: &Path) -> Result<bool, &'static str> {
-    let (ok, files) = git::output(dir, "ls-tree", &["-r", "--name-only", "-z", "HEAD"]).await?;
-    if ok || !files.is_empty() {
-        return Ok(files.is_empty());
-    }
-    // No commit at all: HEAD names a branch, and there is no ref.
-    let (named, _) = git::output(dir, "symbolic-ref", &["-q", "HEAD"]).await?;
-    let (listed, refs) = git::output(dir, "for-each-ref", &["--count=1"]).await?;
-    Ok(named && listed && refs.is_empty())
 }
 
 /// "3 tracked files: rs 2, (none) 1": the ten most frequent extensions.
@@ -194,23 +179,13 @@ fn counted<'a>(files: impl Iterator<Item = &'a str>) -> String {
 }
 
 async fn inventory(dir: &Path) -> Report {
-    let listed = match tracked(dir).await {
+    let listed = match Runner::Plain.tracked(dir).await {
         Ok(f) => f,
         Err(why) => return Report::ended(Outcome::Failed(why.into())),
     };
-    let files: Vec<(String, &Vec<u8>)> = listed.iter().map(|raw| (String::from_utf8_lossy(raw).into_owned(), raw)).collect();
-    let flagged: Vec<&(String, &Vec<u8>)> = files.iter().filter(|(p, _)| secret_name(p)).collect();
-    if flagged.len() > FLAGGED_MAX {
-        return Report::ended(Outcome::Failed(format!("too many flagged files: {}", flagged.len())));
-    }
-    let repo = dir.to_string_lossy().to_string();
+    let files: Vec<String> = listed.iter().map(|raw| String::from_utf8_lossy(raw).into_owned()).collect();
     let mut report = Report::ended(Outcome::Ran);
-    report.note = Some(counted(files.iter().map(|(p, _)| p.as_str())));
-    report.assets.push(NewAsset { kind: "repo", value: repo.clone(), raw: None, parent: None, in_scope: true });
-    for (path, raw) in flagged {
-        let raw = (*raw).clone();
-        report.assets.push(NewAsset { kind: "file", value: path.clone(), raw: Some(raw.clone()), parent: Some(("repo", repo.clone())), in_scope: true });
-        report.found.push(Found { severity: "medium", title: TITLE, place: path.clone(), raw, caveat: CAVEAT, fix: FIX, evidence: path.clone(), asset: "file" });
-    }
+    report.note = Some(counted(files.iter().map(String::as_str)));
+    report.assets.push(NewAsset { kind: "repo", value: dir.to_string_lossy().to_string(), raw: None, parent: None, in_scope: true });
     report
 }

@@ -7,7 +7,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::checks::{NewAsset, Outcome, Report};
+use super::checks::{NewAsset, Outcome, Report, Unread};
 use super::evidence::{evidence_total, EvidenceRow, ROLE_PROOF};
 use super::store::Store;
 use super::{internal, Refusal};
@@ -17,6 +17,8 @@ pub const ACCEPT_MAX_SECS: i64 = 180 * 86_400;
 pub const REASON_MAX: usize = 500;
 /// Cut of a stored name (a path, a host).
 const VALUE_MAX: usize = 300;
+/// Added to the caveat of a finding whose file could not be read; the caveat is written anew when the finding is seen again.
+const NOT_READ: &str = " Not read this time: its file is binary or over 1 MiB now.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,6 +65,11 @@ fn hashed(prefix: &str, parts: [&[u8]; 3]) -> String {
         h.update([0]);
     }
     format!("{prefix}_{}", h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect::<String>())
+}
+
+/// The raw bytes of a finding are its path, then what tells it apart behind a NUL (no path holds one).
+fn path_of(raw: &[u8]) -> &[u8] {
+    raw.split(|b| *b == 0).next().unwrap_or(raw)
 }
 
 fn asset_id(target: &str, kind: &str, value: &[u8]) -> String {
@@ -115,10 +122,10 @@ impl Store {
             c.prepare_cached(
                 "INSERT INTO findings(id,target,check_id,severity,title,place,asset,caveat,fix,state,first_seen,last_seen)
                  VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,'open',?10,?10)
-                 ON CONFLICT(id) DO UPDATE SET severity=?4, title=?5, caveat=?8, fix=?9, last_seen=?10, fixed_at=NULL,
+                 ON CONFLICT(id) DO UPDATE SET severity=?4, title=?5, place=?6, caveat=?8, fix=?9, last_seen=?10, fixed_at=NULL,
                  state=CASE state WHEN 'fixed' THEN 'open' ELSE state END",
             )?
-            .execute(params![id, target, check, f.severity, f.title, shown(&f.place), asset_id(target, f.asset, &f.raw), f.caveat, f.fix, now])?;
+            .execute(params![id, target, check, f.severity, f.title, shown(&f.place), asset_id(target, f.asset, path_of(&f.raw)), f.caveat, f.fix, now])?;
             if let Err(why) = self.write_evidence(&c, &mut total, &id, ROLE_PROOF, &f.evidence) {
                 outcome = Outcome::Failed(why);
             }
@@ -127,12 +134,32 @@ impl Store {
         if outcome == Outcome::Ran {
             let mut st = c.prepare("SELECT id FROM findings WHERE target=?1 AND check_id=?2 AND state<>'fixed'")?;
             let known: Vec<String> = st.query_map(params![target, check], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-            for id in known.iter().filter(|id| !seen.contains(*id)) {
+            let unread = self.unread(&c, target, check, report)?;
+            for id in unread.difference(&seen) {
+                c.execute("UPDATE findings SET caveat=caveat || ?2 WHERE id=?1 AND instr(caveat, ?2)=0", params![id, NOT_READ])?;
+            }
+            for id in known.iter().filter(|id| !seen.contains(*id) && !unread.contains(*id)) {
                 c.execute("UPDATE findings SET state='fixed', fixed_at=?2, accepted_reason=NULL, accepted_until=NULL WHERE id=?1", params![id, now])?;
             }
         }
         c.commit()?;
         Ok(outcome)
+    }
+
+    /// The findings of this check that are not fixed and that `report` did not look at.
+    fn unread(&self, c: &Connection, target: &str, check: &str, report: &Report) -> rusqlite::Result<HashSet<String>> {
+        let mut out = HashSet::new();
+        for one in &report.unread {
+            let (column, id) = match one {
+                Unread::File(path) => ("asset", asset_id(target, "file", path)),
+                Unread::Finding(raw) => ("id", finding_id(target, check, raw)),
+            };
+            let mut st = c.prepare_cached(&format!("SELECT id FROM findings WHERE target=?1 AND check_id=?2 AND state<>'fixed' AND {column}=?3"))?;
+            for id in st.query_map(params![target, check, id], |r| r.get(0))? {
+                out.insert(id?);
+            }
+        }
+        Ok(out)
     }
 
     /// An acceptance past its date is open again.

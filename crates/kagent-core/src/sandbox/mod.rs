@@ -8,6 +8,7 @@
 pub mod checks;
 pub mod coder;
 pub mod confine;
+pub mod gitread;
 pub mod grants;
 pub mod speech;
 pub mod sysrun;

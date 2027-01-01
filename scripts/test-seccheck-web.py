@@ -4,7 +4,7 @@ kagentd on a temporary KAGENT_HOME (its own port, never 7878), in headless Chrom
 by the suite in the daemon's temporary home, and the website is a name under `.invalid`, so its Verify is refused.
 
 It covers: the empty state (off), add and check a repository (finding with its caveat, accept, evidence, a changed evidence file,
-a failed check, "Not checked"), a website with its proof instruction and a refused Verify, a server without Run, hostile names as
+a failed check, "Not checked"), the secrets check on a made-up value that must be nowhere in the page, a website with its proof instruction and a refused Verify, a server without Run, hostile names as
 plain text, Stop on a check that waits, the question after the settings were changed outside, removing with a question, keyboard and labels, no sideways scroll at 360 px, no page error.
 Screenshots (360 and 1280 px, dark and light) go to KAGENT_SC_SHOTS, else a temporary folder that a clean run removes.
 Run from the repo root after `cargo build -p kagentd` and `pnpm build` in web/."""
@@ -34,6 +34,10 @@ NAMED = """[...document.querySelectorAll('.settings-detail input, .settings-deta
 }).map(e => e.outerHTML.slice(0, 120))"""
 
 
+# Made up, put together here so this file holds no key.
+SECRET = "ghp_" + "Zk3mQ9vT2x" * 4
+
+
 def git(repo, *args):
     env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
     subprocess.run(["git", "-C", repo, *args], check=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -42,11 +46,13 @@ def git(repo, *args):
 def make_repo(path):
     """A repository with a tracked `.env` and one with a hostile name; the content is never a real secret."""
     os.makedirs(path)
-    for name, text in ((".env", "EXAMPLE=1\n"), (HOSTILE, "x\n"), ("readme.txt", "hello\n")):
+    for name, text in ((".env", "EXAMPLE=1\n"), (HOSTILE, "x\n"), ("readme.txt", "hello\n"), ("config.py", f'GITHUB = "{SECRET}"\n')):
         with open(os.path.join(path, name), "w") as f:
             f.write(text)
+        # A key file only its owner reads: the other kind of finding is not what this suite looks at.
+        os.chmod(os.path.join(path, name), 0o600)
     git(path, "init", "-q")
-    git(path, "add", "-f", ".env", HOSTILE, "readme.txt")
+    git(path, "add", "-f", ".env", HOSTILE, "readme.txt", "config.py")
 
 
 async def has(page, text):
@@ -119,10 +125,10 @@ async def run(page, home, results):
     await page.until(f"!!({mine})", "the repository on the list")
     results["a label with markup is shown as text"] = await page.js(f"!({mine}).querySelector('b')")
     results["a repository is proven by adding it"] = await page.js(f"({mine}).innerText.includes('Proven yours')")
-    results["switched off: Run is disabled and says why"] = await page.js(f"({BUTTON % (mine, json.dumps('Run: List tracked files'))}).disabled && ({mine}).innerText.includes('Switch on security checks')")
+    results["switched off: Run is disabled and says why"] = await page.js(f"({BUTTON % (mine, json.dumps('Run: Unsafe files and settings'))}).disabled && ({mine}).innerText.includes('Switch on security checks')")
     await page.js(f"{CARD % json.dumps('Security checks')}.querySelectorAll('input[type=checkbox]')[0].click()")
 
-    await press(page, mine, "Run: List tracked files")
+    await press(page, mine, "Run: Unsafe files and settings")
     await page.until("document.querySelectorAll('.sc-finding').length === 2", "two findings", 30)
     results["the run is said in words"] = await page.js(f"({mine}).innerText.includes('Ran to the end')")
     results["the finding carries its caveat and fix"] = await has(page, CAVEAT) and await has(page, "What to do: Take it out of git")
@@ -163,24 +169,34 @@ async def run(page, home, results):
     await page.until(f"!!({env_item}).querySelector('[role=alert]')", "the mismatch")
     results["changed evidence is shown as an error"] = await page.js(f"({env_item}).querySelector('[role=alert]').textContent.includes('cannot be trusted')")
 
+    await press(page, mine, "Run: Leaked secrets in the files")
+    await page.until("document.querySelectorAll('.sc-finding').length === 3", "the secret", 30)
+    secret_item = "[...document.querySelectorAll('.sc-finding')].find(a => a.querySelector('code').textContent.startsWith('config.py:1'))"
+    await press(page, secret_item, "Show what was found")
+    await page.until(f"!!({secret_item}).querySelector('.sc-evidence')", "the evidence of the secret")
+    results["a found secret is named by file, line and kind"] = await page.js(f"({secret_item}).querySelector('code').textContent.startsWith('config.py:1 [GitHub token #')")
+    results["its evidence is the place, the name and the marker, no text of the line"] = await page.js(f"({secret_item}).querySelector('.sc-evidence').textContent.trim() === 'config.py:1\\nGITHUB = [secret: GitHub token]'")
+    results["the value of the secret is nowhere in the page"] = not await page.js(f"document.documentElement.outerHTML.includes({json.dumps(SECRET)}) || document.body.innerText.includes({json.dumps(SECRET)})")
+    wide += await shots(page, "secrets")
+
     # A check that fails: git cannot read its index.
     with open(f"{repo}/.git/index", "wb") as f:
         f.write(b"broken")
-    await press(page, mine, "Run: List tracked files")
+    await press(page, mine, "Run: Unsafe files and settings")
     await page.until(f"({mine}).innerText.includes('Failed')", "the failed run", 30)
     results["a failed check says why and is styled as bad"] = await page.js(f"({mine}).innerText.includes('Why: ') && ({mine}).querySelector('.sc-run .ui-badge').classList.contains('ui-bad')")
-    results["a failed check fixes no finding"] = await page.js("document.querySelectorAll('.sc-finding').length === 2 && !document.querySelector('.settings-detail').innerText.includes('Fixed')")
-    await wait_text(page, 'the check "List tracked files" failed')
-    results["Not checked lists the failed check by name"] = await has(page, 'My <b>shop</b>: the check "List tracked files" failed')
+    results["a failed check fixes no finding"] = await page.js("document.querySelectorAll('.sc-finding').length === 3 && !document.querySelector('.settings-detail').innerText.includes('Fixed')")
+    await wait_text(page, 'the check "Unsafe files and settings" failed')
+    results["Not checked lists the failed check by name"] = await has(page, 'My <b>shop</b>: the check "Unsafe files and settings" failed')
 
     # A check that waits: git reads an index that is a pipe nobody writes, until Stop.
     os.remove(f"{repo}/.git/index")
     os.mkfifo(f"{repo}/.git/index")
-    await press(page, mine, "Run: List tracked files")
+    await press(page, mine, "Run: Unsafe files and settings")
     await press(page, mine, "Stop")
     await page.until(f"({mine}).innerText.includes('Skipped')", "the stopped run", 30)
     results["Stop ends a check that waits and it reads as skipped"] = await page.js(f"({mine}).innerText.includes('stopped') && !({mine}).innerText.includes('Ran to the end')")
-    await wait_text(page, 'the check "List tracked files" was skipped')
+    await wait_text(page, 'the check "Unsafe files and settings" was skipped')
 
     # The seal no longer matches, as after an edit of the settings file.
     results["no question while the list is the owner's own"] = not await has(page, "changed outside KAgent")

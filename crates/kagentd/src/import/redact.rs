@@ -32,6 +32,13 @@ fn patterns() -> &'static (Vec<Regex>, Regex, Regex, Regex) {
     })
 }
 
+/// The patterns by themselves, for the code check (security-checks.md section 16.2): a private key block, the known prefixes, a JWT, a
+/// Telegram token; then `Authorization:` (group 1 is what stands before the value) and the password of an address (group 2).
+pub fn shapes() -> (&'static [Regex], &'static Regex, &'static Regex) {
+    let (fixed, bearer, _, userinfo) = patterns();
+    (fixed, bearer, userinfo)
+}
+
 /// Whether `value` holds a token of a known shape: a fixed pattern above (a prefix, a JWT, a Telegram token, a key block) or what the
 /// memory guard's own rules find. Judged before any exemption, also inside brackets (`{{ASIA...}}`): a known prefix always wins.
 pub fn known_secret(value: &str) -> bool {

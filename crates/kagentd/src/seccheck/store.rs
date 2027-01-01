@@ -1,7 +1,8 @@
 //! `<data>/seccheck/seccheck.sqlite` (security-checks.md section 9): 0600 in a folder of 0700. The proof of a target lives here and only
 //! here, so a target written into the settings file by hand is unproven.
 
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::fs::Permissions;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -59,8 +60,10 @@ pub struct Store {
 impl Store {
     pub fn open(dir: &Path) -> anyhow::Result<Self> {
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+        // Also when they are there already: an older file or a restored copy can be open to others.
+        std::fs::set_permissions(dir, Permissions::from_mode(0o700))?;
         let file = dir.join("seccheck.sqlite");
-        std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(&file)?;
+        std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(&file)?.set_permissions(Permissions::from_mode(0o600))?;
         let conn = Connection::open(&file)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch(
@@ -75,7 +78,8 @@ impl Store {
                 first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, in_scope INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS evidence(finding TEXT NOT NULL, sha256 TEXT NOT NULL, role TEXT NOT NULL, size INTEGER NOT NULL, PRIMARY KEY(finding, sha256, role));
              CREATE INDEX IF NOT EXISTS evidence_sha ON evidence(sha256);
-             CREATE TABLE IF NOT EXISTS seal(id INTEGER PRIMARY KEY CHECK(id = 1), sha256 TEXT NOT NULL);",
+             CREATE TABLE IF NOT EXISTS seal(id INTEGER PRIMARY KEY CHECK(id = 1), sha256 TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS keys(id INTEGER PRIMARY KEY CHECK(id = 1), key BLOB NOT NULL);",
         )?;
         Ok(Self { conn: Mutex::new(conn), files: Mutex::new(()), dir: dir.to_path_buf(), total_max: super::evidence::TOTAL_MAX })
     }
@@ -86,6 +90,14 @@ impl Store {
 
     pub fn files(&self) -> MutexGuard<'_, ()> {
         self.files.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The key of the secret fingerprints (section 16.2): random, made once, kept in this file of 0600. An error when what is
+    /// kept is not a key of 32 bytes; it is never replaced by another one.
+    pub fn fingerprint_key(&self) -> rusqlite::Result<[u8; 32]> {
+        let c = self.conn();
+        c.execute("INSERT OR IGNORE INTO keys(id, key) VALUES(1, ?1)", [rand::random::<[u8; 32]>().to_vec()])?;
+        c.query_row("SELECT key FROM keys WHERE id=1", [], |r| r.get::<_, [u8; 32]>(0))
     }
 
     pub fn seal(&self) -> rusqlite::Result<Option<String>> {
