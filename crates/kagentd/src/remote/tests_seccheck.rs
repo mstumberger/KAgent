@@ -1,7 +1,9 @@
 //! The security checks from a paired phone (security-checks.md section 22), through the production door with the real handlers: which route
 //! passes, which needs a Step-up, and that nobody else gained anything.
 
-use axum::{Extension, Router};
+use axum::http::StatusCode;
+use axum::routing::put;
+use axum::{Extension, Json, Router};
 use kagent_core::remote::step_up::sha256;
 use tokio::task::JoinHandle;
 
@@ -12,6 +14,7 @@ use super::tests_step_up::Key;
 use super::*;
 use crate::seccheck::test_rig;
 use crate::server::route_walk::owner_routes;
+use crate::server::HttpError;
 
 const SESSION: &str = "rs_00000001";
 
@@ -31,6 +34,21 @@ impl Drop for Phone {
     }
 }
 
+/// `PUT /settings` as `api::put_settings` does it, without the parts of a whole daemon.
+fn settings(sec: &test_rig::Rig) -> impl Fn(Json<Value>) -> futures::future::BoxFuture<'static, Result<StatusCode, HttpError>> + Clone + Send + Sync + 'static {
+    let (checks, settings, path) = (sec.sec.clone(), sec.settings.clone(), sec.dir.path().join("settings.json"));
+    let catalog = kagent_providers::ProviderStore::builtin_catalog().unwrap();
+    let providers = Arc::new(kagent_providers::ProviderStore::load(sec.dir.path().join("providers.json"), catalog, &[]).unwrap());
+    move |Json(patch)| {
+        let (checks, settings, path, providers) = (checks.clone(), settings.clone(), path.clone(), providers.clone());
+        Box::pin(async move {
+            let change = patch.clone();
+            let apply = async move { crate::settings_apply::patch_and_save(&settings, &providers, &path, change, |_| {}).map(|_| ()) };
+            checks.with_settings(&patch, apply).await.map(|()| StatusCode::NO_CONTENT)
+        })
+    }
+}
+
 impl Phone {
     pub async fn new() -> Self {
         Self::of(test_rig::rig()).await
@@ -44,7 +62,7 @@ impl Phone {
         r.list(|f| f.devices[0].step_up_key = key.public());
         let gateway = auth(&r.issue());
         let tickets = crate::tickets::Tickets::new(sec.dir.path().join("tickets"), broadcast::channel(8).0);
-        let api = Router::new().merge(crate::seccheck::http::routes(of).layer(Extension(tickets))).merge(http::routes(r.remote.clone()));
+        let api = Router::new().merge(crate::seccheck::http::routes(of).layer(Extension(tickets))).merge(http::routes(r.remote.clone())).route("/settings", put(settings(&sec)));
         let app = Router::new().nest("/api", crate::server::guard_api(api, (Arc::new(OWNER.to_string()), r.remote.clone())));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());

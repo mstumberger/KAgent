@@ -1414,11 +1414,13 @@ Stop passes because it only ends something. The rows are pinned (`remote/routes_
   "the phone that started this was revoked", and is counted in `stoppedRuns`. A run whose check has not begun (the proof is still
   being read again) ends with the request that asked for it: it has the same end in the list and its `end` record, and is not counted. Mode `off` stops nothing.
 - **P8.** The self test runs once at a time and for at most 120 s, and needs the switch `enabled`, as the tool does.
+- **P9.** `PUT /api/settings` is finished or not begun: its record, the save, the seal and the end of what was switched off are one piece of work, which goes on when the connection or
+  the pairing of the phone ends in between. A phone that is out before the save changes nothing, and the record then has `refused: "stopped"`.
 
 ### 22.4 Tests
 
 Every route of the router has a class, read from its source; each Step-up route is refused through the real door without one and runs once with one; planted tokens
-and decoy paths are in no passing answer and in the signed ones; an agent token is refused on every route; the settings key needs a Step-up from a phone and is
+and decoy paths are in no passing answer and in the signed ones; an agent token is refused on every route, and KAgent's MCP server reaches none of the new ones; the settings key needs a Step-up from a phone and is
 refused to the tool; every record names the device and holds no secret; a revoke ends the run; the real daemon behind the real Gateway, with a signing phone.
 
 ### 22.5 Limits

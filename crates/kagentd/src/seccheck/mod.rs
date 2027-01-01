@@ -48,6 +48,7 @@ pub mod server_script;
 pub mod server_ssh;
 pub mod server_state;
 pub mod settings;
+pub mod settings_put;
 pub mod signs_alert;
 pub mod signs_class;
 pub mod signs_cursor;
