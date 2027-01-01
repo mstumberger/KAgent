@@ -41,7 +41,7 @@ run() { # run STUBS DESKTOP [args]: out and status of a run on that machine
   out="$(env -i HOME="$home" PATH="$stubs:$tools" XDG_CURRENT_DESKTOP="$desktop" bash "$repo/scripts/preflight.sh" --repo "$co" "$@" 2>&1)" || status=$?
 }
 says() { grep -qF -- "$1" <<<"$out"; }
-count() { grep -c "^  $1 " <<<"$out" || true; }
+count() { local n=0 l; while IFS= read -r l; do if [[ $l == "  $1 "* ]]; then n=$((n + 1)); fi; done <<<"$out"; echo "$n"; }
 
 # ---- everything is there
 m="$work/full"; full "$m"
