@@ -1,0 +1,151 @@
+# Session goal
+
+Status: **spec only, nothing is built.** Section 14 names the parts and section 15 what is open.
+
+Related: `agent-loop.md` (a turn, its limit, the owner's Stop), `spend.md` section 4 (unattended work never asks and never waits),
+`routes.md` section 6.2 (the reserve for unattended work), `automations.md` (a task's policy `deny` for cards), `plan-todo.md` (state of one
+conversation kept in its meta file), `api.md`.
+
+## 1. What it is
+
+The owner gives one conversation one objective. After each turn of that conversation ends, the daemon starts another one by itself, until
+the model says the goal is done or blocked, a limit ends it, a turn fails, or the owner stops it. The owner does not have to write
+"continue".
+
+It is not a scheduled task (nothing is timed), not a workflow (one conversation, one model, no workers) and not the task file's `goal`
+line (`agent-loop.md` E.3), which is a note the model keeps for itself.
+
+## 2. Words
+
+- **goal**: the objective and its state, kept with the conversation.
+- **goal turn**: a turn the daemon started for the goal. Every other turn of the conversation is the owner's or a report's, as before.
+- **driver**: the part of the daemon that starts goal turns.
+
+## 3. The stored goal
+
+A field `goal` of the conversation's meta file (`<id>.meta.json`), absent when there is none:
+
+| Field | Meaning |
+|---|---|
+| `text` | the objective, the owner's words, 1 to 2000 characters, without characters that hide or reorder text |
+| `state` | `active`, `paused`, `done` or `blocked` |
+| `turns` | goal turns started so far |
+| `maxTurns` | 1 to 50, default 10 |
+| `reason` | why it is not `active`: a fixed word of the daemon (section 8), or with `done` and `blocked` the model's one line, at most 300 characters |
+| `setAt`, `endedAt` | times |
+
+One goal per conversation. A fork of a conversation does not carry the goal. Only a top conversation that began as a chat can have one:
+not a voice call, a task's, a worker's, a subagent's, a mail watch's or a Telegram conversation.
+
+## 4. Who sets it
+
+1. **The owner only**, through the routes of section 10. No tool sets, changes or resumes a goal, so a model cannot give itself one and
+   text from outside (a web page, a mail, a tool's output) cannot either.
+2. The goal's text is the owner's message to the model, and it is shown to the model as such. It is not a system rule and gives the turn
+   no right a turn of the owner's does not have.
+3. Setting a goal while one is `active` or `paused` is refused (409): the owner ends the old one first.
+
+## 5. The loop
+
+The driver acts on one conversation when it is idle (no turn runs, nothing is queued) and its goal is `active`:
+
+1. `turns` equal to `maxTurns`: the goal becomes `paused` with `turn limit`. Nothing starts.
+2. Otherwise `turns` is raised by one **and saved before** the turn starts, so a daemon that dies and starts again and again still ends
+   at the limit.
+3. A goal turn starts, **only if the conversation is still idle**: the driver's text is never queued into a running turn. If the owner's
+   own turn got there first, the count goes back by one and the driver waits for idle again.
+4. When the turn ends, section 8 says what happens. After a turn that completed, the driver waits 2 seconds and begins at 1.
+
+A turn of the owner's in a conversation with an active goal is a turn as always: attended, with cards. When it ends, the loop goes on.
+The owner's words are in the history, so the next goal turn reads them.
+
+## 6. A goal turn
+
+1. Its input is one message written by the daemon: the fixed sentence "Continue working on the goal the owner set for this
+   conversation." then the goal's text, then how to end (`goal_end`), then "turn N of M". The first goal turn has the same message.
+2. It is sent as a task's turn is (`Via::Task`), so everything that holds for unattended work holds without new code: at a spend cap it
+   **ends and raises no card** (`spend.md` section 4), the route reserve for unattended work applies, calls that only the owner may make
+   are refused, paid media jobs cannot start.
+3. **Every approval card of a goal turn is denied at once**, also a card of a subagent it started, with the fixed text "a goal turn runs
+   without the owner: this needs his approval". This is enforced by the driver, whatever the model was told. What needs a card waits for
+   the owner: the model can say so with `goal_end` and `blocked`.
+4. It has the turn's usual limit of model requests. No other time limit.
+5. Known and accepted: a message the owner sends while a goal turn runs is steered into that turn, which stays unattended to its end.
+
+## 7. The model's one tool: `goal_end`
+
+`goal_end {outcome: "done" | "blocked", reason}`: the goal is finished, or it cannot go on without the owner. `reason` is one line.
+
+- It is carried out only in a conversation whose goal is `active`; anywhere else it is refused with one fixed sentence. Unknown keys and
+  any other outcome are refused.
+- It changes the goal's state and nothing else, so it needs no approval. It cannot set `active`, change the text or the limit.
+- It is declared to the model only while the conversation's goal is `active`, and refused at execution otherwise.
+- The turn it is called in runs to its end; no further goal turn starts.
+
+## 8. How it ends or stops
+
+| What happened | State | `reason` |
+|---|---|---|
+| the model called `goal_end` with `done` | `done` | the model's line |
+| the model called `goal_end` with `blocked` | `blocked` | the model's line |
+| `turns` reached `maxTurns` | `paused` | `turn limit` |
+| a goal turn failed (a spend cap, the request limit, the provider, anything) | `paused` | `the turn failed` |
+| a turn of the conversation was cancelled, the owner pressed Stop or Stop all | `paused` | `stopped` |
+| the owner paused it | `paused` | `paused by the owner` |
+| the owner removed it | no goal | |
+
+The reason of a failed turn is not copied: it is in the conversation's last turn, where the owner already reads it. `paused` goes on only
+by the owner's Resume, which may raise `maxTurns`; `turns` is kept. `done` and `blocked` do not resume: the owner sets a new goal.
+
+## 9. After a restart
+
+The goal is in the meta file, so it is there after a restart. A turn that ran when the daemon stopped is marked failed, as always.
+The driver starts after the daemon has bound its port (a second daemon that cannot bind starts nothing) and then:
+
+- a goal that was `active` with a goal turn interrupted by the restart becomes `paused` with `the daemon was restarted`;
+- a goal that was `active` between two turns goes on after 30 seconds.
+
+## 10. API and events
+
+All under the owner's guard, like the other routes of a conversation.
+
+| Route | Does |
+|---|---|
+| `PUT /api/sessions/{id}/goal` `{text, maxTurns?}` | sets the goal and starts the loop; 409 when one is active or paused, 400 for a conversation that cannot have one |
+| `POST /api/sessions/{id}/goal/pause` | `active` to `paused`; a running goal turn is cancelled |
+| `POST /api/sessions/{id}/goal/resume` `{maxTurns?}` | `paused` to `active` |
+| `DELETE /api/sessions/{id}/goal` | removes it; a running goal turn is cancelled |
+
+The goal is part of the conversation's meta (`GET /api/sessions/{id}`). Every change emits `sessionMetaChanged`. From a paired phone the
+goal can be read with the conversation; setting and resuming are not allowed from a phone in this version.
+
+## 11. Money
+
+A goal turn is paid for as any turn of the conversation and counts toward the same caps. There is no budget of the goal's own: the caps
+of `spend.md` and `maxTurns` bound it. At a cap the turn fails, so the goal pauses (section 8) and the owner decides.
+
+## 12. Security
+
+- The loop only repeats what one message of the owner's could start, with fewer rights: no card is ever approved, and unattended rules apply.
+- Nothing but the owner's route makes a goal `active`. A hostile page that a goal turn reads can make the model call `goal_end` (the work
+  stops, the owner sees it) but cannot start, extend or rewrite a goal.
+- The audit log has a `change` record for set, pause, resume, remove and each ending, with the conversation's id, the state and the
+  count; never the goal's text.
+
+## 13. Tests
+
+No network, no key: a model of the tests' own. The loop ends at `maxTurns`; the count is saved before the turn; a failed and a cancelled
+turn pause; `goal_end` ends with each outcome and is refused without an active goal; a card in a goal turn is denied; the driver's text is
+never queued into a running turn; the owner's Stop pauses; a conversation that is not a chat is refused; a fork has no goal; after a
+restart an interrupted goal is paused and an idle one goes on; no tool can set or resume a goal.
+
+## 14. Parts
+
+- **G1**: the stored goal, the driver, `goal_end`, the routes, the audit records, the restart.
+- **G2**: the window: `/goal <text>`, the goal above the composer with its state, count, Pause, Resume and Remove.
+
+## 15. Open
+
+- A goal whose model never calls `goal_end` and does nothing useful runs to `maxTurns`; there is no check for "no progress".
+- A goal turn's message counts as the owner's words for the task file's "latest request" (`agent-loop.md` E.3).
+- No goal in a Telegram or voice conversation, and none set from a phone.
