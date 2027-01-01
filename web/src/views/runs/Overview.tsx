@@ -15,6 +15,7 @@ import AddToSet from "./backtest/AddToSet";
 import { PinsCard } from "./Pins";
 import { ProtectCard } from "./Protect";
 import StartedBy from "./StartedBy";
+import { RunTime } from "./Drawings";
 
 export default function Overview({ run, onError, onChanged, onOpen }: { run: Run; onError: (m: string) => void; onChanged: (r: Run) => void; onOpen?: (id: string) => void }) {
   const [busy, setBusy] = useState(false);
@@ -75,6 +76,7 @@ export default function Overview({ run, onError, onChanged, onOpen }: { run: Run
           </li>
         ))}
       </ol>
+      <RunTime run={run} />
       {(run.usage || run.plannerUsage) && (
         <>
           <h3>Usage</h3>

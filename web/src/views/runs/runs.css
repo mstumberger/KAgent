@@ -109,6 +109,14 @@
 .rn-roles li { display: grid; grid-template-columns: 100px 120px 1fr; gap: 8px; align-items: center; font-size: 12.5px; }
 .rn-empty { padding: 24px 4px; }
 
+/* the plan as a graph and the time of a run (diagrams.md section 10) */
+.rn-views { display: flex; gap: 4px; margin: 8px 0; }
+.rn-views button { padding: 2px 10px; font-size: 12px; }
+.rn-views button[aria-pressed="true"] { border-color: var(--ice); background: color-mix(in srgb, var(--ice) 16%, transparent); }
+.rn-graph, .rn-time { min-width: 0; }
+.rn-chosen { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; font-size: 12.5px; margin: 0 0 10px; }
+.rn-chosen-words { min-width: 0; overflow-wrap: anywhere; }
+
 @media (max-width: 899px) {
   .runs { display: block; overflow: auto; }
   .runs > * { overflow: visible; }

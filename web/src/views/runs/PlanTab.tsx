@@ -13,6 +13,20 @@ import { RuleCard } from "./Rule";
 import { TeamGate, WhoCell } from "./Team";
 import { TaskFindings, findingState } from "./Findings";
 import { TaskLadder, hasLadder } from "./Ladder";
+import { RunGraph } from "./Drawings";
+
+/** Table or graph, kept like other view choices of the page (diagrams.md section 10.1). */
+const VIEW_KEY = "kagent.runs.planView";
+const VIEWS = [["table", "Table"], ["graph", "Graph"]] as const;
+type View = (typeof VIEWS)[number][0];
+
+function storedView(): View {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "graph" ? "graph" : "table";
+  } catch {
+    return "table";
+  }
+}
 
 interface Props {
   run: Run;
@@ -246,6 +260,15 @@ function WriteSet({ task }: { task: Task }) {
 export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, onError }: Props) {
   // The class column shows when the definition has two workers, or a task is hard or has a class value that could not be read.
   const showClass = !!run.hasClasses || run.tasks.some((t) => t.class === "hard" || t.classNote);
+  const [view, setView] = useState<View>(storedView);
+  const show = (v: View) => {
+    setView(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      // no storage: the choice holds while the tab is open
+    }
+  };
   return (
     <div className="rn-plan">
       {run.state === "awaiting_approval" && <Approval key={run.id + run.tasks.length} run={run} onError={onError} onChanged={onChanged} />}
@@ -253,8 +276,17 @@ export default function PlanTab({ run, onChanged, onOpenWorker, onOpenChanges, o
       <UsageLine usage={run.usage} label="Run total" kind="run" />
       <UsageLine usage={run.plannerUsage} label="of which the planner" kind="planner" />
       <RunBudget run={run} />
+      {run.tasks.length > 0 && (
+        <div className="rn-views" role="group" aria-label="Show the tasks as">
+          {VIEWS.map(([v, word]) => (
+            <button key={v} type="button" aria-pressed={view === v} onClick={() => show(v)}>{word}</button>
+          ))}
+        </div>
+      )}
       {run.tasks.length === 0 ? (
         <p className="rn-none">No plan yet.</p>
+      ) : view === "graph" ? (
+        <RunGraph run={run} onOpenWorker={onOpenWorker} onOpenChanges={onOpenChanges} />
       ) : (
         <table className="rn-table">
           <thead>

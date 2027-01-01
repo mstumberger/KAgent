@@ -23,6 +23,7 @@ from runs_push_web import push_checks
 from runs_readiness_web import readiness_checks
 from runs_team_web import team_checks
 from runs_findings_web import findings_checks
+from runs_graph_web import graph_checks
 from runs_web_lib import ALL, CFG, HASH, P1, TXT, opened, updated
 from runs_review_web import review_checks, tree_checks
 from runs_park_web import park_checks, stack_checks
@@ -249,6 +250,7 @@ async def main():
         await team_checks(env, results, "dark", CFG)
         await findings_checks(env, results, "dark", CFG)
         await review_checks(env, results, "dark")
+        await graph_checks(env, results, "dark")
         # The checks of the export and of the events are new (2026-12-28): in the light theme too.
         await event_checks(env, results, "light", CFG)
         await export_checks(env, results, "light", CFG)
