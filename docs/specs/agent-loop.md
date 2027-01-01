@@ -230,6 +230,7 @@ Two helpers keep the wording of a cut result the same: `util::more_note(total, s
 | `calendar_report` | ok | ok | ok | ok | - |
 | `clipboard` | ok | ok | ok | fixed | `get` over 8000 characters says what was cut |
 | `crashes` | ok | ok | ok | ok | - |
+| `diagram_show` | ok | ok | ok | ok | the marker line says where to put it; a refusal names every problem at once |
 | `disk_health` | ok | ok | ok | ok | - |
 | `disk_info` | ok | ok | ok | ok | - |
 | `display` | ok | ok | ok | ok | - |

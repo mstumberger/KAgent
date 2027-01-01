@@ -394,6 +394,7 @@
 /hooks/{id} |  | PUT DELETE
 /hooks/{id}/test |  | POST
 /widgets/{session}/{id} | GET |
+/diagrams/{session}/{id} | GET |
 /extension | GET |
 /extension/keys/{id} | DELETE |
 /socket-ticket | POST |

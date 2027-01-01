@@ -124,6 +124,8 @@ mod voice_levels;
 mod watch;
 mod web;
 mod widgets;
+mod panels;
+mod diagrams;
 mod ws;
 
 

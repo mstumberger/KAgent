@@ -125,8 +125,8 @@ pub fn group_of(name: &str) -> &'static str {
         "security_check" => "seccheck",
         "package" | "measure" | "undo_change" | "list_changes" => "change",
         "audio_control" | "bluetooth_control" | "wifi" | "display" | "windows" | "notify" | "open" => "desktop",
-        // `widget_show` (tools.md section 22) is registered by the daemon like `ui` and `sessions`.
-        "media" | "open_in_editor" | "projects" | "focus_context" | "clipboard" | "input" | "browser" | "ui" | "terminal" | "system_power" | "sessions" | "screen" | "screen_watch" | "message" | "widget_show" => "desktop",
+        // `widget_show` and `diagram_show` (tools.md section 22) are registered by the daemon like `ui` and `sessions`.
+        "media" | "open_in_editor" | "projects" | "focus_context" | "clipboard" | "input" | "browser" | "ui" | "terminal" | "system_power" | "sessions" | "screen" | "screen_watch" | "message" | "widget_show" | "diagram_show" => "desktop",
         "security_report" | "list_alerts" | "ack_alerts" => "security",
         "router_status" | "lan_devices" | "router_log" | "router_lists" | "traffic_top"
         | "router_block_ip" | "router_unblock_ip" => "router",
@@ -297,6 +297,7 @@ mod group_tests {
     #[test]
     fn the_widget_tool_belongs_to_the_desktop_group() {
         assert_eq!(super::group_of("widget_show"), "desktop", "the group tools.md section 22 names");
+        assert_eq!(super::group_of("diagram_show"), "desktop", "and the diagrams' (diagrams.md section 1)");
         assert!(crate::context::GROUP_PRIORITY.contains(&"desktop"), "and the group is among those kept when the window is small");
     }
 }

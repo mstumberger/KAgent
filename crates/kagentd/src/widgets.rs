@@ -4,7 +4,9 @@
 //! /api/widgets/:session/:id` serves one fragment back. A fragment is model output: it is
 //! stored and served here, never parsed and never run with any privilege.
 
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -15,33 +17,18 @@ use kagent_core::session::SessionStore;
 use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 use serde_json::{json, Value};
 
-use crate::server::{bad_request, not_found, ApiResult, HttpError};
+#[cfg(test)]
+use crate::panels::MAX_PER_SESSION;
+use crate::panels::{plain_id, Panel, Panels};
+use crate::server::ApiResult;
 use crate::AppState;
 
 /// At most this many bytes in a fragment (widgets.md section 5).
 pub const MAX_BYTES: usize = 24 * 1024;
-/// Fragments kept per session: the 201st takes the number of the first.
-pub const MAX_PER_SESSION: usize = 200;
 /// At most this many characters of the title shown above the panel.
 pub const MAX_TITLE_CHARS: usize = 80;
 /// The session of an MCP caller has no chat window (tools.md section 22).
 pub const NO_SESSION: &str = "widgets need a chat session";
-/// Notes in a session's folder the number of its last fragment.
-const COUNT: &str = ".count";
-
-/// A plain session id: 1 to 64 ASCII letters, digits, `-` or `_`. Only such an id ever
-/// becomes a folder name here, in the tool and on the route.
-pub fn plain_id(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
-
-/// A widget number, as the route's `:id` and the marker's `<n>`: 1 to 200, no leading zero.
-fn number(id: &str) -> Option<usize> {
-    if id.is_empty() || id.len() > 3 || id.starts_with('0') || !id.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    id.parse::<usize>().ok().filter(|n| (1..=MAX_PER_SESSION).contains(n))
-}
 
 /// The line the tool answers and the UI renders (widgets.md sections 1 and 2).
 pub fn marker(session: &str, n: usize) -> String {
@@ -67,108 +54,53 @@ fn html_of(value: Option<&Value>) -> Option<String> {
     }
 }
 
-/// The fragments of every session, under `<data>/widgets`.
+/// The fragments of every session, under `<data>/widgets`: the panel store it shares with the diagrams (`panels.rs`).
 #[derive(Clone, Debug)]
 pub struct Widgets {
-    root: PathBuf,
+    panels: Panels,
 }
 
 impl Widgets {
     /// The store under `<data>/widgets`.
     pub fn new(data: impl Into<PathBuf>) -> Self {
-        Self { root: data.into().join("widgets") }
+        Self { panels: Panels::new(data, "widgets", "html") }
     }
 
-    /// The folder of a session's fragments; `None` for an id that is not plain.
-    fn dir_of(&self, session: &str) -> Option<PathBuf> {
-        plain_id(session).then(|| self.root.join(session))
-    }
-
-    /// The number of the next fragment: one past the last one, which `COUNT` notes, from
-    /// 200 back to 1 (so the oldest is overwritten). A folder without a count continues
-    /// past its highest fragment.
-    async fn next_number(&self, dir: &Path) -> anyhow::Result<usize> {
-        let last = match tokio::fs::read_to_string(dir.join(COUNT)).await {
-            Ok(text) => text.trim().parse::<usize>().unwrap_or(0),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => self.highest(dir).await?,
-            Err(e) => return Err(e.into()),
-        };
-        Ok(last % MAX_PER_SESSION + 1)
-    }
-
-    /// The highest fragment number of the folder; 0 for none.
-    async fn highest(&self, dir: &Path) -> anyhow::Result<usize> {
-        let mut entries = match tokio::fs::read_dir(dir).await {
-            Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-            Err(e) => return Err(e.into()),
-        };
-        let mut highest = 0usize;
-        while let Some(entry) = entries.next_entry().await? {
-            let stem = entry.file_name();
-            let stem = stem.to_string_lossy();
-            if let Some(n) = stem.strip_suffix(".html").and_then(|s| s.parse::<usize>().ok()) {
-                highest = highest.max(n);
-            }
-        }
-        Ok(highest)
-    }
-
-    /// Saves a fragment of the session under its next number, with its title, and answers
-    /// that number. The id is checked again here, so nothing reaches the disk unchecked.
+    /// Saves a fragment of the session under its next number, with its title, and answers that number. The id is checked
+    /// again here, so nothing reaches the disk unchecked.
     pub async fn save(&self, session: &str, title: &str, html: &str) -> anyhow::Result<usize> {
-        let dir = self.dir_of(session).ok_or_else(|| anyhow::anyhow!(NO_SESSION))?;
-        let n = self.next_number(&dir).await?;
-        tokio::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).await?;
-        // The count goes first: a fragment that fails to write leaves a gap, never a
-        // number used twice.
-        write_private(&dir.join(COUNT), n.to_string().as_bytes()).await?;
-        write_private(&dir.join(format!("{n}.title")), clean_title(title).as_bytes()).await?;
-        write_private(&dir.join(format!("{n}.html")), html.as_bytes()).await?;
-        Ok(n)
+        if !plain_id(session) {
+            anyhow::bail!(NO_SESSION);
+        }
+        let title = clean_title(title);
+        self.panels.save(session, &[("title", title.as_bytes())], html.as_bytes()).await
     }
 
-    /// The fragments of a session go with it (widgets.md section 5). An id that is not
-    /// plain names no folder here, so nothing outside the store is touched.
+    /// The fragments of one session.
+    #[cfg(test)]
     pub async fn remove_session(&self, session: &str) {
-        if let Some(dir) = self.dir_of(session) {
-            let _ = tokio::fs::remove_dir_all(dir).await;
-        }
+        self.panels.remove_session(session).await;
     }
 
+    /// The fragments of a session go with it (widgets.md section 5).
     pub async fn remove_all(&self, sessions: &[String]) {
-        for session in sessions {
-            self.remove_session(session).await;
-        }
+        self.panels.remove_all(sessions).await;
     }
 
-    /// A session and the subagents hanging off it: they are deleted together (agents.md
-    /// section 2), so their fragments go together.
+    /// A session and the subagents hanging off it (their fragments go together).
     pub async fn family(&self, sessions: &SessionStore, id: &str) -> Vec<String> {
-        let mut ids = vec![id.to_string()];
-        if let Ok(metas) = sessions.list().await {
-            ids.extend(metas.iter().filter(|m| m.parent.as_deref() == Some(id)).map(|m| m.id.clone()));
-        }
-        ids
+        self.panels.family(sessions, id).await
     }
 
-    /// The answer of `GET /api/widgets/:session/:id` (api.md section 6): the fragment as
-    /// `text/html`, its title in `X-KAgent-Title` (percent-encoded). 400 for a session id
-    /// that is not plain or a number out of range, 404 when there is no such fragment.
+    /// The answer of `GET /api/widgets/:session/:id` (api.md section 6): the fragment as `text/html`, its title in
+    /// `X-KAgent-Title` (percent-encoded). 400 for a session id that is not plain or a number out of range, 404 when there is
+    /// no such fragment.
     pub async fn fragment(&self, session: &str, id: &str) -> ApiResult<Response> {
-        let dir = self.dir_of(session).ok_or_else(|| bad_request("session id must be a plain id"))?;
-        let n = number(id).ok_or_else(|| bad_request(format!("widget id must be a number from 1 to {MAX_PER_SESSION}")))?;
-        let path = dir.join(format!("{n}.html"));
-        // A regular file only: a link put in its place is not followed.
-        match tokio::fs::symlink_metadata(&path).await {
-            Ok(meta) if meta.is_file() => {}
-            _ => return Err(not_found("no such widget")),
-        }
-        let html = tokio::fs::read(&path).await.map_err(internal)?;
+        let Panel { dir, n, bytes } = self.panels.read(session, id, "widget").await?;
         let mut res = (
             StatusCode::OK,
             [(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")],
-            html,
+            bytes,
         )
             .into_response();
         let title = tokio::fs::read_to_string(dir.join(format!("{n}.title"))).await.unwrap_or_default();
@@ -181,13 +113,6 @@ impl Widgets {
     }
 }
 
-/// Writes `bytes` to `path` as 0600, through a temporary file and a rename: a reader never
-/// sees half a fragment, and a file that existed with other rights is replaced whole.
-async fn write_private(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
-    kagent_core::atomic::write_with_async(path, bytes.to_vec(), kagent_core::atomic::Options::PRIVATE).await?;
-    Ok(())
-}
-
 /// Every byte but the unreserved ASCII characters as `%XX`: the title is a valid header
 /// value whatever its letters (the UI reads it with `decodeURIComponent`).
 fn percent_encode(text: &str) -> String {
@@ -197,10 +122,6 @@ fn percent_encode(text: &str) -> String {
             b => format!("%{b:02X}"),
         })
         .collect()
-}
-
-fn internal(e: std::io::Error) -> HttpError {
-    HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", format!("{e}"))
 }
 
 /// `GET /api/widgets/{session}/{id}`: behind the bearer token like every `/api` route.

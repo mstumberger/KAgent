@@ -1,14 +1,16 @@
 // The parser of Markdown.tsx. Minimal, safe markdown: builds React elements (never innerHTML), so model output
 // cannot inject markup. Supports fenced code, headings, lists, quotes, tables, inline
-// code, bold, italic and http(s) links, and one directive,
-// `::widget{...}` (widgets.md section 2): it becomes a panel in a sandboxed frame.
+// code, bold, italic and http(s) links, and two directives:
+// `::widget{...}` (widgets.md section 2) becomes a panel in a sandboxed frame,
+// `::diagram{...}` (diagrams.md section 3) a drawing of checked data.
 import type { ReactNode } from "react";
+import DiagramBlock from "./diagram/DiagramBlock";
 import Widget from "./Widget";
 
 /** A directive line (widgets.md section 2): `::name{...}` alone on the line. */
 const DIRECTIVE = /^::([a-z]+)\{(.*)\}$/;
-/** A widget id as the tool writes it: a plain session id, a slash, a number. */
-const WIDGET_ID = /^[A-Za-z0-9_-]{1,64}\/[1-9][0-9]{0,2}$/;
+/** A widget or diagram id as its tool writes it: a plain session id, a slash, a number. */
+const PANEL_ID = /^[A-Za-z0-9_-]{1,64}\/[1-9][0-9]{0,2}$/;
 /** The marker's own form: `name="value"` pairs, separated by spaces or commas. */
 const PAIRS = /^([a-z][a-z0-9_]*\s*=\s*"[^"]*"\s*,?\s*)+$/;
 
@@ -31,10 +33,10 @@ function directiveAttrs(body: string): Record<string, string> | null {
   return Object.fromEntries([...body.matchAll(/([a-z][a-z0-9_]*)\s*=\s*"([^"]*)"/g)].map((m) => [m[1], m[2]]));
 }
 
-/** `widget` is the only directive. An unknown name, or a body that is not understood, is text. */
+/** The directives: `widget` and `diagram`. An unknown name, or a body that is not understood, is text. */
 function Directive({ name, body, line }: { name: string; body: string; line: string }) {
-  const id = name === "widget" ? directiveAttrs(body)?.id : undefined;
-  if (id && WIDGET_ID.test(id) && Number(id.slice(id.indexOf("/") + 1)) <= 200) return <Widget id={id} />;
+  const id = name === "widget" || name === "diagram" ? directiveAttrs(body)?.id : undefined;
+  if (id && PANEL_ID.test(id) && Number(id.slice(id.indexOf("/") + 1)) <= 200) return name === "widget" ? <Widget id={id} /> : <DiagramBlock id={id} />;
   return <p>{inline(line, "directive")}</p>;
 }
 

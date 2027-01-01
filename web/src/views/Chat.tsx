@@ -11,6 +11,8 @@ import WorkPanel from "../components/WorkPanel";
 import { useWide } from "../components/panes/useWide";
 import PaneHandle from "../components/panes/PaneHandle";
 import AgentsCard from "../components/AgentsCard";
+import DiagramBlock from "../components/diagram/DiagramBlock";
+import { forgottenDiagrams } from "../components/diagram/forgotten";
 import OpenTerminal from "../settings/coders/OpenTerminal";
 import RunReview from "../settings/coders/RunReview";
 import { agentCards, placeAgents } from "../components/agents";
@@ -122,6 +124,7 @@ export default function Chat() {
   const children = s.activeSession ? (s.children[s.activeSession] ?? EMPTY) : EMPTY;
   const cards = useMemo(() => agentCards(children, messages, s.running), [children, messages, s.running]);
   const placed = useMemo(() => placeAgents(messages, cards), [messages, cards]);
+  const forgotten = useMemo(() => forgottenDiagrams(messages, running), [messages, running]);
   // The session of a subagent opens read-only, with the way back to the one that started it.
   const info = s.activeSession ? s.metas[s.activeSession] : undefined;
   const subagent = info?.origin === "subagent";
@@ -149,6 +152,7 @@ export default function Chat() {
   const item = (m: Message, i: number) => (
     <Fragment key={i}>
       <Bubble m={m} sessionId={s.activeSession} index={subagent ? undefined : i} />
+      {forgotten.get(i)?.map((id) => <DiagramBlock key={id} id={id} />)}
       {(placed.under.get(i) ?? []).map((card) => (
         <AgentsCard key={card.id} child={card} parentId={parentId} />
       ))}

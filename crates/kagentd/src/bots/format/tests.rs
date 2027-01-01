@@ -90,6 +90,7 @@ fn a_code_block_longer_than_a_message_is_closed_and_opened_again() {
 #[test]
 fn directive_lines_are_dropped_and_nothing_else() {
     assert_eq!(drop_directives("::widget{id=\"s/2\"}"), "");
+    assert_eq!(drop_directives("Before\n::diagram{id=\"s/2\"}\nAfter"), "Before\nAfter");
     assert_eq!(drop_directives("Before\n::widget{id=\"s/2\"}\nAfter"), "Before\nAfter");
     assert_eq!(drop_directives("::widget{id=\"s/2\"\n  title=\"x\"}\nDone."), "Done.", "a directive runs to its closing brace, over lines");
     assert_eq!(drop_directives("::widget{id=\"s/2\"} Done."), "Done.", "what follows the brace on the line is text");

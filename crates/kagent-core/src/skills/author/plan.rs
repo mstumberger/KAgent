@@ -9,7 +9,7 @@ use super::super::frontmatter;
 use super::super::library::{SkillLibrary, SkillSource};
 
 /// Skills KAgent ships with whose names a new skill must not take.
-pub const RESERVED: [&str; 2] = ["skill-creator", "widget-design"];
+pub const RESERVED: [&str; 3] = ["skill-creator", "widget-design", "diagram-design"];
 /// Longest body of a saved skill. The library reads up to 100 KB, so what these tools
 /// write always loads.
 pub const MAX_SAVE_BODY_BYTES: usize = 64 * 1024;

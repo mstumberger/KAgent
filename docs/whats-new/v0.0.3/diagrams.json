@@ -1,0 +1,12 @@
+{
+ "area": "Chat and conversations",
+ "title": "Diagrams inside an answer",
+ "text": "KAgent can draw how something flows and where the time went: who calls whom as a sequence, or a waterfall of what took how long. Each one says whether it was measured on your machine, read from a document or only illustrates an idea.",
+ "steps": [
+  "Ask in a chat, for example: draw how a sign-in goes from the browser to the database.",
+  "Or ask: show as a diagram where the time of that request went.",
+  "Press Full size on a diagram to see it over the whole window; Escape closes it."
+ ],
+ "pictures": [],
+ "notTried": true
+}

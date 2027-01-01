@@ -55,6 +55,7 @@ local runtime are built or in review there; S39 is not built. What is planned be
 | `docs/specs/agents.md` | subagents and background tasks (S31) |
 | `docs/specs/hooks.md` | hooks (S32) |
 | `docs/specs/widgets.md` | inline HTML widgets (S33) |
+| `docs/specs/diagrams.md` | diagrams in an answer: typed data checked and drawn by KAgent, `diagram_show`, sequence and waterfall (D1); flow, runs, timeline and Mermaid planned (D2 to D5) |
 | `docs/specs/voice-providers.md` | speech-to-text and text-to-speech providers, keys, the Speech card; pipeline voice is `voice.md` section 15, Telegram voice notes `bots.md` section 3.1 (v0.0.3) |
 | `docs/specs/voice-audio.md` | voice audio in the daemon: the daemon records the microphone and plays the answer through PipeWire's programs, echo cancellation for the session, the safety rules of an open microphone, the owner's checklist (A-r6, v0.0.3) |
 | `docs/specs/local-speech.md` | local speech engines: whisper.cpp and Piper as programs the owner installs and KAgent runs in the sandbox, models and voices installed by the owner's click (licence first, checked downloads), Remove (V2, v0.0.3) |

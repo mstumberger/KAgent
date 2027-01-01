@@ -10,6 +10,7 @@ pub mod content_rule;
 pub mod doors;
 pub mod context;
 pub mod fence;
+pub mod diagram;
 pub mod footprint;
 pub mod fsperm;
 pub mod gitsafe;

@@ -12,7 +12,7 @@ use crate::{agent_api, allow_list, appwin, audio, bots, browser, calendar, captu
 use crate::decider;
 use crate::{listen_start, live, local_models, markets, mcp_client, media, memory, net, notify, ocr, projects, readiness, review, routes};
 use crate::{runs, screen_watch, self_queue, sentinel, settings, skills, skills_sources, socket_ticket, speech, subagents, tasks, tickets};
-use crate::{tracker, training, triggers, ui, usage, voice_levels, watch, web, widgets};
+use crate::{diagrams, tracker, training, triggers, ui, usage, voice_levels, watch, web, widgets};
 
 /// Shared daemon state for all handlers.
 pub struct AppState {
@@ -113,6 +113,8 @@ pub struct AppState {
     pub hooks: Arc<hooks::HookHub>,
     /// The inline widgets of the chat (widgets.md): the `widget_show` tool and the route that serves a fragment.
     pub widgets: Arc<widgets::Widgets>,
+    /// The diagrams of the chat (diagrams.md): the `diagram_show` tool and the route that serves one.
+    pub diagrams: Arc<diagrams::Diagrams>,
     /// The MCP servers of the owner (mcp-client.md): behind `/api/mcp`; their tools are the registry's second source.
     pub mcp: Arc<mcp_client::Mcp>,
     /// The code graph per project (mcp-client.md section 10): behind `/api/code-graph`; its tools are in the registry's source.

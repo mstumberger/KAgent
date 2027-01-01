@@ -224,7 +224,8 @@ Layout per `ui-settings.md`: list on the left, detail on the right.
   `SkillDelete` refuses bundled and imported names, refuses a symlink, and removes a
   user directory. `file.rs`: `render` writes what `parse` reads back, and `replace`
   changes three fields of an existing file and keeps the other lines of its
-  frontmatter. The bundled `skill-creator` is listed, loads and is under 60 lines.
+  frontmatter. The bundled `skill-creator` is listed, loads and is under 60 lines. The bundled `widget-design` and
+  `diagram-design` (`diagrams.md` section 6) are reserved names like `skill-creator`, listed and under 60 lines.
 - `sources.rs`: parse of `skill-sources.json` round trip; argv built for clone, fetch
   and checkout; invalid URL and `ref` are rejected before any command runs; the sync
   plan (added, updated, removed) from two hashes; skills of a sync land in

@@ -884,6 +884,16 @@ Small security fixes found by reviews of the work above, each with its own spec 
 - [ ] `scripts/take-screenshots.py` has no help option and starts for real when called with `--help`.
 - [ ] The owner's real-world checks of v0.0.3 (everything above that says "Not verified" against a real service, machine or account; the lists are in `docs/milestones/v0.0.3.md` section 6): a real Home Assistant, the microphone and speakers (`voice-audio.md` section 9), a real GitHub repository for the push step and the readiness watch, the window and the widget on a real KWin and Wayland, the extension in his browsers, Jira, Telegram, Gemini, Deepgram, ElevenLabs, OpenRouter and OpenCode, the llama.cpp setup and migration checklists (`local-models.md` 13F.11, 13D.10), the models folder before the first Move, the first dataset download, a real coder run each, and the what's-new pictures by eye.
 
+## Diagrams in an answer (`specs/diagrams.md`)
+
+- [x] D1: the `diagram_show` tool, its checks, the store shared with widgets, the route, `sequence` and `waterfall` drawn in the page, the skill `diagram-design`.
+  Built: also drawn when the answer forgot the marker. Tried with a local Qwen4 35B, 40 requests: 36 gave a valid diagram (sequence 18 of 20, waterfall 18 of 20). Not verified: the second skin, the native window, a phone, Telegram and voice end to end.
+- [ ] D2: `flow` with KAgent's own layered layout, zoom, path highlighting, export.
+- [ ] D3: a run's plan as a live graph, its workers as a waterfall.
+- [ ] D4: `timeline`, where the time of a turn went, what changed.
+- [ ] D5: Mermaid fences read into these types.
+- [ ] A widget whose marker the answer forgot is not shown (seen once in the same 40 requests): give it what diagrams have.
+
 ## v0.0.4
 
 Owner's decision of 2026-12-27, after a review of openclaw (github.com/openclaw/openclaw, MIT, TypeScript): these six are the next

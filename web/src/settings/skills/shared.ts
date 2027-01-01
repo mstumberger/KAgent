@@ -4,7 +4,7 @@
 import type { SkillView } from "../../skillsApi";
 
 /** Skills KAgent ships with whose names a new skill must not take. */
-export const RESERVED: string[] = ["skill-creator", "widget-design"];
+export const RESERVED: string[] = ["skill-creator", "widget-design", "diagram-design"];
 export const NAME_RULE = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const MAX_DESCRIPTION = 1024;
 export const MAX_BODY_BYTES = 64 * 1024;

@@ -22,6 +22,7 @@ fn speakable_joins_a_table_with_commas() {
 fn speakable_replaces_code_and_directives() {
     assert_eq!(speakable("Run this:\n```bash\nsudo apt update\n```\nThen reboot.", 800), "Run this: The code is on screen. Then reboot.");
     assert_eq!(speakable("Before.\n::widget{id=\"s/1\"}\nAfter anything else?", 800), "Before. After anything else?");
+    assert_eq!(speakable("Before.\n::diagram{id=\"s/3\"}\nAfter.", 800), "Before. After.");
     assert_eq!(speakable("::widget{id=\"s/2\"\n  title=\"x\"}\nDone.", 800), "Done.");
     assert_eq!(speakable("::not a directive", 800), "::not a directive");
 }

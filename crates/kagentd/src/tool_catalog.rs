@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use kagent_core::tool::{Tool, ToolContext, ToolContract, ToolOutput, ToolRegistry, ToolSource};
 use serde_json::{json, Value};
 
-use crate::{browser, calendar, local_models, memory, net, screen, screen_watch, settings, settings_tool, skills, tasks, tickets, ui, usage, watch, web, widgets};
+use crate::{browser, calendar, diagrams, local_models, memory, net, screen, screen_watch, settings, settings_tool, skills, tasks, tickets, ui, usage, watch, web, widgets};
 
 /// Every tool of the daemon, built on `dir`. The handles that need a running daemon stay empty (their tools exist all the same).
 pub fn full_registry(dir: &std::path::Path) -> ToolRegistry {
@@ -69,6 +69,7 @@ pub fn full_registry_with(dir: &std::path::Path, search: &kagent_core::tools::di
     registry.register(Arc::new(tickets::tool::TicketsTool::new(Default::default())));
     registry.register(Arc::new(screen_watch::tool::ScreenWatchTool::new(Default::default())));
     registry.register(Arc::new(widgets::WidgetShow::new(Arc::new(widgets::Widgets::new(data.clone())))));
+    registry.register(Arc::new(diagrams::DiagramShow::new(Arc::new(diagrams::Diagrams::new(data.clone())))));
     registry.register(Arc::new(crate::media::image::CreateImage::new(Default::default())));
     registry.register(Arc::new(crate::media::audio::CreateAudio::new(Default::default())));
     registry.register(Arc::new(crate::media::audio::Transcribe::new(Default::default())));

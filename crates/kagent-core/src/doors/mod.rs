@@ -36,7 +36,7 @@ pub fn door_of(name: &str, input: &Value) -> Option<Door> {
         "system_info" | "process_list" | "process_signal" | "disk_info" | "network_info" | "what_changed" | "doctor" | "health" | "kernel_info" | "kernel_module" | "sysctl"
         | "systemd" | "journal" | "boot_analysis" | "hardware" | "power" | "power_profile" | "audio" | "bluetooth" | "crashes" | "drivers" | "disk_health" | "package"
         | "measure" | "write_file" | "write" | "todo_write" | "todo_read" | "plan_enter" | "plan_exit" | "ask_owner" | "ask" | "report_progress" | "workflow_message"
-        | "settings" | "local_models" | "usage" | "tool_search" | "market" | "notify" | "widget_show" | "audio_control" | "bluetooth_control" | "wifi" | "display"
+        | "settings" | "local_models" | "usage" | "tool_search" | "market" | "notify" | "widget_show" | "diagram_show" | "audio_control" | "bluetooth_control" | "wifi" | "display"
         | "media" | "open_in_editor" | "projects" | "system_power" | "task_output" | "task_stop" | "security_report" | "list_alerts" | "ack_alerts" | "router_status" | "lan_devices"
         | "router_log" | "router_lists" | "traffic_top" | "router_block_ip" | "router_unblock_ip" | "network_now" | "network_threats" | "network_device"
         | "network_blocks" | "network_quarantine" | "network_release" | "guard_pause" | "dns_queries" | "net_capture" | "trace" => Inside,
