@@ -29,7 +29,8 @@ pub async fn source_in(store: &SessionStore, session: &str) -> Source {
             }
             Source::Subagent
         }
-        SessionOrigin::Chat | SessionOrigin::Voice | SessionOrigin::Alert | SessionOrigin::Telegram => Source::Conversation,
+        // A turn in a mail conversation is one the owner wrote there: the reader itself starts none.
+        SessionOrigin::Chat | SessionOrigin::Voice | SessionOrigin::Alert | SessionOrigin::Telegram | SessionOrigin::Mail => Source::Conversation,
     }
 }
 
@@ -60,6 +61,7 @@ mod tests {
             ("voice", make(&store, SessionOrigin::Voice, None).await, Source::Conversation),
             ("an alert investigation", make(&store, SessionOrigin::Alert, None).await, Source::Conversation),
             ("a telegram chat", make(&store, SessionOrigin::Telegram, None).await, Source::Conversation),
+            ("the answers of a mailbox watch", make(&store, SessionOrigin::Mail, None).await, Source::Conversation),
             ("a scheduled task", make(&store, SessionOrigin::Task, None).await, Source::Task),
             ("the session of a run", run.clone(), Source::Worker),
             ("a worker", worker, Source::Worker),

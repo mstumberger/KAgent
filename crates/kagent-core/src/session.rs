@@ -40,6 +40,8 @@ pub enum SessionOrigin {
     Subagent,
     /// The session a workflow run's workers are children of (workflows.md); not in the session list.
     Run,
+    /// What a mailbox watch's reader said of the messages of one day (mail-watch.md section 8). Nobody attends it, as with a task.
+    Mail,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

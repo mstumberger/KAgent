@@ -161,7 +161,7 @@ async fn two_calls_at_once_cannot_both_pass_a_budget_that_fits_one() {
 
 #[tokio::test]
 async fn unattended_origins_need_a_budget_and_stay_inside_it() {
-    for origin in [SessionOrigin::Task, SessionOrigin::Subagent, SessionOrigin::Run, SessionOrigin::Alert, SessionOrigin::Telegram] {
+    for origin in [SessionOrigin::Task, SessionOrigin::Subagent, SessionOrigin::Run, SessionOrigin::Alert, SessionOrigin::Telegram, SessionOrigin::Mail] {
         let r = rig().await;
         price_flux(&r, Unit::Image, "0.04", "USD");
         let session = r.media.sessions.create_with("t", origin, None).await.unwrap().id;

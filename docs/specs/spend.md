@@ -133,8 +133,8 @@ the spend guard cannot see it". A local model is free: no note.
 ## 4. Who is there: unattended work never asks and never waits
 
 A turn is **attended** when it was not sent from a task or Telegram (`Via::Task`, `Via::Telegram`) and its conversation, walked up from a
-subagent to its top, began as a chat or a voice conversation. A conversation that began as a scheduled task, an alert, a Telegram chat or a
-workflow run (`SessionOrigin::Task`, `Alert`, `Telegram`, `Run`), a subagent of any of those, or a chain that cannot be read to its top is
+subagent to its top, began as a chat or a voice conversation. A conversation that began as a scheduled task, an alert, a Telegram chat, a
+workflow run or a mailbox watch's answers (`SessionOrigin::Task`, `Alert`, `Telegram`, `Run`, `Mail`; `mail-watch.md` section 6), a subagent of any of those, or a chain that cannot be read to its top is
 **unattended**: where an attended turn would get the card, it ends at once with the stored message of rule 2, and no card is ever made
 (nothing waits for an answer). At a cap it ends as every turn does. A subagent of an attended chat asks through its parent's conversation
 as its other approvals do.

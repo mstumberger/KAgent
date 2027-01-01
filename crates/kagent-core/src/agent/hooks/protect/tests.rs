@@ -246,11 +246,12 @@ fn the_desks_and_the_tickets_files_are_protected() {
     assert!(!is_protected("/tmp/project/desk/queue.json") && !is_protected(&format!("{}/desk.md", f.data)));
 }
 
-/// triggers.md section 2: a trigger starts a workflow unattended, and a receipt is what keeps one event to one run.
+/// triggers.md section 2: a trigger starts a workflow unattended, and a receipt is what keeps one event to one run. The same for a
+/// mailbox watch (mail-watch.md section 11): its file says who is read, its folder what was read and that a Check passed.
 #[test]
 fn the_triggers_and_their_receipts_are_protected() {
     let f = files();
-    let paths = [format!("{}/triggers.json", f.config), format!("{}/triggers", f.data), format!("{}/triggers/receipts/trg_1/ab.json", f.data), format!("{}/triggers/state/trg_1.json", f.data), format!("{}/triggers/decisions/trg_1.jsonl", f.data)];
+    let paths = [format!("{}/triggers.json", f.config), format!("{}/triggers", f.data), format!("{}/triggers/receipts/trg_1/ab.json", f.data), format!("{}/triggers/state/trg_1.json", f.data), format!("{}/triggers/decisions/trg_1.jsonl", f.data), format!("{}/mail-watch.json", f.config), format!("{}/mail-watch", f.data), format!("{}/mail-watch/receipts/mw_0000abcd/ab.json", f.data), format!("{}/mail-watch/checks/mw_0000abcd.json", f.data)];
     for path in paths {
         assert!(is_protected(&path), "{path}");
         for cmd in [format!("rm -r {path}"), format!("cp -r /tmp/x {path}"), format!("echo x > {path}")] {

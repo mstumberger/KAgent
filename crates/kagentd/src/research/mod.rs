@@ -157,7 +157,7 @@ impl Research {
             SessionOrigin::Run => Place::Never("a workflow's own session"),
             SessionOrigin::Subagent => Place::Never("a subagent"),
             _ if meta.parent.is_some() || meta.coder.is_some() => Place::Never("a subagent"),
-            SessionOrigin::Task | SessionOrigin::Alert | SessionOrigin::Telegram => Place::Unattended,
+            SessionOrigin::Task | SessionOrigin::Alert | SessionOrigin::Telegram | SessionOrigin::Mail => Place::Unattended,
             SessionOrigin::Chat | SessionOrigin::Voice if matches!(current_source(), CallSource::Task | CallSource::Subagent) => Place::Unattended,
             SessionOrigin::Chat | SessionOrigin::Voice => Place::Attended,
         }
