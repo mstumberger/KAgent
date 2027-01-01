@@ -183,6 +183,7 @@ pub async fn run(check: Option<&str>, sandbox: Arc<dyn SandboxProbe>) -> Result<
             checks::SECRETS => secrets(&tools).await?,
             checks::HISTORY => history(&tools).await?,
             checks::FILES => files(&tools).await?,
+            checks::TLS | checks::HEADERS | checks::PUBLIC_FILES => super::site_selftest::run(c.id).await,
             _ => format!("{}: no self test", c.id),
         });
     }

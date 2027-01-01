@@ -32,12 +32,20 @@ pub const SECRETS: &str = "secrets";
 pub const HISTORY: &str = "secrets-history";
 pub const FILES: &str = "files";
 
-pub const CHECKS: [Check; 5] = [
+/// The checks of a site (section 17); `site::run` runs them.
+pub const TLS: &str = "tls";
+pub const HEADERS: &str = "headers";
+pub const PUBLIC_FILES: &str = "public-files";
+
+pub const CHECKS: [Check; 8] = [
     Check { id: PROOF, kinds: &[Kind::Site], title: "Verify ownership", version: 1 },
     Check { id: INVENTORY, kinds: &[Kind::Repo], title: "List tracked files", version: 1 },
     Check { id: SECRETS, kinds: &[Kind::Repo], title: "Leaked secrets in the files", version: 1 },
     Check { id: HISTORY, kinds: &[Kind::Repo], title: "Leaked secrets in the history", version: 1 },
     Check { id: FILES, kinds: &[Kind::Repo], title: "Unsafe files and settings", version: 1 },
+    Check { id: TLS, kinds: &[Kind::Site], title: "Certificate and TLS", version: 1 },
+    Check { id: HEADERS, kinds: &[Kind::Site], title: "Security headers, cookies and redirects", version: 1 },
+    Check { id: PUBLIC_FILES, kinds: &[Kind::Site], title: "Files that must not be public", version: 1 },
 ];
 
 pub fn check(id: &str) -> Option<&'static Check> {
@@ -122,13 +130,15 @@ pub struct Report {
     pub found: Vec<Found>,
     pub assets: Vec<NewAsset>,
     pub unread: Vec<Unread>,
+    /// What identifies the findings of places this run could not look at: they stay as they are.
+    pub unjudged: Vec<Vec<u8>>,
     /// Of the check `proof`.
     pub look: Option<Look>,
 }
 
 impl Report {
     pub fn ended(outcome: Outcome) -> Self {
-        Self { outcome, note: None, found: Vec::new(), assets: Vec::new(), unread: Vec::new(), look: None }
+        Self { outcome, note: None, found: Vec::new(), assets: Vec::new(), unread: Vec::new(), unjudged: Vec::new(), look: None }
     }
 }
 

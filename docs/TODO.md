@@ -362,6 +362,11 @@ first three are done first.
   unsafe files and settings; git in the sandbox, a found value never stored or shown.
   Built: the three checks, their self tests and tests; without bubblewrap they are skipped.
   Not verified: a run on a real repository of the owner, a large history, a linked worktree.
+- [x] Security checks S3, the check of a site (`specs/security-checks.md` section 17): certificate and TLS, headers, cookies and redirects,
+  files that must not be public; one fetcher with a budget, pinned addresses, no redirect followed.
+  Built: the three checks, their self tests and tests against fake sites on this machine.
+  Not verified: any real site; the markers of the public files are from documentation.
+- [ ] Security checks, DNS records of a site (section 17.6): needs a resolver crate that asks CAA, TXT and CNAME; none is in the workspace.
 - [ ] Security checks, vulnerable packages offline (section 16.7): needs `osv-scanner` and its offline database installed by the owner.
 
 ## Hybrid harness

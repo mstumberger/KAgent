@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 use super::checks::{self, Check, Outcome, Report, Resolved};
 use super::proof::{self, Look};
 use super::settings::{Kind, Target};
+use super::{site, site_fetch};
 use super::store::ProofState;
 use super::targets::repo_folder;
 use super::{internal, Refusal, SecCheck};
@@ -52,6 +53,14 @@ struct Slot {
 impl Drop for Slot {
     fn drop(&mut self) {
         self.sec.running().remove(&self.target);
+    }
+}
+
+/// What the owner is told when the proof could not be read again. The proof rule holds also for a bad certificate (section 17.8).
+fn second_look(why: &str) -> String {
+    match why.strip_prefix(proof::BAD_CERTIFICATE) {
+        Some(reason) => format!("The proof could not be read again because the certificate is not accepted: {reason}. Fix the certificate or renew the proof."),
+        None => why.to_string(),
     }
 }
 
@@ -126,7 +135,7 @@ impl SecCheck {
                         None => self.proven(target, "file")?,
                         Some(why) => {
                             self.store.proof_result(target, Err(why)).map_err(internal)?;
-                            return Err(Refusal::new("not_proven", why.clone()));
+                            return Err(Refusal::new("not_proven", second_look(why)));
                         }
                     }
                 }
@@ -166,11 +175,18 @@ impl SecCheck {
     async fn work(self: Arc<Self>, slot: Slot, run_id: String, target: Target, check: &'static Check, resolved: Resolved) -> Ended {
         let tools = checks::Tools { resolver: self.deps.resolver.clone(), fetcher: self.deps.fetcher.clone(), code: self.code_env() };
         let limit = Duration::from_millis(self.limit_ms.load(Ordering::SeqCst));
+        let env = site_fetch::Env { resolver: self.deps.resolver.clone(), net: self.deps.site.clone(), now: self.now() };
+        let one = async {
+            match &resolved {
+                Resolved::Site { host, .. } if check.id != checks::PROOF => site::run(check.id, host, &env).await,
+                _ => checks::run(check, &resolved, &tools).await,
+            }
+        };
         let (mut report, stopped) = tokio::select! {
             biased;
             _ = slot.cancel.cancelled() => (Report::ended(Outcome::Skipped("stopped".into())), true),
             // Dropping the check kills its child process.
-            report = tokio::time::timeout(limit, checks::run(check, &resolved, &tools)) => (report.unwrap_or_else(|_| Report::ended(Outcome::Failed("took too long".into()))), false),
+            report = tokio::time::timeout(limit, one) => (report.unwrap_or_else(|_| Report::ended(Outcome::Failed("took too long".into()))), false),
         };
         let now = self.now();
         if let Some(look) = &report.look {

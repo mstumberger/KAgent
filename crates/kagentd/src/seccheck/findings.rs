@@ -131,6 +131,7 @@ impl Store {
             }
             seen.insert(id);
         }
+        seen.extend(report.unjudged.iter().map(|raw| finding_id(target, check, raw)));
         if outcome == Outcome::Ran {
             let mut st = c.prepare("SELECT id FROM findings WHERE target=?1 AND check_id=?2 AND state<>'fixed'")?;
             let known: Vec<String> = st.query_map(params![target, check], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;

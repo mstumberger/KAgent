@@ -21,6 +21,14 @@ pub mod runs;
 pub mod seal;
 pub mod selftest;
 pub mod settings;
+pub mod site;
+pub mod site_answer;
+pub mod site_cert;
+pub mod site_fetch;
+pub mod site_files;
+pub mod site_headers;
+pub mod site_selftest;
+pub mod site_tls;
 pub mod store;
 pub mod store_runs;
 pub mod targets;
@@ -87,6 +95,8 @@ pub struct Deps {
     pub audit: Arc<dyn runs::Auditor>,
     /// Where the code checks ask whether there is a sandbox.
     pub sandbox: Arc<dyn code::SandboxProbe>,
+    /// How the site checks reach a site (section 17).
+    pub site: Arc<site_fetch::Net>,
 }
 
 pub struct SecCheck {
@@ -177,6 +187,24 @@ mod tests_sec_access;
 mod tests_sec_settings;
 #[cfg(test)]
 mod tests_sec_runs;
+#[cfg(test)]
+mod tests_site_fetch;
+#[cfg(test)]
+mod tests_site_files;
+#[cfg(test)]
+mod tests_site_limits;
+#[cfg(test)]
+mod tests_site_runs;
+#[cfg(test)]
+mod tests_site_shake;
+#[cfg(test)]
+mod tests_site_checks;
+#[cfg(test)]
+mod tests_site_rig;
+#[cfg(test)]
+mod tests_site_unjudged;
+#[cfg(test)]
+mod tests_site_verdicts;
 #[cfg(test)]
 mod tests_targets;
 #[cfg(test)]

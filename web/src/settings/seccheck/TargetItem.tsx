@@ -50,7 +50,7 @@ export default function TargetItem({ target, checks, enabled, busy, error, onVer
           <CopyLine label="Line in the file" text={`kagent-check=${target.token}`} />
         </div>
       )}
-      {kind === "site" && <p className="hint">Proving the site is yours is the only website check so far.</p>}
+      {kind === "site" && <p className="hint">The checks ask only what any visitor could ask. No password is tried and nothing is changed.</p>}
       {problem && (
         <p className="ui-inline-bad" role="alert">
           {problem}

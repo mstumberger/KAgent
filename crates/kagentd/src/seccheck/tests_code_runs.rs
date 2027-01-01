@@ -215,7 +215,7 @@ async fn not_checked_names_each_check_that_did_not_run_and_no_longer_the_code() 
     run(&r, &t.id, "inventory").await.unwrap();
     let lines = r.sec.not_checked(|_| true).unwrap().join("\n");
     assert!(lines.contains("\"Unsafe files and settings\" failed") && lines.contains("\"Leaked secrets in the history\" has not run"), "{lines}");
-    assert!(!lines.contains("\"Leaked secrets in the files\"") && lines.ends_with("Not built yet: checks of packages, of websites and of servers."), "{lines}");
+    assert!(!lines.contains("\"Leaked secrets in the files\"") && lines.ends_with("Not built yet: checks of packages and of servers; for websites, DNS records and TLS versions older than 1.2."), "{lines}");
 }
 
 #[tokio::test]

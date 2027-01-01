@@ -220,6 +220,9 @@ async def run(page, home, results):
     results["the proof instruction names the file address and the line"] = token[0] == "https://kagent-check.invalid/.well-known/kagent-check.txt" and token[1].startswith("kagent-check=") and len(token[1]) == len("kagent-check=") + 32
     results["both lines have a labelled Copy button"] = await page.js(f"[...({site}).querySelectorAll('button[aria-label^=Copy]')].length === 2")
     results["a site without proof says so"] = await page.js(f"({site}).innerText.includes('Not proven yet') && ({site}).innerText.includes('Prove this site is yours.')")
+    # The site checks (security-checks.md section 17): offered, and not to be run before the proof. None is ever run here.
+    offered = await page.js(f"[...({site}).querySelectorAll('button')].filter(b => b.textContent.startsWith('Run: ')).map(b => [b.textContent, b.disabled])")
+    results["a site offers its three checks, disabled until it is proven"] = offered == [[f"Run: {t}", True] for t in ("Certificate and TLS", "Security headers, cookies and redirects", "Files that must not be public")]
     await page.send("Browser.grantPermissions", permissions=["clipboardReadWrite", "clipboardSanitizedWrite"], origin=BASE)
     await page.js(f"({site}).querySelector('button[aria-label=\"Copy: Line in the file\"]').click()")
     await wait_text(page, "Copied")
