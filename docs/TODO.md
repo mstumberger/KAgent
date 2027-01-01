@@ -1,7 +1,7 @@
 # TODO
 
 Everything planned for KAgent that is not part of the current milestone
-(`docs/milestones/v0.0.2.md`). One list; the order inside a section is the planned
+(`docs/milestones/v0.0.3.md`). One list; the order inside a section is the planned
 order, the sections are not. Nothing here is started. The owner decides what goes
 into the next milestone.
 
