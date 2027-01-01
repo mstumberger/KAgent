@@ -1,0 +1,1 @@
+A fix: the tray's Quit now also ends the window's browser when it was started through a launcher script; no new feature.
