@@ -6,11 +6,11 @@
 pub(crate) mod fake;
 pub(crate) mod fetch;
 pub(crate) mod guard;
-mod html;
+pub(crate) mod html;
 pub(crate) mod http;
 pub(crate) mod search;
 mod chain;
-mod page_reader;
+pub(crate) mod page_reader;
 pub(crate) mod transport;
 pub use transport::{charset_of, Answer, Request, Transport};
 /// The egress parts the model library builds its own guard from (local-models.md section 10).
@@ -58,6 +58,8 @@ pub enum Fail {
     /// A type the tools do not read (web.md section 2).
     NotText { media: String, size: String },
     Empty,
+    /// The address, or a redirect, is a site the owner left out of a research.
+    LeftOut,
     /// Nothing came back.
     Network(String),
 }
@@ -73,6 +75,7 @@ impl std::fmt::Display for Fail {
             Self::TooLarge(cap) => write!(f, "the page is larger than {} MB; the download was stopped at the cap", cap / (1024 * 1024)),
             Self::NotText { media, size } => write!(f, "not a text page ({media}, {size})"),
             Self::Empty => write!(f, "the page is empty"),
+            Self::LeftOut => write!(f, "it leads to a site that is left out"),
             Self::Network(what) => write!(f, "no answer: {what}"),
         }
     }

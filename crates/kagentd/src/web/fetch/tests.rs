@@ -161,7 +161,7 @@ async fn the_body_is_stopped_at_the_cap_and_a_page_that_never_answers_is_given_u
         let out = call(&tool, json!({"url": fake.url(path)})).await;
         assert!(out.is_error && out.content == "the page is larger than 2 MB; the download was stopped at the cap", "{path}: {}", out.content);
     }
-    assert!(matches!(fetch_within(&web.transport, &fake.url("/slow"), Duration::from_millis(300)).await, Err(Fail::Timeout)));
+    assert!(matches!(fetch_within(&web.transport, &fake.url("/slow"), Duration::from_millis(300), &|_| true).await, Err(Fail::Timeout)));
     assert_eq!(Fail::Timeout.to_string(), "the page did not answer within 15 s");
 }
 

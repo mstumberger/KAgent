@@ -288,7 +288,12 @@ async fn a_restart_removes_the_leftovers_and_stop_kills_the_token_at_once() {
     std::fs::write(r.root.join("old-run/mcp.json"), "{}").unwrap();
     std::fs::create_dir_all(r.data.join("research")).unwrap();
     std::fs::write(research::token_file(&r.data, "old-run"), "at_x").unwrap();
+    // A report of deep research (research.md) is no leftover of theirs.
+    let report = r.data.join(crate::research::FOLDER).join("s/rs_1.json");
+    std::fs::create_dir_all(report.parent().unwrap()).unwrap();
+    std::fs::write(&report, "{}").unwrap();
     r.coders.recover().await;
+    assert!(report.exists(), "the start of the daemon deletes no report");
     assert!(!r.root.join("old-run").exists() && !research::token_file(&r.data, "old-run").exists());
     // A run that waits; Stop kills its token at once and its files after.
     let slow = r.api.dir.path().join("fake-claude");

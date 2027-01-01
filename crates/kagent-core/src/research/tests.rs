@@ -13,6 +13,8 @@ use crate::agent::spend::{Charge, Priced};
 use crate::model::{ModelDelta, ModelRequest, ModelResponse};
 use crate::protocol::Usage;
 
+mod kept;
+
 type Answers = dyn Fn(&str, &ModelRequest) -> String + Send + Sync;
 
 /// Answers by the step it recognises from the instructions, and keeps every request.
@@ -107,6 +109,7 @@ struct Rig {
     models: Models,
     stops: Stops,
     seen: Arc<Mutex<Vec<Progress>>>,
+    found: Arc<Mutex<Vec<Gathered>>>,
 }
 
 impl Rig {
@@ -119,19 +122,24 @@ impl Rig {
             models: Models { main: "p::main".into(), reader: "p::reader".into(), at_once: 3, page_chars: 100_000, main_thinks: false, reader_thinks: true },
             stops: Stops::default(),
             seen: Arc::default(),
+            found: Arc::default(),
         }
     }
 
-    async fn run(&self) -> Outcome {
-        let seen = self.seen.clone();
-        let tools = Tools {
+    fn tools(&self) -> Tools {
+        let (seen, found) = (self.seen.clone(), self.found.clone());
+        Tools {
             model: self.model.clone(),
             web: self.web.clone(),
             spend: self.spend.clone().map(|s| s as Arc<dyn Spend>),
             redact: Arc::new(|t| t.replace("sk-secret", "[removed]")),
             progress: Arc::new(move |p| seen.lock().unwrap().push(p.clone())),
-        };
-        run(&self.job, &self.models, &tools, &self.stops).await
+            found: Arc::new(move |g| found.lock().unwrap().push(g.clone())),
+        }
+    }
+
+    async fn run(&self) -> Outcome {
+        run(&self.job, &self.models, &self.tools(), &self.stops).await
     }
 
     fn asked(&self, step: &str) -> Vec<ModelRequest> {
@@ -165,7 +173,7 @@ async fn a_research_from_question_to_report() {
         assert_eq!((asked.model_ref.as_str(), asked.options.max_output_tokens), (model, limit), "{step}");
     }
     let seen: Vec<Step> = rig.seen.lock().unwrap().iter().map(|p| p.step).collect();
-    assert_eq!(seen, [Step::Plan, Step::Search, Step::Read, Step::Read, Step::Write]);
+    assert_eq!(seen, [Step::Plan, Step::Search, Step::Read, Step::Read, Step::Read, Step::Write]);
 }
 
 #[tokio::test(start_paused = true)]

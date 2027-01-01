@@ -170,6 +170,7 @@ pub async fn delete_session(State(st): State<Arc<AppState>>, Path(id): Path<Stri
     let gone = st.widgets.family(st.agent.store(), &id).await;
     // Its open media jobs are cancelled and their rows go (media.md section 9.2).
     for one in &gone {
+        st.research.forget(one);
         st.media.forget_session_jobs(one).await;
     }
     st.agent.delete_session(&id).await.map_err(internal)?;

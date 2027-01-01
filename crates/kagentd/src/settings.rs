@@ -377,6 +377,7 @@ impl Settings {
         self.section::<crate::usage::settings::UsageSection>("usage")?.validate()?;
         self.section::<crate::media::settings::MediaSection>("media")?.validate()?;
         self.section::<crate::spend::settings::SpendSection>("spend")?.validate()?;
+        self.section::<crate::research::settings::ResearchSection>("research")?.validate()?;
         // The shape only: a refused folder in the file makes the models folder unsafe, not the settings fail to load (a save checks it).
         self.section::<crate::local_models::settings::ModelsSection>("models")?.validate_shape()?;
         self.section::<crate::health_weekly::HealthSection>("health")?.validate()?;

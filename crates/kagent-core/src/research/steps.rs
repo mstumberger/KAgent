@@ -5,7 +5,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use futures::StreamExt;
+use futures::future::BoxFuture;
+use futures::{FutureExt, StreamExt};
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, Semaphore};
@@ -14,12 +15,15 @@ use tokio::time::Instant;
 use super::ask::{self, Blocks, Prompt};
 use super::limits::{Purse, Why};
 use super::quote::Finder;
-use super::report::{finish, has_address, line, Claim, Draft, Gathered, Point, Report, Section, Source};
+use super::report::{has_address, line, Claim, Gathered, Report, Source};
 use super::shapes::*;
 use super::sites::{addresses_in, host_of, key_of, site_of};
 use super::{Job, Limits, Models, Outcome, Progress, Step, Stops, Tools};
 use crate::model::{ModelOptions, ModelRequest};
 use crate::protocol::Message;
+
+mod write;
+pub use write::write_found;
 
 /// At most this much of a page is read, whatever the model's window holds.
 const PAGE_CHARS: usize = 60_000;
@@ -29,7 +33,6 @@ const CLAIMS_PER_PAGE: usize = 8;
 const ASK_TIME: Duration = Duration::from_secs(300);
 const PAGE_TIME: Duration = Duration::from_secs(60);
 const ANSWER_TOKENS: u64 = 2048;
-const REPORT_TOKENS: u64 = 8192;
 
 /// Why a request gave no answer.
 enum NoAnswer {
@@ -64,33 +67,62 @@ struct Run<'a> {
     ended_by: Option<Why>,
 }
 
+/// Puts the pages that are done into `got`, in the order they were chosen. The limit that ended one of them, if any did.
+fn add(got: &mut Gathered, done: &mut [(usize, Result<PageRead, NoAnswer>)], urls: &[String]) -> Option<Why> {
+    done.sort_by_key(|(i, _)| *i);
+    let mut ended = None;
+    for (i, page) in done {
+        match page {
+            Ok(page) => {
+                let at = got.sources.len();
+                got.lost_quotes += page.lost;
+                got.claims.extend(page.claims.iter().map(|c| Claim { source: at, ..c.clone() }));
+                got.sources.push(page.source.clone());
+            }
+            Err(NoAnswer::Limit(why)) => ended = ended.or(Some(*why)),
+            Err(NoAnswer::Failed(e)) => got.notes.push(format!("Not read: {} ({}).", host_of(&urls[*i]).unwrap_or_default(), line(e, 200))),
+        }
+    }
+    ended
+}
+
 /// Runs a research to its end. There is a report whatever happened, unless `Stops::all` ended it.
 pub async fn run(job: &Job, models: &Models, tools: &Tools, stops: &Stops) -> Outcome {
     let question = (tools.redact)(job.question.trim());
-    let mut run = Run {
-        limits: job.depth.limits(),
-        purse: Purse::new(job, tools.spend.clone()),
-        got: Gathered { question: question.clone(), ..Default::default() },
-        question,
-        progress: Mutex::default(),
-        seen: HashSet::new(),
-        per_site: HashMap::new(),
-        pages_asked: 0,
-        left_out: HashSet::new(),
-        ended_by: None,
-        job,
-        models,
-        tools,
-        stops,
-    };
+    let mut run = Run::new(job, models, tools, stops, Gathered { question, ..Default::default() });
     let report = tokio::select! {
         biased;
         _ = stops.all.cancelled() => None,
         report = run.all() => Some(report),
     };
-    let mut progress = run.progress.lock().unwrap().clone();
-    progress.micro = run.purse.spent();
-    Outcome { report, ended_by: run.ended_by.or((stops.all.is_cancelled()).then_some(Why::Stopped)), progress }
+    run.ended(report)
+}
+
+impl<'a> Run<'a> {
+    fn new(job: &'a Job, models: &'a Models, tools: &'a Tools, stops: &'a Stops, got: Gathered) -> Self {
+        Self {
+            limits: job.depth.limits(),
+            purse: Purse::new(job, tools.spend.clone()),
+            question: got.question.clone(),
+            got,
+            progress: Mutex::default(),
+            seen: HashSet::new(),
+            per_site: HashMap::new(),
+            pages_asked: 0,
+            left_out: HashSet::new(),
+            ended_by: None,
+            job,
+            models,
+            tools,
+            stops,
+        }
+    }
+
+    fn ended(self, report: Option<Report>) -> Outcome {
+        let mut progress = self.progress.into_inner().unwrap();
+        progress.micro = self.purse.spent();
+        Outcome { report, ended_by: self.ended_by.or((self.stops.all.is_cancelled()).then_some(Why::Stopped)), progress }
+    }
 }
 
 impl Run<'_> {
@@ -102,8 +134,7 @@ impl Run<'_> {
         if !self.left_out.is_empty() {
             self.got.notes.push(format!("{} more search results were not read: the limits of this research were reached.", self.left_out.len()));
         }
-        self.at(Step::Write, |_| {});
-        self.write().await
+        self.written().await
     }
 
     async fn gather(&mut self) -> Result<(), Why> {
@@ -225,7 +256,8 @@ impl Run<'_> {
         let longest = groups.iter().map(Vec::len).max().unwrap_or(0);
         // The second round has what the first left, so the first leaves it a part.
         let searches = if first { self.limits.searches - self.limits.searches / 4 } else { self.limits.searches };
-        for (group, query) in (0..longest).flat_map(|n| groups.iter().enumerate().filter_map(move |(g, qs)| qs.get(n).map(|q| (g, q)))) {
+        let queries: Vec<(usize, &String)> = (0..longest).flat_map(|n| groups.iter().enumerate().filter_map(move |(g, qs)| qs.get(n).map(|q| (g, q)))).collect();
+        for (group, query) in queries {
             if self.progress.lock().unwrap().searches >= searches {
                 break;
             }
@@ -275,25 +307,25 @@ impl Run<'_> {
 
     /// Steps 4 and 5 for the chosen pages, three at a time and never two of one site.
     async fn read_all(&mut self, urls: Vec<String>) -> Result<(), Why> {
+        if !urls.is_empty() {
+            self.at(Step::Read, |_| {});
+        }
         let sites: HashMap<String, Semaphore> = urls.iter().filter_map(|u| host_of(u)).map(|h| (site_of(&h), Semaphore::new(1))).collect();
         let asking = Semaphore::new(self.models.at_once.max(1));
         let (this, sites, asking) = (&*self, &sites, &asking);
-        let work = urls.iter().enumerate().map(|(i, url)| async move { (i, this.read(url, sites, asking).await) });
-        let mut done: Vec<_> = futures::stream::iter(work).buffer_unordered(PAGES_AT_ONCE).collect().await;
-        done.sort_by_key(|(i, _)| *i);
-        let mut ended = None;
-        for (i, page) in done {
-            match page {
-                Ok(page) => {
-                    let at = self.got.sources.len();
-                    self.got.lost_quotes += page.lost;
-                    self.got.claims.extend(page.claims.into_iter().map(|c| Claim { source: at, ..c }));
-                    self.got.sources.push(page.source);
-                }
-                Err(NoAnswer::Limit(why)) => ended = ended.or(Some(why)),
-                Err(NoAnswer::Failed(e)) => self.got.notes.push(format!("Not read: {} ({}).", host_of(&urls[i]).unwrap_or_default(), line(&e, 200))),
+        let work: Vec<BoxFuture<'_, (usize, Result<PageRead, NoAnswer>)>> = urls.iter().enumerate().map(|(i, url)| async move { (i, this.read(url, sites, asking).await) }.boxed()).collect();
+        let mut done: Vec<(usize, Result<PageRead, NoAnswer>)> = Vec::new();
+        {
+            let mut pages = std::pin::pin!(futures::stream::iter(work).buffer_unordered(PAGES_AT_ONCE));
+            while let Some(page) = pages.next().await {
+                done.push(page);
+                // Told after every page, so what was found outlives a daemon that stops here.
+                let mut so_far = this.got.clone();
+                add(&mut so_far, &mut done, &urls);
+                (this.tools.found)(&so_far);
             }
         }
+        let ended = add(&mut self.got, &mut done, &urls);
         ended.map_or(Ok(()), Err)
     }
 
@@ -356,38 +388,5 @@ impl Run<'_> {
             Err(NoAnswer::Limit(why)) => Err(why),
             Err(NoAnswer::Failed(_)) => Ok(Vec::new()),
         }
-    }
-
-    /// Steps 7 and 8. When the model cannot write it, the report lists the claims as they were found.
-    async fn write(&mut self) -> Report {
-        if self.got.claims.is_empty() {
-            self.got.notes.push("No statement with a quote was found, so there is no answer.".into());
-            return finish(Draft::default(), std::mem::take(&mut self.got));
-        }
-        let prompt = Blocks::default().add("question", &self.question).add("sub-questions", &self.numbered()).add("claims", &self.claims()).prompt(WRITE, report_shape(), REPORT_TOKENS);
-        let draft = match self.ask::<Draft>(&self.models.main, prompt, true).await {
-            Ok(draft) => draft,
-            Err(e) => {
-                let why = match e {
-                    NoAnswer::Limit(why) => why.sentence().trim_start_matches("Ended early: ").trim_end_matches('.').to_string(),
-                    NoAnswer::Failed(e) => e,
-                };
-                self.got.notes.push(format!("The report was not written, the claims are listed as they were found: {why}."));
-                self.listed()
-            }
-        };
-        let mut report = finish(draft, std::mem::take(&mut self.got));
-        for p in report.answer.iter_mut().chain(report.findings.iter_mut().flat_map(|s| &mut s.points)).chain(&mut report.disagree) {
-            p.text = (self.tools.redact)(&p.text);
-        }
-        report
-    }
-
-    fn listed(&self) -> Draft {
-        let section = |(i, q): (usize, &String)| {
-            let points: Vec<Point> = self.got.claims.iter().enumerate().filter(|(_, c)| c.sub_question == i).map(|(n, c)| Point { text: c.text.clone(), claims: vec![n + 1], ..Default::default() }).collect();
-            Section { title: q.clone(), points }
-        };
-        Draft { findings: self.got.sub_questions.iter().enumerate().map(section).collect(), ..Default::default() }
     }
 }

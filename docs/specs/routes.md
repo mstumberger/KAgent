@@ -470,7 +470,7 @@ decides, for every caller: the Brain, a subagent, a worker, the live voice model
 |---|---|---|
 | `Inside` | stays on this machine or reaches only the turn's own models, which the provider layer checks | the system, kernel, services, hardware, change, router, network, security tools; `write`, `write_file`; the agent's own tools (todo, plan, ask, `tool_search`, settings, usage, local models, market, tasks, notify, widgets, terminal UI actions); `open` of a file; `read_text` of an image, a file or an artifact; the code graph's MCP tools |
 | `Own` | the tool decides with the rule itself | `sessions`, `session_search`, the memory tools, the skills tools, `tickets`, the workflow tools, `agent_*`, `coder_run` (12.5, 12.11); `time`, `list_changes`, `undo_change` (12.12.6); `create_image`, `create_audio`, `transcribe`, `recipe_run` (12.12.3) |
-| `Outside` | sends what the model wrote to a place the rule does not name | `web_search`, `web_fetch`, MCP tools of servers the owner added, `browser`, `message`, `calendar_change`, `calendar_events`, `calendar_report`, `place_search`, `open` of an `http(s)` address |
+| `Outside` | sends what the model wrote to a place the rule does not name | `web_search`, `web_fetch`, `research`, MCP tools of servers the owner added, `browser`, `message`, `calendar_change`, `calendar_events`, `calendar_report`, `place_search`, `open` of an `http(s)` address |
 | `Screen` | a picture or the text of the screen or of KAgent's page: which projects it shows cannot be decided | `screen`, `screen_watch`, `ui` (`snapshot`, `state`, `logs`), `read_text {screen}`, `windows` (window titles) |
 | `Files` | decided by the path (12.12.4) | `read_file`, `list_dir`, `search_files`, `edit_file` |
 | `Unbounded` | commands as the owner, or text typed into another program: not covered (12.12.8) | `shell`, `terminal`, `input`, `clipboard` |
@@ -502,7 +502,7 @@ A card of a ruled conversation never goes to Telegram (12.12.5).
 cannot be read, or a chain longer than that, cannot tell its project: while any project has a rule (or the rules cannot be read) such a
 conversation is treated as under a rule ("the project of this conversation cannot be told"). With no rule anywhere it is as before. The tool is still offered to the model: the refusal is at execution.
 
-What each sends: `web_search` the query to the search engine; `web_fetch` and `open` the address to the site; an MCP tool its arguments
+What each sends: `web_search` the query to the search engine; `research` the question, as queries, to the search engines and the addresses to the sites; `web_fetch` and `open` the address to the site; an MCP tool its arguments
 to the server; `browser` addresses and typed text to the pages of the owner's browser; `message` the text to a person in a chat app;
 the calendar tools the event's words or the query to Google; the `Screen` tools what is on the screen or in the page, which may show
 another project.

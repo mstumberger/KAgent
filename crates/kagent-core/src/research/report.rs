@@ -41,8 +41,8 @@ pub struct Point {
     pub text: String,
     #[serde(default)]
     pub claims: Vec<usize>,
-    /// Numbers in the text that are in none of its claims' quotes. Set by the code only.
-    #[serde(default, skip_deserializing)]
+    /// Numbers in the text that are in none of its claims' quotes. `finish` sets it anew, whatever a model wrote here.
+    #[serde(default)]
     pub not_in_source: Vec<String>,
 }
 
@@ -61,7 +61,7 @@ pub struct Draft {
     pub disagree: Vec<Point>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
     pub question: String,
@@ -75,7 +75,8 @@ pub struct Report {
 }
 
 /// What the steps know besides the draft, for "Not verified".
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Gathered {
     pub question: String,
     pub sub_questions: Vec<String>,

@@ -112,6 +112,8 @@ pub const PROTECTED_KEYS: &[&str] = &[
     "media",
     // spend.md section 5: the caps and the ask line of what model requests spend; the agent can never raise them.
     "spend",
+    // research.md section 6: what an unattended research may cost; the agent can neither allow itself one nor raise the amount.
+    "research",
     // training.md section 1: a run spends money, executes model-written code and holds the card; the owner starts it and sets its limits on the screen.
     "training",
     // health.md section 9.2: it lets an unattended run delete KAgent's own temp files; the other health.weekly keys are free.
@@ -216,6 +218,7 @@ pub fn full_view(s: &Settings) -> Value {
         ("usage", section::<crate::usage::settings::UsageSection>(s, "usage")),
         ("media", section::<crate::media::settings::MediaSection>(s, "media")),
         ("spend", section::<crate::spend::settings::SpendSection>(s, "spend")),
+        ("research", section::<crate::research::settings::ResearchSection>(s, "research")),
         ("routing", section::<crate::routes::RoutingSection>(s, "routing")),
         ("projectRules", section::<crate::project_rules::ProjectRulesSection>(s, "projectRules")),
         ("extension", section::<crate::capture::settings::ExtensionSection>(s, "extension")),

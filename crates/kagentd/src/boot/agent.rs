@@ -8,7 +8,7 @@ use kagent_core::agent::{Agent, AgentDeps, TurnContext};
 use super::stores::Stores;
 use super::tools::{ToAgent, Tools};
 use crate::{agent_api, capture, coders, home, image_readers, kube, local_models, machine, media, memory, paths, project_rules, projects};
-use crate::{review, runs, self_queue, settings, spend, subagents, tickets, turn_config, voice_levels, VERSION};
+use crate::{research, review, runs, self_queue, settings, spend, subagents, tickets, turn_config, voice_levels, VERSION};
 
 /// What the agent phase made; held by `run()` to its end.
 pub(super) struct Agents {
@@ -25,11 +25,12 @@ pub(super) struct Agents {
     pub(super) review: Arc<review::Review>,
     pub(super) self_queue: Arc<self_queue::SelfQueue>,
     pub(super) levels: Arc<voice_levels::LevelHub>,
+    pub(super) research: Arc<research::Research>,
 }
 
 pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, to_agent: ToAgent, snapshot: Arc<machine::MachineSnapshot>) -> Agents {
     let Stores { providers, events, audit, content_rules, skills, .. } = stores;
-    let Tools { sessions_access, todo_access, plan_access, ask_access, workflow_access, search_access, home, kube, seccheck, memory, services, settings_arc, usage, route_book, media_svc, tickets, hooks, mcp, code_graph, .. } = tools;
+    let Tools { sessions_access, todo_access, plan_access, ask_access, workflow_access, search_access, home, kube, seccheck, memory, services, settings_arc, usage, route_book, web, research_cell, media_svc, tickets, hooks, mcp, code_graph, .. } = tools;
     let ToAgent { registry, agent_access, tool_index, engine, broker, store } = to_agent;
     // Built for every turn (turn_config.rs).
     let turn_config = turn_config::TurnConfig {
@@ -59,7 +60,7 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
         services: Some(services.clone()),
         hooks: Some(hooks.clone()),
         audit: Some(audit.clone()),
-        model: chat_client,
+        model: chat_client.clone(),
         tools: Arc::new(registry),
         permissions: engine,
         broker,
@@ -92,7 +93,27 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     agent.set_routes(route_book.clone());
     agent.set_project_rules(Arc::new(project_rules::Policy { settings: settings_arc.clone(), providers: providers.clone() }));
     // The spend guard (spend.md): prices, caps and what was spent, all the daemon's own.
-    agent.set_spend(guard);
+    agent.set_spend(guard.clone());
+    // Deep research (research.md): the jobs in <data>/deep-research, on the same chat client, web and spend guard.
+    let research = {
+        let services = services.clone();
+        research::Research::new(research::Deps {
+            agent: agent.clone(),
+            web: web.clone(),
+            providers: providers.clone(),
+            settings: settings_arc.clone(),
+            model: chat_client,
+            spend: guard,
+            redact: Arc::new(move |text: &str| match services.redact.read().ok().and_then(|r| r.clone()) {
+                Some(f) => f(text),
+                None => text.to_string(),
+            }),
+            events: events.clone(),
+            root: paths.data.join(research::FOLDER),
+        })
+    };
+    let _ = research_cell.set(research.clone());
+    research.recover();
     // The memories recalled for a turn come as a stored note, under the project rule (memory.md sections 2 and 12.3).
     agent.set_recall(Arc::new(memory::HubRecall(memory.clone())));
     // The owner's memory a subagent or a coder starts with, under the project rule (memory.md section 12.7).
@@ -220,8 +241,11 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
         Ok(key) => desk.open_queue(key),
         Err(e) => tracing::warn!("the queue of plans is not running, so a move to todo starts nothing: {e}"),
     }
-    let halted = Arc::downgrade(&desk);
+    let (halted, researching) = (Arc::downgrade(&desk), Arc::downgrade(&research));
     agent.set_on_stop_all(Arc::new(move || {
+        if let Some(research) = researching.upgrade() {
+            research.stop_all();
+        }
         if let Some(desk) = halted.upgrade() {
             desk.pause_queue(tickets::desk::doors::STOPPED);
         }
@@ -284,5 +308,5 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
             }
         });
     }
-    Agents { keeper, agent, project_registry, capture, agent_api, subagents, coders, runs, desk, outcomes, review, self_queue, levels }
+    Agents { keeper, agent, project_registry, capture, agent_api, subagents, coders, runs, desk, outcomes, review, self_queue, levels, research }
 }

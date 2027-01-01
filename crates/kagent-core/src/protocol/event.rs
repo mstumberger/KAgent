@@ -79,6 +79,16 @@ pub enum AgentEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cost: Option<crate::agent::spend::Charge>,
     },
+    /// A deep research of a session moved on or ended (research.md section 7).
+    #[serde(rename_all = "camelCase")]
+    ResearchUpdated {
+        session_id: String,
+        id: String,
+        state: crate::research::State,
+        step: crate::research::Step,
+        pages: usize,
+        cost: crate::agent::spend::Charge,
+    },
     /// The session entered (`active`) or left plan mode (plan-todo.md section 2).
     #[serde(rename_all = "camelCase")]
     PlanUpdated { session_id: String, active: bool },

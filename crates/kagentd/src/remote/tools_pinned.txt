@@ -159,6 +159,7 @@ plain | create_audio | {"text": "t"} | a model's work within the media budgets, 
 plain | create_music | {"prompt": "p"} | a model's work within the media budgets, which are protected settings
 plain | create_video | {"prompt": "p"} | a model's work within the media budgets, which are protected settings
 plain | transcribe | {"audio": "a.wav"} | a model's work within the media budgets, which are protected settings
+plain | research | {"question": "q"} | reads public pages and writes a report; it asks in every mode, its card shows the question and the most it may cost
 plain | recipe_run | {"name": "x"} | a model's work within the media budgets, which are protected settings
 plain | widget_show | {"title": "t", "html": "<p>x</p>"} | a picture in the conversation, in a sandbox
 plain | diagram_show | {"title": "t", "type": "sequence", "evidence": "illustrative", "actors": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}], "messages": [{"from": "a", "to": "b", "label": "x"}]} | a drawing in the conversation, of checked text

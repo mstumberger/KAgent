@@ -370,6 +370,7 @@ async fn the_spend_guard_s_caps_are_changed_on_the_screen_only() {
         ("spend.askPerRequest", json!("999")),
         ("spend.currency", json!("JPY")),
         ("spend", json!({"perDay": "999"})),
+        ("research", json!({"unattendedCost": "999"})),
     ] {
         let out = run(&t, json!({"action": "set", "changes": {key: value}})).await;
         assert!(out.is_error && (out.content.contains("changed on the screen only") || out.content.contains("is a group of settings")), "{key}: {}", out.content);

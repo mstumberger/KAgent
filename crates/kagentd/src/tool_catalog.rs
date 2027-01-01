@@ -61,6 +61,7 @@ pub fn full_registry_with(dir: &std::path::Path, search: &kagent_core::tools::di
     let web = Arc::new(web::Web::new(cell.clone(), &config, &data, events.clone()));
     registry.register(web.fetch_tool());
     registry.register(web.search_tool());
+    registry.register(Arc::new(crate::research::tool::ResearchTool::new(Default::default())));
     for tool in calendar::tools::all(&Default::default()) {
         registry.register(tool);
     }

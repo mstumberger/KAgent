@@ -34,6 +34,7 @@ fn every_tool_has_a_decision_about_project_rules() {
 #[test]
 fn what_each_kind_of_call_is() {
     assert!(matches!(door_of("web_search", &json!({})), Some(Door::Outside(_))));
+    assert!(matches!(door_of("research", &json!({})), Some(Door::Outside(_))));
     assert!(matches!(door_of("mcp__github__create_issue", &json!({})), Some(Door::Outside(_))));
     assert_eq!(door_of("mcp__code-graph__query", &json!({})), Some(Door::Inside), "KAgent's own code graph runs here");
     assert!(matches!(door_of("open", &json!({"target": "https://example.org/x"})), Some(Door::Outside(_))));

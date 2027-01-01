@@ -112,7 +112,7 @@ pub fn group_of(name: &str) -> &'static str {
         // Memory and earlier conversations (tools.md section 18).
         "memory_save" | "memory_search" | "memory_get" | "memory_forget" | "session_search" => "memory",
         // The web tools (tools.md section 20), registered by the daemon like the memory tools.
-        "web_fetch" | "web_search" => "web",
+        "web_fetch" | "web_search" | "research" => "web",
         // Models that make pictures and speech, and hear (media.md): registered by the daemon like the web tools.
         "create_image" | "create_audio" | "transcribe" | "recipe_run" | "read_text" | "create_video" | "create_music" => "media",
         // Google Calendar (tools.md section 26), registered by the daemon like the web tools.
@@ -276,7 +276,7 @@ mod group_tests {
     /// The web tools (tools.md section 20) are registered the same way, in the daemon.
     #[test]
     fn the_web_tools_belong_to_the_web_group() {
-        for name in ["web_fetch", "web_search"] {
+        for name in ["web_fetch", "web_search", "research"] {
             assert_eq!(super::group_of(name), "web", "{name} is a tool of the web group");
         }
         assert!(crate::context::GROUP_PRIORITY.contains(&"web"), "and the group is among those kept when the window is small");

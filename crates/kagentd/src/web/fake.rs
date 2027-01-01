@@ -244,3 +244,10 @@ impl PageReader for FakePageReader {
         self.answer.lock().unwrap().clone().map(|r| Rendered { url: if r.url.is_empty() { url.to_string() } else { r.url }, html: r.html })
     }
 }
+
+/// Three saved pages of the web, with the address each was saved from.
+pub(crate) const SAVED: [(&str, &str); 3] = [
+    ("https://www.kernel.org/", include_str!("fixtures/kernel-org.html")),
+    ("https://lwn.net/Articles/1101211/", include_str!("fixtures/lwn-1101211.html")),
+    ("https://github.com/BurntSushi/ripgrep", include_str!("fixtures/github-ripgrep-readme.html")),
+];
