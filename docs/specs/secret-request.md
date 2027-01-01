@@ -1,0 +1,118 @@
+# Masked secret request
+
+Status: **spec only, nothing is built.** Section 12 names the parts and section 13 what is open. Security work.
+
+Related: `ocr.md` section 12.10 (the PDF password card, which this generalises), `token-guard.md` (no credential reaches the model),
+`config.md` (the secrets table), `remote.md` (what a phone may do), `tools.md`.
+
+## 1. What it is
+
+The agent needs a secret it does not have (a password of a service, an API token for one command). It asks with a tool; the owner types
+the value into a masked card in the window; the value goes into the system keyring; the model gets **a reference and nothing else**. Later
+a tool can be told to use the reference, and the daemon puts the value where the program reads it. The model never holds the value: not
+in a request, a result, an event, the transcript, a log, the audit log or a command line.
+
+## 2. Words
+
+- **secret**: a value the owner typed for the agent's use, kept under a name.
+- **reference**: the text `secret:<name>`. It is not a secret and may be in the transcript.
+- **card**: the masked field in the window.
+
+## 3. Asking: `secret_request`
+
+`secret_request {name, reason}`:
+
+- `name`: 1 to 40 characters of `a-z 0-9 - _`, chosen by the model; `reason`: one line, at most 200 characters.
+- It raises a card and waits, at most 5 minutes. The card shows, as the agent's claim and marked as such: the name and the reason; and
+  in the daemon's own fixed words: that the value is kept in the keyring, that the agent will not see it, and that a command which is
+  later given it can send it anywhere.
+- Result for the model, fixed words only: `stored: secret:<name>`, `not given` (dismissed or timed out), or a refusal. Never the value,
+  its length or a hash.
+- A name that exists is not overwritten: the card says "replace", and only the owner's answer replaces it.
+
+Who can be asked (enforced in the tool, whatever the model was told): only a turn of a top conversation that began as a chat, that the
+owner started at the window. Refused with a fixed sentence: a task's turn, a goal turn, a subagent, a worker, a voice call, Telegram, a
+mail watch's reader, a turn a paired phone started, an outside agent.
+
+## 4. The card and the value's way
+
+1. The card is an event `secretRequest {sessionId, id, name, reason, replace, state: asked | closed}`. It carries no value, ever.
+2. The window posts the value to `POST /api/secret-request/{id}` as raw bytes (not JSON, so no parser can echo it), at most 4096 bytes,
+   no NUL. The route answers fixed words. **A paired phone never gets this route**, and the card's event is not sent to a phone.
+3. The daemon registers the value with the redactor as it is (no parsing of its shape), stores it in the keyring, overwrites its own
+   copy, and only then lets the waiting tool call return.
+4. Dismiss: `DELETE /api/secret-request/{id}`.
+
+## 5. Where it is kept
+
+The Secret Service keyring, item `app=kagent, kind=agent-secret, id=<name>`. The kind is this feature's own: a reference can never
+name a provider key, the Telegram token or any other secret of KAgent.
+
+**No file fallback.** Without a keyring the request is refused with a fixed sentence and nothing is stored. (KAgent's own tokens fall
+back to a 0600 file; a value typed for a command does not.)
+
+Beside the keyring, `<data>/agent-secrets.json` keeps what is not secret: name, when it was stored, by which conversation, when it was
+last used. At start every stored value is registered with the redactor again.
+
+## 6. Using a reference
+
+In this version one tool takes a reference: `shell`, in a new field `secret_env: {"VAR": "secret:<name>"}` (at most 4 entries; `VAR`
+is `A-Z 0-9 _`, not starting with `KAGENT`, `LD_` or `PATH`).
+
+1. The daemon puts the value into **the environment of that one child process** under `VAR`. Never into the command line, the
+   command's text, a file, or the daemon's own environment.
+2. **Such a call always asks the owner**, in every permission mode, and no rule or "always allow" remembers it. The card shows the
+   command and "gets the secret `<name>` as `$VAR`". From a phone or Telegram it cannot be approved. Unattended work is refused.
+3. A reference that does not exist, a name of another kind, or the text `secret:` anywhere else in the input is refused before a card.
+4. The output is masked by the redactor as all tool output is. Known limit, stated on the card: the command can send the value out or
+   transform it past the mask.
+5. Not with `background` and not with `sudo` in this version.
+
+Nothing expands `secret:<name>` inside a command's text, a URL, a header or a file.
+
+## 7. The owner's list
+
+| Route | Does |
+|---|---|
+| `GET /api/agent-secrets` | names, times, last use; never a value |
+| `DELETE /api/agent-secrets/{name}` | removes the keyring item and the row |
+
+From a phone: the list passes, delete needs a Step-up. No route and no tool returns a value.
+
+## 8. What never sees the value
+
+The model's request and result, the transcript, every event, `/api/state`, the audit log (the call's record holds the name only; the
+tool's fields are named so the audit's field rules do not hash a reference), the daemon log at any level, a command line, the daemon's
+environment, a file of KAgent's (the keyring only), a backup without `--with-keys`, Telegram, a phone.
+
+## 9. Limits of this version
+
+- A value under 6 characters is refused: the redactor cannot mask it reliably.
+- The keyring itself is readable by a command of the agent that asks the Secret Service (`secret-tool`). Part S2 adds these commands
+  to the shell guard's refusals; until then this is an open door for every keyring secret of KAgent, as it is today.
+- After a restart a value is masked only once the keyring answered at start.
+
+## 10. Audit
+
+`change` records for stored, replaced, deleted; the `toolCall` record of a `shell` call with `secret_env` holds the variable names and
+the secret names. Never a value.
+
+## 11. Tests
+
+No network, no key, a keyring of the tests' own. The value is in no output, event, argv, file, log line at TRACE, audit line or
+session file; it is in the child's environment and only there; every origin but the window chat is refused; a phone cannot post a
+value or approve the use; the use always asks and a remembered rule does not skip it; a name of another kind cannot be referenced; no
+keyring: refused, no file written; a short value is refused; replace needs the owner.
+
+## 12. Parts
+
+- **S1**: `secret_request`, the card's event and routes, the keyring store, the list and delete, the redactor's raw registration.
+- **S2**: `secret_env` in `shell` with its card; the shell guard refuses direct keyring reads.
+- **S3**: the window: the card, the list in Settings.
+- **S4** (later): KeePassXC as a second place a reference can point into.
+
+## 13. Open
+
+- The PDF password route (`/document-password/{id}`) passes for a phone today; whether to close it is a question of `ocr.md`.
+- Only `shell` takes a reference: not `web_fetch`, not an MCP server's header.
+- No binding of a secret to one program or host: the per-use card is the check.
