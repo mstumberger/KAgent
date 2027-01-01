@@ -279,6 +279,7 @@ refused ("the project rules cannot be read"); a request with no project is not a
 | A coder (a worker or `coder_run`) | refused unless explicitly allowed (12.1): in `Agent::start_coder` and again where the daemon starts the process |
 | Compaction (in a turn, and by hand) | the summary request carries the session's folder |
 | The title of a conversation | the title request carries the session's folder |
+| A side question (`side-question.md`) | its request carries the session's folder |
 | The vision model (`visionModel` describes an image) | the request carries the session's folder |
 | OCR `textFirst` (`ocr.md`) | local OCR; its text goes into the turn's own request, which is covered |
 | Memory search inside a turn | the embedding of the query carries the turn's project; a refused embedder is not asked and the keyword hits stand |

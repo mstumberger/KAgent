@@ -882,6 +882,10 @@ No answer carries a key, not even masked. Changes to earlier answers (additions 
   turn of the conversation runs. Owner's token only; a phone needs a Step-up for `PUT`. `sessionMetaChanged` on a change.
 - Event `contextUsage {sessionId, usage}`: the same view, completed with the answer, sent after every answered model request of a
   turn. A summary, a title and the live voice model never send one.
+- `POST /api/sessions/:id/side {question, accept?}` (`side-question.md` section 4): a question beside the conversation, `202 {sideId, model, waits}`;
+  409 `conflict` with the reason, 409 `cost` with `{estimateMicro, currency, tokens}` for one the owner must say yes to first (`accept`: that
+  price). `DELETE /api/sessions/:id/side/:sideId` stops it: 204, or 404 when it is over.
+- Event `sideAnswer {sessionId, sideId, state, text, error?, cost?}`: the whole answer so far; `state` is `writing`, `done`, `stopped` or `failed`.
 - `PUT /api/sessions/:id/recording {on}`: the meta; `GET /api/sessions/:id/recording[?confirm=owner-text]`: the redacted recording
   (`kagent-recording`, version 1); without `confirm` the owner's own words read `[owner text withheld]`; 404 while nothing was recorded.
 - `kagentd replay <file>` prints what the loop does with a recording.

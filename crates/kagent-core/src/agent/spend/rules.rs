@@ -141,6 +141,12 @@ pub fn stop_text(cap: Cap, caps: &Caps, spent: Spent, estimate: i64) -> String {
     )
 }
 
+/// Why a side question was not sent (side-question.md section 5).
+pub fn side_stop_text(cap: Cap, caps: &Caps, spent: Spent, estimate: i64) -> String {
+    let (limit, spent) = of_cap(cap, caps, spent);
+    format!("Not sent: it would pass {} (the question is about {}). You can raise the cap in Settings -> Usage.", cap_words(cap, limit, spent, &caps.currency), money(estimate, &caps.currency))
+}
+
 /// The stored message when an unattended turn would have asked.
 pub fn unattended_text(tokens: u64, model: &str, estimate: i64, caps: &Caps) -> String {
     let line = caps.ask_per_request.unwrap_or(0);

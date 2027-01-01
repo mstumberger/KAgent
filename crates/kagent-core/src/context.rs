@@ -11,11 +11,14 @@ pub mod shorten;
 /// estimate errs on the safe side for code, JSON and non-English text.
 pub const CHARS_PER_TOKEN: usize = 3;
 
+/// What a call without a result says in a request (the daemon died in the middle of a turn).
+pub(crate) const NO_RESULT: &str = "no result recorded (interrupted)";
+
 /// Repair history before sending it: drop tool results whose call is missing and add
 /// synthetic results for calls without one (e.g. the daemon died mid-turn).
 pub fn sanitize_history(messages: &[Message]) -> Vec<Message> {
     let plan = sanitize_plan(messages);
-    plan.iter().map(|(i, missing)| missing.map_or_else(|| messages[*i].clone(), |call| Message::tool_result(call, "no result recorded (interrupted)", true))).collect()
+    plan.iter().map(|(i, missing)| missing.map_or_else(|| messages[*i].clone(), |call| Message::tool_result(call, NO_RESULT, true))).collect()
 }
 
 /// What `sanitize_history` makes of `messages`, without copying any: for each message of the result the stored message it is,

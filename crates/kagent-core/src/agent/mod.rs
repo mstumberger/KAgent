@@ -66,6 +66,7 @@ mod recording;
 pub mod results;
 mod root_calls;
 pub mod routes;
+pub mod side;
 mod spawn;
 pub mod spend;
 pub mod system_text;
@@ -277,6 +278,7 @@ impl Agent {
                     return Err(anyhow::anyhow!(said));
                 }
             }
+            self.keep_sent(session_id, &request, config.context_tokens); // side-question.md section 2
             let request = self.marked(session_id, request); // the notes' mark and the flag lines (agent-loop.md I.6), sent only
             self.log_request(session_id, &request); // a worker's first request is kept (workflows.md section 33.3)
             let (tx, mut rx) = mpsc::unbounded_channel::<ModelDelta>();

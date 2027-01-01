@@ -83,7 +83,15 @@ impl Agent {
     /// is, the stored messages after it, old payloads shortened; never summarized or trimmed. With how many are the summary.
     /// `model_ref` and `window` are those of the model that would answer this conversation.
     pub(crate) async fn next_history(&self, state: &SessionState, model_ref: &str, window: usize) -> (Vec<Message>, usize, Origin) {
-        let (stored, old) = history_of(state).await;
+        self.next_history_for(state, model_ref, window, true).await
+    }
+
+    /// `next_history`; `reasoning`: the model wants the reasoning of earlier answers back (a side question asks a model that may not).
+    pub(crate) async fn next_history_for(&self, state: &SessionState, model_ref: &str, window: usize, reasoning: bool) -> (Vec<Message>, usize, Origin) {
+        let (mut stored, old) = history_of(state).await;
+        if !reasoning {
+            stored.iter_mut().for_each(|m| m.reasoning = None);
+        }
         let message = old.as_ref().map(|(text, upto)| (Message::user(summary_message(text, *upto, window)), *upto));
         let summary = message.as_ref().map(|(message, upto)| HistorySummary { message, upto: *upto });
         let head = usize::from(summary.is_some());

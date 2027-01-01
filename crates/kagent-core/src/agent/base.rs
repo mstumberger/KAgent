@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use tokio::sync::broadcast;
 
-use super::{cache, children, conduct, declare, folders, hooks, notes, notice, outside, project_rules, recalled, results, routes, spend, tap, title, vision};
+use super::{cache, children, conduct, declare, folders, hooks, notes, notice, outside, project_rules, recalled, results, routes, side, spend, tap, title, vision};
 use super::{AgentConfig, AgentDeps, CompactionSource, ConfigSource, GroupGate, RuleSink, Sessions, TurnContext};
 use crate::model::ModelClient;
 use crate::permission::{PermissionBroker, PermissionEngine};
@@ -80,6 +80,7 @@ pub struct Agent {
     /// Calls whose card only a click answers (`root_calls.rs`, network-guard.md section 13.5).
     pub(super) click_only: Mutex<std::collections::HashSet<String>>,
     pub(crate) conduct: conduct::ConductState, // agent-loop.md section I, `attended.rs`
+    pub(super) side: side::SideState, // side-question.md
 }
 
 impl Agent {
@@ -126,6 +127,7 @@ impl Agent {
             folders: Default::default(),
             left_out: Default::default(),
             conduct: Default::default(),
+            side: Default::default(),
         })
     }
 

@@ -141,6 +141,10 @@ impl Routes for RouteBook {
         walk
     }
 
+    fn peek(&self, ask: &WalkAsk<'_>) -> Walk {
+        self.plan(ask).0
+    }
+
     fn failed(&self, session_id: &str, turn_id: &str, model_ref: &str, class: &str, moved_to: Option<&str>) {
         let now = self.now();
         let secs = {

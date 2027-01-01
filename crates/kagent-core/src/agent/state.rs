@@ -192,6 +192,7 @@ impl Agent {
         self.permissions.set_planning(session_id, false);
         self.children.forget(session_id);
         self.notes.forget(session_id);
+        self.side_forget(session_id);
         self.clear_found(session_id);
         crate::tools::seen::forget(session_id);
         self.forget_conduct(session_id); // and the results
@@ -223,6 +224,7 @@ impl Agent {
         }
         // First the waiting ones, so none of them starts when a running subagent ends.
         self.cancel_queued_children();
+        self.side_stop_all();
         self.cancel_running_coders().await;
         let _ = crate::tools::background::Background::shared().stop_all();
         // The project's checks a workflow run is running (workflows.md section 16.4): their process groups go too.

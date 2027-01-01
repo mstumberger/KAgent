@@ -1,0 +1,1 @@
+The side question runs in the daemon, but its panel in the chat comes with the next pull request: nothing a user sees yet.
