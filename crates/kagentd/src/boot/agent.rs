@@ -26,6 +26,7 @@ pub(super) struct Agents {
     pub(super) self_queue: Arc<self_queue::SelfQueue>,
     pub(super) levels: Arc<voice_levels::LevelHub>,
     pub(super) research: Arc<research::Research>,
+    pub(super) goals: Arc<crate::goal::Goals>,
 }
 
 pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, to_agent: ToAgent, snapshot: Arc<machine::MachineSnapshot>) -> Agents {
@@ -241,8 +242,13 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
         Ok(key) => desk.open_queue(key),
         Err(e) => tracing::warn!("the queue of plans is not running, so a move to todo starts nothing: {e}"),
     }
-    let (halted, researching) = (Arc::downgrade(&desk), Arc::downgrade(&research));
+    // The goals of conversations (session-goal.md): the driver, paused by the same kill switch.
+    let goals = crate::goal::Goals::new(agent.clone(), events.clone(), Some(audit.clone()));
+    let (halted, researching, driven) = (Arc::downgrade(&desk), Arc::downgrade(&research), Arc::downgrade(&goals));
     agent.set_on_stop_all(Arc::new(move || {
+        if let Some(goals) = driven.upgrade() {
+            goals.stop_all();
+        }
         if let Some(research) = researching.upgrade() {
             research.stop_all();
         }
@@ -308,5 +314,5 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
             }
         });
     }
-    Agents { keeper, agent, project_registry, capture, agent_api, subagents, coders, runs, desk, outcomes, review, self_queue, levels, research }
+    Agents { keeper, agent, project_registry, capture, agent_api, subagents, coders, runs, desk, outcomes, review, self_queue, levels, research, goals }
 }

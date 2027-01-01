@@ -43,6 +43,7 @@ pub fn full_registry_with(dir: &std::path::Path, search: &kagent_core::tools::di
     registry.register(Arc::new(kagent_core::tools::sessions::Sessions::new(dir.join("sessions")).unwrap()));
     let todo = kagent_core::todo::TodoAccess::default();
     registry.register(Arc::new(kagent_core::todo::TodoWrite::new(todo.clone())));
+    registry.register(Arc::new(kagent_core::goal::GoalEnd::new(todo.clone())));
     registry.register(Arc::new(kagent_core::todo::TodoRead::new(todo)));
     let plan = kagent_core::plan::PlanAccess::default();
     registry.register(Arc::new(kagent_core::plan::PlanEnter::new(plan.clone())));

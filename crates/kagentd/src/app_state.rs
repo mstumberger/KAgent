@@ -109,6 +109,8 @@ pub struct AppState {
     pub web: Arc<web::Web>,
     /// Deep research (research.md): the jobs behind `/api/sessions/:id/research` and the `research` tool.
     pub research: Arc<research::Research>,
+    /// The goals of conversations (session-goal.md).
+    pub goals: Arc<crate::goal::Goals>,
     /// The subagent profiles behind `/api/agents` (agents.md).
     pub subagents: Arc<subagents::Subagents>,
     /// The coding agents (coders.md): the launcher of `coder_run` and the routes of Settings -> Coding agents.

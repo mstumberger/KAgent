@@ -1,6 +1,8 @@
 # Session goal
 
-Status: **spec only, nothing is built.** Section 14 names the parts and section 15 what is open.
+Status: **part G1 is built** (the stored goal, the driver, `goal_end`, the routes, the audit records, the restart; tested with a model of
+the tests' own only). The window has no part for it yet: a goal is set through the routes. Section 14 names the parts and section 15 what
+is open.
 
 Related: `agent-loop.md` (a turn, its limit, the owner's Stop), `spend.md` section 4 (unattended work never asks and never waits),
 `routes.md` section 6.2 (the reserve for unattended work), `automations.md` (a task's policy `deny` for cards), `plan-todo.md` (state of one
@@ -79,7 +81,7 @@ The owner's words are in the history, so the next goal turn reads them.
 - It is carried out only in a conversation whose goal is `active`; anywhere else it is refused with one fixed sentence. Unknown keys and
   any other outcome are refused.
 - It changes the goal's state and nothing else, so it needs no approval. It cannot set `active`, change the text or the limit.
-- It is declared to the model only while the conversation's goal is `active`, and refused at execution otherwise.
+- It is declared like any tool of the agent's own, also in a conversation without a goal: what counts is the refusal at execution.
 - The turn it is called in runs to its end; no further goal turn starts.
 
 ## 8. How it ends or stops
@@ -117,7 +119,7 @@ All under the owner's guard, like the other routes of a conversation.
 | `DELETE /api/sessions/{id}/goal` | removes it; a running goal turn is cancelled |
 
 The goal is part of the conversation's meta (`GET /api/sessions/{id}`). Every change emits `sessionMetaChanged`. From a paired phone the
-goal can be read with the conversation; setting and resuming are not allowed from a phone in this version.
+goal can be read with the conversation, paused and removed; setting and resuming are refused there (`remote/class.rs`).
 
 ## 11. Money
 
@@ -136,12 +138,15 @@ of `spend.md` and `maxTurns` bound it. At a cap the turn fails, so the goal paus
 
 No network, no key: a model of the tests' own. The loop ends at `maxTurns`; the count is saved before the turn; a failed and a cancelled
 turn pause; `goal_end` ends with each outcome and is refused without an active goal; a card in a goal turn is denied; the driver's text is
-never queued into a running turn; the owner's Stop pauses; a conversation that is not a chat is refused; a fork has no goal; after a
-restart an interrupted goal is paused and an idle one goes on; no tool can set or resume a goal.
+never queued into a running turn; the owner's Stop and Stop all pause, and his Resume takes the mark of his Stop off; a conversation that
+is not a chat is refused; after a restart an interrupted goal is paused and an idle one goes on; `goal_end` cannot set or resume a goal
+(`crates/kagentd/src/goal/tests.rs`). Not tested: that a fork has no goal (the fork copies named fields only), the routes over HTTP, a
+card of a subagent of a goal turn.
 
 ## 14. Parts
 
-- **G1**: the stored goal, the driver, `goal_end`, the routes, the audit records, the restart.
+- **G1** (built): the stored goal and `goal_end` (`kagent-core/src/goal.rs`, `agent/goal.rs`), the driver and the owner's acts
+  (`kagentd/src/goal/mod.rs`), the routes (`goal/http.rs`), the audit records, the restart (after the port is bound, `server.rs`).
 - **G2**: the window: `/goal <text>`, the goal above the composer with its state, count, Pause, Resume and Remove.
 
 ## 15. Open
@@ -149,3 +154,10 @@ restart an interrupted goal is paused and an idle one goes on; no tool can set o
 - A goal whose model never calls `goal_end` and does nothing useful runs to `maxTurns`; there is no check for "no progress".
 - A goal turn's message counts as the owner's words for the task file's "latest request" (`agent-loop.md` E.3).
 - No goal in a Telegram or voice conversation, and none set from a phone.
+- With the tool mode `core` (`agent-loop.md` D.1) `goal_end` is not among the tools declared in every request: the model finds it with
+  `tool_search`, and the goal turn's message names it.
+- A subagent that a goal turn started and that still runs when the turn has ended raises its cards to the owner; only cards raised
+  while the goal turn runs are denied.
+- As built, `reason` of a failed turn is the fixed `the turn failed` also when the turn could not start at all.
+- The owner's Resume takes off the mark his Stop left on the conversation (`agent-loop.md`, the pause): without that a goal turn after
+  a Stop would answer in words only.

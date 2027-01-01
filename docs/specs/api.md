@@ -1410,3 +1410,15 @@ address of a sender that was refused.
 `WatchView`: the watch of `mail-watch.md` section 2 without `mac`, and `problem`, `hasPassword`, `checked`, `passwordRefused`,
 `mismatch`, `receipts: [{hash, at, state, reason, session}]` (the newest 50). Events: `mailWatchChanged` after a change of the owner's,
 `mailRead {watch, session}` after an answer was stored.
+
+## 39. The goal of a conversation (v0.0.4, `session-goal.md` section 10)
+
+| Route | Body | Answer |
+|---|---|---|
+| PUT `/api/sessions/:id/goal` | `{text, maxTurns?}` (1 to 2000 characters; 1 to 50, default 10); unknown fields are refused | `{goal}`; 400 `invalid_input` (not a chat, the text, the limit), 404, 409 `conflict` when the conversation has an active or paused goal |
+| POST `/api/sessions/:id/goal/pause` | none | `{goal}`; 409 when no goal is active. A running goal turn is cancelled |
+| POST `/api/sessions/:id/goal/resume` | none or `{maxTurns?}` | `{goal}`; 409 when no goal is paused or it is at its limit |
+| DELETE `/api/sessions/:id/goal` | none | 204; 404 without a goal. A running goal turn is cancelled |
+
+`goal` is `{text, state: active | paused | done | blocked, turns, maxTurns, inTurn?, reason?, setAt, endedAt?}` and is also the field `goal`
+of the conversation's meta. Every change emits `sessionMetaChanged`. A phone may pause and remove; set and resume are refused for it.

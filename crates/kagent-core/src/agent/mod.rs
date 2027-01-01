@@ -35,6 +35,7 @@ pub mod context_detail;
 pub mod context_view;
 pub mod declare;
 mod folders;
+mod goal;
 mod listed;
 pub mod hooks;
 pub mod last_turn;

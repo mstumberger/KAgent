@@ -141,7 +141,7 @@ impl TodoAccess {
         let _ = self.0.set(Arc::downgrade(agent));
     }
 
-    fn agent(&self) -> anyhow::Result<Arc<Agent>> {
+    pub(crate) fn agent(&self) -> anyhow::Result<Arc<Agent>> {
         self.0.get().and_then(Weak::upgrade).ok_or_else(|| anyhow::anyhow!("the todo list is not available: the agent is not attached"))
     }
 }

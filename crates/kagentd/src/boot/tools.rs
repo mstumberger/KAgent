@@ -105,6 +105,8 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
     let todo_access = kagent_core::todo::TodoAccess::default();
     registry.register(Arc::new(kagent_core::todo::TodoWrite::new(todo_access.clone())));
     registry.register(Arc::new(kagent_core::todo::TodoRead::new(todo_access.clone())));
+    // The one tool of a conversation's goal (session-goal.md section 7): it can only end the goal.
+    registry.register(Arc::new(kagent_core::goal::GoalEnd::new(todo_access.clone())));
     // Plan mode (plan-todo.md section 2): the same kind of handle, and the folder of the approved plans.
     let plan_access = kagent_core::plan::PlanAccess::default();
     registry.register(Arc::new(kagent_core::plan::PlanEnter::new(plan_access.clone())));
