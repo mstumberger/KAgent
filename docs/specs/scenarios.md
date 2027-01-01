@@ -2951,3 +2951,12 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 6. **[auto]** A list is changed at the computer while the phone's Step-up waits: the phone's signed change, and its signed confirm, are refused with `revision_changed` and the
    change at the computer stays. The same the other way round, and between two windows.
 7. **[owner]** On your own phone: look at the list, start a check with your fingerprint, show the decoy paths, export a report.
+
+## S-diagrams-D2 Flow diagrams (`diagrams.md` section 9)
+
+1. **[auto]** `cargo test -p kagent-core diagram::`: the limits of nodes, edges, groups and texts at their edges, each refusal's text, several problems at once,
+   a list sent as a JSON text, the stored form with its defaults, hostile text kept as text.
+2. **[auto]** The layout checker of section 9.2 over the graphs of section 9.7, and the page suite: both themes, zoom, path highlighting, Escape and the saved
+   picture, by mouse and by keyboard.
+3. **[local model, the coordinator]** "Draw how the parts of this project connect": the model calls `diagram_show` with `flow`; counted over 10 runs, 8 valid
+   after one repair.
