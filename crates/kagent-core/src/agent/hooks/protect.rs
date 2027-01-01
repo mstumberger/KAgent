@@ -13,6 +13,7 @@ pub mod boundary;
 mod change;
 pub mod gateway;
 pub mod instructions;
+pub mod keyring;
 pub mod kube;
 pub mod own_api;
 
@@ -24,7 +25,7 @@ pub use own_api::own_port;
 /// Why a command line is refused in every permission mode, with no card (token-guard.md section 2): it reads a credential or calls
 /// KAgent's own API, on its own port or through the Gateway, or unpacks a backup. `None`: it does neither, as far as reading it tells.
 pub fn refusal(command: &str, cwd: Option<&str>) -> Option<String> {
-    boundary::credential_refusal(command, cwd).or_else(|| own_api::refusal(command)).or_else(|| backup::refusal(command))
+    boundary::credential_refusal(command, cwd).or_else(|| own_api::refusal(command)).or_else(|| backup::refusal(command)).or_else(|| keyring::refusal(command))
 }
 
 tokio::task_local! {
