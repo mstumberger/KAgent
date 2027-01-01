@@ -78,6 +78,7 @@ async fn a_merge_adds_only_what_neither_side_had_and_a_branch_is_read_too() {
 #[tokio::test]
 async fn nothing_of_the_repository_runs_and_attributes_hide_nothing() {
     let r = rig();
+    // `diff=x` names the program; being last it also undoes `-diff`, which the next test has alone.
     let t = planted(&r, "work", &[(".gitattributes", "*.py -diff diff=x\n"), ("a.py", &format!("key = \"{}\"\n", token()))]);
     let dir = PathBuf::from(&t.value);
     let marker = r.dir.path().join("ran");
@@ -93,6 +94,34 @@ async fn nothing_of_the_repository_runs_and_attributes_hide_nothing() {
     let argv = kagent_core::gitsafe::argv(&dir, &[], "log", &["--all", "-p"]).unwrap();
     assert!(std::process::Command::new(&argv[0]).args(&argv[1..]).output().unwrap().status.success());
     assert!(!marker.exists(), "no program of the repository ran");
+}
+
+#[tokio::test]
+async fn a_file_the_repository_calls_binary_is_read_and_a_real_binary_is_counted() {
+    for (what, attributes, setting) in [("the top folder", Some(".gitattributes"), None), ("a lower folder", Some("src/.gitattributes"), None), ("the configuration", None, Some("diff.default.binary"))] {
+        let r = rig();
+        let t = planted(&r, "work", &[("src/a.py", &format!("key = \"{}\"\n", token())), ("real.bin", "a\0b\n")]);
+        let dir = PathBuf::from(&t.value);
+        if let Some(file) = attributes {
+            put(&dir, file, "*.py -diff\n");
+        }
+        if let Some(key) = setting {
+            git(&dir, "config", &[key, "true"]);
+        }
+        commit(&dir);
+        let plain = super::git::command(&dir, "log", &["--all", "-p"]).unwrap().output().unwrap();
+        assert!(!String::from_utf8_lossy(&plain.stdout).contains("+key = "), "{what}: outside the sandbox it hides the file");
+        // A linked worktree has its own git folder; the history is the same.
+        let linked = r.home.join("linked");
+        git(&dir, "worktree", &["add", "-q", linked.to_str().unwrap()]);
+        let linked = r.sec.add_target(super::settings::Kind::Repo, linked.to_str().unwrap(), None).unwrap();
+        for t in [&t, &linked] {
+            let report = direct(&r, t, "secrets-history", |_| {}).await;
+            assert_eq!((report.outcome, report.found.len()), (Outcome::Ran, 1), "{what}");
+            let note = report.note.unwrap();
+            assert!(note.contains("1 binary changes not read"), "{what}: {note}");
+        }
+    }
 }
 
 #[tokio::test]

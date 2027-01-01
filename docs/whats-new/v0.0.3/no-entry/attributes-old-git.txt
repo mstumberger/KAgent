@@ -1,0 +1,1 @@
+A security fix: the check of a repository's history reads files that the repository marks as binary, also with a Git older than 2.41.
