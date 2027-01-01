@@ -102,10 +102,10 @@ fn title_type_and_evidence() {
         assert_eq!(lines(&seq(json!({ "title": bad }))).len(), 1, "{bad:?}");
     }
     assert_eq!(lines(&seq(json!({ "title": "  " }))), ["title: is empty, 1 to 80 characters"]);
-    let flow = lines(&seq(json!({ "type": "flow" })));
-    assert!(flow.contains(&"type: \"flow\" is not allowed; types: sequence, waterfall".to_string()), "{flow:?}");
+    let later = lines(&seq(json!({ "type": "timeline" })));
+    assert!(later.contains(&"type: \"timeline\" is not allowed; types: sequence, waterfall, flow".to_string()), "{later:?}");
     for t in ["timeline", "Sequence", ""] {
-        assert!(refused(&seq(json!({ "type": t }))).contains("types: sequence, waterfall"), "{t}");
+        assert!(refused(&seq(json!({ "type": t }))).contains("types: sequence, waterfall, flow"), "{t}");
     }
     let mut none = seq(json!({}));
     none.as_object_mut().unwrap().remove("evidence");

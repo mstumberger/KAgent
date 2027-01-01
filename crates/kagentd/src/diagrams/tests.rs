@@ -151,14 +151,14 @@ fn the_contract() {
     let a = tool.assess(&sample());
     assert!(!a.needs_approval && a.rule_key == "diagram_show" && a.summary == "diagram Login");
     assert_eq!(c.input_schema["required"], json!(["title", "type", "evidence"]));
-    for list in ["actors", "messages", "spans"] {
+    for list in ["actors", "messages", "spans", "nodes", "edges"] {
         assert!(c.input_schema["properties"][list]["anyOf"][1] == json!({"type": "string"}), "{list}");
     }
     let size = serde_json::to_string(&json!({"description": c.description, "input_schema": c.input_schema})).unwrap().len();
     println!("diagram_show: {size} characters of JSON");
-    assert!(size <= 2_600, "{size}");
+    assert!(size < 3_300, "{size}");
     // The shared schema check lets the lists and enums through to the tool's own refusals.
-    let bad = json!({"title": "t", "type": "flow", "evidence": "x", "actors": "nope", "spans": 3});
+    let bad = json!({"title": "t", "type": "timeline", "evidence": "x", "actors": "nope", "spans": 3, "nodes": 4});
     assert!(kagent_core::util::validate_schema(&c.input_schema, &bad).is_empty());
 }
 
@@ -170,12 +170,12 @@ fn the_bundled_skill() {
     assert!(raw.lines().count() <= 60, "{} lines", raw.lines().count());
     assert!(!raw.contains('\u{2014}'), "no em dashes");
     assert!(kagent_core::skills::author::RESERVED.contains(&"diagram-design"), "a user skill cannot take its name");
-    for said in ["diagram_show", "sequence", "waterfall", "widget_show", "measured", "from_source", "illustrative", "one or two lines", "marker line"] {
+    for said in ["diagram_show", "sequence", "waterfall", "`flow`", "widget_show", "measured", "from_source", "illustrative", "one or two lines", "marker line"] {
         assert!(raw.contains(said), "the skill says '{said}'");
     }
     // Each example of the skill is a diagram the tool accepts.
     let examples: Vec<&str> = raw.split("```json\n").skip(1).map(|p| p.split("```").next().unwrap()).collect();
-    assert_eq!(examples.len(), 2);
+    assert_eq!(examples.len(), 3);
     for example in examples {
         let value: Value = serde_json::from_str(example).unwrap();
         diagram::check(&value).unwrap_or_else(|e| panic!("{e}"));
