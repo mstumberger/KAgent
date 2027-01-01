@@ -12,7 +12,7 @@ use kagent_core::agent::spend::rules::{input_cost, judge, Judge, Verdict};
 use kagent_core::agent::spend::{Priced, Spend};
 use kagent_core::agent::Agent;
 use kagent_core::atomic::{write_with, Options};
-use kagent_core::model::{CallSource, ModelClient, ModelOptions, ModelRequest, CALL_SOURCE};
+use kagent_core::model::{CallSource, ModelClient, ModelOptions, ModelRequest, ModelResponse, CALL_SOURCE};
 use kagent_core::protocol::{AgentEvent, Message, Via};
 use kagent_core::session::SessionOrigin;
 use serde::{Deserialize, Serialize};
@@ -43,7 +43,7 @@ pub struct LiveBrain {
 
 #[async_trait]
 impl Brain for LiveBrain {
-    async fn ask(&self, ask: &Ask<'_>) -> Result<String, &'static str> {
+    async fn ask(&self, ask: &Ask<'_>) -> Result<ModelResponse, &'static str> {
         // What the money is counted against: the watch, never a conversation of the owner's.
         let conversation = format!("mail-watch-{}", ask.watch);
         // Unattended: the reserve applies (routes.md section 6.2). Nothing is recorded by asking.
@@ -53,7 +53,8 @@ impl Brain for LiveBrain {
             Priced::Free => {}
             Priced::Unseen(_) => return Err(NO_PRICE),
             Priced::Input(per_m) => {
-                let tokens = ((ask.system.chars().count() + ask.user.chars().count()) as u64).div_ceil(3);
+                let chars = ask.system.chars().count() + ask.messages.iter().map(|m| m.content.chars().count()).sum::<usize>();
+                let tokens = (chars as u64).div_ceil(3);
                 let caps = self.spend.caps();
                 // Nobody can answer a card: over the ask line it is not sent.
                 let asked = Judge { caps: &caps, estimate: input_cost(tokens, per_m), spent: self.spend.spent(&conversation), attended: false, cover: None, wrapping: true };
@@ -65,9 +66,9 @@ impl Brain for LiveBrain {
         let request = ModelRequest {
             model_ref: step.model_ref.clone(),
             system: ask.system.clone(),
-            messages: vec![Message::user(ask.user.clone())],
-            // No tool is declared, so none can be called.
-            tools: Vec::new(),
+            messages: ask.messages.clone(),
+            // Exactly what the reader declared: for a sender without tools, none.
+            tools: ask.tools.clone(),
             // The limit of an answer is the route's own, if it has one; what is kept of the answer is cut by the reader.
             options: ModelOptions { max_output_tokens: step.max_output_tokens, ..ModelOptions::default() },
             layout: Default::default(),
@@ -85,7 +86,7 @@ impl Brain for LiveBrain {
             Ok(Ok(answer)) => answer,
         };
         self.spend.answered(&conversation, &step.model_ref, &answer.usage);
-        Ok(answer.text)
+        Ok(answer)
     }
 }
 

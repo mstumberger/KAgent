@@ -32,7 +32,7 @@ pub(super) struct Started {
 
 pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, agents: &Agents) -> anyhow::Result<Started> {
     let Stores { providers, events, audit, alerts, .. } = stores;
-    let Tools { net, task_store, workflow_access, read_text_cell, web, calendar_cell, local_models_cell, time_cell, market_cell, screen_watch_cell, priv_client, services, settings_arc, usage, speech, tickets, mcp, seccheck, route_book, .. } = tools;
+    let Tools { net, task_store, workflow_access, read_text_cell, web, calendar_cell, local_models_cell, time_cell, market_cell, screen_watch_cell, priv_client, services, settings_arc, usage, speech, tickets, mcp, seccheck, route_book, memory, .. } = tools;
     let Agents { keeper, agent, coders, runs, .. } = agents;
     // Watchers: journal stream + periodic checks (S13).
     let watch_cancel = tokio_util::sync::CancellationToken::new();
@@ -196,7 +196,9 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
             limit: reader_live::LIMIT,
         };
         let desk = reader_live::LiveDesk { agent: agent.clone(), deliver: notifier.clone(), redact, events: events.clone(), dir: data.join("sessions"), now: now.clone() };
-        let reader = reader::ModelReader { brain: Arc::new(brain), desk: Arc::new(desk), mark: Arc::new(reader::random_mark) };
+        let hands = crate::mailwatch::reader_tools::Tools { tickets: tickets.clone(), tasks: task_store.clone(), memory: memory.clone(), calendar: calendar_cell.clone(), audit: Some(audit.clone()), now: now.clone() };
+        let limit = std::time::Duration::from_secs(u64::from(settings_arc.read().unwrap().tasks_config().timeout_min) * 60);
+        let reader = reader::ModelReader { brain: Arc::new(brain), desk: Arc::new(desk), mark: Arc::new(reader::random_mark), hands: Some(Arc::new(hands)), limit };
         let shelf = Shelf { receipts: Receipts::new(data.join("receipts"), seal.clone()), log: Log::new(data.join("decisions")), states: States::new(data.join("state")), now, reader: Arc::new(reader) };
         Arc::new(MailWatches {
             store: WatchStore::load(paths.config.join("mail-watch.json"), seal),

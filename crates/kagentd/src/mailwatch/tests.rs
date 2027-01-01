@@ -19,6 +19,8 @@ mod live;
 mod look;
 mod open;
 mod reader;
+mod tools;
+mod tools_loop;
 mod rig;
 mod service;
 mod store;
