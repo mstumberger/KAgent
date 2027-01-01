@@ -8,18 +8,53 @@ It is a Rust daemon with a small optional root helper and a React window, and it
 
 ## What it does
 
+**Your machine**
+
 - Diagnoses and changes the machine with typed, audited tools (packages, services, sysctl, kernel modules, files, power, audio, network and more).
 - Every change asks first, shows a dry run where there is one, and can be undone from the change journal.
-- Voice with spoken confirmation: it says what it is about to do and waits for your "yes" or "confirm".
+- A health check and a Disk page say what is wrong and what takes the space, and offer fixes one cause at a time.
 - Watchers and intrusion alerts: kernel warnings, failed services, disk space, SSH brute force, decoy files, changes to autostart and SSH keys.
-- A sidebar of projects and conversations, with a model chosen per conversation.
-- Google Calendar (read, add, change, delete events) and a morning report.
-- Images in chat (paste or drop one) and "look at my screen" in a voice session.
 - Screen watch: "tell me when the build finishes", checked frame by frame by a local vision model.
-- Local models that fit your graphics card, with a recommended list and a Download button (they run in Ollama).
-- A Telegram bot, so you can talk to it from your phone.
-- Skills (playbooks), memory, subagents, background commands, todo lists, plan mode and hooks.
-- An MCP server, so a coding agent such as Claude Code can use KAgent's tools.
+
+**Chat and voice**
+
+- A sidebar of projects and conversations, with a model chosen per conversation. A conversation can be forked at a message, and past sessions of other agents can be imported.
+- Pictures and PDFs in a message, memory kept per project, skills (playbooks), subagents, background commands, todo lists, plan mode and hooks.
+- A context view shows what a request carries and warns before a limit is reached.
+- Voice with spoken confirmation: it says what it is about to do and waits for your "yes" or "confirm". Voice runs on one live model, or on speech-to-text and text-to-speech services you pick, local ones first.
+
+**Models**
+
+- Cloud providers (Anthropic, OpenAI, Google Gemini, OpenRouter and others), with several named keys per provider.
+- Routes: an ordered list of models for a job. When one is out of quota, KAgent goes on with the next.
+- Usage and cost of every request, and a guard that asks or stops before money is spent.
+- Local models that fit your graphics card, downloaded into a folder of your choice and run with llama.cpp. Models that Ollama already has keep working.
+
+**Work that is planned, built and reviewed**
+
+- Tickets per project: a wish becomes a ticket, a plan is made for it, and nothing is built until you say go.
+- Coding agents (Claude Code, Codex and others) do the work in their own copies of the project. You read the changes and merge them yourself.
+- Workflows: a planner splits the job, workers build each task, a reviewer checks. The Runs view shows every run; a run can be paused or stopped and a worker can be told something.
+
+**Security checks of your own things**
+
+- Leaked passwords and unsafe settings in a code folder of yours, a server of yours checked over ssh, what a stranger sees on your website, and attack signs in logs.
+- A network guard for threats on your home network, through a MikroTik router.
+
+**The rest of your day**
+
+- Google Calendar (read, add, change, delete events) and a morning report.
+- A time tracker that follows the focused window, with idle, lock and pause, and shows the day and the month.
+- Market watch: news and prices for your watchlist, ranked by urgency, with alerts.
+
+**Other programs**
+
+- A Telegram bot, so you can talk to it from your phone. Only the chat you paired is served.
+- An MCP server, so a coding agent such as Claude Code can use KAgent's tools, and an MCP client, so KAgent can use the tools of other programs through its permission engine.
+- A browser extension (Brave, Chrome) that sends a page's text to KAgent as a ticket, a conversation or a memory to review.
+- A KDE Plasma panel widget and a small always-on-top window.
+
+Most of this is off, or needs a step from you, until you switch it on. [`docs/WHATS-NEW.md`](docs/WHATS-NEW.md) lists every feature and marks each one that was tested against stand-ins only; [`docs/GUIDE.md`](docs/GUIDE.md) shows how to use them, by task.
 
 ## How safety works
 
@@ -44,7 +79,8 @@ Limits, stated plainly:
 - A package manager: apt (Ubuntu, Debian), dnf (Fedora, RHEL) or pacman (Arch). Arch has no security advisories, so it reports an update count instead.
 - A Chromium-family browser (Chrome, Chromium, Brave, Edge) to show the window as an app, or any browser to open the page.
 - Rust (stable, through rustup) and Node with pnpm, to build.
-- A model provider: a cloud key (Anthropic, OpenAI, Google Gemini, OpenRouter and others) or [Ollama](https://ollama.com) for local models. Voice uses Gemini Live and needs a Gemini key.
+- A model provider: a cloud key (Anthropic, OpenAI, Google Gemini, OpenRouter and others), or a local model: KAgent downloads one that fits your graphics card and runs it with llama.cpp, and [Ollama](https://ollama.com) works too.
+- For voice: a Gemini live model (needs a Gemini key), or the pipeline with speech services you pick in Settings, Voice, Speech.
 
 ## Build and first start
 
@@ -58,7 +94,7 @@ cargo build --release -p kagentd -p kagent-priv
 ./target/release/kagentd
 ```
 
-`kagentd` serves the window and the API on `http://127.0.0.1:7878`. When started from a terminal it prints a link with the token in it. The token is also in `~/.config/kagent/token`. Open the link, then add a model under Settings, Models: pick a template, paste a key (kept in the desktop keyring) and press Fetch models. For a local model, use the "Ollama (local)" template.
+`kagentd` serves the window and the API on `http://127.0.0.1:7878`. When started from a terminal it prints a link with the token in it. The token is also in `~/.config/kagent/token`. Open the link, then add a model under Settings, Models: pick a template, paste a key (kept in the desktop keyring) and press Fetch models. With no cloud key, Settings, Models, Download models lists local models that fit your graphics card; for a model Ollama already has, use the "Ollama (local)" template.
 
 Optional steps, which you run yourself because KAgent never runs `sudo`:
 
@@ -95,6 +131,18 @@ Local models, judged against the graphics card and its free memory.
 
 The voice view: the orb, the transcript and the talk button.
 
+![Settings, Voice](docs/images/settings-voice.png)
+
+Settings, Voice: the live model or the pipeline, and who thinks.
+
+![A ticket with its plan and the Go button](docs/images/tickets-plan.png)
+
+A ticket with its plan. The build starts only after Go.
+
+![The Runs view](docs/images/runs.png)
+
+The Runs view: every run of a workflow with its tasks and workers.
+
 ![Subagents working on a task](docs/images/agents.png)
 
 A conversation with the work panel: a subagent is building a plugin, the task file tracks where it is, and the sidebar groups the conversation under its project folder.
@@ -111,9 +159,9 @@ The screenshots are taken from the real window against a mocked API with invente
 
 ## Status
 
-KAgent is an early project by one person. The version is 0.1.0 and milestone v0.0.2 is in progress. What is planned next is in `docs/TODO.md`.
+KAgent is an early project by one person. The crates carry version 0.1.0 and the work is tracked by milestones: this tree holds v0.0.3, and `docs/milestones/v0.0.3.md` says what is built and what is still open. What is planned next is in `docs/TODO.md`.
 
-What is not verified: parts of it were tested only against fakes. The Google Calendar module was tested against a fake Google, not a real account. The local-model download was tested against a fake Ollama. The Telegram bot, some voice and subagent checks with cloud models, and the Tauri shell have not been run end to end. Expect rough edges, and check the scenarios in `docs/specs/scenarios.md` for what each stage covered.
+What is not verified: parts of it were tested only against fakes. The Google Calendar module was tested against a fake Google, not a real account. The local-model download was tested against a fake Ollama. The Telegram bot, some voice and subagent checks with cloud models, and the Tauri shell have not been run end to end. Much of what v0.0.3 added was also tested against stand-ins only: `docs/WHATS-NEW.md` ends each such line with "not tried for real yet". Expect rough edges, and check the scenarios in `docs/specs/scenarios.md` for what each stage covered.
 
 ## Documentation
 
@@ -121,7 +169,7 @@ What is not verified: parts of it were tested only against fakes. The Google Cal
 - [`docs/WHATS-NEW.md`](docs/WHATS-NEW.md): what is new, by area (KAgent answers "what is new" from it).
 - `docs/IMPLEMENTATION.md`: the stages, the rules, the decisions log and the owner actions.
 - `docs/specs/`: one spec per area (tools, API, config, the root helper, alerts, platform, voice, calendar, and more).
-- `docs/milestones/v0.0.2.md`: the current milestone.
+- `docs/milestones/v0.0.3.md`: the current milestone (`v0.0.2.md` stays as history).
 - `docs/TODO.md`: what is planned.
 - `GLOSSARY.md`: the words the project uses.
 - `AGENTS.md`: the rules for coding agents working in this repository.
