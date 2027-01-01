@@ -1,0 +1,1 @@
+A security fix: a change made at the computer is no longer overwritten by one made from an older view of the security checks; such a save is refused and says why.
