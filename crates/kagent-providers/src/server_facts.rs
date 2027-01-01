@@ -31,6 +31,8 @@ pub struct ServerFacts {
     pub preserve_reasoning: bool,
     /// The reasoning efforts the chat template accepts (`reasoning_effort_levels`, e.g. `low`, `high`, `xhigh`), without `off`; empty when it says none.
     pub effort_levels: Vec<String>,
+    /// The model reads images (`modalities.vision`).
+    pub vision: bool,
 }
 
 impl ServerFacts {
@@ -47,7 +49,8 @@ impl ServerFacts {
                 effort_levels.push(level.to_string());
             }
         }
-        let facts = Self { n_ctx, preserve_reasoning, effort_levels };
+        let vision = body.pointer("/modalities/vision").and_then(Value::as_bool).unwrap_or(false);
+        let facts = Self { n_ctx, preserve_reasoning, effort_levels, vision };
         (facts != Self::default()).then_some(facts)
     }
 
@@ -57,6 +60,7 @@ impl ServerFacts {
             context_window: self.n_ctx,
             max_output_tokens: self.n_ctx.map(|n| MAX_OUTPUT.min(n / 4)),
             replay_reasoning: self.preserve_reasoning.then_some(true),
+            supports_image: self.vision.then_some(true),
             // What the server accepts, and `off` first: the template refuses any other word (local-models.md section 13E.4).
             reasoning_levels: (!self.effort_levels.is_empty()).then(|| std::iter::once("off".to_string()).chain(self.effort_levels.iter().cloned()).collect()),
             ..Default::default()
@@ -167,6 +171,15 @@ async fn read_url(base: &str, key: &str, model: Option<&str>) -> Option<ServerFa
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_server_that_reads_images_says_so_and_nothing_else_does() {
+        let of = |v: Value| ServerFacts::parse(&v).and_then(|f| f.patch().supports_image);
+        assert_eq!(of(json!({"modalities": {"vision": true, "audio": false}})), Some(true));
+        for no in [json!({"vision": false}), json!({"vision": "true"}), json!(["vision"]), json!(null)] {
+            assert_eq!(of(json!({"modalities": no.clone(), "default_generation_settings": {"n_ctx": 32768}})), None, "{no}: the owner's or the rules' word stays");
+        }
+    }
 
     #[test]
     fn only_numbers_in_range_are_believed() {

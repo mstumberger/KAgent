@@ -60,6 +60,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Models and voice | `model-media` | Models / Media and recipes | The cards Media and Recipes (`media.md` sections 8.5 and 8.6) | v0.0.3 |
 | Models and voice | `local-models` | Models / Local models | What is on this machine: the graphics cards and memory, the installed models, the models folder (section 30) | S47, v0.0.3 |
 | Models and voice | `llama-cpp` | Models / llama.cpp | State, version and router, set up or update, the owner's own server (section 30) | v0.0.3 |
+| Models and voice | `strata` | Models / Strata | Whether the owner's Strata server is installed and runs, Use this server (section 30) | v0.0.3 |
 | Models and voice | `ollama` | Models / Ollama | State, address and how to start it, its models, the move out of its store (section 30) | v0.0.3 |
 | Models and voice | `model-downloads` | Models / Download models | Running downloads, recommended models, search on Hugging Face, my list (section 30) | v0.0.3 |
 | Models and voice | `ocr` | Models / Text from images | The OCR card (`ocr.md` section 10.4, section 30) | v0.0.3 |
@@ -122,7 +123,7 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
   compares the two lists).
 - A section with `parent` is a sub-page. The parents are a second list, `PARENTS:
   {id, title, group, icon}[]` in `settings/tree.ts`: **Models** (`models` "Providers",
-  `model-settings`, `model-routes`, `model-media`, `local-models`, `llama-cpp`, `ollama`, `model-downloads`, `ocr`), **Projects** (`projects`,
+  `model-settings`, `model-routes`, `model-media`, `local-models`, `llama-cpp`, `strata`, `ollama`, `model-downloads`, `ocr`), **Projects** (`projects`,
   `project-rules`), **About** (`about`, `whats-new`), **General** (`general`, `root`), **Desktop** (`desktop`, `window`, `screen-watch`, `footprint`),
   **Voice** (`voice`, `voice-audio`, `speech`, `voice-thinking`), **Telegram** (`telegram`, `telegram-notices`, `telegram-voice`), **Calendar**
   (`calendar`, `calendar-places`, `morning-report`), **Time tracker** (`time-tracker`, `tracker-hours`, `tracker-breaks`, `tracker-evidence`,
@@ -844,6 +845,7 @@ No route and no request body changes.
   and a button to Download models. A model of the library has no "Usage": the daemon does not say its provider and model id.
 - **llama.cpp** (`llama-cpp`): a status card (state, version, router, one line when options are missing or it is not installed),
   the owner's own server, "Set up llama.cpp".
+- **Strata** (`strata`): a status card (state, version, address, what to do next) and "Use this server" (`local-models.md` section 13H).
 - **Ollama** (`ollama`): a status card (state, address; when it does not answer, how to start it; "Check again"), its installed
   models (the actions in a "..." menu: Use for vision, Use as fallback, Use as Brain, Add to Models, Usage, Remove; a model that is
   not on the shipped list offers only Usage, when Settings -> Models has it), "Move Ollama's models to llama.cpp".

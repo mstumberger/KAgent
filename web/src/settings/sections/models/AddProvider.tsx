@@ -31,13 +31,23 @@ export default function AddProvider({
   // A llama.cpp router somewhere else (local-models.md section 13.8): its address, its key if it has one, and the owner's word that it
   // is their own machine. KAgent's own router is made by the daemon, not here.
   const router = pick?.id === "llama-router";
+  // The owner's own Strata server (local-models.md section 13H): the address is filled in and can be changed, the key is optional.
+  const strata = pick?.id === "strata";
   const local = !!pick && !custom && !router && (pick.api.type === "ollama-native" || pick.api.baseUrl.includes("127.0.0.1"));
-  const ready = custom ? name.trim() !== "" && baseUrl.trim() !== "" : router ? baseUrl.trim() !== "" : local || key.trim() !== "";
+  const ready = custom ? name.trim() !== "" && baseUrl.trim() !== "" : router || strata ? baseUrl.trim() !== "" : local || key.trim() !== "";
   const withKey = key.trim() ? { apiKey: key.trim() } : {};
+  const choose = (t: Template) => {
+    setPick(t);
+    setBaseUrl(t.id === "strata" ? t.api.baseUrl : "");
+  };
   const add = () => {
     if (!pick) return;
     if (router) {
       onAdd({ templateId: pick.id, baseUrl: baseUrl.trim(), ...(name.trim() ? { name: name.trim() } : {}), ...withKey, ...(own ? { machine: "own" as const } : {}) });
+      return;
+    }
+    if (strata) {
+      onAdd({ templateId: pick.id, baseUrl: baseUrl.trim(), ...withKey });
       return;
     }
     onAdd(custom ? { templateId: pick.id, name: name.trim(), baseUrl: baseUrl.trim(), apiType, ...withKey } : { templateId: pick.id, ...withKey });
@@ -49,7 +59,7 @@ export default function AddProvider({
         {onCancel && <button onClick={onCancel}>Back to providers</button>}
       </div>
       {!pick ? (
-        <Catalog templates={templates} existing={existing} onPick={setPick} />
+        <Catalog templates={templates} existing={existing} onPick={choose} />
       ) : (
         <div className="pv-form">
           <div className="pv-picked">
@@ -93,10 +103,17 @@ export default function AddProvider({
               </label>
             </>
           )}
-          {(custom || !local) && (
+          {strata && (
             <label className="pv-field">
-              <span>API key{(custom || router) && " (optional)"}</span>
-              <input type="password" placeholder={custom || router ? "None needed by some servers" : "Paste the API key"} value={key} autoFocus={!custom && !router} onChange={(e) => setKey(e.target.value)} />
+              <span>Base URL</span>
+              <input value={baseUrl} autoFocus onChange={(e) => setBaseUrl(e.target.value)} />
+              <span className="hint">The address `strata launch` printed, with /v1 at the end.</span>
+            </label>
+          )}
+          {(custom || strata || !local) && (
+            <label className="pv-field">
+              <span>API key{(custom || router || strata) && " (optional)"}</span>
+              <input type="password" placeholder={custom || router || strata ? "None needed by some servers" : "Paste the API key"} value={key} autoFocus={!custom && !router && !strata} onChange={(e) => setKey(e.target.value)} />
               {pick.keyUrl && (
                 <a className="hint" href={pick.keyUrl} target="_blank" rel="noreferrer">
                   Get a key

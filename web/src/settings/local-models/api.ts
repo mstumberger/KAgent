@@ -109,6 +109,17 @@ export interface LlamaServer {
   router?: RouterView;
 }
 
+/** The owner's own Strata server (local-models.md section 13H). */
+export interface StrataServer {
+  installed: boolean;
+  version: string | null;
+  state: "running" | "noPort" | "stopped" | "notInstalled";
+  url: string | null;
+  wantsKey: boolean;
+  provider: { id: string; name: string; enabled: boolean } | null;
+  text: string;
+}
+
 export interface Installed {
   id: string;
   sizeMb: number;
@@ -122,7 +133,7 @@ export interface Installed {
 export interface LocalModelsView {
   ollama: { reachable: boolean; version: string | null; baseUrl: string };
   /** Absent in an older daemon's answer. */
-  runtimes?: { llamaServer: LlamaServer };
+  runtimes?: { llamaServer: LlamaServer; strata?: StrataServer };
   gpu: Gpu | null;
   /** Every card, in order (absent in an older daemon's answer: then `gpu` is the one). */
   gpus?: Gpu[];
@@ -139,6 +150,11 @@ export function ownServerProvider(s: OwnServer): NewProvider | null {
   if (s.state !== "running" || !s.url || s.wantsKey || s.provider) return null;
   const name = `llama.cpp (${new URL(s.url).host})`;
   return s.router ? { templateId: "llama-router", name, baseUrl: s.url } : { templateId: "custom", name, baseUrl: s.url, apiType: "openai-chat-completions" };
+}
+
+/** The provider for a Strata server that runs and wants no key. */
+export function strataProvider(s: StrataServer): NewProvider | null {
+  return s.state === "running" && s.url && !s.wantsKey && !s.provider ? { templateId: "strata", baseUrl: s.url } : null;
 }
 
 export const localModelsApi = {

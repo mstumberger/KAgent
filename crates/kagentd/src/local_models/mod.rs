@@ -375,7 +375,7 @@ impl LocalModels {
 
         json!({
             "ollama": {"reachable": reachable, "version": version, "baseUrl": base},
-            "runtimes": {"llamaServer": self.llama_info().await},
+            "runtimes": {"llamaServer": self.llama_info().await, "strata": self.strata_info().await},
             "gpu": gpu,
             "modelsDir": self.models_dir_view().await,
             "gpus": machine.gpus,

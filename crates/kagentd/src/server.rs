@@ -302,6 +302,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/local-models/router/stop", post(crate::local_models::runtime_http::stop))
         .route("/local-models/router/restart", post(crate::local_models::runtime_http::restart))
         .route("/local-models/router/free", post(crate::local_models::runtime_http::free))
+        .route("/local-models/strata", get(crate::local_models::runtime_http::strata))
+        .route("/local-models/strata/{what}", post(crate::local_models::runtime_http::strata_do))
         .route("/local-models/library/measure", post(crate::local_models::runtime_http::measure))
         .route("/local-models/library/file", delete(crate::local_models::library_http::delete_file))
         .route("/local-models/catalog", delete(crate::local_models::library_http::remove_catalog))
