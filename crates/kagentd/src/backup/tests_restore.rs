@@ -1,7 +1,7 @@
 //! Restoring into an empty folder, and every refusal (backup.md section 7), with archives made by hand.
 
 use std::collections::BTreeMap;
-use std::os::unix::fs::{symlink, PermissionsExt};
+use std::os::unix::fs::{symlink, DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -67,7 +67,8 @@ fn what_was_saved_comes_back_as_it_was() {
     let said = report::restored(&r, &h.paths);
     assert!(said.contains("/somewhere/else") && said.contains("Do not let two KAgents work at once") && said.contains("mv -T"), "{said}");
     // An empty folder that is there is taken, a second time it is not empty.
-    std::fs::create_dir(h.dir.path().join("ready")).unwrap();
+    // With its mode given: under a umask of 002 a plain create_dir makes a folder the group can write, and that one is refused.
+    std::fs::DirBuilder::new().mode(0o755).create(h.dir.path().join("ready")).unwrap(); // not a program
     assert!(to(&h, &made.file, "ready").is_ok());
     assert!(to(&h, &made.file, "ready").err().unwrap().contains("not an empty folder"));
 }
