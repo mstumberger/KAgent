@@ -4,7 +4,8 @@ The owner names a mailbox and a short list of senders he trusts. When a message 
 reads it and KAgent tells the owner what it says, as a scheduled `agent` task reports (`automations.md`). The reader holds only the tools
 the owner gave that sender, from a fixed table of this feature. KAgent never sends mail, never deletes one and never marks one as read.
 
-Status: **not built**. This is the spec; section 14 names the parts and section 15 what is open.
+Status: **part M1 is built** (the watch, its store, the connection, sections 4 to 6, the decisions; tested on a mail server of the tests'
+own only). No route writes a watch yet, so none can be on. Section 14 names the parts and section 15 what is open.
 
 Why not a source of `triggers.md`: a trigger must name a workflow and its approval, and its event is a closed record without free text. A
 mail's body is free text and a watch starts no workflow. Why not a subagent with tools: the model that reads a stranger's text would hold
@@ -45,8 +46,8 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
    read means no watch runs and no route writes it; the page says so. At most 5 watches; a name is unique and follows the rule of workflow names.
 2. A new watch is off, whatever the request says. It can be switched on only when it has a password, a model, at least one sender, and a
    Check (section 10) of this account and this `auth.server` that passed since either was last changed.
-3. `account`: `host` a DNS name (no address literal in the first version), `port` 993 only, `user` 1 to 200 characters, `mailbox` 1 to 200
-   (default `INBOX`), `pollSeconds` 60 to 3600 (default 300). TLS from the first byte, the certificate checked against the daemon's roots
+3. `account`: `host` a DNS name (no address literal in the first version), `port` 993 only, `user` 1 to 200 plain characters (printable ASCII), `mailbox` the same
+   (default `INBOX`; a name with other letters is not supported yet), `pollSeconds` 60 to 3600 (default 300). TLS from the first byte, the certificate checked against the daemon's roots
    for `host`. There is no STARTTLS, no plain connection and no option that skips a check.
 4. `senders`: 1 to 20, each `{address, tools}`. `address` is one whole address (`local@domain`, at most 254 characters), compared without
    case; no domain entry, no pattern, no display name. An address is there once. `tools` are names of section 7 (default empty: a reader
@@ -66,8 +67,9 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
 
 - One connection per watch that is on. No watch on: no connection, no timer, no task (`footprint.md`).
 - The mailbox is opened with `EXAMINE` (read-only) and every fetch uses `BODY.PEEK`, so the server changes no flag. The commands KAgent
-  sends are a closed list: `CAPABILITY`, `LOGIN`, `EXAMINE`, `UID SEARCH`, `UID FETCH`, `IDLE`, `DONE`, `NOOP`, `LOGOUT`. No value of a
-  message is ever put into a command; the only values are the owner's (`user`, password, `mailbox`) and numbers.
+  sends are a closed list: `CAPABILITY`, `LOGIN`, `EXAMINE`, `UID SEARCH`, `UID FETCH`, `IDLE`, `DONE`, `NOOP`, `LOGOUT` (with the Check, M2). No value of a
+  message is ever put into a command; the only values are the owner's (`user`, password, `mailbox`) and numbers. User and password go as
+  counted blocks (`{n}`), so no character of them can be read as part of a command.
 - `IDLE` when the server offers it, left and entered again every 25 minutes; else `NOOP` and a search every `pollSeconds`. While in `IDLE`
   a full look still runs every `pollSeconds` x 6, so a lost notice is found.
 - A line of the server is at most 8 KiB and a literal at most what was asked for (section 4); more ends the connection.
@@ -86,19 +88,23 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
 4. **Size.** `RFC822.SIZE` over 1 MiB: `too_large`, nothing of it is fetched.
 5. **Headers first.** Only `BODY.PEEK[HEADER]` (at most 64 KiB, else `invalid_message`) is fetched before sections 5 and 6 passed. The body
    of a message that is dropped never reaches this machine.
-6. What was seen is stored after the look was handled (`<data>/mail-watch/state/<watch>.json`); a crash in between repeats the look and the
-   receipts stop a second reading.
+6. What was seen is stored after each message was handled (`<data>/mail-watch/state/<watch>.json`, not signed); a crash in between
+   repeats a message at most and the receipts stop a second reading. A message that was deleted between the search and the fetch is passed over.
 
 ## 5. The sender and the proof (pure: `gate.rs`)
 
 The first test that says no decides. Each is a decision with a fixed reason, counted in one line per reason (section 9).
 
-1. The headers parse, and there is exactly one `From` header with exactly one address: else `invalid_message`.
+1. The headers parse, and there is exactly one `From` header with exactly one address: else `invalid_message`. The value is read
+   strictly: `local@domain`, or a name and `<local@domain>`, the local part of plain characters and dots. A list, a group, a comment in
+   round brackets, a quoted local part or an address literal is not one address. So a message never passes because KAgent read its
+   `From` differently than the mail server did; a sender whose program writes `a@b (Name)` does not pass.
 2. That address is one of `senders`: else `filtered`, "not an allowed sender". `Reply-To`, `Sender` and the display name count for nothing.
 3. **Proof.** Of the `Authentication-Results` headers, the **topmost** one whose server name equals `auth.server` (without case) is read,
    and only that one: a server adds its header above what it received, so one forged by the sender lies below. It must carry `dmarc=pass`
    and its `header.from` must be the domain of the `From` address. No such header, another result (`fail`, `none`, `temperror`,
-   `permerror`), a missing or other `header.from`, or a header that does not parse: `filtered`, "sender not proven".
+   `permerror`), a missing or other `header.from`, or a header that does not parse: `filtered`, "sender not proven". A header above the server's that cannot be read may be the server's:
+   then nothing is proven. Two `dmarc` results in one header, or a quoted `header.from`, are not read as a proof either (`authres.rs`).
 4. Known limit, and the form says it: this is the word of the owner's mail server. A server that adds no such header of its own lets a
    forged one be the topmost. The Check (section 10) shows what the server adds to a message the owner sends himself; whether the server
    removes a forged header of its own name cannot be seen from here.
@@ -111,8 +117,8 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
    cap it ends. The model's calls keep to the reserve (`routes.md` 6.2). A model whose price is unknown reads only when it is a local one.
 3. **Claim.** `<data>/mail-watch/receipts/<watch>/<sha256 of key>.json`, made with exclusive create and synced before anything of the body
    is fetched: `{key, payloadHash, at, state: "claimed", mac}`. The key is `mail:<watch>:<uidvalidity>:<uid>`; `payloadHash` is the SHA-256
-   of the header bytes. Only the creator reads the message, then writes `state: "read"` with the conversation's id, or `"failed"` with a
-   fixed reason.
+   of the header bytes. The receipt also holds `uidvalidity` and `uid`. Only the creator reads the message, then writes `state: "read"` with the
+   conversation's id, or `"failed"` with a fixed reason (and a decision `failed`).
 4. A receipt that exists: nothing is read (`duplicate`; another hash under the same key: `payload_mismatch`, shown until dismissed). One
    that cannot be read, or whose signature does not hold, counts as one that exists. One that cannot be written reads nothing.
 5. **Nothing is read twice by itself.** A model that failed, a timeout, a restart between claim and answer: the page shows "claimed, never
@@ -235,20 +241,25 @@ model, a given clock, temporary folders, message files written for the tests in 
 | M3 | the reader's tools (section 7 rules 3 to 8) | a sender's `tools` |
 | M4 | the page, the entry of what is new, the TODO tick | |
 
-Code: `crates/kagentd/src/mailwatch/` (`mod.rs`, `store.rs`, `imap.rs`, `session.rs`, `gate.rs`, `message.rs`, `claim.rs`, `reader.rs`,
-`reader_tools.rs`, `deliver.rs`, `http.rs`, `tests/`), each file under 400 lines; `SessionOrigin::Mail` in `kagent-core`.
+Code: `crates/kagentd/src/mailwatch/`, each file under 400 lines. Built (M1): `mod.rs` (the watch and its rules), `store.rs`, `wire.rs` (TLS,
+the limits of a line and a block), `imap.rs` (the commands and the answers), `gate.rs` and `authres.rs` (section 5, pure), `look.rs` (sections 4
+and 6), `claim.rs`, `log.rs`, `state.rs`, `run.rs` (the connection's life, the waits), `tests/` with the tests' mail server `rig.rs`. To come:
+`message.rs`, `reader.rs`, `reader_tools.rs`, `deliver.rs`, `http.rs`; `SessionOrigin::Mail` in `kagent-core`.
+
+What M1 leaves to M2 on purpose: the password is read from the 0600 file only (the keyring comes with the route that stores one); a claimed
+message is recorded as `failed` ("this version of KAgent cannot read a message yet"); the new decision words are not in the window's types.
 
 ## 15. Open, not verified, not built
 
-**Packages (open; the owner decides before M1).** Two parsers read text a stranger or a server wrote and are not written by hand. Read
-from crates.io on 2027-01-01, nothing else checked (not the source, not `unsafe`, not what they pull in below the first level):
+**Packages (one is open; the owner decides before M2).** Read from crates.io on 2027-01-01.
 
-- Mail: `mail-parser` 1.1.2 (Apache-2.0 OR MIT; needs memchr, simdutf8, hashify, encodify). **Its versions from 1.0 on ask for Rust 1.98;
-  this workspace says 1.95.0** (`IMPLEMENTATION.md` A.9). The choices: raise the workspace's version, take 0.11.9 (no version stated,
-  not tried), or another parser.
-- IMAP answers: `imap-codec`. **Its only finished version is 1.0.0 of 2023**; what is maintained is 2.0.0-alpha.10 (MIT OR Apache-2.0,
-  Rust 1.85; needs nom 7, abnf-core, base64, chrono, imap-types). The choices: the alpha pinned to an exact version, the old 1.0.0, or
-  a parser of our own for the few answers of section 3, with the size limits there.
+- The headers of section 5 and the server's answers of section 3 are read by **code of our own** (`gate.rs`, `authres.rs`, `imap.rs`), with no
+  new package: both are small, strict and fail closed, and `imap-codec`'s only finished version is 1.0.0 of 2023 (what is maintained is
+  2.0.0-alpha.10). The server is the owner's own provider behind a checked certificate; its lines and blocks have the limits of section 3.
+- **Open: the body of a message (M2)**, with its parts, encodings and character sets, is not something to read by hand. `mail-parser` 1.1.2
+  (Apache-2.0 OR MIT; needs memchr, simdutf8, hashify, encodify) **asks for Rust 1.98 from its version 1.0 on; this workspace says 1.95.0**
+  (`IMPLEMENTATION.md` A.9), and its source has 113 lines with `unsafe` (counted, not read). The choices: raise the workspace's version,
+  take 0.11.9 (no version stated, not tried), or another parser.
 
 **Not verified.** Any real mail server: that a provider adds the header of section 5 in this form and removes a forged one (written from
 RFC 8601 as remembered, not read again). Whether the owner's provider accepts a password (some want an app password, some only OAuth).
