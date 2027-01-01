@@ -1,0 +1,1 @@
+The window's maximize and close buttons and its place work on Plasma 5 too, and the menu entries work from a folder with a space in its name.

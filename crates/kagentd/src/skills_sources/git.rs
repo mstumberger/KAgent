@@ -82,7 +82,7 @@ pub async fn git(argv: &[String]) -> Result<String, GitError> {
         Ok(Err(e)) => Err(GitError::Failed(e.to_string())),
         Err(_) => {
             if let Some(pid) = pid {
-                let _ = kagent_core::footprint::std_command("kill").args(["-KILL", &format!("-{pid}")]).status();
+                let _ = kagent_core::footprint::std_command("kill").args(["-KILL", "--", &format!("-{pid}")]).status();
             }
             Err(GitError::TimedOut)
         }

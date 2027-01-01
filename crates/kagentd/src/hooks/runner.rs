@@ -199,7 +199,7 @@ fn env(name: &str) -> Option<String> {
 
 /// Kill the process group `pid` leads: the hook and whatever it started.
 fn kill_group(pid: u32, signal: &str) {
-    let _ = kagent_core::footprint::std_command("kill").args([format!("-{signal}"), format!("-{pid}")]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let _ = kagent_core::footprint::std_command("kill").args([format!("-{signal}"), "--".into(), format!("-{pid}")]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
 /// Read `pipe` to its end into `kept`, keeping at most `cap` bytes of it. `true` when

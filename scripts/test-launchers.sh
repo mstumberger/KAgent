@@ -19,7 +19,7 @@ check() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; fail=$((fail +
 
 # The tools the scripts need, and nothing else: a real browser, daemon or desktop tool cannot be found.
 tools="$work/tools"; stubs="$work/stubs"; log="$work/log"; mkdir -p "$tools" "$stubs" "$log"
-for t in bash cat sed seq sleep nohup mkdir dirname head tr ln cp rm basename ls; do ln -s "$(command -v "$t")" "$tools/$t"; done
+for t in awk bash cat sed seq sleep nohup mkdir dirname head tr ln cp rm basename ls; do ln -s "$(command -v "$t")" "$tools/$t"; done
 # Every stand-in writes its name and arguments (one per line) to the log; curl also what it read on standard input.
 stub() {
   cat > "$stubs/$1" <<EOF
@@ -55,14 +55,14 @@ DESK
 run_integrate() { env -i HOME="$home" PATH="$PATH_STUBS" KAGENT_WINDOW_BIN="$work/none" XDG_CURRENT_DESKTOP="$1" bash "$repo/scripts/desktop-integrate.sh" > "$log/integrate.out" 2>&1; }
 run_integrate KDE
 apps="$home/.local/share/applications"
-check "KDE: the menu entry runs kagent-open.sh" 'grep -qx "Exec=$repo/scripts/kagent-open.sh" "$apps/kagent.desktop"'
+check "KDE: the menu entry runs kagent-open.sh" 'grep -qx "Exec=\"$repo/scripts/kagent-open.sh\"" "$apps/kagent.desktop"'
 check "KDE: the older entry with the token is replaced" '! grep -rq "token" "$apps" "$home/.local/share/krunner"'
 check "KDE: the KRunner plugin is installed" '[ -f "$home/.local/share/krunner/dbusplugins/kagent.desktop" ]'
 check "KDE: KRunner is asked to reload (a stand-in)" 'grep -qx "== kquitapp6" "$log/argv"'
 first="$(cat "$apps"/*.desktop "$home/.local/share/krunner/dbusplugins/kagent.desktop")"
 run_integrate KDE
 check "KDE: a second run changes nothing (idempotent)" '[ "$first" = "$(cat "$apps"/*.desktop "$home/.local/share/krunner/dbusplugins/kagent.desktop")" ]'
-check "KDE: only the two menu entries" '[ "$(ls "$apps" | tr "\n" " ")" = "kagent-talk.desktop kagent.desktop " ]'
+check "KDE: only the two menu entries" '[ "$(LC_ALL=C ls "$apps" | tr "\n" " ")" = "kagent-talk.desktop kagent.desktop " ]'
 home2="$work/home2"; mkdir -p "$home2"
 env -i HOME="$home2" PATH="$PATH_STUBS" KAGENT_WINDOW_BIN="$work/none" XDG_CURRENT_DESKTOP=XFCE bash "$repo/scripts/desktop-integrate.sh" > "$log/integrate2.out" 2>&1
 check "another desktop: the menu entries, no KRunner plugin" '[ -f "$home2/.local/share/applications/kagent.desktop" ] && [ ! -d "$home2/.local/share/krunner" ]'
@@ -76,7 +76,7 @@ run3() { env -i HOME="$home3" PATH="$PATH_STUBS" KAGENT_WINDOW_BIN="$work/kagent
 run3
 a3="$home3/.local/share/applications"
 check "host: linked into ~/.local/bin where the daemon looks" '[ -L "$home3/.local/bin/kagent-window" ] && [ "$(readlink "$home3/.local/bin/kagent-window")" = "$work/kagent-window" ]'
-check "host: its menu entry runs kagent-open.sh (the daemon opens the window with the host that is set)" 'grep -qx "Exec=$repo/scripts/kagent-open.sh" "$a3/kagent-window.desktop" && grep -qx "Icon=kagent" "$a3/kagent-window.desktop"'
+check "host: its menu entry runs kagent-open.sh (the daemon opens the window with the host that is set)" 'grep -qx "Exec=\"$repo/scripts/kagent-open.sh\"" "$a3/kagent-window.desktop" && grep -qx "Icon=kagent" "$a3/kagent-window.desktop"'
 check "host: its icon is installed under the icons of the owner" '[ -s "$home3/.local/share/icons/hicolor/512x512/apps/kagent.png" ]'
 check "host: nothing outside HOME, no token in an entry" '! grep -rq "token" "$a3" && [ ! -e "$work/kagent-window.desktop" ]'
 first3="$(cat "$a3"/*.desktop; readlink "$home3/.local/bin/kagent-window")"
@@ -90,6 +90,28 @@ check "uninstall: twice is fine" '[ -z "$(ls "$a3")" ]'
 echo "real file" > "$home3/.local/bin/kagent-window"
 run3 --uninstall
 check "uninstall: a real file named kagent-window is not removed" '[ "$(cat "$home3/.local/bin/kagent-window")" = "real file" ]'
+
+# ---- a checkout whose folder has a space and the characters Exec= treats specially: the path stays one argument
+odd="$work/Claude Code/a\$b%c\`d'e\"f\\g"; mkdir -p "$odd/scripts" "$odd/assets/icons"
+cp "$repo/scripts/desktop-integrate.sh" "$odd/scripts/"; cp "$repo/assets/integration-hotkeys.txt" "$odd/assets/"; cp "$repo/assets/icons/icon.png" "$odd/assets/icons/"
+home4="$work/home4"; a4="$home4/.local/share/applications"; mkdir -p "$home4"; : > "$log/argv"
+env -i HOME="$home4" PATH="$PATH_STUBS" KAGENT_WINDOW_BIN="$work/kagent-window" XDG_CURRENT_DESKTOP=GNOME bash "$odd/scripts/desktop-integrate.sh" > "$log/integrate4.out" 2>&1
+# The arguments a desktop makes of an entry's Exec= (file) or of the GNOME shortcut's command (-), one per line: string escapes, then shell words.
+words() {
+  python3 -c 'import re, shlex, sys
+if sys.argv[1] == "-":
+    line = next(l for l in open(sys.argv[2]) if "kagent-overlay.sh" in l).strip()
+    assert line[0] == line[-1] == "\"", line
+    print("\n".join(shlex.split(re.sub(r"\\(.)", r"\1", line[1:-1]))))
+else:
+    line = re.search(r"^Exec=(.*)$", open(sys.argv[1]).read(), re.M)[1].replace("\\\\", "\\").replace("%%", "%")
+    # Not shlex: inside double quotes it keeps the backslash of an escaped dollar or backtick.
+    print("\n".join(re.sub(r"\\(.)", r"\1", q) if q else w for q, w in re.findall(r"\"((?:[^\"\\]|\\.)*)\"|(\S+)", line)))' "$@"
+}
+check "odd folder: the menu entry KAgent runs the script" '[ "$(words "$a4/kagent.desktop")" = "$odd/scripts/kagent-open.sh" ]'
+check "odd folder: KAgent Talk runs the script with --talk" '[ "$(words "$a4/kagent-talk.desktop")" = "$odd/scripts/kagent-overlay.sh"$'"'\\n'"'--talk ]'
+check "odd folder: the window's entry runs the script" '[ "$(words "$a4/kagent-window.desktop")" = "$odd/scripts/kagent-open.sh" ]'
+check "odd folder: the GNOME shortcut runs the script with --talk" '[ "$(words - "$log/argv")" = "$odd/scripts/kagent-overlay.sh"$'"'\\n'"'--talk ]'
 
 # ---- kagent-overlay.sh --talk
 : > "$log/argv"; : > "$log/stdin"
