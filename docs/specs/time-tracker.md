@@ -427,7 +427,7 @@ plan's "log the day") is not built. What is closed, each in code with a test:
 
 **Known limit, said plainly**: whoever holds the owner's API token can send the route's request, with any `Origin` (a program is not a browser).
 That is the same level as an approval card (`token-guard.md` section 5): the token is the proof of the owner. Signing such actions by a key that
-only the native window holds is planned for v0.0.4 (`docs/TODO.md`).
+only the native window holds is planned for v0.0.5 (`docs/TODO.md`).
 
 ### 13.1 Settings (inside the protected `tracker` section, P2)
 
