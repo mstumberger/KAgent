@@ -156,7 +156,7 @@ const GROUP_TOPICS: [(&str, &str); 22] = [
     ("calendar", "the calendar, events and places"),
     ("home", "the owner's home through Home Assistant: lights, heating, covers, locks, the alarm"),
     ("kube", "the owner's Kubernetes clusters, read only: what runs, what is unhealthy, events and logs"),
-    ("seccheck", "security checks of the owner's own registered repositories and sites"),
+    ("seccheck", "security checks of the owner's own registered repositories, sites and servers"),
     ("security", "alerts and intrusions"),
     ("change", "packages, undo and changes"),
     ("desktop", "windows, media, volume, bluetooth, wifi, clipboard, screen, browser, notifications, messages, the terminal"),

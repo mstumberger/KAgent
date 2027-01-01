@@ -7,7 +7,7 @@ import { why, type Kind } from "./api";
 const WHAT: Record<Kind, { label: string; hint: string; placeholder: string }> = {
   repo: { label: "Folder", hint: "A folder with git inside your home folder, like ~/code/shop.", placeholder: "~/code/my-project" },
   site: { label: "Website name", hint: "Only the name, like example.org: no https and no path. You prove it is yours in the next step.", placeholder: "example.org" },
-  server: { label: "Server name", hint: "The short name of the server in your SSH settings. It can be listed now; checking it is not built yet.", placeholder: "my-server" },
+  server: { label: "Server name", hint: "The short name of the server in your SSH settings. You prove it is yours in the next step.", placeholder: "my-server" },
 };
 
 export default function AddTarget({ onAdd }: { onAdd: (body: { kind: Kind; value: string; label: string }) => Promise<unknown> }) {

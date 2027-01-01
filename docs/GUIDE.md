@@ -341,7 +341,8 @@ Each of these is a card on Settings, What's new, with the same steps.
 
 - **Security checks of your own things**: Settings, **Security checks**, switch it on, add a code folder of yours and press **Run**. Each
   finding says how sure it is and what to do; **Accept** one with a reason and an end date if it is fine. A website can be added and proven
-  yours; then three checks look at its certificate, its security headers and files that must not be public. No findings is not proof of safety: read **Not checked**.
+  yours; then three checks look at its certificate, its security headers and files that must not be public. A server of your ssh settings can be
+  added and proven the same way; six checks then only read it and never use `sudo`. No findings is not proof of safety: read **Not checked**.
 
   ![Findings of a code folder](../web/public/whats-new/security-checks-1.png)
 

@@ -19,6 +19,8 @@ pub const REASON_MAX: usize = 500;
 const VALUE_MAX: usize = 300;
 /// Added to the caveat of a finding whose file could not be read; the caveat is written anew when the finding is seen again.
 const NOT_READ: &str = " Not read this time: its file is binary or over 1 MiB now.";
+/// The same for a part of a server that did not answer.
+const NOT_ANSWERED: &str = " Not read this time: the server did not answer this part, or not all of it.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -136,8 +138,9 @@ impl Store {
             let mut st = c.prepare("SELECT id FROM findings WHERE target=?1 AND check_id=?2 AND state<>'fixed'")?;
             let known: Vec<String> = st.query_map(params![target, check], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
             let unread = self.unread(&c, target, check, report)?;
+            let said = if report.unread.iter().any(|u| matches!(u, Unread::Asset(..))) { NOT_ANSWERED } else { NOT_READ };
             for id in unread.difference(&seen) {
-                c.execute("UPDATE findings SET caveat=caveat || ?2 WHERE id=?1 AND instr(caveat, ?2)=0", params![id, NOT_READ])?;
+                c.execute("UPDATE findings SET caveat=caveat || ?2 WHERE id=?1 AND instr(caveat, ?2)=0", params![id, said])?;
             }
             for id in known.iter().filter(|id| !seen.contains(*id) && !unread.contains(*id)) {
                 c.execute("UPDATE findings SET state='fixed', fixed_at=?2, accepted_reason=NULL, accepted_until=NULL WHERE id=?1", params![id, now])?;
@@ -154,6 +157,7 @@ impl Store {
             let (column, id) = match one {
                 Unread::File(path) => ("asset", asset_id(target, "file", path)),
                 Unread::Finding(raw) => ("id", finding_id(target, check, raw)),
+                Unread::Asset(kind, value) => ("asset", asset_id(target, kind, value)),
             };
             let mut st = c.prepare_cached(&format!("SELECT id FROM findings WHERE target=?1 AND check_id=?2 AND state<>'fixed' AND {column}=?3"))?;
             for id in st.query_map(params![target, check, id], |r| r.get(0))? {

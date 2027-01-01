@@ -2898,3 +2898,13 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 7. **[auto]** `headers`: each rule's positive and negative fixture; hostile header values arrive cleaned.
 8. **[auto]** `public-files`: a site that answers 200 to every path gives no finding; a real `/.git/HEAD` is found.
 9. **[owner]** Verify a site of your own, run the three checks and look at what was found.
+
+## S-seccheck-S4 The server check over ssh (security-checks.md section 18; security work)
+
+1. **[auto]** The command line is the fixed one of V1 with the alias after `--`; the environment holds `HOME`, `USER`, `PATH`, `SSH_AUTH_SOCK`
+   and `LANG` only; stdin is the token line and the constant script.
+2. **[auto]** A wrong, missing or 5 MiB proof file, a lapsed proof and an unknown host key: the check script never reaches ssh.
+3. **[auto]** An answer of 5 MiB, one that never ends and one cut after some rows are never clean; Stop ends the run and ssh is gone.
+4. **[auto]** A planted password in a command line, a log line or a file is in no store file, evidence, audit record or answer.
+5. **[auto]** The switch off, an unproven target, a turn the owner did not start: refused, ssh is not started.
+6. **[owner]** Put the shown line into `~/.kagent-check` on a server of your own, press Verify, run the six checks and compare what they say.

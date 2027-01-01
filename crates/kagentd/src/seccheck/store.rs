@@ -81,6 +81,8 @@ impl Store {
              CREATE TABLE IF NOT EXISTS seal(id INTEGER PRIMARY KEY CHECK(id = 1), sha256 TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS keys(id INTEGER PRIMARY KEY CHECK(id = 1), key BLOB NOT NULL);",
         )?;
+        // A server listed before its proof existed has no token yet.
+        conn.execute("UPDATE proofs SET token=lower(hex(randomblob(16))) WHERE kind='server' AND token=''", [])?;
         Ok(Self { conn: Mutex::new(conn), files: Mutex::new(()), dir: dir.to_path_buf(), total_max: super::evidence::TOTAL_MAX })
     }
 

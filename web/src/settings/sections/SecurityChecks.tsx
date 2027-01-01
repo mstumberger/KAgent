@@ -29,15 +29,16 @@ export default function SecurityChecks({ title, description }: SectionProps) {
     found.reload();
   };
 
+  // A request that is pending is watched too: a server's run is listed while it is being proved, before the request answers.
   useEffect(() => {
-    if (!running) return;
+    if (!running && !busy) return;
     const timer = setInterval(() => {
       view.reload();
     }, 1000);
     return () => {
       clearInterval(timer);
     };
-  }, [running]);
+  }, [running, busy]);
   useEffect(() => {
     return events.on((ev) => {
       if (ev.type === "settingsChanged") view.reload();
@@ -74,7 +75,7 @@ export default function SecurityChecks({ title, description }: SectionProps) {
               {targets.length === 0 && (
                 <EmptyState
                   title="Nothing to check yet"
-                  hint={`Add a code folder or a website of yours below. KAgent then looks for weak spots in it and tells you what to do.${view.data.enabled ? "" : " Security checks are off until you switch them on above."}`}
+                  hint={`Add a code folder, a website or a server of yours below. KAgent then looks for weak spots in it and tells you what to do.${view.data.enabled ? "" : " Security checks are off until you switch them on above."}`}
                 />
               )}
               {targets.map((t) => (
@@ -118,7 +119,7 @@ export default function SecurityChecks({ title, description }: SectionProps) {
         <Confirm
           danger
           title={`Remove ${removing.label}?`}
-          body="Its run history, its findings and what was kept as evidence are deleted too. This cannot be undone. The folder or the site itself is not touched."
+          body="Its run history, its findings and what was kept as evidence are deleted too. This cannot be undone. The folder, the site or the server itself is not touched."
           confirmLabel="Remove"
           onCancel={() => setRemoving(null)}
           onConfirm={() => {

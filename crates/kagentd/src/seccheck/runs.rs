@@ -11,6 +11,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::checks::{self, Check, Outcome, Report, Resolved};
 use super::proof::{self, Look};
+use super::server_check;
+use super::server_script::{ROWS, SCRIPT_VERSION};
 use super::settings::{Kind, Target};
 use super::{site, site_fetch};
 use super::store::ProofState;
@@ -64,6 +66,38 @@ fn second_look(why: &str) -> String {
     }
 }
 
+/// A run that is listed while its server is proved. It never stays `running`: dropped before the check begins (the caller gave up),
+/// it ends as stopped. A daemon that stops meanwhile is covered by `close_open_runs`, as for every run.
+struct Listed {
+    sec: Arc<SecCheck>,
+    run_id: String,
+    over: bool,
+}
+
+impl Listed {
+    fn end(&self, state: &str, outcome: Outcome) {
+        if let Err(e) = self.sec.store.run_ended(&self.run_id, state, &outcome, None, self.sec.now()) {
+            tracing::warn!("security check: the end of a run could not be stored: {e}");
+        }
+    }
+
+    fn refused(mut self, refusal: &Refusal) {
+        self.over = true;
+        match refusal.code {
+            "stopped" => self.end("stopped", Outcome::Skipped("stopped".into())),
+            _ => self.end("refused", Outcome::Failed(refusal.message.clone())),
+        }
+    }
+}
+
+impl Drop for Listed {
+    fn drop(&mut self) {
+        if !self.over {
+            self.end("stopped", Outcome::Skipped("stopped".into()));
+        }
+    }
+}
+
 impl SecCheck {
     pub fn is_running(&self, target: &str) -> bool {
         self.running().contains_key(target)
@@ -103,9 +137,6 @@ impl SecCheck {
     fn admitted(&self, target: &str, check: &str) -> Result<(Target, &'static Check), Refusal> {
         let target = self.target(target)?;
         let check = checks::check(check).ok_or_else(|| Refusal::new("unknown_check", "there is no such check"))?;
-        if target.kind == Kind::Server {
-            return Err(Refusal::new("not_built", "the server checks come in a later version"));
-        }
         if !check.kinds.contains(&target.kind) {
             return Err(Refusal::new("wrong_kind", format!("the check {} does not run on a {}", check.id, target.kind.word())));
         }
@@ -141,8 +172,30 @@ impl SecCheck {
                 }
                 Ok(Resolved::Site { host: target.value.clone(), token: proof.token })
             }
-            Kind::Server => Ok(Resolved::Nothing),
+            Kind::Server => {
+                if self.server_proof_due(check, proof.last_success) {
+                    match server_check::prove(&self.deps.ssh, &target.value, &proof.token).await {
+                        Ok(()) => self.proven(target, "file")?,
+                        Err(gone) => {
+                            self.store.proof_result(target, Err(gone.why())).map_err(internal)?;
+                            return Err(Refusal::new("not_proven", gone.why()));
+                        }
+                    }
+                }
+                Ok(Resolved::Server { alias: target.value.clone(), token: proof.token })
+            }
         }
+    }
+
+    /// Whether this run begins with a read of the server's proof.
+    fn proves_first(&self, target: &Target, check: &Check) -> Result<bool, Refusal> {
+        let proof = self.store.proof(target).map_err(internal)?;
+        Ok(target.kind == Kind::Server && proof.state(self.now()) == ProofState::Proven && self.server_proof_due(check, proof.last_success))
+    }
+
+    /// A server proof older than a day is read again. Without ssh nothing can be read, and the check says so itself.
+    fn server_proof_due(&self, check: &Check, proven_at: Option<i64>) -> bool {
+        check.id != checks::PROOF && proven_at.is_none_or(|at| self.now() - at > PROOF_FRESH_SECS) && self.deps.ssh.program().is_some()
     }
 
     /// Starts one check on one target. `who` is for the audit record. Refused while the switch is off.
@@ -158,22 +211,47 @@ impl SecCheck {
         self.confirmed()?;
         let run_id = format!("r_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
         let slot = self.claim(&target.id, &run_id)?;
-        self.audit(json!({"phase": "start", "run": run_id, "target": target.id, "check": check.id, "version": check.version, "at": self.now(), "who": who}))?;
-        let resolved = match self.ready(&target, check).await {
+        let mut record = json!({"phase": "start", "run": run_id, "target": target.id, "check": check.id, "version": check.version, "at": self.now(), "who": who});
+        // What goes over the owner's ssh is named by the script's version and its rows; the proof has its own constant one.
+        if target.kind == Kind::Server && check.id != checks::PROOF {
+            record["script"] = json!(SCRIPT_VERSION);
+            record["rows"] = json!(ROWS.iter().map(|r| r.0).collect::<Vec<_>>());
+        }
+        self.audit(record)?;
+        // A server that has to be proved again is listed before that, so the page has the run and its Stop during the read.
+        let mut listed = None;
+        if self.proves_first(&target, check)? {
+            self.store.run_opened(&run_id, &target.id, check.id, check.version, self.now()).map_err(internal)?;
+            listed = Some(Listed { sec: self.clone(), run_id: run_id.clone(), over: false });
+        }
+        // Stop also ends the proof that is read again before a run: the read is dropped, ssh is killed and nothing more is sent.
+        let ready = tokio::select! {
+            biased;
+            _ = slot.cancel.cancelled() => Err(Refusal::new("stopped", "the run was stopped before it started")),
+            ready = self.ready(&target, check) => ready,
+        };
+        let resolved = match ready {
             Ok(r) => r,
             Err(refusal) => {
                 let _ = self.audit(json!({"phase": "end", "run": run_id, "target": target.id, "refused": refusal.code}));
+                if let Some(listed) = listed {
+                    listed.refused(&refusal);
+                }
                 return Err(refusal);
             }
         };
-        self.store.run_opened(&run_id, &target.id, check.id, check.version, self.now()).map_err(internal)?;
+        match listed {
+            // `work` ends it from here on.
+            Some(mut listed) => listed.over = true,
+            None => self.store.run_opened(&run_id, &target.id, check.id, check.version, self.now()).map_err(internal)?,
+        }
         let (sec, id) = (self.clone(), run_id.clone());
         let done = tokio::spawn(async move { sec.work(slot, id, target, check, resolved).await });
         Ok(Started { run_id, done })
     }
 
     async fn work(self: Arc<Self>, slot: Slot, run_id: String, target: Target, check: &'static Check, resolved: Resolved) -> Ended {
-        let tools = checks::Tools { resolver: self.deps.resolver.clone(), fetcher: self.deps.fetcher.clone(), code: self.code_env() };
+        let tools = checks::Tools { resolver: self.deps.resolver.clone(), fetcher: self.deps.fetcher.clone(), code: self.code_env(), ssh: self.deps.ssh.clone(), now: self.now() };
         let limit = Duration::from_millis(self.limit_ms.load(Ordering::SeqCst));
         let env = site_fetch::Env { resolver: self.deps.resolver.clone(), net: self.deps.site.clone(), now: self.now() };
         let one = async {
@@ -235,12 +313,11 @@ impl SecCheck {
         }
     }
 
-    /// The owner's Verify: the check `proof` for a site (also with the switch off), the folder again for a repository.
+    /// The owner's Verify: the check `proof` for a site or a server (also with the switch off), the folder again for a repository.
     pub async fn verify(self: &Arc<Self>, target: &str, who: &str) -> Result<Target, Refusal> {
         let target = self.target(target)?;
         self.confirmed()?;
         match target.kind {
-            Kind::Server => Err(Refusal::new("not_built", "the proof of a server comes with the server check")),
             Kind::Repo => {
                 let _slot = self.claim(&target.id, "verify")?;
                 self.audit(json!({"phase": "verify", "target": target.id, "check": checks::PROOF, "at": self.now(), "who": who}))?;
@@ -253,7 +330,7 @@ impl SecCheck {
                 self.proven(&target, "registered")?;
                 Ok(target)
             }
-            Kind::Site => {
+            Kind::Site | Kind::Server => {
                 let (target, check) = self.admitted(&target.id, checks::PROOF)?;
                 let started = self.launch(target.clone(), check, who).await?;
                 let ended = started.done.await.map_err(internal)?;

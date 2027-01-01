@@ -135,7 +135,7 @@ async fn the_fingerprint_is_the_same_in_two_runs_and_another_for_another_key() {
 pub async fn direct(r: &Rig, t: &Target, check: &str, change: impl FnOnce(&mut CodeEnv)) -> Report {
     let mut code = r.sec.code_env();
     change(&mut code);
-    let tools = Tools { resolver: r.net.clone(), fetcher: r.net.clone(), code };
+    let tools = Tools { resolver: r.net.clone(), fetcher: r.net.clone(), code, ssh: super::server_ssh::Ssh::none(), now: 0 };
     checks::run(checks::check(check).unwrap(), &Resolved::Repo(PathBuf::from(&t.value)), &tools).await
 }
 
@@ -215,7 +215,7 @@ async fn not_checked_names_each_check_that_did_not_run_and_no_longer_the_code() 
     run(&r, &t.id, "inventory").await.unwrap();
     let lines = r.sec.not_checked(|_| true).unwrap().join("\n");
     assert!(lines.contains("\"Unsafe files and settings\" failed") && lines.contains("\"Leaked secrets in the history\" has not run"), "{lines}");
-    assert!(!lines.contains("\"Leaked secrets in the files\"") && lines.ends_with("Not built yet: checks of packages and of servers; for websites, DNS records and TLS versions older than 1.2."), "{lines}");
+    assert!(!lines.contains("\"Leaked secrets in the files\"") && lines.ends_with("Not built yet: checks of packages; for websites, DNS records and TLS versions older than 1.2."), "{lines}");
 }
 
 #[tokio::test]

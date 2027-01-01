@@ -11,6 +11,8 @@ use super::code_history;
 use super::code_tree;
 use super::git::Runner;
 use super::proof::{self, Fetcher, Look};
+use super::server_check;
+use super::server_ssh::{Gone, Ssh};
 use super::settings::Kind;
 use crate::net::guard::clean;
 use crate::web::guard::Resolver;
@@ -37,8 +39,17 @@ pub const TLS: &str = "tls";
 pub const HEADERS: &str = "headers";
 pub const PUBLIC_FILES: &str = "public-files";
 
-pub const CHECKS: [Check; 8] = [
-    Check { id: PROOF, kinds: &[Kind::Site], title: "Verify ownership", version: 1 },
+pub const SERVER_LISTEN: &str = "server-listen";
+pub const SERVER_SSH: &str = "server-ssh";
+
+pub const SERVER_UPDATES: &str = "server-updates";
+pub const SERVER_SERVICES: &str = "server-services";
+
+pub const SERVER_FILES: &str = "server-files";
+pub const SERVER_LOGS: &str = "server-logs";
+
+pub const CHECKS: [Check; 14] = [
+    Check { id: PROOF, kinds: &[Kind::Site, Kind::Server], title: "Verify ownership", version: 1 },
     Check { id: INVENTORY, kinds: &[Kind::Repo], title: "List tracked files", version: 1 },
     Check { id: SECRETS, kinds: &[Kind::Repo], title: "Leaked secrets in the files", version: 1 },
     Check { id: HISTORY, kinds: &[Kind::Repo], title: "Leaked secrets in the history", version: 1 },
@@ -46,6 +57,12 @@ pub const CHECKS: [Check; 8] = [
     Check { id: TLS, kinds: &[Kind::Site], title: "Certificate and TLS", version: 1 },
     Check { id: HEADERS, kinds: &[Kind::Site], title: "Security headers, cookies and redirects", version: 1 },
     Check { id: PUBLIC_FILES, kinds: &[Kind::Site], title: "Files that must not be public", version: 1 },
+    Check { id: SERVER_LISTEN, kinds: &[Kind::Server], title: "What listens on the server", version: 1 },
+    Check { id: SERVER_SSH, kinds: &[Kind::Server], title: "How ssh is set on the server", version: 1 },
+    Check { id: SERVER_UPDATES, kinds: &[Kind::Server], title: "Pending updates", version: 1 },
+    Check { id: SERVER_SERVICES, kinds: &[Kind::Server], title: "Services, firewall and containers", version: 1 },
+    Check { id: SERVER_FILES, kinds: &[Kind::Server], title: "Secret files and disk", version: 1 },
+    Check { id: SERVER_LOGS, kinds: &[Kind::Server], title: "Do the logs reach back", version: 1 },
 ];
 
 pub fn check(id: &str) -> Option<&'static Check> {
@@ -57,8 +74,7 @@ pub fn check(id: &str) -> Option<&'static Check> {
 pub enum Resolved {
     Repo(PathBuf),
     Site { host: String, token: String },
-    /// A kind no check of this version reaches.
-    Nothing,
+    Server { alias: String, token: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,6 +136,8 @@ pub enum Unread {
     File(Vec<u8>),
     /// The one finding with these `raw` bytes.
     Finding(Vec<u8>),
+    /// Every finding that names the asset of this kind and these bytes.
+    Asset(&'static str, Vec<u8>),
 }
 
 #[derive(Debug, Clone)]
@@ -146,11 +164,15 @@ pub struct Tools {
     pub resolver: Arc<dyn Resolver>,
     pub fetcher: Arc<dyn Fetcher>,
     pub code: CodeEnv,
+    pub ssh: Ssh,
+    pub now: i64,
 }
 
 pub async fn run(check: &Check, target: &Resolved, tools: &Tools) -> Report {
     match (check.id, target) {
         (PROOF, Resolved::Site { host, token }) => prove(host, token, tools).await,
+        (PROOF, Resolved::Server { alias, token }) => prove_server(alias, token, tools).await,
+        (id, Resolved::Server { alias, .. }) => server_check::check(id, alias, &tools.ssh, tools.now).await,
         (INVENTORY, Resolved::Repo(dir)) => inventory(dir).await,
         (SECRETS, Resolved::Repo(dir)) => code_tree::secrets(dir, &tools.code).await,
         (HISTORY, Resolved::Repo(dir)) => code_history::history(dir, &tools.code).await,
@@ -168,6 +190,19 @@ async fn prove(host: &str, token: &str, tools: &Tools) -> Report {
     report.assets.extend(look.addresses.iter().map(|a| NewAsset { kind: "address", value: a.to_string(), raw: None, parent: under.clone(), in_scope: false }));
     report.assets.extend(look.redirect.iter().map(|h| NewAsset { kind: "host", value: h.clone(), raw: None, parent: under.clone(), in_scope: false }));
     report.look = Some(look);
+    report
+}
+
+async fn prove_server(alias: &str, token: &str, tools: &Tools) -> Report {
+    let problem = server_check::prove(&tools.ssh, alias, token).await.err();
+    let outcome = match problem {
+        None => Outcome::Ran,
+        Some(Gone::NotInstalled) => Outcome::Skipped(Gone::NotInstalled.why().into()),
+        Some(gone) => Outcome::Failed(gone.why().into()),
+    };
+    let mut report = Report::ended(outcome);
+    report.assets.push(NewAsset { kind: "server", value: alias.to_string(), raw: None, parent: None, in_scope: true });
+    report.look = Some(Look { problem: problem.map(|g| g.why().to_string()), ..Default::default() });
     report
 }
 

@@ -20,6 +20,14 @@ pub mod report;
 pub mod runs;
 pub mod seal;
 pub mod selftest;
+pub mod server_check;
+pub mod server_files;
+pub mod server_judged;
+pub mod server_net;
+pub mod server_rows;
+pub mod server_script;
+pub mod server_ssh;
+pub mod server_state;
 pub mod settings;
 pub mod site;
 pub mod site_answer;
@@ -97,6 +105,8 @@ pub struct Deps {
     pub sandbox: Arc<dyn code::SandboxProbe>,
     /// How the site checks reach a site (section 17).
     pub site: Arc<site_fetch::Net>,
+    /// The ssh of the server checks.
+    pub ssh: server_ssh::Ssh,
 }
 
 pub struct SecCheck {
@@ -185,6 +195,28 @@ mod tests_sec_places;
 mod tests_sec_access;
 #[cfg(test)]
 mod tests_sec_settings;
+#[cfg(test)]
+mod tests_server_access;
+#[cfg(test)]
+mod tests_server_firewall;
+#[cfg(test)]
+mod tests_server_files;
+#[cfg(test)]
+mod tests_server_net;
+#[cfg(test)]
+mod tests_server_proof;
+#[cfg(test)]
+mod tests_server_rules;
+#[cfg(test)]
+mod tests_server_rig;
+#[cfg(test)]
+mod tests_server_script;
+#[cfg(test)]
+mod tests_server_ssh;
+#[cfg(test)]
+mod tests_server_unread;
+#[cfg(test)]
+mod tests_server_state;
 #[cfg(test)]
 mod tests_sec_runs;
 #[cfg(test)]
