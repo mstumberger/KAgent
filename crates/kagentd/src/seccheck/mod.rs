@@ -247,7 +247,7 @@ mod tests_code_history;
 #[cfg(test)]
 mod tests_code_limits;
 #[cfg(test)]
-mod tests_code_runs;
+pub mod tests_code_runs;
 #[cfg(test)]
 mod tests_code_store;
 #[cfg(test)]

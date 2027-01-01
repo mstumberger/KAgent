@@ -7,6 +7,7 @@ use std::time::Duration;
 use kagent_core::audit::remote;
 use serde_json::{json, Map, Value};
 
+use super::findings::Finding;
 use super::settings::{Kind, SeccheckSection, Target, KEY};
 use super::{checks, internal, selftest, Refusal, SecCheck};
 
@@ -26,6 +27,33 @@ pub fn may_see_secrets() -> bool {
 /// Whether the owner's own window (or nobody at all) is behind this: every other answer holds no secret, with a Step-up too.
 pub fn at_the_machine() -> bool {
     remote::current().is_none()
+}
+
+/// The words of a finding that a model or the owner wrote. Everything else of a finding is the daemon's own or a place.
+const WORDS: [&str; 2] = ["acceptedReason", "claim"];
+
+/// A finding in an answer. Not at the machine it goes without the words, and `withheld` names those there are (P2).
+pub(super) fn finding_view(f: &Finding) -> Result<Value, Refusal> {
+    let mut v = serde_json::to_value(f).map_err(internal)?;
+    if !at_the_machine() {
+        let held: Vec<&str> = v.as_object_mut().map(|f| WORDS.into_iter().filter(|w| f.remove(*w).is_some()).collect()).unwrap_or_default();
+        if !held.is_empty() {
+            v["withheld"] = json!(held);
+        }
+    }
+    Ok(v)
+}
+
+/// Those words alone, or without a Step-up of a phone only their names.
+pub fn words(f: &Finding) -> Value {
+    let words: Map<String, Value> = [("acceptedReason", &f.accepted_reason), ("claim", &f.claim)].into_iter().filter_map(|(key, w)| Some((key.to_string(), json!(w.as_ref()?)))).collect();
+    let mut v = json!({"id": f.id});
+    if may_see_secrets() {
+        words.into_iter().for_each(|(key, word)| v[key] = word);
+    } else if !words.is_empty() {
+        v["withheld"] = json!(words.keys().collect::<Vec<_>>());
+    }
+    v
 }
 
 impl SecCheck {

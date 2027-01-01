@@ -371,7 +371,7 @@ Each of these is a card on Settings, What's new, with the same steps.
 
 - **Security checks from your phone**: a paired phone reads the list, the runs and the findings, and can stop a run. Everything else asks for your
   fingerprint or face each time: to add or remove a target, start any check, accept a finding, turn a switch, and to see decoy paths, proof
-  tokens, evidence and downloads. The audit log names the phone. Revoke a lost phone under Settings, **Remote access**: a check it
+  tokens, evidence, downloads, what a model wrote about a finding and why you accepted one. The audit log names the phone. Revoke a lost phone under Settings, **Remote access**: a check it
   started stops too. The phone app needs a version that has the security checks.
 
 - **Self test of the checks**: on the page Security checks, press **Run the self test**. Each check is tried on built examples; nothing on your

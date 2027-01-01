@@ -77,6 +77,7 @@ pass GET /seccheck/runs/{id}
 pass POST /seccheck/runs/{id}/stop
 pass GET /seccheck/findings
 stepUp POST /seccheck/findings/{id}/state
+stepUp GET /seccheck/findings/{id}/words
 stepUp GET /seccheck/findings/{id}/evidence/{sha}
 stepUp POST /seccheck/findings/{id}/retest
 stepUp POST /seccheck/findings/{id}/ticket

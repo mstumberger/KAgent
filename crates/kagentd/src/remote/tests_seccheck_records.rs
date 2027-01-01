@@ -33,6 +33,7 @@ async fn each_change_and_each_secret_read_is_recorded_first_with_the_device_and_
         ("GET", format!("{target}/secrets"), String::new(), 200, json!({"phase": "read", "what": "secrets", "target": server.id})),
         ("GET", format!("{of}/evidence/{}", finding.evidence[0].sha256), String::new(), 200, json!({"phase": "read", "what": "evidence", "finding": finding.id})),
         ("POST", format!("{of}/state"), json!({"state": "accepted", "reason": "a made-up reason", "until": "2027-02-01"}).to_string(), 200, json!({"phase": "finding", "finding": finding.id, "state": "accepted"})),
+        ("GET", format!("{of}/words"), String::new(), 200, json!({"phase": "read", "what": "words", "finding": finding.id})),
         ("POST", format!("{of}/state"), json!({"state": "open"}).to_string(), 200, json!({"phase": "finding", "finding": finding.id, "state": "open"})),
         ("GET", format!("{of}/export?format=md"), String::new(), 200, json!({"phase": "export", "finding": finding.id, "format": "md"})),
         ("POST", format!("{of}/ticket"), json!({"project": "inbox"}).to_string(), 200, json!({"finding": finding.id})),

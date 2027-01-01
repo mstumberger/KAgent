@@ -3,10 +3,12 @@
 
 use kagent_core::audit::remote::{scope, RemoteOrigin};
 
-use super::tests_door::Answer;
+use super::tests_door::{auth, Answer, OWNER};
 use super::tests_seccheck::{answer, Phone};
 use super::*;
 use crate::seccheck::settings::{Kind, Target};
+use crate::seccheck::test_deep_rig::{audit, first_area, reported, second, text, KEEP, NONE};
+use crate::seccheck::tests_code_runs::planted;
 use crate::seccheck::{phone, tests_retest};
 
 /// A site and a watched server with decoys: everything secret there is about a target.
@@ -129,4 +131,71 @@ async fn an_unsigned_phone_is_told_what_is_withheld_whatever_the_door_says() {
     assert!(phone::may_see_secrets() && phone::at_the_machine());
     assert_eq!(scope(Some(unsigned), async { (phone::may_see_secrets(), phone::at_the_machine()) }).await, (false, false));
     assert_eq!(scope(Some(signed), async { (phone::may_see_secrets(), phone::at_the_machine()) }).await, (true, false));
+}
+
+/// A finding of a deep audit that the owner accepted: it has a model's words and the owner's.
+#[tokio::test]
+async fn the_words_of_a_finding_come_only_with_a_step_up() {
+    let a = audit(|r, _| match (second(r), first_area(r)) {
+        (true, _) => text(KEEP),
+        (_, true) => text(&reported("app.py", 3, 4, "missing-owner-check", "any order is read by its number")),
+        _ => text(NONE),
+    });
+    let t = planted(&a.r, "work", &[("app.py", "import db\n\ndef order(id):\n    return db.get(id)\n")]);
+    a.ran(&t).await;
+    let id = a.found(&t)[0].id.clone();
+    let p = Phone::of(a.r).await;
+    let (claim, reason) = ("any order is read by its number", "only on the test bench until spring");
+    let accept = json!({"state": "accepted", "reason": reason, "until": "2027-02-01"}).to_string();
+    // The answer of the phone's own change has them as little as the list.
+    let Answer(status, accepted) = answer(p.signed("POST", &format!("/api/seccheck/findings/{id}/state"), &accept).await).await;
+    assert_eq!((status, &accepted["state"], &accepted["withheld"]), (200, &json!("accepted"), &json!(["acceptedReason", "claim"])));
+    let Answer(status, list) = p.plain("GET", "/api/seccheck/findings", "").await;
+    assert_eq!((status, &list["findings"][0]["withheld"], &list["findings"][0]["title"]), (200, &json!(["acceptedReason", "claim"]), &accepted["title"]));
+    for (of, body) in [("the change", &accepted), ("the list", &list)] {
+        assert!(!body.to_string().contains(claim) && !body.to_string().contains(reason), "{of}: {body}");
+    }
+    for path in ["/api/seccheck".to_string(), "/api/seccheck/guide".into(), format!("/api/seccheck/runs/{}", p.sec.sec.store.last_run(&t.id).unwrap().unwrap().id)] {
+        let body = p.plain("GET", &path, "").await.1.to_string();
+        assert!(!body.contains(claim) && !body.contains(reason), "{path}: {body}");
+    }
+    // The page has them in the list.
+    let page = p.window("GET", "/api/seccheck/findings", "").await.1;
+    assert_eq!((&page["findings"][0]["claim"], &page["findings"][0]["acceptedReason"], page["findings"][0].get("withheld")), (&json!(claim), &json!(reason), None));
+    let words = format!("/api/seccheck/findings/{id}/words");
+    assert_eq!(p.plain("GET", &words, "").await.code(), (403, "step_up_required"));
+    let shown = p.signed("GET", &words, "").await;
+    assert_eq!(shown.headers()["cache-control"], "no-store");
+    assert_eq!(answer(shown).await.1, json!({"id": id, "claim": claim, "acceptedReason": reason}));
+    assert_eq!(answer(p.signed("GET", "/api/seccheck/findings/f_none/words", "").await).await.code(), (404, "not_found"));
+    // The handler looks for itself.
+    let finding = p.sec.sec.store.findings(None, None, p.sec.sec.now()).unwrap().remove(0);
+    let unsigned = RemoteOrigin { device: "d_1a2b3c4d".into(), ..Default::default() };
+    assert_eq!(scope(Some(unsigned), async { phone::words(&finding) }).await, json!({"id": id, "withheld": ["acceptedReason", "claim"]}));
+}
+
+#[tokio::test]
+async fn no_answer_with_a_secret_is_kept_on_the_way_for_the_window_either() {
+    let p = Phone::new().await;
+    let t = things(&p);
+    let owner = auth(OWNER);
+    let window = [("authorization", owner.as_str())];
+    let target = format!("/api/seccheck/targets/{}", t.server.id);
+    let mut kept = Vec::new();
+    for (method, path, body) in [
+        ("GET", "/api/seccheck".to_string(), ""),
+        ("GET", "/api/seccheck/findings".into(), ""),
+        ("POST", "/api/seccheck/targets".into(), r#"{"kind":"site","value":"example.net"}"#),
+        ("POST", format!("{target}/decoys"), "{}"),
+        ("GET", format!("{target}/secrets"), ""),
+    ] {
+        let res = p.send(&window, method, &path, body).await;
+        assert!(res.status().is_success(), "{method} {path}: {}", res.status());
+        if res.headers().get("cache-control").is_none_or(|c| c != "no-store") {
+            kept.push(path);
+        }
+    }
+    assert!(kept.is_empty(), "{kept:?}");
+    let made = p.signed("POST", "/api/seccheck/targets", r#"{"kind":"site","value":"example.com"}"#).await;
+    assert_eq!((made.status().as_u16(), made.headers()["cache-control"].to_str().unwrap()), (201, "no-store"));
 }

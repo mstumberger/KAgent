@@ -445,6 +445,7 @@
 /seccheck/runs/{id}/stop | POST |
 /seccheck/findings | GET |
 /seccheck/findings/{id}/state |  | POST
+/seccheck/findings/{id}/words |  | GET
 /seccheck/findings/{id}/evidence/{sha} |  | GET
 /seccheck/findings/{id}/retest |  | POST
 /seccheck/findings/{id}/ticket |  | POST

@@ -286,6 +286,7 @@ a code and one plain sentence.
 | DELETE `/seccheck/targets/:id/decoys` | | 204 | 404 |
 | POST `/seccheck/targets/:id/audit` | | 202 `{runId}`: a deep audit (section 21); Stop is the route of every run | 404; 400 `wrong_kind`; 409 `off`, `changed_outside`, `no_model`, `not_proven`, `lapsed`, `busy`; 500 `audit_failed` |
 | GET `/seccheck/targets/:id/secrets` | | `{id, token?, decoys?}`: the proof token of a site or a server and the decoy paths (section 22.2) | 404 |
+| GET `/seccheck/findings/:id/words` | | `{id, acceptedReason?, claim?}`: what the owner and a model wrote about it (section 22.2) | 404 |
 | POST `/seccheck/selftest` | `{check?}` | `{lines: [text]}`: the self test of section 10 on built fixtures; no target is touched | 400 `unknown_check`; 409 `off`, `busy`; 500 `audit_failed`, `selftest_failed` |
 | POST `/seccheck/targets/:id/cloud-code` | `{on}` | the target: whether its code may go to a cloud model (section 21) | 404; 400 `wrong_kind`, `bad_state`; 409 `changed_outside`; 500 `audit_failed` |
 
@@ -1374,23 +1375,28 @@ The classes are those of `remote.md` section 6.4, looked up from the matched rou
 
 | Class | Routes under `/seccheck` |
 |---|---|
-| Pass | GET `/seccheck` (without the secrets, 22.2); GET `/runs/:id`; GET `/findings`; GET `/guide`; POST `/runs/:id/stop` |
-| Step-up | POST `/settings/confirm`; POST `/selftest`; POST `/targets`; DELETE `/targets/:id`; POST `/targets/:id/verify`, `/run`, `/audit`, `/cloud-code`; POST and DELETE `/targets/:id/decoys`; GET `/targets/:id/secrets`; GET `/targets/:id/export`; POST `/findings/:id/state`, `/retest`, `/ticket`; GET `/findings/:id/evidence/:sha`; GET `/findings/:id/export` |
+| Pass | GET `/seccheck` (without the secrets, 22.2); GET `/runs/:id`; GET `/findings` (without the words, 22.2); GET `/guide`; POST `/runs/:id/stop` |
+| Step-up | POST `/settings/confirm`; POST `/selftest`; POST `/targets`; DELETE `/targets/:id`; POST `/targets/:id/verify`, `/run`, `/audit`, `/cloud-code`; POST and DELETE `/targets/:id/decoys`; GET `/targets/:id/secrets`; GET `/targets/:id/export`; POST `/findings/:id/state`, `/retest`, `/ticket`; GET `/findings/:id/words`; GET `/findings/:id/evidence/:sha`; GET `/findings/:id/export` |
 | Step-up | `PUT /api/settings` with the key `seccheck`, whatever is in it. The targets are still refused there (section 4) |
 
 Stop passes because it only ends something. The rows are pinned (`remote/routes_pinned.txt`), so one that goes back to "passes" fails a test.
 
 ### 22.2 The remote view
 
-- **P1.** A secret here is a proof token (who has it can put it where it proves a name), a decoy path, the text of an evidence piece and an export. No answer of a
-  passing route holds one for a phone.
+- **P1.** A secret here is a proof token (who has it can put it where it proves a name), a decoy path, the text of an evidence piece, an export, and the
+  words of a finding: `claim`, which a model wrote after reading the owner's code, and `acceptedReason`, the owner's own text. No answer of a passing route holds one for a phone.
 - **P2.** For a phone a target in an answer leaves out `token` and `decoys` and names what was left out: `withheld: ["decoys", "token"]`, absent when there is
   nothing. It holds for `GET /seccheck` and for the answers of `verify` and `cloud-code`: a Step-up for a switch is no wish to see a secret.
-- **P3.** The secrets come from `GET /targets/:id/secrets`, and in the answer of the request that made them (`POST /targets`, `POST /targets/:id/decoys`). The
+  A finding leaves out its words in the same way: `withheld: ["acceptedReason", "claim"]`, in `GET /findings` and in the answer of `POST /findings/:id/state`.
+- **P3.** The secrets come from `GET /targets/:id/secrets`, the words of one finding from `GET /findings/:id/words`, and in the answer of the request that made them (`POST /targets`, `POST /targets/:id/decoys`). The
   handler looks at the Step-up itself as well as the door: without one the answer has only `withheld`.
-- **P4.** What a phone reads without a Step-up is still the owner's: names of targets, places and titles of findings, trusted addresses and programs, why a proof failed.
-  The owner decided so; an unlocked phone in other hands shows where his things are weak.
-- `GET /secrets`, the evidence and the downloads are `Cache-Control: no-store`. In a settings answer or event a phone still reads `{enabled}` only.
+- **P4.** What a phone reads without a Step-up is still the owner's, and it is exactly this: the switches; of a target its id, kind, value (folder, host name or ssh alias),
+  label, when it was added, its proof state with the reason a proof failed, its last run, and for a repository the state of the deep audit with the name of its model, for a server
+  the counts and fixed sentences of the last look at its logs; of a run its checks with outcome, reason and note; of a finding its id, check, severity, title, place,
+  asset, caveat, fix, state and dates, the hash, role and size of each evidence piece, the ticket's key and the retests; the assets (hosts, addresses, files); what was not
+  checked; the guide with its results; the trusted addresses and programs, and the counts for this PC. The owner decided so; an unlocked phone in other hands
+  shows where his things are weak.
+- Every answer that can hold a target, a finding or a secret, and the downloads, are `Cache-Control: no-store`, for the window too. In a settings answer or event a phone still reads `{enabled}` only.
 
 ### 22.3 What is recorded, and whose work it is
 
@@ -1399,7 +1405,7 @@ Stop passes because it only ends something. The rows are pinned (`remote/routes_
   or removed, decoys made or removed, a finding accepted or opened again, the settings confirmed, and the switches. The record of the end of a run names the device too.
 - The record of the switches is `{phase: "settings", changed: {<key>: true | false | "changed"}}` with keys of a fixed list. An address, a program name, a
   decoy path, a token, a reason and the value or label of a target are in no record.
-- **P6.** For a phone, reading the secrets of a target or an evidence piece is recorded too (`phase: "read"`), because a read has no other line.
+- **P6.** For a phone, reading the secrets of a target, the words of a finding or an evidence piece is recorded too (`phase: "read"`), because a read has no other line.
 - When the record cannot be written, the request of a phone is refused with `audit_failed`. For the window the new records are a note: it is not kept from
   switching something off by a full disk.
 - **P7.** A run belongs to the device that started it (`remote.md` section 10.2): when the device is revoked or the Gateway key ends, the run ends as stopped, with

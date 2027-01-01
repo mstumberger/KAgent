@@ -10,7 +10,7 @@ use super::tests::{rig, Rig, PHONE};
 use super::tests_door::{auth, Answer, OWNER};
 use super::tests_step_up::Key;
 use super::*;
-use crate::seccheck::{test_rig, SecCheck};
+use crate::seccheck::test_rig;
 use crate::server::route_walk::owner_routes;
 
 const SESSION: &str = "rs_00000001";
@@ -33,13 +33,12 @@ impl Drop for Phone {
 
 impl Phone {
     pub async fn new() -> Self {
-        let sec = test_rig::rig();
-        let of = sec.sec.clone();
-        Self::with(sec, of).await
+        Self::of(test_rig::rig()).await
     }
 
-    /// The routes of `of`, whose fakes `sec` holds.
-    pub async fn with(sec: test_rig::Rig, of: Arc<SecCheck>) -> Self {
+    /// The routes of the checks of `sec`.
+    pub async fn of(sec: test_rig::Rig) -> Self {
+        let of = sec.sec.clone();
         let r = rig();
         let key = Key::new();
         r.list(|f| f.devices[0].step_up_key = key.public());

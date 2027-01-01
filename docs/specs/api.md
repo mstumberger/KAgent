@@ -1347,7 +1347,7 @@ The Run's JSON has `trigger {id, key, depth}` and `event` when a trigger started
 ## 36. Security checks (`security-checks.md` section 11)
 
 Owner's UI token only (an agent token gets 403). A paired phone passes to `GET /api/seccheck`, `GET .../runs/:id`, `GET .../findings`, `GET .../guide` and `POST .../runs/:id/stop`; every other route needs a Step-up
-(`security-checks.md` section 22). For a phone a target leaves out `token` and `decoys` and has `withheld: ["decoys", "token"]` with what it left out. Errors are `{error: {code, message}}`.
+(`security-checks.md` section 22). For a phone a target leaves out `token` and `decoys` and has `withheld: ["decoys", "token"]` with what it left out; a finding leaves out `acceptedReason` and `claim` in the same way. Errors are `{error: {code, message}}`.
 
 | Method and path | Body | Answer and errors |
 |---|---|---|
@@ -1367,6 +1367,7 @@ Owner's UI token only (an agent token gets 403). A paired phone passes to `GET /
 | GET `/api/seccheck/runs/:id` | | `{id, target, at, endedAt?, state, checks: [{check, version, outcome, why?}]}`; 404 |
 | GET `/api/seccheck/findings?target=&state=` | | `{findings, assets, notChecked}`; a finding also has `ticket?`, `retests`, `retestsTotal`, and one of a deep audit `claim?` (a model's words) |
 | POST `/api/seccheck/findings/:id/state` | `{state: "accepted", reason, until}` or `{state: "open"}` | the finding; 400 `bad_state`; 404 |
+| GET `/api/seccheck/findings/:id/words` | | `{id, acceptedReason?, claim?}`, `no-store`; 404; 500 `audit_failed` (`security-checks.md` section 22.2) |
 | GET `/api/seccheck/findings/:id/evidence/:sha` | | `{sha256, role, size, text}`; 404; 500 `evidence_mismatch` |
 | POST `/api/seccheck/findings/:id/retest` | | 202 `{runId}`; 404; 409 `off`, `not_proven`, `lapsed`, `busy`, `changed_outside`; 500 `audit_failed` (`security-checks.md` section 20.3) |
 | POST `/api/seccheck/findings/:id/ticket` | `{project}` (a folder or `inbox`) | `{ticket, created}`; 400 `bad_project`; 404; 409 `ticket_refused`; 500 `audit_failed` (20.2) |

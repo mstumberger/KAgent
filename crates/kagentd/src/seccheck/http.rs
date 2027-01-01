@@ -33,7 +33,11 @@ fn ok(v: impl serde::Serialize) -> Answer {
 
 /// `ok` for an answer that holds a secret: nobody on the way keeps a copy.
 fn unkept(v: impl serde::Serialize) -> Answer {
-    Ok(([(header::CACHE_CONTROL, "no-store")], Json(v)).into_response())
+    kept_by_nobody(StatusCode::OK, v)
+}
+
+fn kept_by_nobody(status: StatusCode, v: impl serde::Serialize) -> Answer {
+    Ok((status, [(header::CACHE_CONTROL, "no-store")], Json(v)).into_response())
 }
 
 fn text<'a>(body: &'a Value, key: &str) -> Option<&'a str> {
@@ -99,7 +103,7 @@ async fn overview(State(s): Sec) -> Answer {
     let config = s.config();
     let targets: Vec<Value> = config.targets.iter().map(|t| s.view(t, phone::at_the_machine())).collect::<Result<_, _>>()?;
     let checks: Vec<Value> = CHECKS.iter().map(|c| json!({"id": c.id, "kinds": c.kinds, "title": c.title, "version": c.version})).collect();
-    ok(json!({"enabled": config.enabled, "cloudReports": config.cloud_reports, "changedOutside": s.changed_outside(), "targets": targets, "checks": checks, "notChecked": s.not_checked(|_| true)?, "trusted": config.signs.trusted, "thisPc": s.this_pc_view()}))
+    unkept(json!({"enabled": config.enabled, "cloudReports": config.cloud_reports, "changedOutside": s.changed_outside(), "targets": targets, "checks": checks, "notChecked": s.not_checked(|_| true)?, "trusted": config.signs.trusted, "thisPc": s.this_pc_view()}))
 }
 
 async fn add(State(s): Sec, Json(body): Json<Value>) -> Answer {
@@ -107,7 +111,7 @@ async fn add(State(s): Sec, Json(body): Json<Value>) -> Answer {
     let value = text(&body, "value").ok_or_else(|| Refusal::new("bad_target", "value is missing"))?;
     let id = targets::new_id();
     let target = s.recorded(json!({"phase": "target-add", "target": id, "kind": kind}), || s.add_target_as(id.clone(), kind, value, text(&body, "label")))?;
-    Ok((StatusCode::CREATED, Json(s.view(&target, phone::may_see_secrets())?)).into_response())
+    kept_by_nobody(StatusCode::CREATED, s.view(&target, phone::may_see_secrets())?)
 }
 
 async fn remove(State(s): Sec, Path(id): Path<String>) -> Answer {
@@ -119,7 +123,7 @@ async fn remove(State(s): Sec, Path(id): Path<String>) -> Answer {
 async fn make_decoys(State(s): Sec, Path(id): Path<String>) -> Answer {
     s.target(&id)?;
     let target = s.recorded(json!({"phase": "decoys-make", "target": id}), || s.make_decoys(&id))?;
-    ok(s.view(&target, phone::may_see_secrets())?)
+    unkept(s.view(&target, phone::may_see_secrets())?)
 }
 
 async fn remove_decoys(State(s): Sec, Path(id): Path<String>) -> Answer {
@@ -139,7 +143,7 @@ async fn secrets(State(s): Sec, Path(id): Path<String>) -> Answer {
 
 async fn verify(State(s): Sec, Path(id): Path<String>) -> Answer {
     let target = s.verify(&id, &phone::who()).await?;
-    ok(s.view(&target, phone::at_the_machine())?)
+    unkept(s.view(&target, phone::at_the_machine())?)
 }
 
 async fn run(State(s): Sec, Path(id): Path<String>, Json(body): Json<Value>) -> Answer {
@@ -155,7 +159,7 @@ async fn deep_audit(State(s): Sec, Path(id): Path<String>) -> Answer {
 async fn cloud_code(State(s): Sec, Path(id): Path<String>, Json(body): Json<Value>) -> Answer {
     let on = body.get("on").and_then(Value::as_bool).ok_or_else(|| Refusal::new("bad_state", "on is true or false"))?;
     let target = s.set_cloud_code(&id, on, &phone::who())?;
-    ok(s.view(&target, phone::at_the_machine())?)
+    unkept(s.view(&target, phone::at_the_machine())?)
 }
 
 async fn stop(State(s): Sec, Path(id): Path<String>) -> Answer {
@@ -168,8 +172,9 @@ async fn one_run(State(s): Sec, Path(id): Path<String>) -> Answer {
 
 async fn findings(State(s): Sec, Query(q): Query<HashMap<String, String>>) -> Answer {
     let (target, state) = (q.get("target").map(String::as_str).filter(|v| !v.is_empty()), q.get("state").map(String::as_str).filter(|v| !v.is_empty()));
-    ok(json!({
-        "findings": s.store.findings(target, state, s.now()).map_err(internal)?,
+    let found: Vec<Value> = s.store.findings(target, state, s.now()).map_err(internal)?.iter().map(phone::finding_view).collect::<Result<_, _>>()?;
+    unkept(json!({
+        "findings": found,
         "assets": s.store.assets(target).map_err(internal)?,
         "notChecked": s.not_checked(|_| true)?,
     }))
@@ -180,9 +185,16 @@ async fn set_state(State(s): Sec, Path(id): Path<String>, Json(body): Json<Value
     let change = || s.store.set_state(&id, state, text(&body, "reason"), text(&body, "until"), s.now());
     // Only words this route knows and a finding that is there get into the record.
     if !["accepted", "open"].contains(&state) || !s.store.has_finding(&id).map_err(internal)? {
-        return ok(change()?);
+        return unkept(phone::finding_view(&change()?)?);
     }
-    ok(s.recorded(json!({"phase": "finding", "finding": id, "state": state}), change)?)
+    unkept(phone::finding_view(&s.recorded(json!({"phase": "finding", "finding": id, "state": state}), change)?)?)
+}
+
+/// What a model or the owner wrote about one finding: the page has it in `findings`, a phone asks here with a Step-up.
+async fn words(State(s): Sec, Path(id): Path<String>) -> Answer {
+    let finding = s.store.finding(&id, s.now())?;
+    s.record_read("words", "finding", &finding.id)?;
+    unkept(phone::words(&finding))
 }
 
 async fn evidence(State(s): Sec, Path((id, sha)): Path<(String, String)>) -> Answer {
@@ -262,6 +274,7 @@ pub fn routes<S: Clone + Send + Sync + 'static>(sec: Arc<SecCheck>) -> Router<S>
         .route("/seccheck/findings", get(findings))
         .route("/seccheck/guide", get(guide))
         .route("/seccheck/findings/{id}/state", post(set_state))
+        .route("/seccheck/findings/{id}/words", get(words))
         .route("/seccheck/findings/{id}/evidence/{sha}", get(evidence))
         .route("/seccheck/findings/{id}/retest", post(retest))
         .route("/seccheck/findings/{id}/ticket", post(ticket))
