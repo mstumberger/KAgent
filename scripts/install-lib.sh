@@ -144,13 +144,15 @@ rewritten_by_kagentd() {
   case "${line#"ExecStart=$root/releases/$hex"}" in /bin/kagentd|"/bin/kagentd "*) ;; *) return 1 ;; esac
   [ "$(grep -v '^ExecStart=' "$1")" = "$(grep -v '^ExecStart=' "$2")" ]
 }
+# A `return` here always names its status: put_back also runs inside the EXIT trap, and there bash 5.1 (Ubuntu 22.04) gives a `return` without
+# one the status from before the trap, so after a failure every "yes, the script wrote it" became a no.
 wrote_by() { # wrote_by DIR LABEL: the path is what DIR's note says the script wrote
   local d="$1" l="$2" p; p="$(path_of "$l")"
-  if [ -f "$d/$l.wrote-link" ]; then [ -L "$p" ] && [ "$(readlink -- "$p")" = "$(cat "$d/$l.wrote-link")" ]; return; fi
+  if [ -f "$d/$l.wrote-link" ]; then [ -L "$p" ] && [ "$(readlink -- "$p")" = "$(cat "$d/$l.wrote-link")" ]; return $?; fi
   if [ -f "$d/$l.wrote-file" ]; then
     [ -f "$p" ] && [ ! -L "$p" ] || return 1
     if cmp -s -- "$d/$l.wrote-file" "$p"; then return 0; fi
-    [ "$l" = unit ] && rewritten_by_kagentd "$d/$l.wrote-file" "$p"; return
+    [ "$l" = unit ] && rewritten_by_kagentd "$d/$l.wrote-file" "$p"; return $?
   fi
   return 1
 }
@@ -179,7 +181,7 @@ keep_if_yours() {
 }
 restore_path() { # restore_path RECORD LABEL
   local d="$1" l="$2" p t; p="$(path_of "$l")"
-  if [ "$l" = gateway-unit ] && gw_unknown "$d"; then gw_restore_unknown "$d"; return; fi
+  if [ "$l" = gateway-unit ] && gw_unknown "$d"; then gw_restore_unknown "$d"; return $?; fi
   if [ -f "$d/$l.file" ]; then
     if [ -f "$p" ] && [ ! -L "$p" ] && cmp -s -- "$d/$l.file" "$p" && [ "$(stat -c %a.%Y -- "$p")" = "$(stat -c %a.%Y -- "$d/$l.file")" ]; then return 0; fi
     keep_if_yours "$d" "$l" || return 1

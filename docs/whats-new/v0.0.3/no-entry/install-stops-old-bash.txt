@@ -1,0 +1,1 @@
+A fix of the install script: on an older bash a failed or interrupted switch left links named .kagent-yours behind; nothing new for a user to see.
