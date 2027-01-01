@@ -183,7 +183,9 @@ JSON is kept as plain text for the log (the stderr tail and the plain output of 
 - **A systemd scope of its own** per run (`systemd-run --user --scope`, when the daemon runs under
   systemd), as the app window's browser has one; the process leads its own process group. The command is passed through
   unchanged; KAgent turns systemd's expansion off from systemd 254, and below it there is none with `--scope` (training.md,
-  the rule under Mechanisms).
+  the rule under Mechanisms). In a scope the run sees one name more, `INVOCATION_ID`: systemd sets it for every command it starts in a
+  scope, also from an empty environment. It is the id of the run's OWN scope, never the daemon's (a test compares the two), and it
+  holds nothing secret. It is not on the allow list and is not passed on by KAgent.
 - **Ended with its process group** on Stop, on the kill switch, on the delete of the parent, at the
   time limit and at daemon exit (TERM, KILL after 2 s).
 - **Flags that skip the tool's own permission checks** (`--dangerously-skip-permissions`, `--mode
@@ -963,7 +965,8 @@ one exists; a test says which kind its fixture is.
   out of `agy`; OpenCode's permission JSON per mode; a version whose help lacks an option is "not
   supported" and starts nothing.
 - S35, the child's environment (`coders/tests.rs`): a run's environment holds no `KAGENT*` name, no
-  provider key and no token value of the daemon's environment, only the allow list.
+  provider key and no token value of the daemon's environment, only the allow list; under systemd also the `INVOCATION_ID` of the
+  run's own scope, which must differ from the daemon's.
 - S36, the Codex adapter (`coders/codex.rs`, fixtures under `coders/fixtures/` each labelled `from documentation, not recorded` or
   `from source, not recorded`; no real run exists): the command (each mode, the model, the fixed flags, `-` last, the job never in argv, no
   bypass flag for a built-in); a normal run; a run with commands and file changes; a usage-limit end with and without a reset time; an
