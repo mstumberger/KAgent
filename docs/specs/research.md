@@ -1,7 +1,7 @@
 # Deep research (v0.0.4, security work)
 
 The owner asks a question that one page does not answer. KAgent searches, reads several sources and writes a report: each finding with its source and
-the exact words of that source, and a list of what could not be verified. Status: a plan, nothing is built.
+the exact words of that source, and a list of what could not be verified. Status: R1 is built, R2 and R3 are not.
 
 Why not a skill or a subagent with `web_search` and `web_fetch`: the same model would read outside text and hold tools, its quotes would be
 its own word, and nothing would count pages or money. Here the program runs the steps; the model only plans, reads and writes.
@@ -22,8 +22,8 @@ Related: `web.md` (search, fetch, the egress guard: used as they are), `spend.md
 
 ## 2. The steps
 
-Each model request is one user message with fixed instructions, no tools and no history. Its answer is JSON of a fixed shape, except the report. An answer
-of another shape is asked again once, then the step fails (a page: it is left out and listed).
+Each model request has fixed instructions and one message, no tools and no history. Its answer is JSON of a fixed shape. An answer of another shape is asked
+again once, then the step fails: without a plan the question itself is searched, a page is left out and listed, without a report the claims are listed.
 
 | Step | Who | What |
 |---|---|---|
@@ -38,18 +38,20 @@ of another shape is asked again once, then the step fails (a page: it is left ou
 
 - A page longer than 60,000 characters, or than the model's window allows, is read up to there, and the report says so.
 - Pages come only from search results and from addresses in the owner's question. **A link on a page is never followed.**
-- Step 7 always has its share of the limits kept back, so a run that reaches one still ends with a report on what it has.
+- A fifth of the time and of the money (also of what a cap leaves) is kept for step 7, so a run that reaches a limit still ends with a report on what it has.
+- The first round leaves a quarter of the searches and pages to the second.
 - **Models**: steps 1, 6 and 7 use the conversation's model; step 4 uses `agents.workerModel` when it is set, else the conversation's.
 
 ## 3. What the code checks
 
 **A quote** is 20 to 300 characters of one page. It is compared with the text the model was given, after the same changes to both: runs of white space are one
 space, typographic quotes and dashes are the plain ones, soft hyphens and zero-width characters are gone. Upper and lower case count. An
-ellipsis is no joker: a quote that leaves words out is not found. The report shows the page's own characters at that place, not the model's.
+ellipsis is no joker: a quote that leaves words out is not found. A quote may not cut a word or a number ("grew by 5" is not in "grew by 50"), and one with an
+address in it is dropped. The report shows the page's own characters at that place, not the model's.
 
 **The report**:
 - a `[n]` that names no claim is removed;
-- a sentence of the findings with no `[n]` left goes to "Not verified";
+- a statement (the answer and the disagreements too) with no `[n]` left goes to "Not verified";
 - a number in a sentence that is in none of its claims' quotes is marked "not in the source" (digits compared without their thousands marks);
 - links and images the model wrote are removed. The only addresses are the ones KAgent read, written by code.
 
@@ -123,9 +125,10 @@ limits hold.
 
 ## 8. Code
 
-- `kagentd/src/research/`: `steps.rs` (the order and the limits), `ask.rs` (one request, its shape, one retry), `quote.rs` and `report.rs` (pure: section 3),
-  `sites.rs` (pure), `store.rs`, `tool.rs`, `api.rs`. The page's text comes from `web/fetch.rs`, whose reading part becomes a function both use, so
-  there is one egress guard.
+- `kagent-core/src/research/` (R1): `steps.rs` (the order), `limits.rs` (limits and money), `shapes.rs` (instructions and answer shapes), `ask.rs` (one request),
+  `quote.rs` and `report.rs` (pure: section 3), `sites.rs` (pure). It knows no network: pages come through the trait `Web`.
+- `kagentd/src/research/` (R2): `Web` on the guarded search and fetch (the reading part of `web/fetch.rs` becomes a function both use, so there is one egress
+  guard), `store.rs`, `tool.rs`, `api.rs`.
 - `web/src/components/research/`: the sheet, the card, the report.
 
 ## 9. Tests (no network, no root, a scripted model, the loopback fake of `web/fake.rs`, a fake clock)
@@ -146,6 +149,6 @@ limits hold.
 
 - Not built: PDFs, pages behind a login, the owner's own files as sources, links found on pages, follow-up questions to a report, a resumed run, other
   languages chosen by hand.
-- Not verified: how often a small local model copies a quote exactly, which decides whether local research is of use. R1 measures it on saved pages with a gated
-  test; under half found, R2 waits for the owner's decision.
-- The costs in section 4 are estimates, not measured. R1 writes what one `normal` run used.
+- Not verified: how often a small local model copies a quote exactly, which decides whether local research is of use. R2 begins with it: saved pages, a gated
+  test on a real model, before there is a tool. Under half found, the tool waits for the owner's decision.
+- The costs in section 4 are estimates, not measured. R2 writes what one `normal` run used.

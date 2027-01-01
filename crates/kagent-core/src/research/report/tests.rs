@@ -1,0 +1,83 @@
+use super::*;
+
+fn source(host: &str) -> Source {
+    Source { url: format!("https://{host}/a"), host: host.into(), title: format!("Page of {host}"), read_at: chrono::DateTime::UNIX_EPOCH, sha256: "00".into(), cut: false }
+}
+
+fn claim(source: usize, sub_question: usize, quote: &str) -> Claim {
+    Claim { source, sub_question, text: "a claim".into(), quote: quote.into() }
+}
+
+fn gathered() -> Gathered {
+    Gathered {
+        question: "When was it built?".into(),
+        sub_questions: vec!["When?".into(), "By whom?".into()],
+        claims: vec![claim(0, 0, "The bridge was opened in 1932 for 1,250 people."), claim(1, 0, "It opened in 1933, says the city.")],
+        sources: vec![source("a.example.com"), source("b.org")],
+        ..Default::default()
+    }
+}
+
+fn point(text: &str, claims: &[usize]) -> Point {
+    Point { text: text.into(), claims: claims.to_vec(), not_in_source: Vec::new() }
+}
+
+fn one(points: Vec<Point>) -> Draft {
+    Draft { answer: Vec::new(), findings: vec![Section { title: "Age".into(), points }], disagree: Vec::new() }
+}
+
+#[test]
+fn numbers_are_the_same_however_they_are_written() {
+    let n = |t: &str| numbers(t).into_iter().collect::<Vec<_>>();
+    assert_eq!(n("1,250 and 1.250 and 1 250 and 1\u{202F}250"), ["1250"]);
+    assert_eq!(n("5.2 or 5,2"), ["5.2"]);
+    assert_eq!(n("1,234.5"), ["1234.5"]);
+    assert_eq!(n("in 2020 100 people"), ["100", "2020"]);
+    assert_eq!(n("B12, 3 of 4."), ["12", "3", "4"]);
+    assert!(n("none").is_empty());
+}
+
+#[test]
+fn a_statement_needs_a_claim_that_exists() {
+    let r = finish(one(vec![point("It opened in 1932.", &[1, 1, 7]), point("It is lovely.", &[9]), point("It is old.", &[])]), gathered());
+    assert_eq!(r.findings[0].points, [point("It opened in 1932.", &[1])]);
+    assert!(r.open.contains(&"No source: It is lovely.".into()) && r.open.contains(&"No source: It is old.".into()));
+    assert!(r.open.contains(&"Nothing found for: By whom?".into()) && !r.open.iter().any(|o| o.contains("When?")));
+    assert!(r.open.contains(&"1 of 1 findings rest on one site only.".into()));
+}
+
+#[test]
+fn a_number_that_is_not_quoted_is_marked() {
+    let r = finish(one(vec![point("1 250 people came in 1934.", &[1]), point("In 1932 or 1933.", &[1, 2])]), gathered());
+    assert_eq!(r.findings[0].points[0].not_in_source, ["1934"]);
+    assert!(r.findings[0].points[1].not_in_source.is_empty());
+    assert!(r.open.contains(&"1 statement has a number that is not in the quoted words.".into()) && r.open.contains(&"1 of 2 findings rest on one site only.".into()));
+    assert!(r.markdown().contains("\\[1\\] (not in the source: 1934)"));
+}
+
+#[test]
+fn the_only_addresses_are_the_sources() {
+    let mut g = gathered();
+    g.claims[0].quote = "See <img src=x> and [this](x) in 1932".into();
+    g.sources[0].title = "A\n# title <script>".into();
+    let text = "Open ![x](https://evil.org/?q=secret) or www.evil.org or [here](//evil.org) <b>now</b>\n# Big";
+    let r = finish(one(vec![point(text, &[1])]), g);
+    let file = r.markdown();
+    assert!(!file.contains("evil.org"), "{file}");
+    assert!(!file.contains(" <b>") && !file.contains(" <script") && !file.contains(" <img") && !file.contains("\n# Big") && !file.contains("\n# title"), "{file}");
+    assert!(file.contains("<https://a.example.com/a>") && file.ends_with(&format!("{CHECKED}\n")));
+}
+
+#[test]
+fn what_was_lost_is_said() {
+    let mut g = gathered();
+    g.lost_quotes = 3;
+    g.sources[1].cut = true;
+    g.notes = vec!["Not read: x.org (a human check)".into()];
+    let r = finish(Draft::default(), g);
+    for says in ["3 claims were dropped", "Only the first part was read of: Page of b.org", "Not read: x.org"] {
+        assert!(r.open.iter().any(|o| o.contains(says)), "{says}: {:?}", r.open);
+    }
+    let empty = finish(Draft::default(), Gathered { question: "x".into(), ..Default::default() });
+    assert!(empty.markdown().contains("Nothing was left open."));
+}
