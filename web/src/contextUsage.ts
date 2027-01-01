@@ -63,7 +63,48 @@ export interface ContextUsage {
   at: string;
 }
 
+/** Items of a part or of an item that are not listed. */
+export interface ContextMore {
+  count: number;
+  chars: number;
+  tokens: number;
+}
+
+export interface ContextItem {
+  id: string;
+  label: string;
+  chars: number;
+  tokens: number;
+  count?: number;
+  /** The stored index of a message. */
+  index?: number;
+  note?: string;
+  children?: ContextItem[];
+  more?: ContextMore;
+}
+
+export interface ContextGroup {
+  part: string;
+  items: ContextItem[];
+  more?: ContextMore;
+}
+
+/** What exists but was not sent with the last request. */
+export interface NotSent {
+  tools: { group: string; count: number; chars: number }[];
+  skillsByName: string[];
+  shortened: { count: number; chars: number };
+}
+
+/** What `?detail=1` adds to the view (context.md section 3); the `contextUsage` event never carries it. */
+export interface ContextDetail {
+  groups?: ContextGroup[];
+  notSent?: NotSent;
+}
+
 const views = new Map<string, ContextUsage>();
+/** How many `contextUsage` events came per conversation: an open card reads the detail again on each. */
+const events = new Map<string, number>();
 const listeners = new Set<() => void>();
 
 function subscribe(l: () => void) {
@@ -77,6 +118,26 @@ function subscribe(l: () => void) {
 export function setContext(view: ContextUsage) {
   views.set(view.sessionId, view);
   listeners.forEach((l) => l());
+}
+
+/** A `contextUsage` event. */
+export function contextEvent(view: ContextUsage) {
+  events.set(view.sessionId, (events.get(view.sessionId) ?? 0) + 1);
+  setContext(view);
+}
+
+export function useContextEventCount(sessionId: string): number {
+  return useSyncExternalStore(subscribe, () => events.get(sessionId) ?? 0);
+}
+
+/** The detail of the view; null from a daemon that has none, undefined when the read failed. */
+export async function readContextDetail(sessionId: string): Promise<ContextDetail | null | undefined> {
+  try {
+    const got = await api.get<ContextDetail>(`/api/sessions/${encodeURIComponent(sessionId)}/context?detail=1`);
+    return got.groups || got.notSent ? { groups: got.groups, notSent: got.notSent } : null;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Read the view of a conversation: when it opens, when the card opens, after a compaction. A failure keeps what was shown. */

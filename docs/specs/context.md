@@ -75,18 +75,48 @@ Session    $0.42 reported                    ("12 requests" when no answer repor
 Cost       ≈ 0.56 USD this request · ≈ 3.10 USD conversation   ("unknown: no price"; "free" for a local model; spend.md section 6)
 Tokens     ↑ 84.9K (84.9K cached)  ↓ 1.0K (581 reasoning)      (the conversation's totals; a bracket only when not 0)
 Context
-[ segmented bar: one segment per part, its width the part's share of the window ]
+[ segmented bar, 8 px: one segment per part; its width the part's share of the window, or of what is used ]
+(of the window) (of what is used)     (two-way switch; only with a known window)
 41 %                                    200K
-● System prompt   13 %    25.6K
-● Tools           28 %    55.3K
-● Messages        <1 %     1.6K
+> ■ System prompt                25.6K   13 %
+v ■ Tools (17)                   55.3K   28 %
+      > files (6)                12.0K    6 %
+        and 3 more, 1.2K tokens
+  ■ Messages                      1.6K   <1 %
 ...
+Free                                     118K       (window - used; not shown with an unknown window)
+Before it compacts                        78K       (compactAt - used, when compactAt > used)
+Sizes of items are estimates by characters.        (once, when any part has a group)
+> Not sent now                                      (collapsed; only when there is something in it)
 Compacts at 160K                       (when compactAt > 0)
 Estimated: no answer measured yet      (when measured is false)
 Compact conversation                   (POST /api/sessions/:id/compact, then the view is read again)
 View usage...                          (Settings -> Usage)
 ```
 
+- The card is 380 px wide (`max-width: calc(100vw - 24px)`) and stays inside the chat column: in a narrow window it is moved
+  to the right and made narrower. It is at most 70 % of the window's height: the list scrolls inside it, the rows above the list and the two actions stay.
+  A click inside the card pins it, so a card that shrinks under the pointer does not close.
+- A row is a square colour dot, the name, the tokens (right-aligned) and the percentage. A part with a group has a chevron and
+  opens in place (a button with `aria-expanded`); an item with `children` opens one level more; what is not listed (`more`) is the
+  last, dim row ("and 212 more, 18.4K tokens"). `count` stands after the name ("Assistant (41)"), `note` is dim text after it. An item's
+  percentage is of the window like its part's (of `used` with an unknown window).
+- "Not sent now" says what exists but was not sent, with no share of the bar: "Tools not declared" (per group: name, count, size),
+  "Skills listed by name only" (the names), "Old results shortened" (how many, characters left out).
+- A row of a stored message (`index`) is a button: it closes the card, scrolls the conversation to that message and marks it for
+  about two seconds. Its start stands 24 px under the top of the list, so the mark is seen whole. Only a row that opens
+  (`aria-expanded`) has a chevron.
+- Tool groups are shown by their display names (`web/src/settings/groups.ts`, the one source; an MCP server as "MCP: <server>"),
+  under Tools and under "Not sent now".
+- Reading: the card reads `GET /api/sessions/:id/context?detail=1` when it opens, again on a `contextUsage` event of the open
+  conversation while it is open, and after a compaction. The ring and the store keep using the plain view (the event carries no
+  detail). Open rows stay open across a re-read (by part and item id). An answer without `groups` and `notSent` (an older daemon)
+  draws the card without chevrons and without "Not sent now", never an error. The card only shows: nothing in it removes anything.
+  The fields of the detail are section 8.
+- The bar's widths are each part's tokens over the window, or over `used` (the bar is then full). Under 15 % of the window the
+  switch starts on "of what is used" (on a large window the share of the window is a sliver that reads as a grey line), from
+  15 % on "of the window". The owner's click holds while the card is open. With an unknown window the bar is the share of
+  `used` and there is no switch. The percentages of the legend do not change with it.
 - A part's percentage is its tokens over the window (Copilot's way: the legend adds up to the total), rounded; above 0 and under 1
   it is "<1 %". With an unknown window the percentages are of `used`.
 - Numbers: under 1,000 as they are; under 100,000 with one decimal and K ("84.9K", "1.0K"); under a million whole K ("200K"); then M
@@ -427,7 +457,63 @@ tool calls: "sends each assistant turn back exactly as returned" is the conditio
 within one message is not stated); a block of another provider replayed to Anthropic's API on a model without the check ("A tampered
 or undecryptable signature is a different failure ... always a 400").
 
-## 7. Tests
+## 7. What the view counts, and what a GET may not do
+
+- The sentence that names the session's mark (section 4.10) is inserted into the system text after the view is built, so the view
+  adds its length to the `system` part (the section `mark`). The mark itself is never in the view; a GET makes none.
+- The estimate takes the conversation's own model (`apply_job`, the conversation's choice) for the window and for the history rule
+  of section 6.6, not the global chat model.
+- `GET /api/sessions/:id/context` with no kept view changes nothing. The config is read with `TurnContext.estimate`, so no recall
+  scope and no pending recalled memories are written: a GET while a turn starts must not drop that turn's recall.
+
+## 8. The detail
+
+`GET /api/sessions/:id/context?detail=1` answers the view of section 2 plus `groups` and `notSent`. The plain GET and the event
+`contextUsage` carry neither. The detail is made with the view of each request (lengths only; the only texts kept are the labels) and
+kept and dropped with it; without a kept view the estimate makes it too.
+
+```
+groups:  [{part, items: [Item]}]
+Item:    {id, label, chars, tokens, count?, index?, note?, children?: [Item], more?: {count, chars, tokens}}
+notSent: {tools: [{group, count, chars}], skillsByName: [name], shortened: {count, chars}}
+```
+
+One group per part that the view lists. `index` is the STORED index of a message (the identity of `fork.md` section 3). `note` is a
+short dim text ("shortened", "of the first 212 messages", "cut at 4,000 characters"). Text taken from messages (the first 80
+characters of a message or of a tool input) goes through the daemon's redactor and `secrets::scrub` and is one line. It is data.
+
+**Rules.**
+
+- The items of a part add up to the part, in characters and in tokens.
+- The tokens of an item are its share of the part's tokens by characters, the rounding to the largest item: an estimate, also when
+  the total is measured.
+- Where the children and `more` of an item add up to its characters, their tokens add up to its tokens. The children of `system`
+  items leave out headings and do not have to.
+
+| Part | Items (`id`) | Children |
+|---|---|---|
+| `system` | one per section of the system text: `rules`, `date`, `skills`, `memory`, `codeGraph`, `job`, `folder`, `agentsMd`, `suffix`, `planMode`, `plan`, `mark` | `skills`: one per skill line, and "names only: N"; `memory`: `user.md`, `machine.md`, the memory map |
+| `tools` | one per group (`tools::group_of`); an MCP server is its group `mcp__<server>` | every tool with its size |
+| `summary` | `summary`, note "of the first N messages" | none |
+| `messages` | `owner`, `assistant`, with `count` | the 10 largest of each with `index` and the start of the text; the rest in `more` |
+| `toolIo` | one per tool name (`count` = calls) | the 10 largest calls, each the input with its result: `index` of the result, label = the call's main argument (below); note "shortened" when section 4.3 cut the result; the rest in `more` |
+| `reasoning` | `reasoning`, `count` = answers that carry reasoning | none |
+| `notes` | `recalled`, `taskNote`, `reports`, `watch`, `other` | `recalled`: one per entry; `reports`: one per report with `index` |
+
+**Labels.** A call's label is its main argument as plain text, one line, without the tool name: the string value of the first of
+`path`, `file`, `command`, `query`, `url`, `name`, `pattern` in its input, else its first string value, else the input as compact
+JSON. A value that starts as a path (`/`, `~/`, `./`) and is too long keeps its end ("...notes/big-file.txt"), any other keeps its
+start. A value under another key is "[removed]" when the key's name marks it as a secret. An assistant message with no text that
+calls a tool is "(tool call only)"; a message with nothing is "(no text)".
+
+**Not sent now** (`notSent`, no share of the parts): `tools`, the tool groups the session may use whose tools this request did not
+declare (`core` declaring, the window budget, the last request at a limit); `skillsByName`, the skills the index names without a
+description; `shortened`, how many payloads section 4.3 cut and how many characters are left out.
+
+The system text is assembled by one function for the turn and for the estimate (`agent/system_text.rs`); it keeps the length of
+every section. The bytes sent to the model are not changed by this.
+
+## 9. Tests
 
 Rust: `Usage` from each adapter's fixtures (anthropic with `cache_read_input_tokens` in `message_start` and in `message_delta`, OpenAI
 with `cached_tokens` and `reasoning_tokens`, DeepSeek's `prompt_cache_hit_tokens`, Responses, Gemini); `message_chars` counts
@@ -451,3 +537,7 @@ that ended is not; the clash note comes once per path after its cooldown. kagent
 a session that never ran, the kept view after a turn, 404). Web (`scripts/test-context-web.py`, mocked API): the ring's fill and
 colours, the card's rows, the legend's percentages and "<1 %", the number format, the event updating it, "Compact conversation",
 dark and light.
+
+The detail: the system text is byte for byte what it was for a plain chat, `core`, a subagent's job, a folder with `AGENTS.md`, plan
+mode, an approved plan and a skill named with `/`; for a request with every kind of message each group adds up to its part; the event
+and the plain GET have the fields of section 2 only; `?detail=1` answers for a kept view and for an estimate; the three rules of section 7.

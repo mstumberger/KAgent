@@ -67,9 +67,12 @@ pub fn note(entries: &[String]) -> Message {
 }
 
 /// The notes of recalled memories of a request, with only the entries `allowed` lets through; a note with none left is taken out.
-pub fn withhold(messages: &mut Vec<Message>, allowed: impl Fn(&str) -> bool) {
+/// The answer says for each message of before whether it stayed.
+pub fn withhold(messages: &mut Vec<Message>, allowed: impl Fn(&str) -> bool) -> Vec<bool> {
+    let mut stayed = Vec::with_capacity(messages.len());
     messages.retain_mut(|m| {
         if !is_recalled_note(m) {
+            stayed.push(true);
             return true;
         }
         let all = entries(m);
@@ -77,8 +80,10 @@ pub fn withhold(messages: &mut Vec<Message>, allowed: impl Fn(&str) -> bool) {
         if kept.len() != all.len() && !kept.is_empty() {
             *m = Message { content: note(&kept).content, ..m.clone() };
         }
+        stayed.push(!kept.is_empty());
         !kept.is_empty()
     });
+    stayed
 }
 
 impl Agent {
@@ -109,9 +114,10 @@ impl Agent {
     }
 
     /// The notes of recalled memories of a request, under the rule of the turn now (`withhold`). Without a source nothing changes.
-    pub(super) fn recall_rule(&self, session_id: &str, messages: &mut Vec<Message>) {
+    pub(super) fn recall_rule(&self, session_id: &str, messages: &mut Vec<Message>, index: &mut Vec<usize>) {
         if let Some(source) = self.recall_source() {
-            withhold(messages, |name| source.allowed(session_id, name));
+            let mut stayed = withhold(messages, |name| source.allowed(session_id, name)).into_iter();
+            index.retain(|_| stayed.next().unwrap_or(true));
         }
     }
 }

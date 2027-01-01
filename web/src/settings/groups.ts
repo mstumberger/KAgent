@@ -34,3 +34,36 @@ export function groupLabel(group: string): string {
 export function groupAbout(group: string): string | undefined {
   return ABOUT[group];
 }
+
+// The names of the groups where the context card lists them (context.md section 3).
+const NAMES: Record<string, string> = {
+  system: "System facts",
+  kernel: "Kernel",
+  services: "Services",
+  hardware: "Hardware",
+  skills: "Skills",
+  tasks: "Scheduled tasks",
+  agent: "Agent: todo, plan, subagents",
+  memory: "Memory",
+  files: "Files",
+  web: "Web",
+  media: "Pictures and speech",
+  calendar: "Google Calendar",
+  home: "Home Assistant",
+  kube: "Kubernetes",
+  security: "Security",
+  seccheck: "Security checks",
+  change: "Changes: packages, undo",
+  desktop: "Desktop",
+  shell: "Shell commands",
+  trace: "eBPF tracing",
+  router: "Router",
+  network: "Network guard",
+  coders: "Coding agents",
+  other: "Other tools",
+};
+
+/** The display name of a group, the server of an MCP group; `fallback` for a group that is not in the table. */
+export function groupName(group: string, fallback: string = group): string {
+  return group.startsWith("mcp__") ? `MCP: ${group.slice(5)}` : (NAMES[group] ?? fallback);
+}

@@ -6,6 +6,7 @@ use std::sync::atomic::Ordering;
 
 use tokio_util::sync::CancellationToken;
 
+use crate::agent::context_detail::Origin;
 use crate::agent::notice::{provider_key, provider_of, ErrorClass};
 use crate::agent::state::SessionState;
 use crate::agent::routes::RouteStep;
@@ -33,7 +34,7 @@ impl Agent {
     /// The messages of the next model request (compaction.md sections 1, 4 and 6): the
     /// history is summarized or trimmed first. A failed summary trims instead. Old tool
     /// payloads are shortened (context.md section 4.3). With the messages: how many of the
-    /// first ones are the summary (0 or 1).
+    /// first ones are the summary (0 or 1), and where each came from (`Origin`).
     pub(crate) async fn request_history(
         &self,
         session_id: &str,
@@ -42,7 +43,7 @@ impl Agent {
         config: &AgentConfig,
         budget_tokens: usize,
         cancel: &CancellationToken,
-    ) -> anyhow::Result<(Vec<Message>, usize)> {
+    ) -> anyhow::Result<(Vec<Message>, usize, Origin)> {
         let (mut stored, old) = history_of(state).await;
         // Reasoning that is not sent back is not counted either (a switch from a local model to a cloud one): local-models.md section 13E.3.
         if !config.options.replay_reasoning {
@@ -73,25 +74,23 @@ impl Agent {
             tracing::info!(session_id, dropped, "trimmed history to fit the context window");
         }
         // A provider that binds replayed reasoning to the history gets no shortened payload (context.md section 6.6).
-        if !self.model.history_rules(&config.model_ref).append_only {
-            context::shorten::shorten_old_payloads(&mut messages, head);
-        }
-        Ok((messages, head))
+        let cut = if self.model.history_rules(&config.model_ref).append_only { Vec::new() } else { context::shorten::shorten_reporting(&mut messages, head) };
+        let origin = Origin::of(&stored, summary.map(|s| s.upto), messages.len(), cut);
+        Ok((messages, head, origin))
     }
 
     /// The history the next request would carry, as far as it is known without a turn (context.md section 2): the summary there
     /// is, the stored messages after it, old payloads shortened; never summarized or trimmed. With how many are the summary.
-    pub(crate) async fn next_history(&self, state: &SessionState) -> (Vec<Message>, usize) {
+    /// `model_ref` and `window` are those of the model that would answer this conversation.
+    pub(crate) async fn next_history(&self, state: &SessionState, model_ref: &str, window: usize) -> (Vec<Message>, usize, Origin) {
         let (stored, old) = history_of(state).await;
-        let window = self.config().context_tokens;
         let message = old.as_ref().map(|(text, upto)| (Message::user(summary_message(text, *upto, window)), *upto));
         let summary = message.as_ref().map(|(message, upto)| HistorySummary { message, upto: *upto });
         let head = usize::from(summary.is_some());
         let (mut messages, _) = context::request_history(&stored, summary, usize::MAX);
-        if !self.model.history_rules(&self.config().model_ref).append_only {
-            context::shorten::shorten_old_payloads(&mut messages, head);
-        }
-        (messages, head)
+        let cut = if self.model.history_rules(model_ref).append_only { Vec::new() } else { context::shorten::shorten_reporting(&mut messages, head) };
+        let origin = Origin::of(&stored, summary.map(|s| s.upto), messages.len(), cut);
+        (messages, head, origin)
     }
 
     /// Everything before the last user message, summarized into the session's summary

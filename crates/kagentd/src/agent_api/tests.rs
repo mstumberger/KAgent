@@ -161,8 +161,8 @@ pub async fn rig_opts(mode: PermissionMode, approval_timeout: Duration) -> Rig {
         events: events.clone(),
         config: Arc::new(|_| AgentConfig {
             model_ref: "p::m".into(),
-            system_prompt: String::new(),
-            session_prompt: String::new(),
+            system_prompt: Default::default(),
+            session_prompt: Default::default(),
             max_iterations: 6,
             options: Default::default(),
             privilege: Default::default(),

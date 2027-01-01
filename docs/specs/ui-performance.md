@@ -75,16 +75,18 @@ DOM nodes, the equality of markdown) are exact and judged on every run.
 Above 80 messages the list is windowed, without a dependency: `useWindow` keeps the measured height of each item
 (`ResizeObserver` on the mounted items), an estimate (the mean of the measured, 120 px at first) for the rest, the prefix sums,
 and renders the items that intersect the scroll area plus an overscan of 1500 px each side; two spacer elements stand for the rest.
-At 80 messages or fewer everything is drawn as before (the whole list, no wrapper), so short conversations and every earlier test are
-unchanged.
+At 80 messages or fewer everything is drawn as before (the whole list, no slot; a wrapper that takes no place), so short conversations
+and every earlier test look as they did.
 
 - **Scroll position.** The scroll position is kept when an item above the window is measured: the height difference is added to
   `scrollTop` (the browser's `overflow-anchor` does not see the spacer). On resize the heights are measured again by the observers.
 - **Stick to the bottom** as in section 3.5; the streaming bubble is after the list, always drawn.
 - **Jump to a message**: `window.dispatchEvent(new CustomEvent("kagent-jump-message", { detail: i }))` sets the scroll position to
-  the item's estimated place (the window moves there), then aligns the item with `scrollIntoView` for four frames while the items
-  around it are measured. No link names a message today; the event is what one would call, and the test uses it. A conversation of
-  80 messages or fewer is all in the page and has no such event (nothing to jump to by index).
+  the item's estimated place (the window moves there), then aligns the item with `scrollIntoView` (its `scroll-margin-top` leaves
+  24 px above it) for four frames while the items
+  around it are measured, and the message is marked for about two seconds (`useMessageJump`). The context card calls it
+  (context.md section 3), and the test uses it. A conversation of 80 messages or fewer is all in the page: each message stands in a
+  wrapper with its index (`display: contents`, it takes no place), and the event scrolls it into view.
 - **Find in the page (Ctrl+F)** finds only the messages that are drawn. This is the cost of windowing, accepted; a conversation of 80
   messages or fewer is complete. The cheaper alternative (`content-visibility: auto`) keeps find, but keeps all the nodes, which is
   what the node budget is against.

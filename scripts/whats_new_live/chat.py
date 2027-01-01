@@ -86,6 +86,19 @@ async def context_view(s):
     return "the ring opens a card with system prompt, tools, messages and cost, and Compact asks the model for a summary"
 
 
+async def context_detail(s):
+    await chat_page(s, "context detail")
+    s.model.say("one short", "Short answer one.")
+    await s.send("one short")
+    await s.sees("short answer one")
+    await s.click("context:", "button")
+    await s.sees("system prompt", "free")
+    await s.click("system prompt", "button")
+    await s.sees("sizes of items are estimates")
+    await s.shot("context-detail-card")
+    return "the card opens a part into its items and shows the free room"
+
+
 async def fork_edit(s):
     sid = await chat_page(s, "fork and edit")
     s.model.say("first question", "First answer.")
@@ -215,5 +228,5 @@ async def read_sheets_slides(s):
     return "read_text of an xlsx starts with its kind and sheets, labels the hidden sheet and gives stored values"
 
 
-WALKS = {"chat-pictures-pdf": chat_pictures_pdf, "context-view": context_view, "fork-edit": fork_edit, "import-sessions": import_sessions,
+WALKS = {"chat-pictures-pdf": chat_pictures_pdf, "context-view": context_view, "context-detail": context_detail, "fork-edit": fork_edit, "import-sessions": import_sessions,
          "memory-tree": memory_tree, "projects": projects, "read-sheets-slides": read_sheets_slides}

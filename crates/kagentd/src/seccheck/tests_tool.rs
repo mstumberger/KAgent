@@ -53,7 +53,7 @@ pub(super) async fn desk(local: bool) -> Desk {
     let session = store.create("checks").await.unwrap().id;
     let (events, _) = broadcast::channel(1024);
     let model = Arc::new(Script(Mutex::default()));
-    let cfg = AgentConfig { model_ref: "fake::brain".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 6, options: Default::default(), privilege: PrivilegeMethod::None, context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: "fake::brain".into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 6, options: Default::default(), privilege: PrivilegeMethod::None, context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps {
         services: None,
         hooks: None,

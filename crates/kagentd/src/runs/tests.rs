@@ -81,7 +81,7 @@ pub(crate) async fn rig_with(model: Arc<dyn ModelClient>) -> (Arc<super::Runs>, 
 
 /// A rig whose runs folder already holds `seed`, as a restart finds it (`<runs>/<id>/run.json`, workflows.md section 3.5).
 pub(crate) async fn rig_seeded(model: Arc<dyn ModelClient>, seed: &[Run]) -> (Arc<super::Runs>, tempfile::TempDir) {
-    let cfg = AgentConfig { model_ref: "fake::m".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: "fake::m".into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     rig_configured(model, seed, cfg, None)
 }
 

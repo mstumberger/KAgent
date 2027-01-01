@@ -35,10 +35,10 @@ pub struct AgentConfig {
     pub model_ref: String,
     /// The static part of the system prompt (block 1 of context.md section 6.2): the same for every request while the settings,
     /// the model and the enabled tools stay. No clock, nothing of one conversation.
-    pub system_prompt: String,
+    pub system_prompt: super::SystemText,
     /// The session's part of the system prompt (block 2): the date, the skills index, the memory block. The loop appends the
     /// folder's block, a job's block, a skill's block and the plan blocks to it.
-    pub session_prompt: String,
+    pub session_prompt: super::SystemText,
     pub max_iterations: usize,
     pub options: ModelOptions,
     pub privilege: PrivilegeMethod,
@@ -63,6 +63,8 @@ pub struct TurnContext {
     /// The model the session answers with when it is not the chat model: a conversation's own choice or a subagent's job model; empty:
     /// the chat model. With the project, the daemon decides which memories a project's rule lets into this turn (memory.md 12.3).
     pub model_ref: String,
+    /// No turn starts: the config is read to estimate the next request (context.md section 7). The source writes nothing for it.
+    pub estimate: bool,
 }
 
 /// Read at the start of every turn. It gets the turn's context, so a source can look at

@@ -162,7 +162,9 @@ impl Agent {
         let state = self.state(session_id).await.ok()?;
         let number = number_of(&state.messages.lock().await, &record.call_id)?;
         // What the next request carries: after the summary, with the old payloads shortened.
-        let (visible, _) = self.next_history(&state).await;
+        // The model of the running turn: its history rule decides what was shortened.
+        let asked = state.asked.lock().unwrap().clone();
+        let (visible, _, _) = self.next_history(&state, &asked, self.config().context_tokens).await;
         let whole = visible.iter().any(|m| m.role == Role::Tool && m.tool_call_id.as_deref() == Some(record.call_id.as_str()) && m.content.len() == record.len);
         whole.then(|| format!("Unchanged since your read at message {number} (same range). The content is above."))
     }

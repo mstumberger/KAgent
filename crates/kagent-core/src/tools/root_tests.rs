@@ -220,8 +220,8 @@ pub(crate) fn agent_with(dir: &Path, mode: PermissionMode, tools: Vec<Arc<dyn To
     let (events, _) = broadcast::channel(256);
     let cfg = AgentConfig {
         model_ref: String::new(),
-        system_prompt: String::new(),
-        session_prompt: String::new(),
+        system_prompt: Default::default(),
+        session_prompt: Default::default(),
         max_iterations: 4,
         options: Default::default(),
         privilege: PrivilegeMethod::None,

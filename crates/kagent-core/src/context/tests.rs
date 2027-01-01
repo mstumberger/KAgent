@@ -175,3 +175,24 @@ fn a_large_output_limit_that_still_leaves_a_budget_keeps_the_old_budget() {
     // The case where the old formula had nothing keeps a positive budget.
     assert!(history_budget_tokens(1_000, 4_000, 0, 0) > 0);
 }
+
+/// context.md section 8: every message of a request knows its stored index, also past a summary, a repair and a trim.
+#[test]
+fn the_stored_index_follows_a_message_through_the_summary_the_repair_and_the_trim() {
+    let mut stored = convo(5, 10);
+    stored.insert(2, Message::tool_result(&crate::protocol::ToolCall { id: "orphan".into(), name: "shell".into(), input: serde_json::json!({}) }, "lost", false));
+    let note = Message::user("summary");
+    for (upto, budget) in [(None, usize::MAX), (None, 60), (Some(4), usize::MAX), (Some(4), 60)] {
+        let (messages, _) = request_history(&stored, upto.map(|upto| HistorySummary { message: &note, upto }), budget);
+        let index = request_indices(&stored, upto, messages.len());
+        assert_eq!(index.len(), messages.len());
+        for (at, (m, i)) in messages.iter().zip(&index).enumerate() {
+            if upto.is_some() && at == 0 {
+                assert_eq!(*i, usize::MAX);
+            } else {
+                assert_eq!((m.role, &m.tool_call_id), (stored[*i].role, &stored[*i].tool_call_id), "{upto:?} {budget} at {at}");
+                assert!(m.content.ends_with(&stored[*i].content), "{upto:?} {budget} at {at}");
+            }
+        }
+    }
+}

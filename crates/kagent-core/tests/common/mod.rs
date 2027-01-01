@@ -216,8 +216,8 @@ pub struct Rig {
 pub fn config() -> AgentConfig {
     AgentConfig {
         model_ref: "fake::test".into(),
-        system_prompt: String::new(),
-        session_prompt: String::new(),
+        system_prompt: Default::default(),
+        session_prompt: Default::default(),
         max_iterations: 8,
         options: Default::default(),
         privilege: kagent_core::tool::PrivilegeMethod::None,

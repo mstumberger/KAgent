@@ -70,7 +70,7 @@ pub struct Rig {
 }
 
 pub fn config() -> AgentConfig {
-    AgentConfig { model_ref: "fake::test".into(), system_prompt: "test".into(), session_prompt: String::new(), max_iterations: 8, options: Default::default(), privilege: kagent_core::tool::PrivilegeMethod::None, context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None }
+    AgentConfig { model_ref: "fake::test".into(), system_prompt: "test".into(), session_prompt: Default::default(), max_iterations: 8, options: Default::default(), privilege: kagent_core::tool::PrivilegeMethod::None, context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None }
 }
 
 pub async fn rig_with(answer: &str) -> Rig {

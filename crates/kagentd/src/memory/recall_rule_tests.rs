@@ -120,7 +120,7 @@ fn a_turns_scope_is_its_project_and_every_model_its_text_may_reach() {
     s.chat_model = LOCAL.into();
     s.fallback_model = REMOTE.into();
     s.fast_model = LOCAL.into();
-    let turn = TurnContext { session_id: "s".into(), user_text: "hi".into(), project: Some("/w/acme".into()), model_ref: "route::main".into() };
+    let turn = TurnContext { session_id: "s".into(), user_text: "hi".into(), project: Some("/w/acme".into()), model_ref: "route::main".into(), ..Default::default() };
     let got = crate::turn_config::recall_scope(&turn, &s);
     assert_eq!(got, scope(Some("/w/acme"), &["route::main", LOCAL, REMOTE]), "the conversation's model first, each once");
 }
@@ -149,7 +149,7 @@ async fn turns(chat: &str) -> Turns {
         let scope = crate::turn_config::recall_scope(&turn, &s);
         hub.set_scope(&turn.session_id, scope.clone());
         let (block, _) = hub.prompt_parts_in(&MemorySection::default(), &turn.user_text, 0, true, Some(&scope));
-        AgentConfig { model_ref: s.chat_model.clone(), system_prompt: block, session_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None }
+        AgentConfig { model_ref: s.chat_model.clone(), system_prompt: block.into(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None }
     });
     let agent = Agent::new(AgentDeps {
         services: None,

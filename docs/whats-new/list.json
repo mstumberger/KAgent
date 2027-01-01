@@ -155,6 +155,23 @@
      "notTried": false
     },
     {
+     "id": "context-detail",
+     "area": "Chat and conversations",
+     "title": "See exactly what is in the context",
+     "text": "Every part in the card behind the context ring opens into its items: rules, memory files, tool groups, the largest messages and results, with their sizes. It also shows the free room and what was not sent, and a message row takes you to that message. The card only shows, it removes nothing.",
+     "steps": [
+      "Click the ring in the message box.",
+      "Press a part with an arrow to open it, then an item inside it.",
+      "Press a message row to go to that message in the conversation.",
+      "Open Not sent now to see what was left out of the request."
+     ],
+     "pictures": [
+      "context-detail-1",
+      "context-detail-2"
+     ],
+     "notTried": true
+    },
+    {
      "id": "context-view",
      "area": "Chat and conversations",
      "title": "See what a request carries",

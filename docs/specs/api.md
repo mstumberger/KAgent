@@ -874,6 +874,8 @@ No answer carries a key, not even masked. Changes to earlier answers (additions 
   parts: [{id, label, chars, tokens}], tools, messages, last: {input, cached, output, reasoning} | null, total: {requests, input,
   cached, output, reasoning, costUsd}, at}`. The last answered request of a turn, or (after a restart, a compaction, or a session
   that never ran) an estimate of the next one (`measured: false`, `last: null`); 404 for an unknown session.
+  With `?detail=1` also `groups: [{part, items}]` and `notSent: {tools, skillsByName, shortened}` (`context.md` section 8); the
+  event never carries them.
 - Event `contextUsage {sessionId, usage}`: the same view, completed with the answer, sent after every answered model request of a
   turn. A summary, a title and the live voice model never send one.
 - `PUT /api/sessions/:id/recording {on}`: the meta; `GET /api/sessions/:id/recording[?confirm=owner-text]`: the redacted recording

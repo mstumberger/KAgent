@@ -57,8 +57,8 @@ async fn rig(mode: PermissionMode, rules: Vec<AllowRule>) -> Rig {
     registry.register(Arc::new(PlanExit::new(plan.clone(), dir.path().join("data/plans"))));
     let cfg = AgentConfig {
         model_ref: String::new(),
-        system_prompt: String::new(),
-        session_prompt: String::new(),
+        system_prompt: Default::default(),
+        session_prompt: Default::default(),
         max_iterations: 4,
         options: Default::default(),
         privilege: PrivilegeMethod::None,

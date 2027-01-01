@@ -31,7 +31,7 @@ async fn turn(args: Option<Value>) -> (TurnStatus, Vec<String>, Arc<Llama>, Arc<
     let sessions = SessionStore::new(dir.path().join("sessions")).unwrap();
     let session = sessions.create("t").await.unwrap().id;
     let (events, mut rx) = broadcast::channel(256);
-    let cfg = AgentConfig { model_ref: "custom::m".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 4_096, fallback_model_ref: format!("{}::m", next.id), fallback_context_tokens: 32_768, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: "custom::m".into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 4_096, fallback_model_ref: format!("{}::m", next.id), fallback_context_tokens: 32_768, fallback_max_output: None };
     let agent = Agent::new(AgentDeps {
         services: None,
         hooks: None,

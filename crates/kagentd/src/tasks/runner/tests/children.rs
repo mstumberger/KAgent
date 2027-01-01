@@ -179,7 +179,7 @@ async fn real_run(starts: Starts) -> (String, String, usize) {
     access.register(&mut tools);
     workflows.register(&mut tools);
     tools.register(Arc::new(Change(ToolContract::read_only("change", "Change something.", json!({"type": "object", "properties": {}})).mutating(SideEffect::Workspace, Risk::Medium), ran.clone())));
-    let cfg = AgentConfig { model_ref: "fake::test".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 6, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: "fake::test".into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 6, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps {
         services: None,
         hooks: None,

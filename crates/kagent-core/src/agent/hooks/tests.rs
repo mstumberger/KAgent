@@ -52,8 +52,8 @@ async fn agent(hooks: Option<Arc<dyn AgentHooks>>) -> (Arc<Agent>, String, tempf
     let (etx, _keep) = broadcast::channel(16);
     let cfg = AgentConfig {
         model_ref: "fake::test".into(),
-        system_prompt: String::new(),
-        session_prompt: String::new(),
+        system_prompt: Default::default(),
+        session_prompt: Default::default(),
         max_iterations: 8,
         options: Default::default(),
         privilege: PrivilegeMethod::None,

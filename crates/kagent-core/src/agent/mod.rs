@@ -31,6 +31,7 @@ pub mod conduct;
 pub mod daemon_words;
 pub mod note_mark;
 mod config;
+pub mod context_detail;
 pub mod context_view;
 pub mod declare;
 mod folders;
@@ -42,6 +43,8 @@ pub use limit::{is_limit_account, short_ending};
 mod paused;
 #[cfg(test)]
 mod tests_clock;
+#[cfg(test)]
+mod tests_context_estimate;
 #[cfg(test)]
 mod tests_last_turn;
 #[cfg(test)]
@@ -64,6 +67,7 @@ mod root_calls;
 pub mod routes;
 mod spawn;
 pub mod spend;
+pub mod system_text;
 mod tap;
 pub mod task_file;
 mod turn;
@@ -79,6 +83,7 @@ pub use config::{AgentConfig, AgentDeps, CompactionSource, ConfigSource, RuleSin
 pub use hooks::{AgentHooks, HookEvent, HookInput, HookVerdict, ToolHooks};
 pub use tap::{call_hash, CallTap, Permit, RequestGate, StreamTap, Streamed, UsageTap};
 pub use turn::{TurnHandle, TurnResult};
+pub use system_text::SystemText;
 pub use crate::compact::is_capacity_error;
 pub const DEFAULT_TITLE: &str = "New session";
 /// Whether a gated tool group is on now (`Agent::set_group_gate`).
@@ -115,9 +120,9 @@ impl Agent {
         self.apply_choice(session_id, state, &mut config).await;
         // The folder attached to the conversation, and its AGENTS.md (sidebar.md section 4.3).
         // The session's part of the system text (context.md section 6.2): block 2, after the static prompt.
-        config.session_prompt.push_str(&self.project_block(state).await);
+        config.session_prompt.push_folder(&self.project_block(state).await);
         if let Some(block) = &input.system_suffix {
-            config.session_prompt.push_str(block);
+            config.session_prompt.push("suffix", block);
         }
         let (mut recompacted, mut asked_again) = (false, false);
         if config.model_ref.trim().is_empty() {
@@ -174,7 +179,7 @@ impl Agent {
                 steering.push(Message::user(queued.text).with_via(queued.via).with_images(images));
             }
             self.push_messages(session_id, state, steering).await?;
-            config.session_prompt.push_str(&late);
+            config.session_prompt.push("suffix", &late);
             self.push_messages(session_id, state, self.hook_messages(session_id, &mut hook_budget)).await?;
             self.keep_task(session_id, state, turn_calls, false).await;
             self.push_notes(session_id, state, &config.model_ref, iteration == 0).await?;
@@ -208,15 +213,8 @@ impl Agent {
             // enters and leaves it while a turn runs. Both blocks are built here and never
             // kept in `config`, so a compaction or a fallback cannot lose them.
             let (planning, approved_plan) = self.current_plan(state).await;
-            let mut system = config.system_prompt.clone();
-            let system_static = system.len();
-            system.push_str(&config.session_prompt);
-            if planning {
-                system.push_str(crate::plan::PLAN_PROMPT);
-            }
-            if let Some(plan) = approved_plan.as_ref() {
-                system.push_str(&crate::plan::approved_prompt(&plan.text));
-            }
+            let system = system_text::system_of(&config, planning, approved_plan.as_ref());
+            let system_static = config.system_prompt.len();
             // A model whose window is known and cannot take even the smallest request is not asked, so it is not loaded either
             // (resources.md section 1): tools are reduced first, then the walk moves on.
             if let Some(window) = self.model.known_window(&config.model_ref).await {
@@ -245,9 +243,9 @@ impl Agent {
                 tools_chars,
             );
             // Summarized or trimmed first (compaction.md sections 1 and 4), old payloads shortened (context.md section 4.3).
-            let (mut messages, head) = self.request_history(session_id, turn_id, state, &config, budget, cancel).await?;
+            let (mut messages, head, mut origin) = self.request_history(session_id, turn_id, state, &config, budget, cancel).await?;
             // A note of recalled memories goes only with what this turn's project rule allows (memory.md section 12.3).
-            self.recall_rule(session_id, &mut messages);
+            self.recall_rule(session_id, &mut messages, &mut origin.index);
             // The images of the last 6 messages as pixels, the rest as their descriptions (vision.md section 2).
             self.images_for_request(session_id, &mut messages, &config.model_ref, cancel).await;
             // "Record for tests" (agent-loop.md G.2): what the model is shown, kept for the step.
@@ -257,14 +255,14 @@ impl Agent {
             let previous_end = self.previous_end(session_id, &messages);
             let request = ModelRequest {
                 model_ref: config.model_ref.clone(),
-                system,
+                system: system.to_string(),
                 messages,
                 tools,
                 options: ModelOptions { response_schema: answer_schema, ..config.options.clone() },
                 layout: crate::model::RequestLayout { system_static, previous_end },
             };
             // What the request carries, for the context view (context.md section 2): counted now, completed by the answer.
-            let view = self.context_of(session_id, &request, head, config.context_tokens);
+            let (view, detail) = self.context_of(session_id, &request, (&system, &origin), head, config.context_tokens);
             // The spend guard, enforced here before anything is sent (spend.md section 3): the estimate is the daemon's own count.
             let built = spend::card::Built { session_id, turn_id, state, config: &config, tokens: view.used, last, cancel };
             match self.spend_gate(built, spend_ctx.as_ref(), &mut turn_spend).await {
@@ -350,7 +348,7 @@ impl Agent {
             usage.cache_write_tokens += response.usage.cache_write_tokens;
             usage.reasoning_tokens += response.usage.reasoning_tokens;
             let charge = self.spend_answered(spend_ctx.as_ref(), &config.model_ref, &response.usage);
-            self.context_answered(state, view, &response.usage, charge).await;
+            self.context_answered(state, (view, detail), &response.usage, charge).await;
             // The workflow engine counts a worker's answers against its run and task (workflows.md section 14).
             self.tap_usage(session_id, crate::workflow::usage::Reported::answer(&config.model_ref, response.usage.input_tokens, response.usage.output_tokens, response.usage.cost));
             drop(permit);

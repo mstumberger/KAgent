@@ -62,7 +62,7 @@ async fn agent(r: &Rig) -> Arc<Agent> {
         hub.set_scope(&turn.session_id, scope.clone());
         let (block, _, recalled) = hub.prompt_split_in(&MemorySection::default(), &turn.user_text, 0, true, Some(&scope));
         hub.set_recalled(&turn.session_id, recalled);
-        AgentConfig { model_ref: s.chat_model.clone(), system_prompt: "You are KAgent.\n".into(), session_prompt: block, max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None }
+        AgentConfig { model_ref: s.chat_model.clone(), system_prompt: "You are KAgent.\n".into(), session_prompt: block.into(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None }
     });
     let agent = Agent::new(AgentDeps {
         services: None,
@@ -116,4 +116,41 @@ async fn the_note_reaches_only_the_models_the_projects_rule_allows_also_after_a_
     let sent = r.remote.bodies().join("\n");
     assert!(!sent.contains("zebrahollow"), "{sent}");
     assert!(sent.contains("green tea"), "a memory with no project still goes");
+}
+
+/// context.md section 7: `GET .../context` with no kept view reads the config the way a turn does, and must write nothing of it: the
+/// memories a starting turn has recalled stay, and no scope is recorded.
+#[tokio::test]
+async fn an_estimate_leaves_the_pending_recall_and_the_scope_alone() {
+    let r = ruled().await;
+    let (events, _) = broadcast::channel(16);
+    let skills = Arc::new(crate::skills::SkillHub::new(&[], &[], events.clone(), r._dir.path().join("skill-usage.json")));
+    let turn_config = crate::turn_config::TurnConfig {
+        settings: r.settings.clone(),
+        providers: r.providers.clone(),
+        machine: crate::machine::MachineSnapshot::with(Arc::new(|| Box::pin(async { json!({}) })), crate::machine::MAX_AGE).await,
+        skills,
+        memory: r.hub.clone(),
+        tool_index: Vec::new(),
+        code_graph: None,
+    };
+    let agent = Agent::new(AgentDeps {
+        services: None,
+        hooks: None,
+        audit: None,
+        model: Arc::new(kagent_providers::ProvidersClient::new(r.providers.clone())),
+        tools: Arc::new(kagent_core::tool::ToolRegistry::new()),
+        permissions: Arc::new(PermissionEngine::new(PermissionMode::Ask, vec![])),
+        broker: PermissionBroker::new(events.clone(), Duration::from_secs(5)),
+        store: SessionStore::new(r._dir.path().join("sessions")).unwrap(),
+        events,
+        config: Arc::new(move |turn| turn_config.build(turn)),
+        on_rules_changed: None,
+    });
+    let id = agent.store().create("t").await.unwrap().id;
+    let pending = vec![kagent_core::agent::recalled::RecalledMemory { name: "printer".into(), body: "in the hallway".into() }];
+    r.hub.set_recalled(&id, pending.clone());
+    agent.context_usage(&id).await.unwrap();
+    assert_eq!(kagent_core::agent::recalled::Recall::take(&HubRecall(r.hub.clone()), &id), pending, "still there for the turn");
+    assert!(r.hub.scope_of(&id).is_none(), "no scope is recorded by a view");
 }

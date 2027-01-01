@@ -25,7 +25,7 @@ impl ModelClient for NoModel {
 
 fn agent(dir: &std::path::Path, with_check: bool) -> Arc<Agent> {
     let (events, _) = broadcast::channel(8);
-    let cfg = AgentConfig { model_ref: "x::y".into(), system_prompt: String::new(), session_prompt: String::new(), max_iterations: 4, options: Default::default(), privilege: crate::tool::PrivilegeMethod::None, context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: "x::y".into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: crate::tool::PrivilegeMethod::None, context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps {
         services: None,
         hooks: None,

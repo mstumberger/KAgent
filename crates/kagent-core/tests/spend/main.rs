@@ -27,7 +27,7 @@ pub fn calls(id: &str) -> ModelResponse {
 /// A rig whose requests are about `tokens` estimated tokens, with the fake guard set.
 pub async fn guarded(script: Vec<ModelResponse>, tokens: usize) -> (Rig, Arc<FakeSpend>) {
     let mut cfg = config();
-    cfg.system_prompt = prompt_of(tokens);
+    cfg.system_prompt = prompt_of(tokens).into();
     let r = rig_with(ScriptedModel::new(script), Arc::new(Mutex::new(Spans::default())), cfg).await;
     let spend = FakeSpend::new();
     r.agent.set_spend(spend.clone());

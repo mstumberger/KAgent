@@ -14,6 +14,8 @@ use crate::protocol::{Message, Role, ToolCall, Via};
 use crate::workflow::prompt_log::{SentMessage, SentRequest};
 use crate::workflow::relay::MARKER;
 
+/// The characters of a session's mark.
+const MARK_CHARS: usize = 12;
 /// At most this many relayed messages are remembered (the oldest is dropped).
 const MAX_RELAYED: usize = 256;
 
@@ -31,6 +33,11 @@ fn unmarked(text: &str, mark: &str) -> String {
 /// The first line of a real note as it is sent.
 pub fn marked_header(mark: &str) -> String {
     format!("{}; mark {mark}]", HEADER.trim_end_matches(']'))
+}
+
+/// How long `system_line` is for any session: the context view counts it without making a mark (context.md section 7).
+pub(super) fn system_line_stand_in() -> String {
+    system_line(&"0".repeat(MARK_CHARS))
 }
 
 /// The sentence of the system text that names the mark.
@@ -68,7 +75,7 @@ impl Agent {
     /// This session's mark: made at its first request in this daemon run, never stored. Shown to no tool: only the request carries it.
     pub fn note_mark(&self, session_id: &str) -> String {
         let mut all = self.conduct.marks.0.lock().unwrap();
-        all.entry(session_id.to_string()).or_insert_with(|| uuid::Uuid::new_v4().simple().to_string()[..12].to_string()).clone()
+        all.entry(session_id.to_string()).or_insert_with(|| uuid::Uuid::new_v4().simple().to_string()[..MARK_CHARS].to_string()).clone()
     }
 
     /// The request as it is sent: the notes marked, imitations flagged, the system text naming the mark. Made after the recording and

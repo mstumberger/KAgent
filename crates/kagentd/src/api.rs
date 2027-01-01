@@ -210,7 +210,7 @@ pub async fn post_message(
     // Only a skill the project rules let into this conversation's turn (skills.md section 13): the scope its turn will have.
     let scope = {
         let s = st.settings.read().unwrap();
-        let turn = kagent_core::agent::TurnContext { session_id: id.clone(), user_text: String::new(), project: meta.project.clone(), model_ref: meta.model.clone().unwrap_or_default() };
+        let turn = kagent_core::agent::TurnContext { session_id: id.clone(), user_text: String::new(), project: meta.project.clone(), model_ref: meta.model.clone().unwrap_or_default(), ..Default::default() };
         crate::turn_config::recall_scope(&turn, &s)
     };
     let mut opts = st.skills.turn_opts_in(&text, Some(&scope));
