@@ -157,6 +157,8 @@ D-Bus (KRunner): service `org.kagent.KRunner`, path `/runner`, interface
 ```
 ```
 - On connect the server sends `{"type":"hello","version":"x.y.z","pendingApprovals":[...]}`.
+  A socket hears every event from the moment it is open: the daemon subscribes before it answers the upgrade, and what happens before
+  `hello` is sent comes right after it.
 - Lagging client (broadcast `Lagged`): send `notice` level `warn` "events dropped,
   reload session" and continue.
 - Ping every 20 s; close after 60 s without pong.

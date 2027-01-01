@@ -14,6 +14,7 @@ use serde_json::json;
 use crate::socket_ticket::{self, Gate, Purpose};
 use crate::AppState;
 use kagent_core::protocol::AgentEvent;
+use tokio::sync::broadcast;
 
 pub async fn ws_handler(
     State(st): State<Arc<AppState>>,
@@ -37,7 +38,33 @@ pub async fn ws_handler(
     }
     let paired = phone.is_some();
     let out = phone.map(|p| st.remote.clone().until_out(p.device, cut));
-    ws.on_upgrade(move |socket| client_loop(st, socket, out, paired))
+    let events = st.events.clone();
+    open(ws, &events, move || first_frames(&st), out, paired)
+}
+
+/// The answer that opens the socket. Subscribed before it is given: what happens once the client has it, or while the first frames are
+/// made, is waiting in `events` and is heard.
+fn open(
+    ws: WebSocketUpgrade,
+    events: &broadcast::Sender<AgentEvent>,
+    first: impl FnOnce() -> Vec<String> + Send + 'static,
+    out: Option<impl Future<Output = ()> + Send + 'static>,
+    paired: bool,
+) -> Response {
+    let events = events.subscribe();
+    ws.on_upgrade(move |socket| client_loop(socket, events, first, out, paired))
+}
+
+/// What a client gets before the events: version and the approvals that are pending, so a page that connects again catches up; then what of
+/// the owner's files cannot be read, because nobody was there when the daemon read them (notices.md section 9).
+fn first_frames(st: &AppState) -> Vec<String> {
+    let hello = json!({
+        "type": "hello",
+        "version": st.version,
+        "pendingApprovals": st.agent.broker().pending(),
+    });
+    let problems = st.problems();
+    std::iter::once(hello.to_string()).chain(problems.iter().filter_map(|p| serde_json::to_string(&p.event()).ok())).collect()
 }
 
 /// The close code of a socket whose Paired device may not be here any more (remote.md section 10.1).
@@ -56,10 +83,10 @@ pub async fn cut_off(out: Option<impl Future<Output = ()>>) {
     }
 }
 
-async fn client_loop(st: Arc<AppState>, mut socket: WebSocket, out: Option<impl Future<Output = ()>>, paired: bool) {
+async fn client_loop(mut socket: WebSocket, events: broadcast::Receiver<AgentEvent>, first: impl FnOnce() -> Vec<String>, out: Option<impl Future<Output = ()>>, paired: bool) {
     // Around the whole loop: a phone that reads nothing (a send that waits) is cut off too.
     tokio::select! {
-        _ = stream_events(&st, &mut socket, paired) => return,
+        _ = stream_events(&mut socket, events, first, paired) => return,
         _ = cut_off(out) => {}
     }
     let _ = tokio::time::timeout(Duration::from_secs(1), socket.send(revoked())).await;
@@ -73,22 +100,8 @@ fn event_text(mut ev: AgentEvent, paired: bool) -> serde_json::Result<String> {
     serde_json::to_string(&ev)
 }
 
-async fn stream_events(st: &AppState, socket: &mut WebSocket, paired: bool) {
-    // Hello: version + current pending approvals so a reconnecting UI catches up.
-    let hello = json!({
-        "type": "hello",
-        "version": st.version,
-        "pendingApprovals": st.agent.broker().pending(),
-    });
-    if socket.send(Message::Text(hello.to_string().into())).await.is_err() {
-        return;
-    }
-
-    let mut rx = st.events.subscribe();
-    // What of the owner's files cannot be read, for every page that connects: nobody was there when the daemon read them (notices.md
-    // section 9).
-    for problem in st.problems() {
-        let Ok(text) = serde_json::to_string(&problem.event()) else { continue };
+async fn stream_events(socket: &mut WebSocket, mut events: broadcast::Receiver<AgentEvent>, first: impl FnOnce() -> Vec<String>, paired: bool) {
+    for text in first() {
         if socket.send(Message::Text(text.into())).await.is_err() {
             return;
         }
@@ -98,14 +111,14 @@ async fn stream_events(st: &AppState, socket: &mut WebSocket, paired: bool) {
     ping_interval.tick().await; // first tick fires immediately; skip it
     loop {
         tokio::select! {
-            ev = rx.recv() => match ev {
+            ev = events.recv() => match ev {
                 Ok(ev) => {
                     let Ok(text) = event_text(ev, paired) else { continue };
                     if socket.send(Message::Text(text.into())).await.is_err() {
                         return;
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                Err(broadcast::error::RecvError::Lagged(n)) => {
                     let notice = json!({"type": "notice", "level": "warn", "text": format!("{n} events dropped, reload the session")});
                     if socket.send(Message::Text(notice.to_string().into())).await.is_err() {
                         return;
@@ -134,6 +147,8 @@ async fn stream_events(st: &AppState, socket: &mut WebSocket, paired: bool) {
 
 #[cfg(test)]
 mod tests {
+    use futures::StreamExt;
+
     use super::*;
 
     #[test]
@@ -142,5 +157,35 @@ mod tests {
         let phone = event_text(ev(), true).unwrap();
         assert!(!phone.contains("example.org") && !phone.contains("cloudReports") && phone.contains("enabled"), "{phone}");
         assert!(event_text(ev(), false).unwrap().contains("example.org"));
+    }
+
+    /// api.md section 4: the events come at the two moments that are easy to miss, before the client has the answer that opens its socket
+    /// and while its first frames are made.
+    #[tokio::test]
+    async fn a_socket_hears_what_happens_from_the_answer_that_opens_it() {
+        let (events, _) = broadcast::channel(8);
+        let handler = move |ws: WebSocketUpgrade| {
+            let events = events.clone();
+            async move {
+                let meanwhile = events.clone();
+                let first = move || {
+                    let _ = meanwhile.send(AgentEvent::notice("info", "while the first frames are made"));
+                    vec!["hello".to_string()]
+                };
+                let answer = open(ws, &events, first, None::<std::future::Ready<()>>, false);
+                let _ = events.send(AgentEvent::RemoteChanged);
+                answer
+            }
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/ws", listener.local_addr().unwrap());
+        let app = axum::Router::new().route("/ws", axum::routing::any(handler));
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        for wanted in ["hello", "remoteChanged", "while the first frames are made"] {
+            let frame = tokio::time::timeout(Duration::from_secs(10), socket.next()).await.unwrap_or_else(|_| panic!("never came: {wanted}"));
+            let text = frame.unwrap().unwrap().into_text().unwrap();
+            assert!(text.contains(wanted), "{wanted}: {text}");
+        }
     }
 }
