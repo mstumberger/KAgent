@@ -1,0 +1,1 @@
+A clearer sentence when a team's run meets a git that is too old, and tests that say they cannot run here; no new feature.

@@ -16,6 +16,9 @@ pub mod conflict;
 pub mod conflict_text;
 #[cfg(test)]
 mod conflict_tests;
+#[cfg(test)]
+#[path = "../../tests/common/needs_git.rs"]
+mod needs_git;
 mod coder;
 mod count;
 mod control;

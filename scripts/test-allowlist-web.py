@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# gate-needs: python 3.12
 """The allow list of commands in the window (allow-list.md section 8): Settings -> Tools -> Allowed commands against a real test
 daemon on a temporary KAGENT_HOME: add an entry (shown in words, who added it, never used), the daemon's refusal of a root program
 shown word for word, Try a command (a match and a command with an operator), edit, remove behind a confirmation; an entry refused on

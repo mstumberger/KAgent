@@ -74,6 +74,9 @@ fn siblings(dir: &Path) {
 
 #[test]
 fn a_clean_pair_and_a_conflicting_one_with_its_exact_paths_and_nothing_in_the_repository_changes() {
+    if super::needs_git::older_than(2, 38) {
+        return;
+    }
     let (_tmp, dir) = repo();
     siblings(&dir);
     std::fs::write(dir.join("untracked.txt"), "mine\n").unwrap();
@@ -92,6 +95,9 @@ fn a_clean_pair_and_a_conflicting_one_with_its_exact_paths_and_nothing_in_the_re
 
 #[test]
 fn ancestors_and_equal_tips_are_not_paired_and_a_top_branch_meets_a_moved_project_head() {
+    if super::needs_git::older_than(2, 38) {
+        return;
+    }
     let (_tmp, dir) = repo();
     let t1 = branch(&dir, "kagent/run_0000000a/t1", "main", &[("f.txt", "a\nONE\nc\n")]);
     branch(&dir, "kagent/run_0000000a/t2", &t1, &[("h.txt", "h\n")]);
@@ -111,6 +117,9 @@ fn ancestors_and_equal_tips_are_not_paired_and_a_top_branch_meets_a_moved_projec
 
 #[test]
 fn hostile_file_names_stay_one_entry_each_and_are_escaped() {
+    if super::needs_git::older_than(2, 38) {
+        return;
+    }
     let (_tmp, dir) = repo();
     let names = ["we\nird -\"..txt", "-rf", "..x", "a\\b", "x, y", "t\u{1b}[31mred"];
     let one: Vec<(&str, &str)> = names.iter().map(|n| (*n, "one\n")).collect();
@@ -140,6 +149,9 @@ fn the_parse_of_merge_tree_output_takes_nul_ended_paths_only() {
 
 #[test]
 fn a_configured_merge_driver_refuses_the_check_and_never_runs() {
+    if super::needs_git::older_than(2, 38) {
+        return;
+    }
     let (tmp, dir) = repo();
     siblings(&dir);
     let mark = tmp.path().join("driver-ran");
@@ -163,6 +175,9 @@ fn a_configured_merge_driver_refuses_the_check_and_never_runs() {
 
 #[test]
 fn a_clean_filter_does_not_run_even_when_the_repository_asks_for_renormalize() {
+    if super::needs_git::older_than(2, 38) {
+        return;
+    }
     let (tmp, dir) = repo();
     siblings(&dir);
     let mark = tmp.path().join("filter-ran");
@@ -179,6 +194,9 @@ fn a_clean_filter_does_not_run_even_when_the_repository_asks_for_renormalize() {
 
 #[test]
 fn more_pairs_than_the_limit_are_said_not_checked() {
+    if super::needs_git::older_than(2, 38) {
+        return;
+    }
     let (_tmp, dir) = repo();
     for n in 1..=4 {
         branch(&dir, &format!("kagent/run_0000000a/t{n}"), "main", &[(&format!("n{n}.txt"), "x\n")]);
@@ -246,6 +264,9 @@ fn a_git_without_write_tree_is_said_too_old_and_nothing_else_is_tried() {
 
 #[test]
 fn the_same_commit_ids_reuse_the_last_result_and_one_task_rechecks_only_its_pairs() {
+    if super::needs_git::older_than(2, 38) {
+        return;
+    }
     let (tmp, dir) = repo();
     siblings(&dir);
     let all = [b("T1", true), b("T2", true), b("T3", true)];

@@ -23,6 +23,18 @@ pub fn message(run: &str, n: u32) -> String {
     format!("KAgent: run {run} joins t{n}")
 }
 
+/// The two branches have both moved on, and this git cannot merge them in memory. There is no other way (20.1: nothing that touches the index
+/// or a working tree).
+pub const TOO_OLD: &str = "merging two branches needs git 2.38 or newer, and the git on this computer is older";
+
+/// Why `merge-tree` gave no result, for the owner.
+fn merge_failed(o: &super::gitrun::Out) -> String {
+    if super::conflict::too_old(o) {
+        return TOO_OLD.into();
+    }
+    format!("git merge-tree failed: {}", super::worktree::clean_line(&o.stderr, 200))
+}
+
 /// What one join did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Joined {
@@ -152,7 +164,7 @@ fn join_inner(project: &str, run: &str, n: u32, base: &str, task_branch: &str) -
             let (paths, count) = raw_paths(&merged.stdout);
             return Ok(Joined::Conflicts { paths, count, joined_tip: joined });
         }
-        _ => return Err(Joined::Refused(format!("git merge-tree failed: {}", super::worktree::clean_line(&merged.stderr, 200)))),
+        _ => return Err(Joined::Refused(merge_failed(&merged))),
     }
     let tree = merged.stdout.split('\0').next().unwrap_or_default().trim().to_string();
     if !is_commit_id(&tree) {
@@ -192,5 +204,20 @@ pub fn conflict_diff(project: &str, base: &str, joined: &str, paths: &[String]) 
     match Git::new(project).run("diff", &args) {
         Ok(o) if o.success => crate::util::truncate_str(&o.stdout, MAX_DIFF).to_string(),
         _ => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workflow::gitrun::Out;
+
+    #[test]
+    fn a_too_old_git_is_said_in_words_and_any_other_failure_in_gits_own() {
+        let out = |code, stderr: &str| Out { success: false, code: Some(code), stdout: String::new(), stderr: stderr.into() };
+        // What git 2.34.1 answers.
+        assert_eq!(merge_failed(&out(129, "usage: git merge-tree <base-tree> <branch1> <branch2>")), TOO_OLD);
+        assert_eq!(merge_failed(&out(129, "error: unknown option `write-tree'")), TOO_OLD);
+        assert_eq!(merge_failed(&out(128, "fatal: bad object")), "git merge-tree failed: fatal: bad object");
     }
 }

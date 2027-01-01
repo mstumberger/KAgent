@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# gate-needs: python 3.12
 """R1-R3: Settings -> Web (the chain of engines, the reader, the warmed sites) and the notice of a human check, in headless Chrome
 against a mocked API.
 

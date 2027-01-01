@@ -36,6 +36,9 @@ fn is_ancestor(project: &Path, a: &str, b: &str) -> bool {
 
 #[tokio::test]
 async fn two_coders_and_a_model_build_three_tasks_each_reviewed_by_another_member_and_joined_in_order() {
+    if crate::needs_git::older_than(2, 38) {
+        return;
+    }
     let (w, fake) = team("crew", &format!("{CLAUDE}{CODEX}{LOCAL}"), 3).await;
     gitify(&w);
     let before = owner_state(&w.project);
@@ -89,6 +92,9 @@ async fn two_coders_and_a_model_build_three_tasks_each_reviewed_by_another_membe
 
 #[tokio::test]
 async fn a_join_that_conflicts_goes_back_to_its_writer_once_and_the_second_try_is_joined() {
+    if crate::needs_git::older_than(2, 38) {
+        return;
+    }
     let (w, fake) = team("crew", &format!("{CLAUDE}{CODEX}"), 1).await;
     gitify(&w);
     fake.act("claude-plan", Act::Say(team_plan(&[("T1", &[], "README.md", json!("claude")), ("T2", &[], "README.md", json!("codex"))])));
@@ -116,6 +122,9 @@ async fn a_join_that_conflicts_goes_back_to_its_writer_once_and_the_second_try_i
 
 #[tokio::test]
 async fn a_second_conflict_goes_to_the_owner_who_accepts_it_unjoined() {
+    if crate::needs_git::older_than(2, 38) {
+        return;
+    }
     let (w, fake) = team("crew", &format!("{CLAUDE}{CODEX}"), 1).await;
     gitify(&w);
     fake.act("claude-plan", Act::Say(team_plan(&[("T1", &[], "README.md", json!("claude")), ("T2", &[], "README.md", json!("codex"))])));
@@ -141,6 +150,9 @@ async fn a_second_conflict_goes_to_the_owner_who_accepts_it_unjoined() {
 
 #[tokio::test]
 async fn a_parked_member_does_not_stop_the_others_and_a_reassigned_task_keeps_its_history() {
+    if crate::needs_git::older_than(2, 38) {
+        return;
+    }
     let (w, fake) = team("crew", &format!("{CLAUDE}{CODEX}{LOCAL}"), 2).await;
     gitify(&w);
     fake.act("claude-plan", Act::Say(team_plan(&[("T1", &[], "a.txt", json!("claude")), ("T2", &[], "b.txt", json!("codex"))])));

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# gate-needs: python 3.12
 """X1 to X4 and X6 (docs/specs/media.md) in headless Chrome against a mocked API: the capabilities switches of the model dialog, the chooser's
 "Makes images" chip and the image job of the Defaults card, an image card with its full view, an audio card with its player, Save and
 Send to Telegram, the approval card that names the provider, the model and the estimate, and the audio file of the composer; and (X6) the price in

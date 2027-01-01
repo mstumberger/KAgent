@@ -22,6 +22,11 @@ pub const MAX_FILES: usize = 20;
 pub const DRIVER_REFUSED: &str = "not checked: this repository configures a merge driver, which is a program KAgent will not run";
 pub const TOO_OLD: &str = "not checked: this git does not have merge-tree --write-tree (2.38 or newer is needed)";
 
+/// Whether `merge-tree` failed because this git does not know `--write-tree`.
+pub(super) fn too_old(o: &super::gitrun::Out) -> bool {
+    o.code == Some(129) || o.stderr.contains("unknown option") || o.stderr.contains("usage: git merge-tree")
+}
+
 /// What the last check said, kept on the run (`run.conflicts`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -235,7 +240,7 @@ fn merge(git: &Git, a: &str, b: &str, limit: Duration) -> Merged {
             let (files, count) = conflicted(&o.stdout);
             Merged::Conflicts(files, count)
         }
-        _ if o.code == Some(129) || o.stderr.contains("unknown option") || o.stderr.contains("usage: git merge-tree") => Merged::TooOld,
+        _ if too_old(&o) => Merged::TooOld,
         _ if o.stderr.contains("unrelated histories") => Merged::NotChecked("the histories are unrelated".into()),
         _ => Merged::NotChecked(format!("git merge-tree failed: {}", super::worktree::clean_line(&o.stderr, 200))),
     }

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# gate-needs: python 3.12
 """Projects Part 7: Settings -> Memory as a tree (ui-settings.md section 25) in headless Chrome against a mocked API.
 
 The folder tree with counts and "Needs review (n)" pinned on top, a click on a folder, a click on a memory, the search and the type filter

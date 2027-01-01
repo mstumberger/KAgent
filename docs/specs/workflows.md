@@ -2227,6 +2227,8 @@ writer's round, KAgent's commit of the round, the diff check of the write-set, t
   3. Otherwise `merge-tree` J T (the one form of 20.1, after the merge-driver refusal of 20.2): clean -> `commit-tree <tree> -p J -p T -m
      "KAgent: run <id> joins t<N>"` makes the merge commit (the repository's identity, else `KAgent <kagent@localhost>`), then the ref moves
      from J to it (`merge`). Conflicts -> 26.6.
+     A git older than 2.38 does not know this form: the task waits for the owner with "merging two branches needs git 2.38 or newer, and the
+     git on this computer is older". Cases 1 and 2 need no merge and work with it. There is no fallback (20.1).
   The ref moves only by `update-ref` with the old value given (compare and swap): a ref that moved meanwhile is not overwritten ("the run's
   branch moved while joining: try again" -> the task stays `joining` and the join is tried again once, then waits for the owner).
 - The record: on the task `team.join {how: "already" | "fast-forward" | "merge", commit, taskTip, at}`; on the run `joined {branch, base,

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# gate-needs: python 3.12
 """Several conversations at once (docs/specs/shell.md section 5.1) in headless Chrome against a mocked API: Ctrl/Cmd+click, Shift+click,
 Space and Shift+arrows, the bar (count, Move, Archive, Delete, Clear), Escape, the skips (a running conversation, one with an approval
 waiting), one Undo for all, the drag of a selection, a range that crosses a closed folder, and the drawer at 700x500.

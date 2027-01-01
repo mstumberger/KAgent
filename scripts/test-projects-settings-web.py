@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# gate-needs: python 3.12
 """Projects Part 3: Settings -> Projects (ui-settings.md section 24) in headless Chrome against a mocked API.
 
 Added and Available lists with counts, Add, Add a folder (refused and accepted), the roots, the picked project's name / coder profile / note

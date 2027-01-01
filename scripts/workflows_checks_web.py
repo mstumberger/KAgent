@@ -1,3 +1,4 @@
+# gate-needs: python 3.12
 """The checks of a definition and the approvals on Settings -> Workflows (workflows.md section 16), a part of test-workflows-web.py: the
 detail's table of checks, the form's Checks card (one argument per line, folder, limit, Required, variables), the daemon's sentence under the
 check it names, the list of approved commands with Revoke and its confirm; dark, light, 700 px. The mock's routes are added here."""

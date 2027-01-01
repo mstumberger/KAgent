@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# gate-needs: websockets 14
 """Settings -> Remote access (ui-settings.md section 28, remote.md sections 3 to 7) in headless Chrome against a REAL throwaway daemon: the
 page talks to the daemon's own routes and event stream. No Gateway is started: this suite plays its side of the control connection, and a
 phone's side of one exchange with keys it computes itself (test keys, private numbers 1 and 2: they guard nothing).

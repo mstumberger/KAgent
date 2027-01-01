@@ -176,7 +176,7 @@ pub fn guard_dir(dir: &Path) -> Result<bool, String> {
 /// Why `worktree add` failed, in words the caller can act on: a partial clone cannot fetch the files it lacks (KAgent starts no
 /// transport, section 8.2).
 pub fn add_failed(git: &Git, error: String) -> String {
-    if git.ok("config", &["--get", "extensions.partialclone"]).is_ok_and(|v| !v.is_empty()) || error.contains("promisor remote") {
+    if git.ok("config", &["--get", "extensions.partialclone"]).is_ok_and(|v| !v.is_empty()) || error.contains("promisor remote") || error.contains("lazy fetching disabled") {
         return "the project is a partial clone and KAgent fetches nothing: fetch the missing objects first (git fetch), or call again with `worktree: false`".into();
     }
     error
