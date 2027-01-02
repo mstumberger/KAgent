@@ -3,7 +3,7 @@
 // and the scorecard are the other pages.
 import { useEffect, useState } from "react";
 import { api } from "../../api";
-import { useStore } from "../../store";
+import { patch, useStore } from "../../store";
 import type { PickerModel } from "../../picker";
 import { withRoutes, type RouteListed } from "../../routes";
 import type { SectionProps } from "../registry";
@@ -28,7 +28,8 @@ const definitionOf = (r: Row): Definition => ({ name: r.name, description: r.des
 
 export default function Workflows({ title, description }: SectionProps) {
   const { report } = useSettingPatch();
-  const tick = useStore().tasksTick;
+  // The address may name a workflow (`/settings/workflows/<name>`, the Flows section's "Edit in Settings").
+  const { tasksTick: tick, placeId } = useStore();
   const [list, setList] = useState<Listed | null>(null);
   const [loadError, setLoadError] = useState("");
   const [round, setRound] = useState(0);
@@ -72,7 +73,7 @@ export default function Workflows({ title, description }: SectionProps) {
   }, []);
 
   const items: Item[] = [...(list?.workflows ?? []).map((workflow) => ({ key: workflow.name, workflow })), ...(list?.invalid ?? []).map((broken) => ({ key: `file:${broken.file}`, broken }))];
-  const picked = mode === "new" ? null : (items.find((i) => i.key === selected) ?? items[0] ?? null);
+  const picked = mode === "new" ? null : (items.find((i) => i.key === selected) ?? items.find((i) => i.key === placeId) ?? items[0] ?? null);
   const reload = () => setRound((n) => n + 1);
 
   /** A write: its result goes to the header; why it failed, or null when it worked. */
@@ -167,6 +168,9 @@ export default function Workflows({ title, description }: SectionProps) {
         <ChecksTable checks={w.checks ?? []} />
         <BudgetTable budget={w.budget} steps={w.steps} />
         <div className="row">
+          <button type="button" onClick={() => patch({ view: "flows", placeId: w.name, placeSub: null })}>
+            Open in Flows
+          </button>
           <button disabled={working} onClick={() => void duplicate(w.name)}>
             Duplicate
           </button>

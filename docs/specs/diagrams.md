@@ -132,6 +132,8 @@ How parts connect, a process, states. The model names boxes and arrows; it never
 
 ### 9.2 Layout (`web/src/components/diagram/flow/`)
 
+The Flows section places its nodes with the same function (`flow-canvas.md` section 3).
+
 Our own layered layout, top to bottom, no dependency: a pure function from the checked data to positions, the same answer for the same data.
 Steps: separate parts, turned cycles, ranks, layers, order, x positions, lines with right angles in tracks of their own.
 

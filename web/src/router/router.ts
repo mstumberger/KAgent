@@ -58,7 +58,7 @@ export function placeOfStore(): Place {
   const s = getStore();
   return place(s.view, {
     section: s.view === "settings" ? s.settingsSection || null : null,
-    id: s.view === "settings" || s.view === "tickets" || s.view === "runs" ? s.placeId : null,
+    id: s.view === "settings" || s.view === "tickets" || s.view === "runs" || s.view === "flows" ? s.placeId : null,
     sub: s.view === "runs" ? s.placeSub : null,
     session: s.view === "chat" ? s.activeSession : null,
   });
@@ -76,6 +76,8 @@ function fills(prev: Place | null, next: Place): boolean {
   if (!prev || prev.view !== next.view) return false;
   if (next.view === "chat") return prev.session === null && next.session !== null;
   if (next.view === "settings") return prev.section === null && next.section !== null;
+  // `/flows` becomes the tab that was left open (flow-canvas.md section 1).
+  if (next.view === "flows") return prev.id === null && next.id !== null;
   return false;
 }
 
@@ -135,7 +137,7 @@ function apply(p: Place) {
     patch({
       view: p.view,
       settingsSection: p.view === "settings" && p.section ? p.section : s.settingsSection,
-      placeId: p.view === "settings" || p.view === "tickets" || p.view === "runs" ? p.id : sameView ? s.placeId : null,
+      placeId: p.view === "settings" || p.view === "tickets" || p.view === "runs" || p.view === "flows" ? p.id : sameView ? s.placeId : null,
       placeSub: p.view === "runs" ? p.sub : null,
       sidebarDrawer: false,
     });
