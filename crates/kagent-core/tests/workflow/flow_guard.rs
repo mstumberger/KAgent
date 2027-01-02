@@ -120,16 +120,18 @@ async fn every_worker_node_is_held_to_the_rule_of_the_project_and_to_what_exists
 }
 
 #[tokio::test]
-async fn a_flow_starts_three_times_in_an_hour() {
+async fn a_flow_starts_twenty_times_by_hand_and_three_times_with_nobody_there_in_an_hour() {
     let f = fl().await;
     f.put("", &[START, END], &["from: start, to: done"]);
-    for _ in 0..3 {
-        let run = f.start().await;
-        f.w.until_state(&run.id, RunState::Done).await;
+    for (attended, max, how) in [(false, 3, "with nobody there"), (true, 20, "by hand")] {
+        for _ in 0..max {
+            let run = f.try_start(attended, None).await.unwrap();
+            f.w.until_state(&run.id, RunState::Done).await;
+        }
+        let refused = f.try_start(attended, None).await.unwrap_err();
+        assert!(matches!(&refused, EngineError::Conflict(m) if m.starts_with(&format!("the flow f was started {max} times {how} in the last hour: wait until"))), "{refused}");
     }
-    let refused = f.try_start(true, None).await.unwrap_err();
-    assert!(matches!(&refused, EngineError::Conflict(m) if m.starts_with("the flow f was started 3 times in the last hour: wait until")), "{refused}");
-    assert_eq!(f.w.engine.list(None).len(), 3);
+    assert_eq!(f.w.engine.list(None).len(), 23, "each kind has its own count");
 }
 
 #[tokio::test]

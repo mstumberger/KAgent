@@ -14,8 +14,9 @@ use crate::workflow::model::{QuestionState, Run, RunState, TaskState};
 /// The flow a name stands for.
 pub type FlowLookup = Arc<dyn Fn(&str) -> Result<FlowDefinition, String> + Send + Sync>;
 
-/// Starts of one flow in an hour.
-pub const MAX_STARTS_PER_HOUR: usize = 3;
+/// Starts of one flow in an hour: by the owner's hand, and with nobody there.
+pub const MAX_STARTS_BY_HAND: usize = 20;
+pub const MAX_STARTS_UNATTENDED: usize = 3;
 
 pub struct FlowStart {
     pub flow: String,
@@ -27,12 +28,12 @@ pub struct FlowStart {
     pub attended: bool,
 }
 
-/// When the next start is allowed, when the hour before `now` is full.
-fn free_at(mut starts: Vec<DateTime<Utc>>, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+/// When the next start is allowed, when the hour before `now` has `max` of them.
+fn free_at(mut starts: Vec<DateTime<Utc>>, max: usize, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
     let hour = Duration::hours(1);
     starts.retain(|at| *at + hour > now);
     starts.sort_unstable_by(|a, b| b.cmp(a));
-    starts.get(MAX_STARTS_PER_HOUR - 1).map(|at| *at + hour)
+    starts.get(max - 1).map(|at| *at + hour)
 }
 
 /// What is a task's or a pipeline's and not a flow's (flows.md section 2.7).
@@ -67,13 +68,15 @@ impl Engine {
         def.check(&Known { profile: &profile, workflow: &workflow }).map_err(EngineError::Invalid)
     }
 
-    /// Refuse the fourth start of a flow in an hour, counted from the runs, so a restart does not reset it.
-    pub(in crate::workflow) fn check_starts(&self, name: &str) -> Result<(), EngineError> {
+    /// Refuse a start of a flow too many in an hour, counted from the runs, so a restart does not reset it. The two kinds of start are counted
+    /// apart: what nobody watches never uses up the owner's own.
+    pub(in crate::workflow) fn check_starts(&self, name: &str, attended: bool) -> Result<(), EngineError> {
         let now = Utc::now();
-        let starts = self.list(None).iter().filter(|r| r.flow.is_some() && r.workflow == name).map(|r| r.created_at).collect();
-        match free_at(starts, now) {
+        let starts = self.list(None).iter().filter(|r| r.workflow == name && r.flow.as_ref().is_some_and(|f| f.attended == attended)).map(|r| r.created_at).collect();
+        let (max, how) = if attended { (MAX_STARTS_BY_HAND, "by hand") } else { (MAX_STARTS_UNATTENDED, "with nobody there") };
+        match free_at(starts, max, now) {
             None => Ok(()),
-            Some(at) => Err(EngineError::Conflict(format!("the flow {name} was started {MAX_STARTS_PER_HOUR} times in the last hour: wait until {}", crate::workflow::park::when(at, now)))),
+            Some(at) => Err(EngineError::Conflict(format!("the flow {name} was started {max} times {how} in the last hour: wait until {}", crate::workflow::park::when(at, now)))),
         }
     }
 
@@ -227,9 +230,9 @@ mod tests {
     fn the_hour_of_the_starts_slides() {
         let now = Utc::now();
         let ago = |m: i64| now - Duration::minutes(m);
-        assert_eq!(free_at(vec![ago(5), ago(10)], now), None);
-        assert_eq!(free_at(vec![ago(50), ago(5), ago(10)], now), Some(ago(50) + Duration::hours(1)), "the oldest of the three leaves first");
-        assert_eq!(free_at(vec![ago(60), ago(5), ago(10)], now), None);
-        assert_eq!(free_at(vec![ago(50), ago(40), ago(30), ago(20)], now), Some(ago(40) + Duration::hours(1)));
+        assert_eq!(free_at(vec![ago(5), ago(10)], 3, now), None);
+        assert_eq!(free_at(vec![ago(50), ago(5), ago(10)], 3, now), Some(ago(50) + Duration::hours(1)), "the oldest of the three leaves first");
+        assert_eq!(free_at(vec![ago(60), ago(5), ago(10)], 3, now), None);
+        assert_eq!(free_at(vec![ago(50), ago(40), ago(30), ago(20)], 3, now), Some(ago(40) + Duration::hours(1)));
     }
 }

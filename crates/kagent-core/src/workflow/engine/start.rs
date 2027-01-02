@@ -191,7 +191,7 @@ impl Engine {
             None => None,
         };
         if flow.is_some() {
-            self.check_starts(&def.name)?;
+            self.check_starts(&def.name, attended)?;
         }
         let max = self.config().max_runs;
         // A run that a flow started uses the flow's place (flows.md section 2.7).

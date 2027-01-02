@@ -280,8 +280,9 @@ A `workflow` node is `needs_owner` without an `ask` while the run it started nee
    down, at least 1 while seconds are left). At that limit it parks as at every budget, and only the owner's own raise of that run goes above it; what it
    used counts for the flow all the same. So a `workflow` node needs a run budget, the flow's or the workflow's: without both the definition is refused at
    save and at the start (2.3), and the node fails when the workflow's file lost its budget meanwhile.
-5. **Limits.** 40 nodes, 60 edges, 8 check nodes; at most **3 starts of one flow in an hour**, counted from the run files, so a restart does not reset it
-   (409 ``the flow <name> was started 3 times in the last hour: wait until <time>``); depth 1: a flow starts workflows, and a workflow starts no flow.
+5. **Limits.** 40 nodes, 60 edges, 8 check nodes; in an hour at most **20 starts of one flow by hand** and **3 with nobody there**, each kind counted by itself
+   from the run files, so a restart does not reset it (409 ``the flow <name> was started <20, 3> times <by hand, with nobody there> in the last hour: wait
+   until <time>``). No start with nobody there exists in this part; its limit does; depth 1: a flow starts workflows, and a workflow starts no flow.
 6. **The same start as every run**: the folder check, the goal's length, the profiles, the project's provider rule for every worker node, the coding agents'
    presence, `workflows.maxRuns`. A run started by a flow uses the place of the flow's run, because two runs waiting for each other's place would never end.
 7. Not for a flow run, refused with a sentence: a task's decision, Retry, another member, reopened findings, added protected paths, a re-run from

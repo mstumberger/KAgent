@@ -789,7 +789,7 @@ Owner token only: no `/api/agent/*` route, no tool, no MCP tool. A phone: the tw
 | PUT `/api/flows/:name` | `{definition}` | `{name, definition, yaml}`; 400 for an invalid one and for another name; 404 |
 | DELETE `/api/flows/:name` | | `204`; the file, valid or not |
 | POST `/api/flows/:name/check` | `{definition}` | `{ok: true}` or `{ok: false, problem}`; nothing is written |
-| POST `/api/flows/:name/run` | `{project, goal, session?}` | `201` the Run; refused as `POST /api/runs`, and 409 for a fourth start of the flow in an hour |
+| POST `/api/flows/:name/run` | `{project, goal, session?}` | `201` the Run; refused as `POST /api/runs`, and 409 for the 21st start of the flow by hand in an hour |
 | POST `/api/runs/:id/nodes/:node/answer` | `{button, since}` (`since` of the `ask` it answers) | the Run: the owner's answer to a node that waits; 400 for a button it does not have, 404, 409 when it does not wait, asks another question by now (`since` is not that of its `ask`) or the run is paused |
 
 A flow run is a Run with `flow: {attended, definition, current, nodes: [{id, state, rounds, startedAt, endedAt, outcome, output: {ok, text, fields}, error, ask: {kind,

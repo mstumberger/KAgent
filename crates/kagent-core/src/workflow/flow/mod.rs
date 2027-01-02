@@ -18,7 +18,7 @@ mod walk;
 #[cfg(test)]
 mod check_tests;
 
-pub use control::{FlowLookup, FlowStart, MAX_STARTS_PER_HOUR};
+pub use control::{FlowLookup, FlowStart, MAX_STARTS_BY_HAND, MAX_STARTS_UNATTENDED};
 pub(super) use check::no_budget;
 pub(super) use control::not_for_a_flow;
 pub use definition::{Edge, EndResult, FlowDefinition, Known, Node, Op};
