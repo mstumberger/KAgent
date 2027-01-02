@@ -108,6 +108,7 @@ A wish becomes a ticket, a plan is made for it, and the build starts only on you
 Claude Code, Codex and others do the work in their own copies of the project, planned, built and reviewed in rounds.
 
 - Backtest: past runs can be collected in a set and replayed from the same commit and plan with another model; the page shows the recorded facts of both side by side. A set can be deleted (not tried for real yet).
+- Choose a workflow for a conversation and start it there: next to Plan there is a Workflow button. While a workflow is chosen, your next message is the goal of a run of it instead of a chat message, and the conversation shows the run with its progress, Open run and Stop. Typing /run, the workflow and the goal does it once (not tried for real yet).
 - Coding agents and the changes: claude Code, Codex, OpenCode and Antigravity can do the work as coding agents, with profiles you define. What changed is shown side by side or unified, file by file, and can be opened in your editor or taken back (not tried for real yet).
 - A run drawn: its plan as a graph, its time as bars: in Runs you can see a run's plan as boxes and arrows that change while the run works, and in its Overview how long each task and each try took (not tried for real yet).
 - Flows: edit your workflows by drawing: in Flows you can now move the boxes, draw and delete wires and add steps, and it changes what KAgent does. On the Map a wire from one workflow to another starts the second when the first ends; schedules and GitHub triggers are drawn the same way (not tried for real yet).
