@@ -1,6 +1,8 @@
 # Masked secret request
 
-Status: **spec only, nothing is built.** Section 12 names the parts and section 13 what is open. Security work.
+Status: **part S1 is built** (asking, the card's event and routes, the keyring, the list and delete; tested with a keyring of the tests'
+own only). A stored secret cannot be used by any tool yet, and the window has no card. Section 12 names the parts and section 13 what
+is open. Security work.
 
 Related: `ocr.md` section 12.10 (the PDF password card, which this generalises), `token-guard.md` (no credential reaches the model),
 `config.md` (the secrets table), `remote.md` (what a phone may do), `tools.md`.
@@ -51,8 +53,8 @@ name a provider key, the Telegram token or any other secret of KAgent.
 **No file fallback.** Without a keyring the request is refused with a fixed sentence and nothing is stored. (KAgent's own tokens fall
 back to a 0600 file; a value typed for a command does not.)
 
-Beside the keyring, `<data>/agent-secrets.json` keeps what is not secret: name, when it was stored, by which conversation, when it was
-last used. At start every stored value is registered with the redactor again.
+At start every stored value is registered with the redactor again. As built, nothing is kept beside the keyring: the list is the
+names of the keyring's items of this kind, without times or the conversation that asked.
 
 ## 6. Using a reference
 
@@ -74,7 +76,7 @@ Nothing expands `secret:<name>` inside a command's text, a URL, a header or a fi
 
 | Route | Does |
 |---|---|
-| `GET /api/agent-secrets` | names, times, last use; never a value |
+| `GET /api/agent-secrets` | `{secrets: [{name, ref}]}`; never a value |
 | `DELETE /api/agent-secrets/{name}` | removes the keyring item and the row |
 
 From a phone: the list passes, delete needs a Step-up. No route and no tool returns a value.
@@ -106,7 +108,9 @@ keyring: refused, no file written; a short value is refused; replace needs the o
 
 ## 12. Parts
 
-- **S1**: `secret_request`, the card's event and routes, the keyring store, the list and delete, the redactor's raw registration.
+- **S1** (built): `secret_request` (`kagentd/src/secret_request/tool.rs`), the card's event and routes, the keyring store, the list and
+  delete (`secret_request/mod.rs`, `http.rs`), the redactor's raw registration (`redact::note_raw`). Tests: `secret_request/tests.rs`.
+  Not tested: the real keyring, the routes over HTTP, a log capture at TRACE, that a phone's socket does not get the card's event.
 - **S2**: `secret_env` in `shell` with its card; the shell guard refuses direct keyring reads.
 - **S3**: the window: the card, the list in Settings.
 - **S4** (later): KeePassXC as a second place a reference can point into.
@@ -116,3 +120,5 @@ keyring: refused, no file written; a short value is refused; replace needs the o
 - The PDF password route (`/document-password/{id}`) passes for a phone today; whether to close it is a question of `ocr.md`.
 - Only `shell` takes a reference: not `web_fetch`, not an MCP server's header.
 - No binding of a secret to one program or host: the per-use card is the check.
+- The daemon's copy of the value is overwritten when dropped; the copy in the HTTP body and the one the keyring library makes are not.
+- A value that is an ordinary word makes the redactor mask that word in every output.

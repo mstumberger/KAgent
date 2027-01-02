@@ -113,6 +113,10 @@ async fn stream_events(socket: &mut WebSocket, mut events: broadcast::Receiver<A
         tokio::select! {
             ev = events.recv() => match ev {
                 Ok(ev) => {
+                    // A card for a secret is the window's alone (secret-request.md section 4).
+                    if paired && matches!(ev, AgentEvent::SecretRequest { .. }) {
+                        continue;
+                    }
                     let Ok(text) = event_text(ev, paired) else { continue };
                     if socket.send(Message::Text(text.into())).await.is_err() {
                         return;

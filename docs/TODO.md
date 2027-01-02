@@ -925,7 +925,9 @@ first. Not verified: only the head of each of those pages was read, no source co
   goal above the composer; a goal is set through the routes only). Not verified: a real model.
 - [ ] Masked secret request: a tool by which the agent asks for a secret, the owner types it into a masked card and the model gets only a
   reference, never the value; generalises the PDF password card (`specs/ocr.md` 12.10). References into the keyring, then KeePassXC
-  (security work). (`docs/tools/secrets.md`)
+  (security work). (`specs/secret-request.md`)
+  Built (part S1): the tool `secret_request`, the card's event and routes, the keyring item, the list and delete. Not built: the use of a
+  reference by `shell` (S2), the window's card and list (S3), KeePassXC (S4). Not verified: the real keyring.
 - [ ] Side question: a question about the running conversation answered next to the turn, without entering the history and without
   disturbing the turn. (`docs/tools/btw.md`)
 - [ ] Deep research: a tool or skill over the existing web search, fetch and reader that returns a report from several sources with

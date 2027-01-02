@@ -1,0 +1,87 @@
+//! `secret_request` (secret-request.md section 3): the model asks for a secret and gets a reference, or fixed words.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use kagent_core::model::{current_source, CallSource};
+use kagent_core::session::{SessionOrigin, SessionStore};
+use kagent_core::tool::{CallAssessment, Tool, ToolContext, ToolContract, ToolOutput};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::{name_ok, Asked, SecretRequests};
+
+pub const AT_THE_WINDOW: &str = "refused: a secret is asked for only in a conversation the owner started at KAgent's window. Do not ask for it in the chat.";
+pub const BAD_INPUT: &str = "refused: give name (1 to 40 characters of a-z, 0-9, - and _) and reason (one line, at most 200 characters), nothing else";
+pub const NOT_GIVEN: &str = "not given: the owner dismissed the card or did not answer it. Do not ask for the secret in the chat.";
+pub const NO_KEYRING: &str = "refused: this machine has no keyring that answers, and a secret is kept nowhere else";
+pub const FAILED: &str = "not stored: the keyring refused it";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Args {
+    name: String,
+    reason: String,
+}
+
+/// Without what hides or reorders text and without line breaks, at most `max` characters; `None` when nothing is left.
+fn one_line(text: &str, max: usize) -> Option<String> {
+    let line: String = text.chars().map(|c| if c.is_whitespace() { ' ' } else { c }).filter(|c| !kagent_core::workflow::worktree::hides(*c) && !c.is_control()).collect();
+    let line: String = line.trim().chars().take(max).collect();
+    (!line.is_empty()).then_some(line)
+}
+
+pub struct SecretRequestTool {
+    contract: ToolContract,
+    requests: Arc<SecretRequests>,
+    sessions: SessionStore,
+}
+
+impl SecretRequestTool {
+    pub fn new(requests: Arc<SecretRequests>, sessions: SessionStore) -> Self {
+        // No approval card: the tool's own card is the owner's decision, and the call changes nothing without his typing.
+        let contract = ToolContract::read_only(
+            "secret_request",
+            "Ask the owner for a secret you need (a password, an API token). The owner types it into a masked card in KAgent's window; you never see it. \
+             You get a reference, secret:<name>. Never ask for a secret in the chat, and never ask the owner to paste one.",
+            json!({"type":"object","required":["name","reason"],"additionalProperties":false,"properties":{
+                "name":{"type":"string","maxLength":40,"description":"a short name for it: a-z, 0-9, - and _"},
+                "reason":{"type":"string","maxLength":200,"description":"one line the owner reads on the card: what it is for"}
+            }}),
+        );
+        Self { contract, requests, sessions }
+    }
+
+    /// Only a turn the owner started at the window, in a top conversation that began as a chat (enforced here, whatever was declared).
+    async fn at_the_window(&self, session: &str) -> bool {
+        let attended = !matches!(current_source(), CallSource::Task | CallSource::Subagent);
+        let local = kagent_core::audit::remote::words().is_none();
+        let chat = matches!(self.sessions.meta(session).await, Ok(m) if m.origin == SessionOrigin::Chat && m.parent.is_none());
+        attended && local && chat && !kagent_core::content_rule::unscoped()
+    }
+}
+
+#[async_trait]
+impl Tool for SecretRequestTool {
+    fn contract(&self) -> &ToolContract {
+        &self.contract
+    }
+
+    fn assess(&self, _input: &Value) -> CallAssessment {
+        CallAssessment::from_contract(&self.contract, "ask the owner for a secret".into(), "secret_request".into())
+    }
+
+    async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+        let Ok(args) = serde_json::from_value::<Args>(input) else { return Ok(ToolOutput::error(BAD_INPUT)) };
+        let Some(reason) = one_line(&args.reason, 200).filter(|_| name_ok(&args.name)) else { return Ok(ToolOutput::error(BAD_INPUT)) };
+        if !self.at_the_window(&ctx.session_id).await {
+            return Ok(ToolOutput::error(AT_THE_WINDOW));
+        }
+        Ok(match self.requests.ask(&ctx.session_id, &args.name, &reason, &ctx.cancel).await {
+            Asked::Stored => ToolOutput::ok(format!("stored: secret:{}", args.name)),
+            Asked::NotGiven => ToolOutput::error(NOT_GIVEN),
+            Asked::NoKeyring => ToolOutput::error(NO_KEYRING),
+            Asked::Failed => ToolOutput::error(FAILED),
+        })
+    }
+}

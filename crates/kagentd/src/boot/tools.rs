@@ -21,6 +21,7 @@ pub(super) struct Tools {
     pub(super) ui_hub: Arc<ui::UiHub>,
     pub(super) sessions_access: kagent_core::tools::sessions::SessionsAccess,
     pub(super) todo_access: kagent_core::todo::TodoAccess,
+    pub(super) secret_requests: Arc<crate::secret_request::SecretRequests>,
     pub(super) plan_access: kagent_core::plan::PlanAccess,
     pub(super) ask_access: kagent_core::ask::AskAccess,
     pub(super) workflow_access: kagent_core::tools::workflow::WorkflowAccess,
@@ -107,6 +108,9 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
     registry.register(Arc::new(kagent_core::todo::TodoRead::new(todo_access.clone())));
     // The one tool of a conversation's goal (session-goal.md section 7): it can only end the goal.
     registry.register(Arc::new(kagent_core::goal::GoalEnd::new(todo_access.clone())));
+    // The masked secret request (secret-request.md): the values live in the keyring only.
+    let secret_requests = Arc::new(crate::secret_request::SecretRequests::new(Arc::new(crate::secret_request::Keyring), events.clone(), Some(audit.clone())));
+    registry.register(Arc::new(crate::secret_request::tool::SecretRequestTool::new(secret_requests.clone(), SessionStore::new(paths.sessions())?)));
     // Plan mode (plan-todo.md section 2): the same kind of handle, and the folder of the approved plans.
     let plan_access = kagent_core::plan::PlanAccess::default();
     registry.register(Arc::new(kagent_core::plan::PlanEnter::new(plan_access.clone())));
@@ -371,6 +375,7 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
         ui_hub,
         sessions_access,
         todo_access,
+        secret_requests,
         plan_access,
         ask_access,
         workflow_access,

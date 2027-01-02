@@ -1,0 +1,208 @@
+//! The masked secret request (secret-request.md): the agent asks, the owner types the value on a card in the window, the keyring keeps
+//! it, and the model gets a reference. The value passes through here once: from the route to the redactor and the keyring.
+
+pub mod http;
+pub mod tool;
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use kagent_core::audit::{AuditKind, AuditLog};
+use kagent_core::protocol::AgentEvent;
+use serde_json::json;
+use tokio::sync::{broadcast, oneshot};
+use tokio_util::sync::CancellationToken;
+
+use crate::secrets::all::{self, Kept};
+
+/// The keyring kind of this feature: a reference can name nothing else of KAgent's.
+pub const KIND: &str = "agent-secret";
+pub const WAIT: Duration = Duration::from_secs(300);
+pub const MAX_BYTES: usize = 4096;
+/// Under this the redactor cannot mask a value reliably.
+pub const MIN_CHARS: usize = 6;
+const LABEL: &str = "KAgent secret for the agent";
+
+/// Why a route refused: the status and fixed words, never the body.
+pub type Refused = (u16, &'static str);
+pub const NO_CARD: Refused = (404, "no card waits for a secret with this id");
+pub const BAD_VALUE: Refused = (400, "the secret is text of 6 characters to 4096 bytes without a NUL character");
+pub const BAD_NAME: Refused = (400, "a name is 1 to 40 characters of a-z, 0-9, - and _");
+
+/// A typed value: its bytes are overwritten when it is dropped, and it never prints.
+pub struct Value(String);
+
+impl Drop for Value {
+    fn drop(&mut self) {
+        // SAFETY: zero bytes are valid UTF-8, and the pointers are into the string's own buffer.
+        for b in unsafe { self.0.as_bytes_mut() } {
+            unsafe { std::ptr::write_volatile(b, 0) };
+        }
+    }
+}
+
+/// Where the values are kept. The keyring; a table in a test.
+#[async_trait]
+pub trait Vault: Send + Sync {
+    async fn ready(&self) -> bool;
+    async fn has(&self, name: &str) -> anyhow::Result<bool>;
+    async fn set(&self, name: &str, value: &str) -> anyhow::Result<()>;
+    async fn delete(&self, name: &str) -> anyhow::Result<()>;
+    /// Every name with its value, to tell the redactor at start.
+    async fn all(&self) -> anyhow::Result<Vec<(String, String)>>;
+}
+
+pub struct Keyring;
+
+fn item(name: &str, value: &str) -> Kept {
+    Kept { kind: KIND.into(), id: name.into(), label: LABEL.into(), value: value.into() }
+}
+
+#[async_trait]
+impl Vault for Keyring {
+    async fn ready(&self) -> bool {
+        all::answers().await
+    }
+
+    async fn has(&self, name: &str) -> anyhow::Result<bool> {
+        Ok(all::now(&item(name, "")).await?.is_some())
+    }
+
+    async fn set(&self, name: &str, value: &str) -> anyhow::Result<()> {
+        all::keep(&item(name, value)).await
+    }
+
+    async fn delete(&self, name: &str) -> anyhow::Result<()> {
+        all::forget(&item(name, "")).await
+    }
+
+    async fn all(&self) -> anyhow::Result<Vec<(String, String)>> {
+        if !all::uses_keyring() {
+            return Ok(Vec::new());
+        }
+        Ok(all::all().await?.unwrap_or_default().into_iter().filter(|k| k.kind == KIND).map(|k| (k.id, k.value)).collect())
+    }
+}
+
+pub fn name_ok(name: &str) -> bool {
+    (1..=40).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+/// How a request ended, for the tool.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Asked {
+    Stored,
+    NotGiven,
+    NoKeyring,
+    Failed,
+}
+
+pub struct SecretRequests {
+    waiting: Mutex<HashMap<String, oneshot::Sender<Value>>>,
+    vault: Arc<dyn Vault>,
+    events: broadcast::Sender<AgentEvent>,
+    audit: Option<Arc<AuditLog>>,
+    pub wait: Duration,
+}
+
+impl SecretRequests {
+    pub fn new(vault: Arc<dyn Vault>, events: broadcast::Sender<AgentEvent>, audit: Option<Arc<AuditLog>>) -> Self {
+        Self { waiting: Mutex::default(), vault, events, audit, wait: WAIT }
+    }
+
+    fn send(&self, session: &str, id: &str, name: &str, reason: &str, replace: bool, state: &str) {
+        let _ = self.events.send(AgentEvent::SecretRequest { session_id: session.into(), id: id.into(), name: name.into(), reason: reason.into(), replace, state: state.into() });
+    }
+
+    fn note(&self, session: &str, what: &str, name: &str) {
+        if let Some(e) = self.audit.as_ref().and_then(|a| a.append(AuditKind::Change, session, json!({"agentSecret": what, "name": name})).err()) {
+            tracing::warn!("a change of an agent's secret could not be written to the audit log: {e}");
+        }
+    }
+
+    /// Every stored value is told to the redactor, so it is masked from the first output after a start.
+    pub async fn recover(&self) {
+        match self.vault.all().await {
+            Ok(all) => all.iter().for_each(|(name, value)| kagent_core::redact::note_raw(&format!("secret:{name}"), value)),
+            Err(e) => tracing::warn!("the agent's secrets could not be read from the keyring at start, so they are not masked yet: {e:#}"),
+        }
+    }
+
+    /// Ask the owner of `session` for the secret `name` on a card. The value never comes back from here.
+    pub async fn ask(&self, session: &str, name: &str, reason: &str, cancel: &CancellationToken) -> Asked {
+        if !self.vault.ready().await {
+            return Asked::NoKeyring;
+        }
+        let Ok(replace) = self.vault.has(name).await else { return Asked::Failed };
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        let (tx, rx) = oneshot::channel();
+        self.waiting.lock().unwrap().insert(id.clone(), tx);
+        self.send(session, &id, name, reason, replace, "asked");
+        let value = tokio::select! {
+            v = rx => v.ok(),
+            () = tokio::time::sleep(self.wait) => None,
+            () = cancel.cancelled() => None,
+        };
+        self.waiting.lock().unwrap().remove(&id);
+        let out = match value {
+            None => Asked::NotGiven,
+            Some(value) => {
+                // Known to the redactor before anything else can happen with it, and before the call returns.
+                kagent_core::redact::note_raw(&format!("secret:{name}"), &value.0);
+                match self.vault.set(name, &value.0).await {
+                    Ok(()) => {
+                        self.note(session, if replace { "replaced" } else { "stored" }, name);
+                        Asked::Stored
+                    }
+                    Err(e) => {
+                        tracing::warn!("a secret could not be stored in the keyring: {e:#}");
+                        Asked::Failed
+                    }
+                }
+            }
+        };
+        self.send(session, &id, name, reason, replace, "closed");
+        out
+    }
+
+    /// `POST /api/secret-request/:id`: the body is the value itself, as bytes.
+    pub fn answer(&self, id: &str, body: &[u8]) -> Result<(), Refused> {
+        let text = std::str::from_utf8(body).map_err(|_| BAD_VALUE)?;
+        if body.len() > MAX_BYTES || body.contains(&0) || text.chars().count() < MIN_CHARS || text.trim().is_empty() {
+            return Err(BAD_VALUE);
+        }
+        let tx = self.waiting.lock().unwrap().remove(id).ok_or(NO_CARD)?;
+        let _ = tx.send(Value(text.to_string()));
+        Ok(())
+    }
+
+    /// `DELETE /api/secret-request/:id`: the owner dismissed the card.
+    pub fn dismiss(&self, id: &str) -> Result<(), Refused> {
+        self.waiting.lock().unwrap().remove(id).map(drop).ok_or(NO_CARD)
+    }
+
+    /// The names, never a value.
+    pub async fn list(&self) -> anyhow::Result<Vec<String>> {
+        let mut names: Vec<String> = self.vault.all().await?.into_iter().map(|(name, _)| name).collect();
+        names.sort();
+        Ok(names)
+    }
+
+    pub async fn delete(&self, name: &str) -> Result<(), Refused> {
+        if !name_ok(name) {
+            return Err(BAD_NAME);
+        }
+        match self.vault.has(name).await {
+            Ok(true) => {}
+            Ok(false) => return Err((404, "no secret has this name")),
+            Err(_) => return Err((500, "the keyring did not answer")),
+        }
+        self.vault.delete(name).await.map_err(|_| (500, "the keyring did not answer"))?;
+        self.note("", "deleted", name);
+        Ok(())
+    }
+}

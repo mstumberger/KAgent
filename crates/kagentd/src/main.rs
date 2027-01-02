@@ -54,6 +54,7 @@ mod replay_cli;
 mod replay_tests;
 mod todo_api;
 mod goal;
+mod secret_request;
 mod screen;
 mod screen_watch;
 mod appwin;
