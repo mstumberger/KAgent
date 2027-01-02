@@ -96,7 +96,7 @@ async fn what_a_worker_and_its_provider_said_stays_in_the_run() {
     assert!(ask.text.contains("Owner: run"), "the owner reads it at the run: {}", ask.text);
     until(5, "both notices", || f.w.notices().iter().any(|n| n.contains("needs you: Go on with (see the run)?"))).await;
     assert!(f.w.notices().iter().any(|n| n.contains("It says (see the run) at risk 7")), "{:?}", f.w.notices());
-    f.w.engine.answer_node(&id, "ask", "Go").unwrap();
+    f.press(&id, "ask", "Go").unwrap();
     let run = f.w.until_state(&id, RunState::Failed).await;
     assert_eq!(run.reason, "the node `b` failed: the worker failed");
     assert!(run.flow.as_ref().unwrap().node("b").unwrap().output.as_ref().unwrap().text.contains("400 refused"), "what it was is kept");

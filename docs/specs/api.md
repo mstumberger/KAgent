@@ -790,7 +790,7 @@ Owner token only: no `/api/agent/*` route, no tool, no MCP tool. A phone: the tw
 | DELETE `/api/flows/:name` | | `204`; the file, valid or not |
 | POST `/api/flows/:name/check` | `{definition}` | `{ok: true}` or `{ok: false, problem}`; nothing is written |
 | POST `/api/flows/:name/run` | `{project, goal, session?}` | `201` the Run; refused as `POST /api/runs`, and 409 for a fourth start of the flow in an hour |
-| POST `/api/runs/:id/nodes/:node/answer` | `{button}` | the Run: the owner's answer to a node that waits; 400 for a button it does not have, 404, 409 when it does not wait or the run is paused |
+| POST `/api/runs/:id/nodes/:node/answer` | `{button, since}` (`since` of the `ask` it answers) | the Run: the owner's answer to a node that waits; 400 for a button it does not have, 404, 409 when it does not wait, asks another question by now (`since` is not that of its `ask`) or the run is paused |
 
 A flow run is a Run with `flow: {attended, definition, current, nodes: [{id, state, rounds, startedAt, endedAt, outcome, output: {ok, text, fields}, error, ask: {kind,
 text, buttons, since}, run, ownerThere}], edges: [{from, to, on, rounds}]}` (`flows.md` section 2.8); `output` is text of workers and commands. A run a flow started has

@@ -62,12 +62,18 @@ async fn the_owner_starts_a_flow_answers_its_node_and_reads_it_as_a_run() {
     assert_eq!((&row["kind"], &row["state"], &row["needsOwner"], &row["originSession"], &row["parentRun"]), (&json!("flow"), &json!("working"), &json!(true), &json!("s1"), &Value::Null), "{row}");
     let view = http::run_json(&run);
     assert_eq!((&view["flow"]["current"], &view["flow"]["nodes"][1]["ask"]["buttons"]), (&json!("ask"), &json!(["Yes", "No"])));
-    assert_eq!(refused(answer(e, &id, "ask", &json!({"button": "Maybe"}))).0, StatusCode::BAD_REQUEST);
-    assert_eq!(refused(answer(e, &id, "ask", &json!({"text": "Yes"}))).0, StatusCode::BAD_REQUEST);
-    assert_eq!(refused(answer(e, &id, "start", &json!({"button": "Yes"}))).0, StatusCode::CONFLICT);
-    assert_eq!(refused(answer(e, &id, "gone", &json!({"button": "Yes"}))).0, StatusCode::NOT_FOUND);
-    assert_eq!(refused(answer(e, "run_nope", "ask", &json!({"button": "Yes"}))).0, StatusCode::NOT_FOUND);
-    answer(e, &id, "ask", &json!({"button": "Yes"})).unwrap();
+    // As the page gets it and sends it back.
+    let since = view["flow"]["nodes"][1]["ask"]["since"].clone();
+    let says = |button: &str| json!({"button": button, "since": since});
+    assert_eq!(refused(answer(e, &id, "ask", &says("Maybe"))).0, StatusCode::BAD_REQUEST);
+    assert_eq!(refused(answer(e, &id, "ask", &json!({"text": "Yes", "since": since}))).0, StatusCode::BAD_REQUEST);
+    assert_eq!(refused(answer(e, &id, "ask", &json!({"button": "Yes"}))).0, StatusCode::BAD_REQUEST, "an answer names its question");
+    let (status, why) = refused(answer(e, &id, "ask", &json!({"button": "Yes", "since": "2026-01-01T10:00:00Z"})));
+    assert!(status == StatusCode::CONFLICT && why.contains("read its question again"), "{why}");
+    assert_eq!(refused(answer(e, &id, "start", &says("Yes"))).0, StatusCode::CONFLICT);
+    assert_eq!(refused(answer(e, &id, "gone", &says("Yes"))).0, StatusCode::NOT_FOUND);
+    assert_eq!(refused(answer(e, "run_nope", "ask", &says("Yes"))).0, StatusCode::NOT_FOUND);
+    answer(e, &id, "ask", &says("Yes")).unwrap();
     until("the end", || e.get(&id).unwrap().state == RunState::Done).await;
 }
 

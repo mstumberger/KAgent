@@ -77,8 +77,8 @@ impl Engine {
         }
     }
 
-    /// The owner presses a button of a node that asks.
-    pub fn answer_node(&self, id: &str, node: &str, button: &str) -> Result<Run, EngineError> {
+    /// The owner presses a button of a node that asks. `since`: of the question the owner read, so an answer never lands on a later one.
+    pub fn answer_node(&self, id: &str, node: &str, button: &str, since: DateTime<Utc>) -> Result<Run, EngineError> {
         let cell = self.cell(id)?;
         let answered = self.modify(id, |run| {
             let state = run.state;
@@ -87,6 +87,9 @@ impl Engine {
             let Some(ask) = now.ask else { return Err(EngineError::Conflict(format!("the node `{node}` does not wait for an answer"))) };
             if state != RunState::Working {
                 return Err(EngineError::Conflict(format!("the run is {}: continue it first", state.word())));
+            }
+            if ask.since != since {
+                return Err(EngineError::Conflict(format!("the node `{node}` asks something else by now: read its question again, then answer")));
             }
             if !ask.buttons.iter().any(|b| b == button) {
                 return Err(EngineError::Invalid(format!("button: one of {}", ask.buttons.join(", "))));

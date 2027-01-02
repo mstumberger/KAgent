@@ -121,7 +121,7 @@ async fn a_command_that_is_not_approved_never_runs() {
     let project = std::fs::canonicalize(&f.w.project).unwrap().to_string_lossy().to_string();
     store.set_policy(&project, kagent_core::workflow::checks::SandboxMode::Unsandboxed, &[], &[], chrono::Utc::now()).unwrap();
     f.w.engine.set_approvals(std::sync::Arc::new(store));
-    f.w.engine.answer_node(&run.id, "ask", "Go").unwrap();
+    f.press(&run.id, "ask", "Go").unwrap();
     f.w.until_state(&run.id, RunState::AwaitingChecks).await;
     assert!(!f.w.project.join("ran").exists(), "it did not run");
     approve(&f.w, &run.id);
@@ -144,7 +144,7 @@ async fn wait_owner_stops_the_run_until_a_button_is_pressed() {
     until(5, "the notice", || f.w.notices().iter().any(|n| n.contains("Review build it?"))).await;
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
     assert_eq!(f.w.model.requests(), 0, "nothing goes on by itself");
-    let press = |node: &str, button: &str| f.w.engine.answer_node(&id, node, button).map(|_| ());
+    let press = |node: &str, button: &str| f.press(&id, node, button).map(|_| ());
     assert!(matches!(press("ask", "Delete it"), Err(EngineError::Invalid(m)) if m == "button: one of Review it, Leave it"));
     assert!(matches!(press("more", "Leave it"), Err(EngineError::Conflict(_))));
     assert!(matches!(press("gone", "Leave it"), Err(EngineError::NotFound(_))));
@@ -157,6 +157,21 @@ async fn wait_owner_stops_the_run_until_a_button_is_pressed() {
     assert_eq!(f.node(&id, "ask").outcome.as_deref(), Some("Review it"));
     assert!(!run.waits_for_owner() && f.w.model.of(&tag("more")).len() == 1);
     assert!(press("ask", "Review it").is_err(), "answered once");
+}
+
+#[tokio::test]
+async fn an_answer_to_the_question_of_an_earlier_round_is_refused() {
+    let f = fl().await;
+    f.put("", &[START, "id: ask, kind: wait_owner, text: Again?, buttons: [Again, Stop]", END], &["from: start, to: ask", "from: ask, to: ask, on: Again, max_rounds: 3", "from: ask, to: done, on: Stop"]);
+    let id = f.start().await.id;
+    let first = f.until_node(&id, "ask", NodeState::NeedsOwner).await.ask.unwrap().since;
+    f.w.engine.answer_node(&id, "ask", "Again", first).unwrap();
+    until(10, "the second question", || f.node(&id, "ask").rounds == 2 && f.node(&id, "ask").ask.is_some()).await;
+    let stale = f.w.engine.answer_node(&id, "ask", "Stop", first).unwrap_err();
+    assert!(matches!(&stale, EngineError::Conflict(m) if m == "the node `ask` asks something else by now: read its question again, then answer"), "{stale}");
+    assert!(f.node(&id, "ask").ask.is_some() && f.w.run(&id).state == RunState::Working, "it still asks");
+    f.press(&id, "ask", "Stop").unwrap();
+    f.w.until_state(&id, RunState::Done).await;
 }
 
 #[tokio::test]

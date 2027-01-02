@@ -248,8 +248,10 @@ One node at a time. It starts at `start`, runs the node, keeps its output, and f
 ### 2.6 When the owner is needed
 
 The run stays `working` and its row says `needsOwner`, as a task that needs a decision does; it keeps its place among `workflows.maxRuns`. The node has
-`ask: {kind, text, buttons, since}`. `POST /api/runs/:id/nodes/:node/answer {button}` answers it; a label that is not there is a 400, a node that does not ask
-a 409, and a paused run a 409 ("continue it first"). There are two kinds:
+`ask: {kind, text, buttons, since}`. `POST /api/runs/:id/nodes/:node/answer {button, since}` answers it; a label that is not there is a 400, a node that does not ask
+a 409, and a paused run a 409 ("continue it first"). `since` is that of the `ask` the owner read, exactly as the run gave it: when the node asks another
+time by now (the loop came round, or it was held again) the answer is a 409, ``the node `<id>` asks something else by now: read its question again, then
+answer``, and nothing is taken. There are two kinds:
 
 - `wait`: a `wait_owner` node, with its buttons. The label chosen is its outcome.
 - `held`: the node would have asked the owner while nobody was there (2.7). Its one button is `Continue`: the node starts again **with the owner there** and
@@ -317,7 +319,7 @@ Owner token only. A phone: reads pass, everything that writes, starts or answers
 | DELETE `/api/flows/:name` | | `204`, the file, valid or not; runs that go on have their own copy |
 | POST `/api/flows/:name/check` | `{definition}` | `{ok: true}` or `{ok: false, problem}`; writes nothing |
 | POST `/api/flows/:name/run` | `{project, goal, session?}` | `201` the Run; 400, 404, 409 as `POST /api/runs`, and the hourly limit |
-| POST `/api/runs/:id/nodes/:node/answer` | `{button}` | the Run (2.6) |
+| POST `/api/runs/:id/nodes/:node/answer` | `{button, since}` | the Run (2.6) |
 
 Stop, pause, continue, the approval of check commands, a raised budget and another model are the routes of `api.md` section 13. `POST /api/workflows` and a
 duplicate refuse the name of a flow (409).

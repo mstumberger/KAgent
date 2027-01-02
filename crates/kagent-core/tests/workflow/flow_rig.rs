@@ -62,6 +62,12 @@ impl Fl {
         self.node(id, node)
     }
 
+    /// The owner presses `button` of the question `node` asks now.
+    pub fn press(&self, id: &str, node: &str, button: &str) -> Result<Run, EngineError> {
+        let since = self.w.run(id).flow.unwrap().node(node).and_then(|n| n.ask.as_ref().map(|a| a.since)).unwrap_or_else(chrono::Utc::now);
+        self.w.engine.answer_node(id, node, button, since)
+    }
+
     /// What the worker of `node` was asked, at each request.
     pub fn asked(&self, node: &str) -> Vec<String> {
         self.w.model.of(&tag(node)).iter().map(|s| s.users.join("\n")).collect()

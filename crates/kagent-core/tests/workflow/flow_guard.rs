@@ -100,7 +100,7 @@ async fn a_run_without_any_budget_is_not_started() {
     let id = f.start().await.id;
     f.until_node(&id, "ask", NodeState::NeedsOwner).await;
     f.w.defs.lock().unwrap().insert("chk".into(), whole);
-    f.w.engine.answer_node(&id, "ask", "Go").unwrap();
+    f.press(&id, "ask", "Go").unwrap();
     let run = f.w.until_state(&id, RunState::Failed).await;
     assert!(run.reason.ends_with(sentence), "{}", run.reason);
     assert!(sub_of(&f, &id).is_none());
@@ -199,7 +199,7 @@ async fn nobody_there_a_worker_that_would_ask_is_stopped_and_its_node_held() {
     assert_eq!((f.w.run(&id).state, f.w.model.of(&tag("a")).len()), (RunState::Working, 1), "nothing proceeds");
     asked.abort();
     // The owner is there now, for this node: it starts again and may ask.
-    f.w.engine.answer_node(&id, "a", CONTINUE).unwrap();
+    f.press(&id, "a", CONTINUE).unwrap();
     assert_eq!(f.w.engine.unattended_flow_of(&f.w.run(&id).run_session), None);
     let run = f.w.until_state(&id, RunState::Done).await;
     assert!(!run.flow.unwrap().node("a").unwrap().owner_there, "only for that node");
@@ -215,7 +215,7 @@ async fn nobody_there_a_workflow_with_commands_nobody_approved_is_held() {
     let node = f.until_node(&id, "sub", NodeState::NeedsOwner).await;
     assert!(node.ask.unwrap().text.contains("not approved for this project"));
     assert!(sub_of(&f, &id).is_none() && !f.w.project.join("ran").exists());
-    f.w.engine.answer_node(&id, "sub", CONTINUE).unwrap();
+    f.press(&id, "sub", CONTINUE).unwrap();
     let sub = sub_started(&f, &id).await;
     f.w.until_state(&sub.id, RunState::AwaitingChecks).await;
     f.w.engine.stop_run(&id).await.unwrap();
@@ -239,7 +239,7 @@ async fn nobody_there_what_a_started_run_would_ask_pauses_it_and_holds_the_node(
     assert!(f.w.engine.hold_unattended(&sub, "shell needs your approval"));
     f.w.until_state(&sub, RunState::Paused).await;
     assert!(f.until_node(&id, "sub", NodeState::NeedsOwner).await.ask.unwrap().text.starts_with("shell needs your approval, and nobody was there"));
-    f.w.engine.answer_node(&id, "sub", CONTINUE).unwrap();
+    f.press(&id, "sub", CONTINUE).unwrap();
     f.w.until_state(&id, RunState::Done).await;
     assert_eq!(f.w.engine.list(None).len(), 2, "the same run went on");
     assert!(!f.w.engine.hold_unattended(&id, "x"), "an ended run is not held");

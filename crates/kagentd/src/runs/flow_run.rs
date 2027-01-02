@@ -7,6 +7,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::Json;
+use chrono::{DateTime, Utc};
 use kagent_core::permission::ApprovalRequest;
 use kagent_core::protocol::AgentEvent;
 use kagent_core::workflow::flow::FlowStart;
@@ -42,12 +43,14 @@ pub async fn start(engine: &Arc<Engine>, name: &str, body: &Value) -> Result<Run
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ButtonBody {
     button: String,
+    /// The `since` of the question it answers, as the run gave it.
+    since: DateTime<Utc>,
 }
 
 /// `POST /api/runs/:id/nodes/:node/answer`.
 pub fn answer(engine: &Arc<Engine>, id: &str, node: &str, body: &Value) -> Result<Run, HttpError> {
-    let b: ButtonBody = serde_json::from_value(body.clone()).map_err(|e| bad_request(format!("expected {{button}}: {e}")))?;
-    Ok(engine.answer_node(id, node, &b.button)?)
+    let b: ButtonBody = serde_json::from_value(body.clone()).map_err(|e| bad_request(format!("expected {{button, since}}: {e}")))?;
+    Ok(engine.answer_node(id, node, &b.button, b.since)?)
 }
 
 pub async fn post_start(State(st): State<Arc<AppState>>, Path(name): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
