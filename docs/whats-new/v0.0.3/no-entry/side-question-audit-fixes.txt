@@ -1,0 +1,1 @@
+Fixed in the side question: Cancel on its price is now in the audit log, as Ask already was; the rest is tests.

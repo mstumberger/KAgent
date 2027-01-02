@@ -115,8 +115,10 @@ export async function stopSide(session: string) {
   }
 }
 
-/** Closing loses the question and its answer; one that is being written is stopped. */
+/** Closing loses the question and its answer; one that is being written is stopped, and a price that was not accepted is declined. */
 export function closeSide(session: string) {
+  // The owner's no to the price is recorded by the daemon (side-question.md section 5); one it no longer holds answers 404.
+  if (sides.get(session)?.phase === "price") void api.post(`/api/sessions/${encodeURIComponent(session)}/side/decline`, {}).catch(() => {});
   void stopSide(session);
   early.delete(session);
   put(session, null);

@@ -29,6 +29,7 @@
 /sessions/{id}/retry | POST |
 /sessions/{id}/compact | POST |
 /sessions/{id}/side | POST |
+/sessions/{id}/side/decline | POST |
 /sessions/{id}/side/{side_id} | DELETE |
 /sessions/{id}/research | GET POST |
 /sessions/{id}/research/{rid} | GET |
