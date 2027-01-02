@@ -65,6 +65,8 @@ impl Agent {
     /// read last (agent-loop.md I.2). Whether the task note was given.
     pub(crate) async fn turn_opening(&self, session_id: &str, state: &super::state::SessionState, input: &super::state::TurnInput) -> anyhow::Result<bool> {
         self.mark_place(session_id, input.via);
+        // A report of a child that unattended work started does not bring the owner back (permission/unattended.rs).
+        self.permissions.turn_starts(session_id, input.via == Via::Agent);
         self.conduct.places.1.lock().unwrap().insert(session_id.to_string(), started_by(input));
         Ok(!input.resume && self.task_note_before(session_id, state, &input.text, input.via).await?)
     }

@@ -4,6 +4,8 @@
 pub mod http;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_unattended;
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -54,6 +56,9 @@ pub struct Goals {
     pub restart_gap: Duration,
     driving: Mutex<HashSet<String>>,
     in_turn: Mutex<HashSet<String>>,
+    /// Counted up at every act of the owner on a conversation's goal (set, pause, resume, remove): a goal turn that ends after one
+    /// does not put its own end on the goal that is there now.
+    acts: Mutex<std::collections::HashMap<String, u64>>,
 }
 
 fn turns_ok(max: Option<u32>) -> Result<Option<u32>, Refusal> {
@@ -65,10 +70,7 @@ fn turns_ok(max: Option<u32>) -> Result<Option<u32>, Refusal> {
 
 impl Goals {
     pub fn new(agent: Arc<Agent>, events: broadcast::Sender<AgentEvent>, audit: Option<Arc<AuditLog>>) -> Arc<Self> {
-        // A call below a goal turn (a subagent's) is found by the agent's own table of parents.
-        let below = Arc::downgrade(&agent);
-        agent.permissions().set_parent_lookup(Arc::new(move |session| below.upgrade().and_then(|agent| agent.parent_of(session))));
-        Arc::new(Self { agent, events, audit, gap: Duration::from_secs(2), restart_gap: Duration::from_secs(30), driving: Mutex::default(), in_turn: Mutex::default() })
+        Arc::new(Self { agent, events, audit, gap: Duration::from_secs(2), restart_gap: Duration::from_secs(30), driving: Mutex::default(), in_turn: Mutex::default(), acts: Mutex::default() })
     }
 
     /// One `change` record: the state and the count, never the goal's text or the model's line.
@@ -81,7 +83,15 @@ impl Goals {
     }
 
     async fn change(&self, session: &str, change: impl FnOnce(&mut Option<Goal>) -> bool + Send) -> Result<bool, Refusal> {
-        self.agent.change_goal(session, change).await.map_err(|e| Refusal::Failed(format!("{e:#}")))
+        let changed = self.agent.change_goal(session, change).await.map_err(|e| Refusal::Failed(format!("{e:#}")))?;
+        if changed {
+            *self.acts.lock().unwrap().entry(session.to_string()).or_default() += 1;
+        }
+        Ok(changed)
+    }
+
+    fn acts_on(&self, session: &str) -> u64 {
+        self.acts.lock().unwrap().get(session).copied().unwrap_or(0)
     }
 
     async fn now(&self, session: &str) -> Option<Goal> {
@@ -97,7 +107,7 @@ impl Goals {
         let text = clean_text(text).ok_or(Refusal::Invalid(BAD_TEXT))?;
         let max_turns = turns_ok(max_turns)?.unwrap_or(DEFAULT_TURNS);
         let new = Goal { text, state: GoalState::Active, turns: 0, max_turns, in_turn: false, reason: None, set_at: Utc::now(), ended_at: None };
-        let goal = new.clone();
+        let (goal, set_at) = (new.clone(), new.set_at);
         let set = self.change(session, move |at| {
             if at.as_ref().is_some_and(|g| matches!(g.state, GoalState::Active | GoalState::Paused)) {
                 return false;
@@ -108,8 +118,15 @@ impl Goals {
         if !set.await? {
             return Err(Refusal::Conflict(HAS_ONE));
         }
-        // As at his Resume: a Stop of his before this goal must not pause it before its first turn.
-        self.agent.clear_stop(session).await.map_err(|e| Refusal::Failed(format!("{e:#}")))?;
+        // As at his Resume: a Stop of his before this goal must not pause it before its first turn. A goal that cannot start is not
+        // left behind as active: it would never run, and a second try would be refused as "has one".
+        if let Err(e) = self.agent.clear_stop(session).await {
+            let back = self.change(session, move |at| at.as_ref().is_some_and(|g| g.set_at == set_at) && at.take().is_some());
+            if let Err(again) = back.await {
+                tracing::warn!(session, "a goal that could not start could not be taken back: {again:?}");
+            }
+            return Err(Refusal::Failed(format!("{e:#}")));
+        }
         self.note(session, "set", Some(&goal));
         self.kick(session);
         Ok(goal)
@@ -166,8 +183,14 @@ impl Goals {
         if !resumed.await? {
             return Err(Refusal::Conflict(why));
         }
-        // His Stop left a mark under which a turn that is not his does nothing: this is his word that the work goes on.
-        self.agent.clear_stop(session).await.map_err(|e| Refusal::Failed(format!("{e:#}")))?;
+        // His Stop left a mark under which a turn that is not his does nothing: this is his word that the work goes on. When the mark
+        // cannot be taken off the goal is paused again: active and never driven it would only block a second try.
+        if let Err(e) = self.agent.clear_stop(session).await {
+            if let Err(again) = self.pause(session, FAILED).await {
+                tracing::warn!(session, "a goal that could not go on could not be paused again: {again:?}");
+            }
+            return Err(Refusal::Failed(format!("{e:#}")));
+        }
         let goal = self.now(session).await.ok_or(Refusal::NotFound)?;
         self.note(session, "resume", Some(&goal));
         self.kick(session);
@@ -272,6 +295,8 @@ impl Goals {
                 }
                 return;
             };
+            // What the owner does to the goal from here on is seen at the end of this turn.
+            let acts = self.acts_on(session);
             // Listening before the turn starts, so no card of it is missed.
             let cards = self.events.subscribe();
             self.in_turn.lock().unwrap().insert(session.to_string());
@@ -292,6 +317,11 @@ impl Goals {
             let after = self.agent.change_goal(session, |at| {
                 let Some(goal) = at else { return false };
                 goal.in_turn = false;
+                // The owner removed, set, paused or resumed meanwhile: the goal that is there now is not the one this turn ran for, or
+                // has his newer word. The end of this turn is not put on it.
+                if self.acts_on(session) != acts {
+                    return true;
+                }
                 match status {
                     None => goal.turns = goal.turns.saturating_sub(1),
                     Some(TurnStatus::Failed) if goal.active() => goal.end(GoalState::Paused, FAILED, Utc::now()),

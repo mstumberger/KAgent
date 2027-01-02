@@ -1,47 +1,68 @@
-//! A turn nobody attends (a goal turn, session-goal.md section 6): its calls, and those of a conversation started from it, are judged by
-//! the rules of `ask` whatever the permission mode is. The mark is in memory only and is set for the length of that turn.
+//! Work nobody attends (a goal turn, session-goal.md section 6): it is judged by the rules of `ask` whatever the permission mode is, so no
+//! mode lets it run what the owner would have been asked about. Three marks, all in memory only:
+//! - the conversation whose goal turn runs now, set by the goal's driver for the length of that turn;
+//! - a conversation that was started by unattended work (a subagent, a coding agent's run): marked when it is made and for as long as the
+//!   daemon runs, so it stays judged this way after the turn that started it has ended;
+//! - a conversation whose running turn was started by the report of such a child.
+//!
+//! Every reader of the permission mode that decides about a call asks `mode_for`, never `mode`.
 
-use super::PermissionEngine;
+use super::{PermissionEngine, PermissionMode};
 
-/// The parent of a conversation, when it has one.
-pub type ParentOf = std::sync::Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+/// Why a call that widens what runs later asks in unattended work.
+pub const STARTS_LATER: &str = "this starts or changes work that runs later: in a turn nobody attends it needs the owner";
 
-/// A walk up from a conversation to an unattended one is bounded.
-const UP_MOST: usize = 8;
+#[derive(Default)]
+pub(super) struct Marks {
+    /// The conversations whose goal turn runs.
+    turns: std::collections::HashSet<String>,
+    /// A conversation started by unattended work, with the conversation that started it.
+    born: std::collections::HashMap<String, String>,
+    /// The conversations whose running turn a report of such a child started.
+    reports: std::collections::HashSet<String>,
+}
 
 impl PermissionEngine {
     /// Mark the running turn of `session_id` as one nobody attends, or take the mark off when it ended.
     pub fn set_unattended(&self, session_id: &str, unattended: bool) {
-        let mut set = self.unattended.write().unwrap();
+        let mut marks = self.unattended.write().unwrap();
         if unattended {
-            set.insert(session_id.to_string());
+            marks.turns.insert(session_id.to_string());
         } else {
-            set.remove(session_id);
+            marks.turns.remove(session_id);
         }
     }
 
-    /// How a conversation's parent is found (the agent's own table of them).
-    pub fn set_parent_lookup(&self, parent_of: ParentOf) {
-        *self.parent_of.write().unwrap() = Some(parent_of);
+    /// `child` is being started by `parent`: when the parent's work is unattended now, so is the child, to its end. Called before the
+    /// child's first request.
+    pub fn child_starts(&self, parent: &str, child: &str) {
+        if self.is_unattended(parent) {
+            self.unattended.write().unwrap().born.insert(child.to_string(), parent.to_string());
+        }
     }
 
-    /// Whether `session_id`, or a conversation it was started from, runs a turn nobody attends.
+    /// A turn of `session_id` starts. `by_report`: a report of a child started it. Such a turn is unattended when a child of this
+    /// conversation was started by unattended work; any other turn takes that mark off.
+    pub fn turn_starts(&self, session_id: &str, by_report: bool) {
+        let mut marks = self.unattended.write().unwrap();
+        if by_report && marks.born.values().any(|parent| parent == session_id) {
+            marks.reports.insert(session_id.to_string());
+        } else {
+            marks.reports.remove(session_id);
+        }
+    }
+
+    /// Whether the work of `session_id` is unattended now.
     pub fn is_unattended(&self, session_id: &str) -> bool {
-        let set = self.unattended.read().unwrap();
-        if set.is_empty() {
-            return false;
+        let marks = self.unattended.read().unwrap();
+        marks.turns.contains(session_id) || marks.born.contains_key(session_id) || marks.reports.contains(session_id)
+    }
+
+    /// The permission mode a call of `session_id` is judged by: the mode, and `ask` in place of `trusted` and `full` for unattended work.
+    pub fn mode_for(&self, session_id: &str) -> PermissionMode {
+        match self.mode() {
+            PermissionMode::Trusted | PermissionMode::Full if self.is_unattended(session_id) => PermissionMode::Ask,
+            mode => mode,
         }
-        let parent_of = self.parent_of.read().unwrap().clone();
-        let mut at = session_id.to_string();
-        for _ in 0..UP_MOST {
-            if set.contains(&at) {
-                return true;
-            }
-            match parent_of.as_ref().and_then(|f| f(&at)) {
-                Some(parent) => at = parent,
-                None => return false,
-            }
-        }
-        false
     }
 }

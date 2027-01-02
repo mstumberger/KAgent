@@ -76,9 +76,18 @@ The owner's words are in the history, so the next goal turn reads them.
    the owner: the model can say so with `goal_end` and `blocked`.
    **A goal turn is judged by the rules of the permission mode `ask`, whatever the mode is**: in `trusted` and in `full` a call that
    would have asked the owner in `ask` raises its card there too, and the card is denied. So no mode lets a goal turn run what the
-   owner would have been asked about. This holds for a conversation the goal turn started (a subagent) while the goal turn runs. What
-   `ask` allows without a card (a read, a remembered rule of the owner's, an override `allow`) runs as it does there; `read-only`
-   stays `read-only`. The mark is on the permission engine for the length of the goal turn (`permission/unattended.rs`).
+   owner would have been asked about. What `ask` allows without a card (a read, a remembered rule of the owner's, an override `allow`)
+   runs as it does there; `read-only` stays `read-only`. Every reader of the mode that decides about a call asks the engine's
+   `mode_for(session)`, also the rule of full control that runs a destructive call inside the project folder without a card
+   (`full-control.md` section 2.1): it does not hold in a goal turn. (`permission/unattended.rs`.) What goes with it:
+   - **A conversation a goal turn started** (a subagent, a coding agent's run) is marked when it is made and stays judged as in `ask`
+     to its end, also after the goal turn is over. A card it raises after the goal turn waits for the owner like any card. A child
+     the owner's own turn started is judged by the mode, also while a goal turn runs.
+   - **The turn that the report of such a child starts** in the goal's conversation is judged as in `ask` too; its cards wait for
+     the owner. The owner's next own turn there is judged by the mode again.
+   - **Work for later**: a call that starts or changes work that runs later without this turn (`tasks` add, update, run, resume; a
+     skill written; a conversation moved) asks in a goal turn in every mode, so it is denied: a task has a conversation of its own
+     that nothing marks. The marks are in memory only: after a restart no goal turn runs (section 9) and no child is alive.
 4. It has the turn's usual limit of model requests. No other time limit.
 5. Known and accepted: a message the owner sends while a goal turn runs is steered into that turn, which stays unattended to its end.
 
@@ -153,11 +162,13 @@ turn pause; `goal_end` ends with each outcome and is refused without an active g
 never queued into a running turn; the owner's Stop and Stop all pause, and his Resume takes the mark of his Stop off; a conversation that
 is not a chat is refused; after a restart an interrupted goal is paused and an idle one goes on; `goal_end` cannot set or resume a goal
 (`crates/kagentd/src/goal/tests.rs`). Also tested: a new goal after the owner's Stop runs its turns; Stop all in the wait after a restart; the audit records of pause, resume
-and remove, without the goal's text; a fork has no goal; in `full` and in `trusted` a call
-of a goal turn that `ask` would ask about is denied and does not run, and the owner's next turn there is judged by the mode again
-(the engine's part in `crates/kagent-core/src/permission/tests.rs`, with a conversation below the goal's). Not tested: a spend cap and the request limit as the cause of a failed goal turn
-(any failed turn pauses), the route reserve, owner-only tools and paid media in a goal turn, the routes over HTTP, a
-card of a subagent of a goal turn.
+and remove, without the goal's text; a fork has no goal. Unattended work (`goal/tests_unattended.rs`,
+`crates/kagent-core/src/permission/tests.rs`, `crates/kagent-core/tests/subagents/unattended.rs` with a real subagent): in `full` and
+`trusted` a call that `ask` would ask about is denied; a destructive call inside the project folder is not run unasked; work for later
+is denied; a child of such a turn asks after the turn, and so does the turn its report starts; a child the owner started is judged by
+the mode; a turn that ends after the owner's Resume does not pause the goal again. Not tested: a spend cap and the request limit as
+the cause of a failed goal turn (any failed turn pauses), the route reserve, owner-only tools and paid media in a goal turn, a coding
+agent's run started by a goal turn (marked at the same place as a subagent, `children/coder.rs`).
 
 ## 14. Parts
 
@@ -176,7 +187,10 @@ card of a subagent of a goal turn.
 - With the tool mode `core` (`agent-loop.md` D.1) `goal_end` is not among the tools declared in every request: the model finds it with
   `tool_search`, and the goal turn's message names it.
 - A subagent that a goal turn started and that still runs when the turn has ended raises its cards to the owner; only cards raised
-  while the goal turn runs are denied, and from then its calls are judged by the permission mode again.
+  while the goal turn runs are denied; after it they wait for the owner, and the child stays judged as in `ask` (rule 3).
+- An act of the owner on the goal (set, pause, resume, remove) while a goal turn unwinds: the end of that turn (cancelled, failed) is
+  not put on the goal that is there then. A goal that cannot start because the mark of his Stop cannot be cleared is taken back
+  (set) or paused again (resume), never left active and undriven.
 - As built, `reason` of a failed turn is the fixed `the turn failed` also when the turn could not start at all.
 - The owner's Resume takes off the mark his Stop left on the conversation (`agent-loop.md`, the pause): without that a goal turn after
   a Stop would answer in words only.

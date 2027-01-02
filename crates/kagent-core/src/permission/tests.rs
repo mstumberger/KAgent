@@ -326,30 +326,52 @@ fn an_allowance_of_a_phone_ends_with_the_phone() {
 }
 
 #[test]
-fn a_turn_nobody_attends_is_judged_as_in_ask_whatever_the_mode_and_so_is_what_it_started() {
+fn unattended_work_is_judged_as_in_ask_whatever_the_mode_and_a_child_it_started_stays_so() {
     let e = PermissionEngine::new(PermissionMode::Full, vec![]);
     let change = call(false, true, false);
     let asks = |session: &str| matches!(e.evaluate(session, "write_file", &change), Decision::Ask { .. });
-    assert!(!asks("goal") && !asks("child"));
-    e.set_parent_lookup(std::sync::Arc::new(|s| match s {
-        "child" => Some("goal".to_string()),
-        "grandchild" => Some("child".to_string()),
-        // A table that turns in a circle ends the walk.
-        "loop" => Some("loop".to_string()),
-        _ => None,
-    }));
+    // A child the owner's own turn started is judged by the mode, also while a goal turn of its parent runs.
+    e.child_starts("goal", "earlier");
     e.set_unattended("goal", true);
+    e.child_starts("goal", "child");
+    e.child_starts("child", "grandchild");
     for mode in [PermissionMode::Full, PermissionMode::Trusted, PermissionMode::Ask] {
         e.set_mode(mode);
         assert!(asks("goal") && asks("child") && asks("grandchild"), "{mode:?}");
+        assert_eq!(e.mode_for("goal"), PermissionMode::Ask, "{mode:?}");
     }
     e.set_mode(PermissionMode::Full);
-    // Another conversation is judged by the mode, and a read stays a read.
-    assert!(!asks("other") && !asks("loop"));
+    assert!(!asks("other") && !asks("earlier"));
+    assert_eq!((e.mode_for("other"), e.mode_for("child")), (PermissionMode::Full, PermissionMode::Ask));
     assert!(matches!(e.evaluate("goal", "read_file", &call(true, false, false)), Decision::Allow { .. }));
     e.set_mode(PermissionMode::ReadOnly);
     assert!(matches!(e.evaluate("goal", "write_file", &change), Decision::Deny { .. }));
+    assert_eq!(e.mode_for("goal"), PermissionMode::ReadOnly);
     e.set_mode(PermissionMode::Full);
+    // The turn ended: the conversation is the owner's again, its children stay as they were started.
     e.set_unattended("goal", false);
-    assert!(!asks("goal") && !asks("child"));
+    assert!(!asks("goal") && asks("child") && asks("grandchild"));
+    // The report of such a child starts a turn nobody attends; the owner's next turn takes that off.
+    e.turn_starts("goal", true);
+    assert!(asks("goal"));
+    e.turn_starts("goal", false);
+    assert!(!asks("goal"));
+    // A report in a conversation without such a child changes nothing.
+    e.turn_starts("other", true);
+    assert!(!asks("other"));
+}
+
+#[test]
+fn what_starts_work_for_later_asks_in_unattended_work_and_nowhere_else() {
+    let e = PermissionEngine::new(PermissionMode::Full, vec![]);
+    // As the `tasks` tool: a change that needs no approval and widens what runs later.
+    let mut later = call(false, false, false);
+    later.widens = true;
+    assert!(matches!(e.evaluate("goal", "tasks", &later), Decision::Allow { .. }));
+    e.set_unattended("goal", true);
+    for mode in [PermissionMode::Full, PermissionMode::Trusted, PermissionMode::Ask] {
+        e.set_mode(mode);
+        assert!(matches!(e.evaluate("goal", "tasks", &later), Decision::Ask { reason } if reason == STARTS_LATER), "{mode:?}");
+        assert!(matches!(e.evaluate("other", "tasks", &later), Decision::Allow { .. }), "{mode:?}");
+    }
 }

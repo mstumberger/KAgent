@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::*;
 
-enum Step {
+pub(super) enum Step {
     Say,
     Fail,
     Hold,
@@ -27,7 +27,7 @@ enum Step {
 }
 
 /// Answers its steps in order, then plain text for ever.
-struct Script(Mutex<Vec<Step>>, AtomicUsize);
+pub(super) struct Script(pub(super) Mutex<Vec<Step>>, AtomicUsize);
 
 #[async_trait]
 impl ModelClient for Script {
@@ -49,13 +49,18 @@ impl ModelClient for Script {
     }
 }
 
-/// A tool that changes something, so a card is asked for it; it counts its runs.
-struct Danger(ToolContract, Arc<AtomicUsize>);
+/// A tool that changes something, so a card is asked for it; it counts its runs. With `true`: one that starts work for later, as `tasks`.
+struct Danger(ToolContract, Arc<AtomicUsize>, bool);
 
 #[async_trait]
 impl Tool for Danger {
     fn contract(&self) -> &ToolContract {
         &self.0
+    }
+
+    fn assess(&self, _input: &Value) -> kagent_core::tool::CallAssessment {
+        let a = kagent_core::tool::CallAssessment::from_contract(&self.0, self.0.name.clone(), self.0.name.clone());
+        if self.2 { a.widening() } else { a }
     }
 
     async fn call(&self, _input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -64,21 +69,21 @@ impl Tool for Danger {
     }
 }
 
-struct Rig {
-    goals: Arc<Goals>,
-    agent: Arc<Agent>,
-    session: String,
-    model: Arc<Script>,
-    ran: Arc<AtomicUsize>,
-    dir: tempfile::TempDir,
+pub(super) struct Rig {
+    pub(super) goals: Arc<Goals>,
+    pub(super) agent: Arc<Agent>,
+    pub(super) session: String,
+    pub(super) model: Arc<Script>,
+    pub(super) ran: Arc<AtomicUsize>,
+    pub(super) dir: tempfile::TempDir,
     _events: broadcast::Receiver<AgentEvent>,
 }
 
-async fn rig(steps: Vec<Step>) -> Rig {
+pub(super) async fn rig(steps: Vec<Step>) -> Rig {
     rig_in(PermissionMode::Ask, steps).await
 }
 
-async fn rig_in(mode: PermissionMode, steps: Vec<Step>) -> Rig {
+pub(super) async fn rig_in(mode: PermissionMode, steps: Vec<Step>) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::new(dir.path().join("sessions")).unwrap();
     let session = store.create("t").await.unwrap().id;
@@ -86,7 +91,13 @@ async fn rig_in(mode: PermissionMode, steps: Vec<Step>) -> Rig {
     let ran = Arc::new(AtomicUsize::new(0));
     let mut registry = ToolRegistry::new();
     registry.register(Arc::new(GoalEnd::new(access.clone())));
-    registry.register(Arc::new(Danger(ToolContract::read_only("danger", "changes something", json!({"type": "object"})).mutating(SideEffect::System, Risk::High), ran.clone())));
+    registry.register(Arc::new(Danger(ToolContract::read_only("danger", "changes something", json!({"type": "object"})).mutating(SideEffect::System, Risk::High), ran.clone(), false)));
+    // As the file tool: destructive, and confined to a project folder when its path is inside.
+    registry.register(Arc::new(Danger(ToolContract::read_only("write_file", "overwrites a file", json!({"type": "object"})).mutating(SideEffect::Workspace, Risk::High).destructive(), ran.clone(), false)));
+    // As `tasks`: it asks nobody by itself and leaves work that runs later.
+    let mut later = ToolContract::read_only("later", "adds work that runs later", json!({"type": "object"})).mutating(SideEffect::Workspace, Risk::Low);
+    later.needs_approval = false;
+    registry.register(Arc::new(Danger(later, ran.clone(), true)));
     let (events, keep) = broadcast::channel(256);
     let cfg = AgentConfig { model_ref: "p::m".into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let model = Arc::new(Script(Mutex::new(steps), AtomicUsize::new(0)));
@@ -112,7 +123,7 @@ async fn rig_in(mode: PermissionMode, steps: Vec<Step>) -> Rig {
 }
 
 /// The goal once `is` holds for it; the test fails after 10 seconds.
-async fn until(r: &Rig, is: impl Fn(&Goal) -> bool) -> Goal {
+pub(super) async fn until(r: &Rig, is: impl Fn(&Goal) -> bool) -> Goal {
     for _ in 0..2000 {
         if let Some(goal) = r.agent.goal(&r.session).await.unwrap().filter(|g| is(g)) {
             return goal;
@@ -122,7 +133,7 @@ async fn until(r: &Rig, is: impl Fn(&Goal) -> bool) -> Goal {
     panic!("the goal never got there: {:?}", r.agent.goal(&r.session).await);
 }
 
-fn state(state: GoalState) -> impl Fn(&Goal) -> bool {
+pub(super) fn state(state: GoalState) -> impl Fn(&Goal) -> bool {
     move |g| g.state == state && !g.in_turn
 }
 
@@ -357,23 +368,4 @@ async fn a_fork_of_a_conversation_has_no_goal() {
     let fork = r.agent.store().fork(&r.session, "a fork", 1, false).await.unwrap();
     assert_eq!(fork.goal, None);
     assert_eq!(r.agent.store().meta(&fork.id).await.unwrap().goal, None);
-}
-
-#[tokio::test]
-async fn in_full_control_a_goal_turn_still_runs_nothing_the_owner_would_be_asked_about() {
-    // With nobody there a mode that raises no card would run the call: a goal turn is judged as in `ask`, and the card is denied.
-    for mode in [PermissionMode::Full, PermissionMode::Trusted] {
-        let r = rig_in(mode, vec![Step::Call("danger", json!({})), Step::Call("goal_end", json!({"outcome": "blocked", "reason": "needs approval"}))]).await;
-        r.goals.set(&r.session, "Do the dangerous thing", None).await.unwrap();
-        until(&r, state(GoalState::Blocked)).await;
-        assert_eq!(r.ran.load(Ordering::SeqCst), 0, "{mode:?}");
-        let results: Vec<String> = r.agent.messages(&r.session).await.unwrap().into_iter().filter(|m| m.role == Role::Tool).map(|m| m.content).collect();
-        assert!(results[0].contains(NEEDS_OWNER), "{mode:?} {results:?}");
-        // The turn is over: the owner's own turn in that conversation is judged by the mode again.
-        assert!(!r.agent.permissions().is_unattended(&r.session));
-        r.model.0.lock().unwrap().push(Step::Call("danger", json!({})));
-        r.agent.send(&r.session, "do it now".into(), Via::Text).await.unwrap();
-        r.agent.wait_idle(&r.session).await;
-        assert_eq!(r.ran.load(Ordering::SeqCst), 1, "{mode:?}");
-    }
 }
