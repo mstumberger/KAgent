@@ -86,6 +86,10 @@ out of memory: refused while a turn runs, with "The running turn uses another lo
   refuses a turn (`routes.md` section 12.5). Its row joins the table there. The route has answered 202 by then: the panel gets the reason as
   the failure of the answer (`state: failed`), and the provider gets no connection.
 - **The caps** of the spend guard hold (`spend.md` section 3, rule 1): a request that would pass one is not sent, and the panel says which.
+- **What is counted**: an answer that ended is counted against the caps with what the provider reported. An answer that was stopped or
+  that failed is **not counted**, because the provider reports no use for a request that was cut off. A turn of the conversation has the same
+  rule (`agent/mod.rs`: the cost is recorded after the answer). Known and accepted by the owner (2027-01-02): what a provider charged for
+  the part it had written before the Stop is in no cap.
 - **The ask line** (rule 2): no approval card, because its "Summarize first" would change the conversation and a waiting card would stand among the
   turn's. Instead the route answers 409 `cost` with `{estimateMicro, currency, tokens}`; the panel shows "This question costs about X" with
   **Ask** and **Cancel**, and **Ask** sends `accept: <estimateMicro>`. The daemon counts again and sends only when the new estimate is at most
