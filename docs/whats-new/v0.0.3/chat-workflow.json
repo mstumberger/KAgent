@@ -1,0 +1,13 @@
+{
+ "area": "Workflows and coding agents",
+ "title": "Choose a workflow for a conversation and start it there",
+ "text": "Next to Plan there is a Workflow button. While a workflow is chosen, your next message is the goal of a run of it instead of a chat message, and the conversation shows the run with its progress, Open run and Stop. Typing /run, the workflow and the goal does it once.",
+ "steps": [
+  "Give the conversation a project folder with /project and the folder.",
+  "Press Workflow next to Plan and pick one.",
+  "Send your goal and watch the card of the run in the conversation.",
+  "Pick None in the same list to chat as usual again."
+ ],
+ "pictures": [],
+ "notTried": true
+}

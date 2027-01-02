@@ -62,6 +62,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/background/{task_id}/output", get(crate::background_api::get_output))
         .route("/background/{task_id}/stop", post(crate::background_api::post_stop))
         .route("/sessions/{id}/plan", post(crate::plan_api::post_plan))
+        .route("/sessions/{id}/workflow", post(crate::workflow_api::post_workflow))
         .route("/sessions/{id}/model", put(crate::model_api::put_model))
         .route("/sessions/{id}/project", put(crate::project_api::put_project))
         .route("/sessions/{id}/pin", put(crate::project_api::put_pin))

@@ -3,6 +3,22 @@
 use super::*;
 
 #[tokio::test]
+async fn the_chosen_workflow_round_trips_and_a_file_without_it_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = SessionStore::new(dir.path()).unwrap();
+    let mut meta = store.create("t").await.unwrap();
+    assert_eq!(meta.workflow, None, "a new session has none chosen");
+    assert_eq!(serde_json::to_value(&meta).unwrap().get("workflow"), Some(&serde_json::Value::Null));
+    meta.workflow = Some("plan-only".into());
+    store.save_meta(&meta).await.unwrap();
+    assert_eq!(store.meta(&meta.id).await.unwrap(), meta);
+    // A meta file from before flows.md section 1 has no key.
+    let mut old = serde_json::to_value(&meta).unwrap();
+    old.as_object_mut().unwrap().remove("workflow");
+    assert_eq!(serde_json::from_value::<SessionMeta>(old).unwrap().workflow, None);
+}
+
+#[tokio::test]
 async fn roundtrip() {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::new(dir.path()).unwrap();

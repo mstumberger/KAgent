@@ -112,7 +112,7 @@ def run_row(r):
     """The row of GET /api/runs for a run."""
     needs = r["state"] in ("awaiting_approval", "awaiting_checks") or any(t["state"] == "needs_owner" for t in r["tasks"]) or any(q["state"] == "escalated" for q in r.get("questions", []))
     return {"id": r["id"], "title": r["title"], "workflow": r["workflow"], "project": r["project"], "state": r["state"], "reason": r.get("reason", ""),
-            "done": sum(t["state"] == "done" for t in r["tasks"]), "total": len(r["tasks"]), "needsOwner": needs, "ticket": r.get("ticket"), "comparison": r.get("comparison"), "createdAt": r["createdAt"], "updatedAt": r["updatedAt"]}
+            "done": sum(t["state"] == "done" for t in r["tasks"]), "total": len(r["tasks"]), "needsOwner": needs, "ticket": r.get("ticket"), "originSession": r.get("originSession"), "comparison": r.get("comparison"), "createdAt": r["createdAt"], "updatedAt": r["updatedAt"]}
 
 
 # The answer of GET /api/readiness when a check sets one (the watches of the runs page).
@@ -134,7 +134,7 @@ def runs_route(method, path, body):
         goal = body["goal"]
         r = {"id": f"run_new{n}", "title": goal.splitlines()[0][:80], "workflow": body["workflow"], "project": body["project"], "state": "planning", "reason": "", "ticket": body.get("ticket"), "goal": goal,
              "definition": next(({"name": w["name"], "description": w["description"], "steps": w["steps"]} for w in WORKFLOWS if w["name"] == body["workflow"]), {"name": body["workflow"], "description": "", "steps": []}),
-             "originSession": None, "runSession": f"rs_new{n}", "planSummary": "", "tasks": [], "questions": [], "messages": [], "plannerSession": None, "rejections": 0, "report": "",
+             "originSession": body.get("session"), "runSession": f"rs_new{n}", "planSummary": "", "tasks": [], "questions": [], "messages": [], "plannerSession": None, "rejections": 0, "report": "",
              "createdAt": "2026-11-28T11:00:00Z", "updatedAt": "2026-11-28T11:00:00Z"}
         RUNS[r["id"]] = r
         return 201, r
@@ -600,7 +600,7 @@ class Mock(BaseHTTPRequestHandler):
         mt = re.fullmatch(r"/api/sessions/([^/]+)/subagents", path)
         if mt and method == "GET":
             return self.send(200, {"children": []})
-        mt = re.fullmatch(r"/api/sessions/([^/]+)/(background|todo|plan)", path)
+        mt = re.fullmatch(r"/api/sessions/([^/]+)/(background|todo|plan|workflow)", path)
         if mt and mt.group(1) in SESSIONS:
             m = SESSIONS[mt.group(1)]
             if mt.group(2) == "background" and method == "GET":
@@ -613,6 +613,13 @@ class Mock(BaseHTTPRequestHandler):
                 CALLS.append(f"POST {path} {json.dumps(body)}")
                 m["planning"] = bool(body["active"])
                 return self.send(200, {"planning": m["planning"]})
+            if mt.group(2) == "workflow" and method == "POST":
+                # The chosen workflow of a conversation (flows.md section 1.1).
+                CALLS.append(f"POST {path} {json.dumps(body)}")
+                if body["name"] is not None and body["name"] not in [w["name"] for w in WORKFLOWS]:
+                    return self.send(404, {"error": {"code": "not_found", "message": f"no workflow '{body['name']}'"}})
+                m["workflow"] = body["name"]
+                return self.send(200, {"workflow": m["workflow"]})
         # The task file of a conversation (agent-loop.md E.5): none, unless a suite's own route says otherwise (ROUTES come first).
         if method == "GET" and re.fullmatch(r"/api/sessions/[^/]+/task", path):
             return self.send(200, {"text": "", "goal": "", "updatedAt": None})

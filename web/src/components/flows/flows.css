@@ -1,0 +1,122 @@
+/* A workflow for a conversation (flows.md section 1): the chip, its chooser, the run cards and the refusal under the composer. */
+.chat-main .composer {
+  position: relative;
+}
+/* The chip is one more control: where the model and the tools do not fit one row, the tools take a second one instead of running off.
+   The model keeps the left of the first row (its menu opens from there) and gives its name up before anything wraps. */
+.composer-bar {
+  flex-wrap: wrap;
+}
+.composer-bar .mm {
+  flex: 1 1 0;
+  min-width: 72px;
+}
+.composer-bar .mm-trigger {
+  max-width: 100%;
+}
+.composer-tools {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.wf {
+  min-width: 0;
+}
+.composer-bar .wf-chip {
+  display: inline-flex;
+  align-items: center;
+  max-width: 160px;
+}
+.wf-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wf-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 30;
+  box-sizing: border-box;
+  width: 400px;
+  max-width: 100%;
+}
+.composer .wf-search {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 6px 10px;
+  font-size: 13px;
+  border: 1px solid var(--rim);
+  border-radius: 8px;
+}
+.wf-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.wf-row {
+  align-items: flex-start;
+}
+.wf-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wf-note {
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--dim);
+}
+.wf-refusal {
+  color: var(--bad);
+  font-size: 12.5px;
+}
+.wf-under {
+  flex: 0 0 auto;
+  margin: 0 max(16px, calc((100% - 792px) / 2)) 8px;
+  overflow-wrap: anywhere;
+}
+.wf-card {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--rim);
+  border-radius: var(--radius-m);
+  background: var(--glass-2);
+  font-size: 13px;
+}
+.wf-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.wf-card-state {
+  color: var(--ice);
+}
+.wf-card-count {
+  color: var(--dim);
+  font-size: 12px;
+}
+.wf-card-goal {
+  max-height: 4.5em;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wf-card-actions {
+  display: flex;
+  gap: 8px;
+}
+.wf-card-actions button {
+  padding: 2px 10px;
+  font-size: 12px;
+}

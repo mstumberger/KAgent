@@ -72,6 +72,9 @@ pub struct SessionMeta {
     /// a plan is approved or the owner cancels the plan. Saved with the meta on every change.
     #[serde(default)]
     pub planning: bool,
+    /// The workflow the owner chose for this conversation (flows.md section 1), by name: their next message starts a run of it.
+    #[serde(default)]
+    pub workflow: Option<String>,
     /// The plan the owner approved last (plan-todo.md section 2): its file and its text, in
     /// the prompt of every later request of the session. `None` until one is approved.
     #[serde(default)]
@@ -157,6 +160,7 @@ impl SessionMeta {
             summary_upto: None,
             todo: Vec::new(),
             planning: false,
+            workflow: None,
             approved_plan: None,
             goal: None,
             coder: None,
