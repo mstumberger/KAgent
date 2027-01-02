@@ -25,13 +25,16 @@ const IDLE_MOST: Duration = Duration::from_secs(25 * 60);
 pub const REFUSALS: u32 = 3;
 
 pub const NO_PASSWORD: &str = "no password is stored for this mailbox";
+/// What the keyring and the redactor call the password.
+const LABEL: &str = "KAgent mailbox password";
 
-/// Where the password of a watch's mailbox comes from.
+/// Where the password of a watch's mailbox comes from. A password belongs to the login it was saved for (`Account::login`).
 #[async_trait]
 pub trait Passwords: Send + Sync {
-    async fn get(&self, watch: &str) -> Option<String>;
-    /// Keep the password. A store that only reads keeps none.
-    async fn set(&self, _watch: &str, _password: &str) -> anyhow::Result<()> {
+    /// The password that was saved for the login of this watch's account; none when it was saved for another.
+    async fn get(&self, watch: &Watch) -> Option<String>;
+    /// Keep the password for the login of this watch's account. A store that only reads keeps none.
+    async fn set(&self, _watch: &Watch, _password: &str) -> anyhow::Result<()> {
         anyhow::bail!("this store keeps no password")
     }
     async fn clear(&self, _watch: &str) -> anyhow::Result<()> {
@@ -40,7 +43,7 @@ pub trait Passwords: Send + Sync {
 }
 
 /// The passwords of the watches: the keyring item `kind=mail-watch, id=<watch>`, or the file `<config>/mail-watch-<id>.secret` (0600)
-/// where a daemon keeps its secrets in files (`TokenStore::named`).
+/// where a daemon keeps its secrets in files (`TokenStore::named`). The secret is the login in the first line, then the password.
 pub struct KeptPasswords {
     pub config: PathBuf,
     /// Never the keyring, whatever the environment says.
@@ -52,20 +55,24 @@ impl KeptPasswords {
         let file = format!("mail-watch-{watch}.secret");
         match self.files_only {
             true => TokenStore::File(self.config.join(file)),
-            false => TokenStore::named(&self.config, "mail-watch", "KAgent mailbox password", watch, &file),
+            false => TokenStore::named(&self.config, "mail-watch", LABEL, watch, &file),
         }
     }
 }
 
 #[async_trait]
 impl Passwords for KeptPasswords {
-    async fn get(&self, watch: &str) -> Option<String> {
-        // `TokenStore::get` also tells the redactor of the value.
-        self.store(watch).get().await.ok().flatten()
+    async fn get(&self, watch: &Watch) -> Option<String> {
+        let kept = self.store(&watch.id).get().await.ok().flatten()?;
+        let (login, password) = kept.split_once('\n')?;
+        kagent_core::redact::note_raw(LABEL, password);
+        (login == watch.account.login()).then(|| password.to_string())
     }
 
-    async fn set(&self, watch: &str, password: &str) -> anyhow::Result<()> {
-        self.store(watch).set(password).await
+    async fn set(&self, watch: &Watch, password: &str) -> anyhow::Result<()> {
+        // The store tells the redactor of the record; the password is told apart, whatever characters it has.
+        kagent_core::redact::note_raw(LABEL, password);
+        self.store(&watch.id).set(&format!("{}\n{password}", watch.account.login())).await
     }
 
     async fn clear(&self, watch: &str) -> anyhow::Result<()> {
@@ -86,7 +93,7 @@ pub fn seen_or_new(states: &States, watch: &Watch) -> Seen {
 
 /// Connect, log in and open the mailbox. A refused login is counted; a login that works ends the count.
 pub async fn open(watch: &Watch, dial: &Dial, passwords: &dyn Passwords, states: &States) -> Result<Open<TlsStream<TcpStream>>, Error> {
-    let password = passwords.get(&watch.id).await.ok_or(NO_PASSWORD)?;
+    let password = passwords.get(watch).await.ok_or(NO_PASSWORD)?;
     let mut client = Client::greet(dial.connect(&watch.account).await?).await?;
     let logged_in = client.login(&watch.account.user, &password).await;
     drop(password);

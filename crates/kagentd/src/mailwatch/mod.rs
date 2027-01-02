@@ -117,6 +117,14 @@ impl Default for WatchPolicy {
     }
 }
 
+impl Account {
+    /// Where the password goes and for whom (mail-watch.md section 2 rule 10): the server, its port and the user. The stored password is
+    /// used only for the login it was saved for. The `://` tells the redactor that this line of the secret is no secret.
+    pub fn login(&self) -> String {
+        format!("imaps://{}:{} {}", self.host.to_ascii_lowercase(), self.port, self.user)
+    }
+}
+
 fn imaps() -> u16 {
     993
 }

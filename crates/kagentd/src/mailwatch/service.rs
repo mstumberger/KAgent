@@ -153,12 +153,18 @@ impl MailWatches {
         Ok(made)
     }
 
+    /// Save the whole form. Another server, port or user clears the password first (mail-watch.md section 2 rule 10): when that fails nothing
+    /// is saved, and a form that would be refused is refused before it.
     pub async fn update(&self, id: &str, form: Form) -> Result<Watch, Refusal> {
         let old = self.store.get(id).ok_or_else(|| Refusal::NotFound(NOT_THERE.into()))?;
         let new = built(old.id.clone(), form.enabled, form);
-        new.check().map_err(Refusal::Invalid)?;
-        if new.enabled && !(new.model.is_some() && self.checked(&new) && self.passwords.get(id).await.is_some()) {
+        self.store.takes(&new)?;
+        if new.enabled && !(new.model.is_some() && self.checked(&new) && self.passwords.get(&new).await.is_some()) {
             return Err(Refusal::Conflict(NEEDS.into()));
+        }
+        if new.account.login() != old.account.login() {
+            self.passwords.clear(id).await.map_err(|e| Refusal::Failed(format!("the password of the old account could not be cleared, so nothing was saved: {e:#}")))?;
+            self.change_line(id, "password cleared");
         }
         let saved = self.store.put(new)?;
         self.change_line(id, if saved.enabled { "saved, on" } else { "saved, off" });
@@ -177,13 +183,13 @@ impl MailWatches {
         Ok(())
     }
 
-    /// Keep the password. The count of refused logins starts again, and so does the watch.
+    /// Keep the password, for the account the watch has now. The count of refused logins starts again, and so does the watch.
     pub async fn set_password(&self, id: &str, password: &str) -> Result<(), Refusal> {
         let watch = self.store.get(id).ok_or_else(|| Refusal::NotFound(NOT_THERE.into()))?;
         if password.is_empty() || password.len() > MAX_PASSWORD || password.chars().any(char::is_control) {
             return Err(Refusal::Invalid(format!("a password has 1 to {MAX_PASSWORD} characters and no line break")));
         }
-        self.passwords.set(id, password).await.map_err(|e| Refusal::Failed(format!("the password could not be kept: {e:#}")))?;
+        self.passwords.set(&watch, password).await.map_err(|e| Refusal::Failed(format!("the password could not be kept: {e:#}")))?;
         let mut seen = seen_or_new(&self.shelf.states, &watch);
         seen.refused = 0;
         let _ = self.shelf.states.save(id, &seen);
@@ -241,7 +247,7 @@ impl MailWatches {
         if let Some(o) = v.as_object_mut() {
             o.remove("mac");
             o.insert("problem".into(), json!(watch.problem));
-            o.insert("hasPassword".into(), json!(self.passwords.get(&watch.id).await.is_some()));
+            o.insert("hasPassword".into(), json!(self.passwords.get(watch).await.is_some()));
             o.insert("checked".into(), json!(self.checked(watch)));
             o.insert("passwordRefused".into(), json!(seen_or_new(&self.shelf.states, watch).refused >= REFUSALS));
             o.insert("mismatch".into(), json!(self.mismatch(&watch.id)));
