@@ -51,6 +51,7 @@ async fn every_tool(dir: &std::path::Path) -> (ToolRegistry, crate::home::tool_t
     tools.register(Arc::new(crate::kube::tool::KubeTool::new(crate::kube::Kube::new(Default::default()))));
     tools.register(Arc::new(crate::tracker::tool::TimeTool::new(Default::default())));
     tools.register(Arc::new(crate::markets::tool::MarketTool::new(Default::default())));
+    tools.register(Arc::new(crate::secret_request::tests::run_tool().await));
     (tools, house)
 }
 

@@ -5,7 +5,7 @@ pub mod http;
 pub mod run;
 pub mod tool;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
