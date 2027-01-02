@@ -16,6 +16,8 @@ pub struct Authority {
     pub read_only: bool,
     /// The groups something is left out of (context.md section 10): a child that cannot be held to that at execution must not hold one.
     pub left_out: BTreeSet<String>,
+    /// The skills that are left out, by name: a skill node of a flow is no way to one (flows.md section 3.4).
+    pub left_out_skills: BTreeSet<String>,
     /// It reaches the web and MCP servers of its own, which KAgent does not see (a coding agent): it counts as having them where
     /// something is left out.
     pub own_reach: bool,
@@ -24,7 +26,7 @@ pub struct Authority {
 impl Authority {
     /// The groups of a list where an empty list means every enabled group (a profile's `toolGroups`).
     fn listed(groups: &[String], read_only: bool) -> Self {
-        Self { groups: (!groups.is_empty()).then(|| groups.iter().cloned().collect()), read_only, left_out: BTreeSet::new(), own_reach: false }
+        Self { groups: (!groups.is_empty()).then(|| groups.iter().cloned().collect()), read_only, left_out: BTreeSet::new(), left_out_skills: BTreeSet::new(), own_reach: false }
     }
 
     fn words(&self) -> String {
@@ -69,15 +71,17 @@ impl CoderProfile {
     /// read-only tools of any group. Its web access and its own MCP servers are not seen either (`own_reach`).
     pub fn authority(&self) -> Authority {
         let groups = (self.mode != CoderMode::Research).then(|| ["files", "shell"].map(str::to_string).into());
-        Authority { groups, read_only: self.mode.reads_only() && !self.skip_permissions, left_out: BTreeSet::new(), own_reach: self.mode != CoderMode::Research }
+        Authority { groups, read_only: self.mode.reads_only() && !self.skip_permissions, left_out: BTreeSet::new(), left_out_skills: BTreeSet::new(), own_reach: self.mode != CoderMode::Research }
     }
 }
 
 impl Agent {
     /// What `session_id` holds: every enabled group unless it is restricted.
     pub(crate) fn authority(&self, session_id: &str) -> Authority {
-        let mut held = self.restriction(session_id).map_or_else(Authority::default, |r| Authority { groups: r.groups.map(|g| g.into_iter().collect()), read_only: r.read_only, left_out: BTreeSet::new(), own_reach: false });
-        held.left_out = self.left_out(session_id).touched_groups();
+        let mut held = self.restriction(session_id).map_or_else(Authority::default, |r| Authority { groups: r.groups.map(|g| g.into_iter().collect()), read_only: r.read_only, left_out: BTreeSet::new(), left_out_skills: BTreeSet::new(), own_reach: false });
+        let off = self.left_out(session_id);
+        held.left_out = off.touched_groups();
+        held.left_out_skills = off.skills.into_iter().collect();
         held
     }
 
@@ -100,11 +104,11 @@ mod tests {
     use super::*;
 
     fn some(groups: &[&str], read_only: bool) -> Authority {
-        Authority { groups: Some(groups.iter().map(|g| g.to_string()).collect()), read_only, left_out: BTreeSet::new(), own_reach: false }
+        Authority { groups: Some(groups.iter().map(|g| g.to_string()).collect()), read_only, left_out: BTreeSet::new(), left_out_skills: BTreeSet::new(), own_reach: false }
     }
 
     fn all(read_only: bool) -> Authority {
-        Authority { groups: None, read_only, left_out: BTreeSet::new(), own_reach: false }
+        Authority { groups: None, read_only, left_out: BTreeSet::new(), left_out_skills: BTreeSet::new(), own_reach: false }
     }
 
     #[test]

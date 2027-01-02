@@ -12,7 +12,7 @@ use crate::skills::SkillHub;
 
 /// The tools a `tool` node may call, each looked at. A new tool lands here or in the table of section 3.5 by a decision, never by itself.
 const MAY: &[&str] = &[
-    "audio", "audio_control", "bluetooth", "bluetooth_control", "boot_analysis", "calendar_change", "calendar_events", "calendar_report", "clipboard",
+    "audio", "audio_control", "bluetooth", "bluetooth_control", "boot_analysis", "calendar_change", "calendar_events", "calendar_report",
     "crashes", "disk_health", "disk_info", "display", "dns_queries", "doctor", "drivers", "edit_file", "hardware", "health", "journal", "kernel_info",
     "kernel_module", "lan_devices", "list_alerts", "list_changes", "list_dir", "measure", "media", "net_capture", "network_blocks", "network_device",
     "network_info", "network_now", "network_quarantine", "network_release", "network_threats", "notify", "open", "open_in_editor", "package",
@@ -52,8 +52,9 @@ async fn a_skill_node_names_a_skill_that_is_on_and_may_be_used_in_the_project() 
     let (hub, projects) = library(dir.path());
     runs.set_skills(hub);
     assert_eq!(said(&flow), None);
-    let body = runs.engine.flow_skill("triage", Some("/any/where")).unwrap();
-    assert_eq!(body, format!("Run {}/a.sh", dir.path().join("skills/triage").display()), "without its frontmatter, with its folder");
+    let (skill, folder) = (runs.engine.flow_skill("triage", Some("/any/where")).unwrap(), dir.path().join("skills/triage"));
+    assert_eq!(skill.body, format!("Run {}/a.sh", folder.display()), "without its frontmatter, with its folder");
+    assert_eq!(skill.dir, Some(folder), "whose files count for an approval");
     flow["definition"]["nodes"][1]["skill"] = "off".into();
     assert_eq!(said(&flow).as_deref(), Some("node `fix`: there is no skill `off`"));
     projects.set("triage", Some(&dir.path().to_string_lossy())).unwrap();

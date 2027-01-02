@@ -125,6 +125,7 @@ impl Engine {
             def.nodes.iter().find_map(|n| match n {
                 Node::Workflow { workflow, .. } => self.worker_outside(&(self.definitions)(workflow).ok()?, limit),
                 Node::Tool { tool, .. } => self.tool_outside(n.id(), tool, limit),
+                Node::Skill { skill, .. } => (limit.left_out.contains("skills") || limit.left_out_skills.contains(skill)).then(|| format!("not started: the node '{}' uses the skill `{skill}`, which this conversation leaves out", n.id())),
                 _ => None,
             })
         })

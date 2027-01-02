@@ -130,7 +130,8 @@ async fn a_refused_call_fails_its_node_with_the_engines_words() {
 }
 
 /// The names of the table of section 3.5; the in-crate test has every row of it by its reason.
-const NEVER: [&str; 54] = [
+const NEVER: [&str; 55] = [
+    "clipboard",
     "workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "workflow_message", "flow_run", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "coder_run", "coder_sessions",
     "tasks", "task_output", "task_stop", "research", "security_check", "report_progress", "ask", "screen_watch", "tickets", "settings", "local_models", "guard_pause", "ack_alerts", "message", "undo_change", "memory_save", "memory_search",
     "memory_get", "memory_forget", "session_search", "load_skill", "skill_save", "skill_delete", "shell", "terminal", "input", "browser", "secret_request", "secret_run", "todo_write", "todo_read", "plan_enter",
@@ -191,7 +192,7 @@ async fn text_of_a_node_is_never_an_argument() {
 async fn a_tool_node_gives_a_conversation_no_tool_it_does_not_have() {
     let f = fl().await;
     one_tool(&f, "tool: notify");
-    let limit = |groups: Option<&[&str]>, read_only, left_out: &[&str]| kagent_core::agent::children::authority::Authority { groups: groups.map(|g| g.iter().map(|g| g.to_string()).collect()), read_only, left_out: left_out.iter().map(|g| g.to_string()).collect(), own_reach: false };
+    let limit = |groups: Option<&[&str]>, read_only, left_out: &[&str]| kagent_core::agent::children::authority::Authority { groups: groups.map(|g| g.iter().map(|g| g.to_string()).collect()), read_only, left_out: left_out.iter().map(|g| g.to_string()).collect(), left_out_skills: Default::default(), own_reach: false };
     let said = |l| f.w.engine.flow_outside(&f.definition(), &l);
     let no = Some("not started: the node 't' calls `notify`, which this conversation does not have".to_string());
     assert_eq!(said(limit(Some(&["files"]), false, &[])), no);
@@ -213,16 +214,16 @@ async fn an_editor_is_offered_the_tools_a_node_may_name_and_no_other() {
 
 // ------------------------------------------------------------------ skill
 
-type Library = Arc<Mutex<Option<FlowSkill>>>;
+pub type Library = Arc<Mutex<Option<FlowSkill>>>;
 
-fn library(engine: &Engine, body: &str, project: Option<String>) -> Library {
+pub fn library(engine: &Engine, body: &str, project: Option<String>) -> Library {
     let skill = Arc::new(Mutex::new(Some(FlowSkill { body: body.into(), dir: None, project })));
     let held = skill.clone();
     engine.set_skills(Arc::new(move |name: &str| held.lock().unwrap().clone().filter(|_| name == "triage")));
     skill
 }
 
-fn one_skill(f: &Fl, start: &str, worker: &str) {
+pub fn one_skill(f: &Fl, start: &str, worker: &str) {
     f.put("", &[start, &format!("id: s, kind: skill, {worker}, skill: triage, prompt: sort them"), END], &["from: start, to: s", "from: s, to: done"]);
 }
 

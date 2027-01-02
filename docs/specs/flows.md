@@ -398,7 +398,7 @@ file without `flow` loads as it did and its signature holds. Every rule of `trig
 - The calling conversation is the run's `originSession`. The run is **attended** only when the card was answered by the owner's own click at the machine or by a phone's Step-up; with any other yes
   it runs with nobody there, under the limit of 3.
 - As for `workflow_run`: a known project or the conversation's, a project whose rule lets this conversation hear of it, and no worker of the flow or of a workflow
-  it starts that holds more than the conversation. A tool node whose tool the conversation leaves out is refused too.
+  it starts that holds more than the conversation. A tool node whose tool, and a skill node whose skill, the conversation leaves out is refused too.
 
 ### 3.5 `tool`
 
@@ -432,13 +432,15 @@ One built-in tool with arguments that stand in the definition.
 | `undo_change` | it can put back an older state of KAgent's own files |
 | `browser` | it acts in the owner's own browser, signed in as them |
 | `secret_request`, `secret_run` | it handles the owner's secrets |
+| `clipboard` | it reads or replaces what the owner copied, which can be a password |
 | `todo_*`, `plan_*`, `goal_end`, `ask_owner`, `tool_search`, `sessions`, `ui`, `widget_show`, `diagram_show`, `focus_context` | it belongs to the turn of a conversation |
 | `time`, `usage` | whether it may be read depends on the model that reads, and this call has none |
 | group `media`, `screen` | it pays for a model that the flow's budget does not count |
 | every tool of an MCP server | it is not built in, and its meaning can change under the same name |
 | a tool of no known group, and one of the groups `agent` and `desktop` that is not named as allowed | a new tool is decided on first |
 
-A file tool whose path is KAgent's own configuration, data, memory or a skill is refused the same way, at save and when it runs.
+A file tool whose path is KAgent's own configuration, data, memory or a skill is refused the same way, at save and when it runs. `search_files` reads everything below a folder, so it
+needs a `path`, and a folder **above** one of those (`/`, `~`, `~/.config`) is refused too. A relative path is judged from the project, the home folder and the folder the daemon runs in.
 Sentences: ``node `<x>`: a flow does not call `<tool>`: <why>`` ; ``node `<x>`: there is no tool `<tool>` `` ; ``node `<x>`: the arguments of a tool never hold `{{`: text of
 another node is not put into them`` ; ``node `<x>`: `args`: <what the schema says>`` ; ``node `<x>`: `args` is at most 8 KB``.
 

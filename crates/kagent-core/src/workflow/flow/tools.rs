@@ -1,7 +1,7 @@
 //! The tools a `tool` node may call (flows.md section 3.5, security work). A tool is allowed by its name or its group and everything else is
 //! refused with a reason: when a definition is saved, and again by the walker right before the call.
 
-use std::path::Path;
+use std::path::PathBuf;
 
 use serde_json::{Map, Value};
 
@@ -16,6 +16,7 @@ pub const MAX_ARGS_BYTES: usize = 8 * 1024;
 const WORK: &str = "it starts or steers other work, which the flow's budget and limits would not see";
 const TURN: &str = "it belongs to the turn of a conversation";
 const SECRETS: &str = "it handles the owner's secrets";
+const COPIED: &str = "it reads or replaces what the owner copied, which can be a password";
 const PAYS: &str = "it pays for a model that the flow's budget does not count";
 const UNDECIDED: &str = "no one has decided yet whether a flow may";
 
@@ -34,6 +35,7 @@ pub fn denied(tool: &str) -> Option<&'static str> {
         "shell" | "terminal" | "input" => Some("it runs any command: a check node runs one that the owner approved by its words"),
         "browser" => Some("it acts in the owner's own browser, signed in as them"),
         "secret_request" | "secret_run" => Some(SECRETS),
+        "clipboard" => Some(COPIED),
         "goal_end" | "ask_owner" | "tool_search" | "sessions" | "ui" | "widget_show" | "diagram_show" | "focus_context" => Some(TURN),
         "time" | "usage" => Some("whether it may be read depends on the model that reads, and this call has none"),
         "screen" => Some(PAYS),
@@ -48,7 +50,7 @@ pub fn denied(tool: &str) -> Option<&'static str> {
         "system" | "kernel" | "services" | "files" | "hardware" | "web" | "calendar" | "home" | "kube" | "change" | "security" | "router" | "network" | "trace" => None,
         // Two groups that hold some of everything: the ones that were looked at, by name.
         "agent" if tool == "market" => None,
-        "desktop" if matches!(tool, "audio_control" | "bluetooth_control" | "wifi" | "display" | "windows" | "notify" | "open" | "media" | "open_in_editor" | "projects" | "clipboard" | "system_power") => None,
+        "desktop" if matches!(tool, "audio_control" | "bluetooth_control" | "wifi" | "display" | "windows" | "notify" | "open" | "media" | "open_in_editor" | "projects" | "system_power") => None,
         _ => Some(UNDECIDED),
     })
 }
@@ -111,10 +113,19 @@ pub(super) fn problem(registry: &ToolRegistry, tool: &str, args: &Map<String, Va
     if let Some(issue) = validate_schema(schema, &Value::Object(args.clone())).into_iter().next() {
         return Some(format!("`args`: {}", super::check::shown_line(&issue)));
     }
-    let base = project.map_or_else(protect::home, |p| Path::new(p).to_path_buf());
-    let own = args.iter().filter(|(k, _)| PATHS.contains(&k.as_str())).filter_map(|(_, v)| v.as_str()).any(|p| protect::kagents_own(p.strip_prefix("file://").unwrap_or(p), &base));
-    own.then(|| format!("a flow does not call `{shown}` on a file of KAgent's own"))
+    // A tool reads a relative path from the folder the daemon runs in, which is the home folder as a service.
+    let bases: Vec<PathBuf> = [Some(protect::home()), std::env::current_dir().ok(), project.map(PathBuf::from)].into_iter().flatten().collect();
+    let walks = WALKS.contains(&tool);
+    let own = |p: &str| bases.iter().any(|base| if walks { protect::kagents_own_below(p, base) } else { protect::kagents_own(p, base) });
+    let mut paths = args.iter().filter(|(k, _)| PATHS.contains(&k.as_str())).filter_map(|(_, v)| v.as_str()).map(|p| p.strip_prefix("file://").unwrap_or(p)).peekable();
+    if walks && paths.peek().is_none() {
+        return Some(format!("a flow calls `{shown}` only with a `path`: without one it reads the whole home folder, KAgent's own files too"));
+    }
+    paths.any(own).then(|| if walks { format!("a flow does not call `{shown}` on a file of KAgent's own or a folder above one") } else { format!("a flow does not call `{shown}` on a file of KAgent's own") })
 }
+
+/// The tools that read what is in the files below a folder (`list_dir` gives the names in one).
+const WALKS: [&str; 1] = ["search_files"];
 
 /// The arguments that name a file or a folder.
 const PATHS: [&str; 7] = ["path", "file_path", "file", "target", "folder", "dir", "cwd"];
@@ -143,6 +154,7 @@ mod tests {
             (vec!["shell", "terminal", "input"], "any command"),
             (vec!["browser"], "signed in as them"),
             (vec!["secret_request", "secret_run"], SECRETS),
+            (vec!["clipboard"], COPIED),
             (vec!["todo_write", "todo_read", "plan_enter", "plan_exit", "goal_end", "ask_owner", "tool_search", "sessions", "ui", "widget_show", "diagram_show", "focus_context"], TURN),
             (vec!["time", "usage"], "the model that reads"),
             (vec!["create_image", "create_audio", "create_video", "create_music", "transcribe", "recipe_run", "read_text", "screen"], PAYS),
@@ -181,7 +193,7 @@ mod tests {
     #[test]
     fn a_file_of_kagents_own_is_no_argument() {
         let (config, data) = protect::dirs();
-        for path in [config.join("settings.json"), config.join("workflows/../flows/f.yaml"), config.join("memory/x.md"), config.join("skills/mine/SKILL.md"), config.join("anything"), data.join("sessions/a.json"), data.clone()] {
+        for path in [config.join("settings.json"), config.join("workflows/../flows/f.yaml"), config.join("memory/x.md"), config.join("skills/mine/SKILL.md"), config.join("new-name.txt"), data.join("sessions/a.json"), data.clone()] {
             for tool in ["read_file", "write_file"] {
                 let said = of(tool, json!({"path": path.to_string_lossy(), "content": "x"}).as_object().map(|o| Value::Object(o.iter().filter(|(k, _)| tool == "write_file" || *k != "content").map(|(k, v)| (k.clone(), v.clone())).collect())).unwrap());
                 assert_eq!(said.unwrap(), format!("a flow does not call `{tool}` on a file of KAgent's own"), "{}", path.display());
@@ -193,5 +205,22 @@ mod tests {
         let args = json!({"path": up});
         assert!(problem(&crate::tools::builtin_registry(), "read_file", args.as_object().unwrap(), Some(&dir.path().to_string_lossy())).is_some());
         assert_eq!(of("list_dir", json!({"path": "~"})), None);
+    }
+
+    #[test]
+    fn a_search_never_covers_a_file_of_kagents_own() {
+        let (config, data) = protect::dirs();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        std::os::unix::fs::symlink("/", &root).unwrap();
+        let of = |args: Value| problem(&crate::tools::builtin_registry(), "search_files", args.as_object().unwrap(), Some(&dir.path().to_string_lossy()));
+        let text = |p: &std::path::Path| p.to_string_lossy().to_string();
+        for path in ["/".into(), "~".into(), "~/".into(), "~/x/..".into(), ".".into(), text(&protect::home()), text(config.parent().unwrap()), text(data.parent().unwrap()), text(&config), text(&data.join("sessions")), text(&root)] {
+            assert_eq!(of(json!({"pattern": "x", "path": path})).as_deref(), Some("a flow does not call `search_files` on a file of KAgent's own or a folder above one"), "{path}");
+        }
+        assert!(of(json!({"pattern": "x"})).unwrap().starts_with("a flow calls `search_files` only with a `path`"));
+        assert_eq!(of(json!({"pattern": "x", "path": text(dir.path())})), None);
+        // As it is saved, when no project is known.
+        assert!(problem(&crate::tools::builtin_registry(), "search_files", json!({"pattern": "x", "path": "~/.config"}).as_object().unwrap(), None).is_some());
     }
 }

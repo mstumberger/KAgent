@@ -217,3 +217,23 @@ async fn a_flow_with_a_worker_outside_the_conversation_is_refused_with_no_card()
     }
     assert!(f.w.engine.list(None).is_empty());
 }
+
+#[tokio::test]
+async fn a_skill_node_gives_a_conversation_no_skill_it_leaves_out() {
+    let f = fl().await;
+    super::flow_calls::library(&f.w.engine, "BODY", None);
+    super::flow_calls::one_skill(&f, START, WORKER);
+    let session = chat(&f.w).await;
+    let off = |skills: &[&str]| kagent_core::session::context_off::ContextOff { skills: skills.iter().map(|s| s.to_string()).collect(), ..Default::default() };
+    let deny = || (ApprovalDecision::Deny { reason: None }, ApprovalVia::Click);
+    f.w.agent.set_context_off(&session, &off(&["other"])).await.unwrap();
+    assert_eq!(turn(&f, &session, Via::Text, true, deny()).await.0.len(), 1, "another one is left out: it asks");
+    f.w.agent.set_context_off(&session, &off(&["triage"])).await.unwrap();
+    let why = "not started: the node 's' uses the skill `triage`, which this conversation leaves out";
+    let (cards, said) = turn(&f, &session, Via::Text, true, click()).await;
+    assert!(cards.is_empty() && said.contains(why), "before a card: {said}");
+    // The start itself, without the check before the card.
+    let limit = kagent_core::agent::children::authority::Authority { left_out_skills: ["triage".to_string()].into(), ..Default::default() };
+    let e = f.start_by(kagent_core::workflow::flow::FlowBy::Chat { attended: true, limit }, Some(&session)).await.unwrap_err();
+    assert!(e.to_string().contains(why) && f.w.engine.list(None).is_empty(), "{e}");
+}
