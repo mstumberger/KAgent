@@ -3,7 +3,7 @@
 
 use super::state::{FlowRun, NodeState};
 use super::{FlowDefinition, Node, Output, Place};
-use crate::agent::children::cut;
+use crate::agent::children::{cut, cut_marked};
 use crate::workflow::model::Run;
 
 fn kind_word(node: &Node) -> &'static str {
@@ -29,31 +29,41 @@ fn line_of(output: &Output) -> String {
 }
 
 impl FlowDefinition {
-    /// What `flow_run` asks the owner: the flow, the project, the goal and every step that does something.
-    pub fn card(&self, project: &str, goal: &str) -> String {
-        let steps: Vec<String> = self
-            .nodes
+    /// Every step that does something, its texts through `short` (the text, and how many characters the summary of a card has room for).
+    fn steps(&self, short: &dyn Fn(&str, usize) -> String) -> Vec<String> {
+        self.nodes
             .iter()
             .filter_map(|n| {
                 let what = match n {
                     Node::Worker { worker, model, .. } => format!("{}{}", worker.profile, model.as_deref().map(|m| format!(", {m}")).unwrap_or_default()),
                     Node::Skill { worker, skill, model, .. } => format!("{skill} by {}{}", worker.profile, model.as_deref().map(|m| format!(", {m}")).unwrap_or_default()),
                     // With its arguments: a yes is a yes to them too.
-                    Node::Tool { tool, args, .. } => format!("{tool} {}", cut(&serde_json::Value::Object(args.clone()).to_string(), 200)),
+                    Node::Tool { tool, args, .. } => format!("{tool} {}", short(&serde_json::Value::Object(args.clone()).to_string(), 200)),
                     Node::Workflow { workflow, .. } => workflow.clone(),
                     Node::ForEach { list, node, .. } => format!("item of {list}: {node}"),
                     Node::Conversation { to, title, .. } => match to {
-                        Place::New => format!("new: {}", cut(title.as_deref().unwrap_or_default(), 60)),
+                        Place::New => format!("new: {}", short(title.as_deref().unwrap_or_default(), 60)),
                         Place::Origin => "this one".into(),
                     },
-                    Node::Check { argv, .. } => format!("`{}`", cut(&crate::workflow::checks::as_line(argv), 120)),
+                    Node::Check { argv, .. } => format!("`{}`", short(&crate::workflow::checks::as_line(argv), 120)),
                     _ => return None,
                 };
                 Some(format!("{} ({} {what})", n.id(), kind_word(n)))
             })
-            .collect();
+            .collect()
+    }
+
+    /// What `flow_run` asks the owner: the flow, the project, the goal and every step that does something.
+    pub fn card(&self, project: &str, goal: &str) -> String {
+        let steps = self.steps(&cut_marked);
         let steps = if steps.is_empty() { "no step that does work".into() } else { steps.join(", ") };
-        format!("start the flow {} in {} for: {}. Steps: {steps}", self.name, project.rsplit('/').next().unwrap_or(project), cut(goal.split_whitespace().collect::<Vec<_>>().join(" ").as_str(), 100))
+        format!("start the flow {} in {} for: {}. Steps: {steps}", self.name, project.rsplit('/').next().unwrap_or(project), cut_marked(goal, 100))
+    }
+
+    /// The same whole, for the card's preview: a yes is a yes to every word of it.
+    pub fn card_whole(&self, project: &str, goal: &str) -> String {
+        let steps: String = self.steps(&|text, _| text.to_string()).iter().map(|s| format!("\n- {s}")).collect();
+        format!("{}\n\nSteps:{steps}", crate::workflow::report::whole_goal(project, goal))
     }
 }
 

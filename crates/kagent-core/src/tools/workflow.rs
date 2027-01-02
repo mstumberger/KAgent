@@ -146,6 +146,13 @@ impl Tool for WorkflowRun {
         CallAssessment { always_ask: true, ..CallAssessment::from_contract(&self.contract, summary, "workflow_run".into()) }
     }
 
+    /// The goal whole: the summary cuts it, and a model that read a page wrote it.
+    async fn preview(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {
+        let a: RunArgs = serde_json::from_value(input.clone()).ok()?;
+        let ticket = a.ticket.map(|t| format!("Ticket: {t}\n")).unwrap_or_default();
+        Some(format!("{ticket}{}", report::whole_goal(a.project.as_deref().unwrap_or("this conversation's project"), &a.goal)))
+    }
+
     /// A workflow with a worker that holds more than this conversation is refused before the owner is asked (agents.md section 2c).
     async fn precheck(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
         let a: RunArgs = serde_json::from_value(input.clone()).ok()?;

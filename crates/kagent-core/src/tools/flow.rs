@@ -69,12 +69,22 @@ impl Tool for FlowRunTool {
         let summary = match (&a, self.access.engine()) {
             (Some(a), Ok(engine)) => match engine.flow(&a.flow) {
                 Ok(def) => def.card(a.project.as_deref().unwrap_or("this conversation's project"), &a.goal),
-                Err(_) => format!("start the flow {}", crate::util::truncate_str(&a.flow, 64)),
+                Err(_) => format!("start the flow {}", crate::agent::children::cut_marked(&a.flow, 64)),
             },
             _ => "start a flow".to_string(),
         };
         // Every time and in every mode: its steps act later, when this conversation has gone on. From a phone the yes is signed, as on the route.
         CallAssessment { always_ask: true, full_asks: true, widens: true, ..CallAssessment::from_contract(&self.contract, summary, "flow_run".into()) }
+    }
+
+    /// The goal and the inputs of the steps whole: the summary cuts them, and a model that read a page wrote the goal.
+    async fn preview(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {
+        let a: FlowArgs = serde_json::from_value(input.clone()).ok()?;
+        let project = a.project.as_deref().unwrap_or("this conversation's project");
+        Some(match self.access.engine().ok().and_then(|e| e.flow(&a.flow).ok()) {
+            Some(def) => def.card_whole(project, &a.goal),
+            None => crate::workflow::report::whole_goal(project, &a.goal),
+        })
     }
 
     /// Refused before the owner is asked: from a place they do not sit at, and for a flow that holds more than this conversation.

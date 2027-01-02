@@ -386,6 +386,8 @@ file without `flow` loads as it did and its signature holds. Every rule of `trig
 `flow_run {flow, goal, project?}` starts a flow from a conversation. There is still no tool that lists, makes or changes one.
 
 - It asks the owner **every time, in every permission mode** (`full` too), is never remembered, and the card names the flow, the project, the goal and what the nodes will start.
+  Its summary has room for 100 characters of the goal, 200 of a tool's arguments and 120 of a check's command; what is cut ends with `... [cut: 100 of 312 characters shown]`.
+  The card's preview has the goal, the arguments and the commands **whole**: the goal is the words of a model that may have read a hostile page, and a yes is a yes to all of it.
 - It is refused, before any card and again when it runs, in a turn that no message of the owner started (a task, a schedule, a report, an alert, the screen watch), in a
   session nobody sits at (a subagent, a worker, a run, a bot, an outside agent) and from voice. It is not among a subagent's tools, as `workflow_run` is not.
 - The calling conversation is the run's `originSession`. The run is **attended** only when the card was answered by the owner's own click at the machine or by a phone's Step-up; with any other yes

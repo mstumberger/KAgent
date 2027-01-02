@@ -268,7 +268,7 @@ One mailbox per worker, kept in the run (`messages`):
 
 | Tool | For | Asks |
 |---|---|---|
-| `workflow_run {workflow, goal, project?, ticket?}` | the Brain | mutating, `always_ask`: the summary names the workflow, the project and the workers; asked out loud from voice |
+| `workflow_run {workflow, goal, project?, ticket?}` | the Brain | mutating, `always_ask`: the summary names the workflow, the project and the workers; asked out loud from voice. A goal over 100 characters is cut there with a mark that says how long it is, and the card's preview has it whole |
 | `flow_run {flow, goal, project?}` | the Brain | every time, in every mode (`flows.md` section 3.4) |
 | `workflow_status {run?}` | the Brain | no (read-only) |
 | `workflow_stop {run}` | the Brain | mutating, `always_ask` |

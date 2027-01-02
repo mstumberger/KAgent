@@ -2,7 +2,7 @@
 
 use super::budget;
 use super::model::{Run, TaskState};
-use crate::agent::children::cut;
+use crate::agent::children::{cut, cut_marked};
 
 pub fn summary(run: &Run) -> String {
     // The outcome first, from the records (workflows.md section 27.8), then only what needs the owner.
@@ -197,7 +197,12 @@ pub fn card(def: &super::Definition, project: &str, goal: &str) -> String {
             })
         })
         .collect();
-    format!("run the workflow {} in {} with {}: {}", def.name, project.rsplit('/').next().unwrap_or(project), workers.join(", "), cut(goal.trim(), 100))
+    format!("run the workflow {} in {} with {}: {}", def.name, project.rsplit('/').next().unwrap_or(project), workers.join(", "), cut_marked(goal, 100))
+}
+
+/// The preview of the card of `workflow_run` and `flow_run`: what the summary cuts, whole.
+pub fn whole_goal(project: &str, goal: &str) -> String {
+    format!("Project: {project}\nGoal:\n{}", goal.trim())
 }
 
 /// The findings the implementer declined and the repeats that were held (workflows.md section 27): words of workers, on lines that start
