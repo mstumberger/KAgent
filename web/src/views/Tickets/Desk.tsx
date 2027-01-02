@@ -1,6 +1,7 @@
 // The desk of a ticket (factory.md sections 5.4 to 5.9): the plan Claude Code wrote, as markdown, and the owner's Plan, Go, Ask for
 // changes and Drop. Go sends the hash of the plan this page shows: a plan or a ticket changed since is refused as stale. Who builds it is
 // kept per ticket (section 10.6; a security ticket is built by Claude Code alone), and the check after a self build is shown first (10.8).
+import { OutsideText } from "../../components/outsideText";
 import { useEffect, useState } from "react";
 import Markdown from "../../components/Markdown";
 import { openSession } from "../../store";
@@ -163,7 +164,10 @@ export default function Desk({ ticket, onUnqueue }: Props) {
           )}
           {v.plan && (
             <div className="tk-plan" aria-label={research ? "The report" : "The plan"}>
-              <Markdown text={v.plan} />
+              {/* A ticket made from a mail: the plan was written from the mail's words, so an address in it is text. */}
+              <OutsideText value={ticket.outsideText === true}>
+                <Markdown text={v.plan} />
+              </OutsideText>
             </div>
           )}
           {error && <div className="tk-error" role="alert">{error}</div>}

@@ -73,7 +73,8 @@ pub async fn look<S: AsyncRead + AsyncWrite + Unpin>(client: &mut Client<S>, wat
             return shelf.states.save(&watch.id, &baseline).map_err(|_| "what was seen could not be stored".into());
         }
     };
-    let new = client.search_from(seen.next).await?;
+    let found = client.new_from(seen.next, MAX_PER_LOOK).await?;
+    let new = &found.uids;
     if new.len() > MAX_PER_LOOK {
         shelf.log.note(&watch.id, (shelf.now)(), Word::TooMany, MANY, None);
     }
@@ -82,8 +83,11 @@ pub async fn look<S: AsyncRead + AsyncWrite + Unpin>(client: &mut Client<S>, wat
         seen.next = uid.saturating_add(1);
         shelf.states.save(&watch.id, &seen).map_err(|_| "what was seen could not be stored")?;
     }
-    if let Some(last) = new.last().filter(|_| new.len() > MAX_PER_LOOK) {
-        seen.next = last.saturating_add(1);
+    // Too many at once: everything up to the newest is passed over, as one flood. Else what was looked at is behind us, also
+    // ranges that held no message (numbers of messages that were moved away).
+    let after = if new.len() > MAX_PER_LOOK { found.top.saturating_add(1) } else { found.next };
+    if after > seen.next {
+        seen.next = after;
         shelf.states.save(&watch.id, &seen).map_err(|_| "what was seen could not be stored")?;
     }
     Ok(())

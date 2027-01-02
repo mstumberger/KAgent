@@ -25,6 +25,11 @@ impl Reading {
         Self { keys: Arc::default(), events }
     }
 
+    /// Tell the open pages that what they show of a watch changed (`mailWatchChanged`).
+    pub fn changed(&self) {
+        let _ = self.events.send(AgentEvent::MailWatchChanged);
+    }
+
     /// The mark of the receipt `key`; none: it is being read already.
     pub fn enter(&self, key: &str) -> Option<Mark> {
         let free = self.keys.lock().unwrap_or_else(PoisonError::into_inner).insert(key.to_string());

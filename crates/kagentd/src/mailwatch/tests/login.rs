@@ -233,3 +233,40 @@ async fn a_secret_without_its_login_is_none_and_the_redactor_knows_the_password_
     // The user name is no secret: the page shows it.
     assert_eq!(Masker::new(Vec::new).mask(&w.account.user), w.account.user);
 }
+
+/// A machine with neither a keyring nor a password file: a watch that never had a password is cleared without an error (so its
+/// account can be corrected and it can be deleted), one that had is not.
+#[tokio::test]
+async fn a_store_that_cannot_say_is_an_error_only_for_a_watch_that_ever_kept_a_password() {
+    let dir = tempfile::tempdir().unwrap();
+    let (kept, w) = (KeptPasswords { config: dir.path().into(), files_only: true }, signed(watch()));
+    let cannot_say = || Err(anyhow::anyhow!("the keyring does not answer"));
+    assert!(kept.cleared(&w.id, cannot_say()).is_ok(), "nothing was ever kept");
+    kept.set(&w, PASSWORD).await.unwrap();
+    assert!(kept.cleared(&w.id, cannot_say()).is_err(), "a password was kept and may still be there");
+    kept.clear(&w.id).await.unwrap();
+    assert_eq!(kept.get(&w).await, None);
+    assert!(kept.cleared(&w.id, cannot_say()).is_ok(), "cleared: the mark is gone with it");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "no file is left");
+}
+
+#[tokio::test]
+async fn a_watch_whose_password_cannot_be_cleared_is_not_deleted() {
+    let stuck = Arc::new(AtomicBool::new(true));
+    let o = office_of(HOST, |kept| Arc::new(Stuck { kept, stuck: stuck.clone() })).await;
+    let id = with_password(&o).await;
+    let written = std::fs::read(o.dir.path().join("config/mail-watch.json")).unwrap();
+    assert!(matches!(o.watches.delete(&id, false).await, Err(Refusal::Failed(why)) if why.contains("was not deleted") && !why.contains(PASSWORD)));
+    // The watch and its password are both still there: no password is left without its watch.
+    assert!(o.watches.store.get(&id).is_some() && has(&o, &id).await);
+    assert_eq!(std::fs::read(o.dir.path().join("config/mail-watch.json")).unwrap(), written);
+    // The owner's way out when the keyring is gone for good: that watch goes, though its password could not be cleared.
+    let other = o.watches.create(form(json!({"name": "second"}))).unwrap().id;
+    o.watches.set_password(&other, PASSWORD).await.unwrap();
+    o.watches.delete(&other, true).await.unwrap();
+    assert!(o.watches.store.get(&other).is_none() && o.watches.store.get(&id).is_some());
+    stuck.store(false, Ordering::SeqCst);
+    o.watches.delete(&id, false).await.unwrap();
+    assert!(o.watches.store.get(&id).is_none() && !o.dir.path().join(format!("config/mail-watch-{id}.secret")).exists());
+    assert!(matches!(o.watches.delete(&id, false).await, Err(Refusal::NotFound(_))));
+}

@@ -4,6 +4,7 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -12,6 +13,10 @@ use tokio_rustls::rustls::{ClientConfig, RootCertStore};
 use tokio_rustls::TlsConnector;
 
 use super::Account;
+
+/// How long reaching the server and the TLS handshake may take together: a server that accepts and then says nothing ends here.
+pub const CONNECT_MOST: Duration = Duration::from_secs(30);
+pub const CONNECT_SLOW: &str = "the server did not finish the encrypted connection in time";
 
 /// The longest line the server may send.
 pub const MAX_LINE: usize = 8 * 1024;
@@ -23,12 +28,20 @@ pub struct Dial {
     root: Option<Vec<u8>>,
     /// A test's server on this machine in place of the host's address; the certificate is still checked for the host's name.
     to: Option<SocketAddr>,
+    /// A test's shorter limit in place of `CONNECT_MOST`.
+    most: Option<Duration>,
 }
 
 impl Dial {
     #[cfg(test)]
     pub fn test(root: Vec<u8>, to: SocketAddr) -> Self {
-        Self { root: Some(root), to: Some(to) }
+        Self { root: Some(root), to: Some(to), most: None }
+    }
+
+    #[cfg(test)]
+    pub fn within(mut self, most: Duration) -> Self {
+        self.most = Some(most);
+        self
     }
 
     fn roots(&self) -> Result<RootCertStore, String> {
@@ -45,12 +58,16 @@ impl Dial {
         let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
         let config = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().map_err(|e| e.to_string())?.with_root_certificates(self.roots()?).with_no_client_auth();
         let name = ServerName::try_from(account.host.clone()).map_err(|_| "the server's name cannot be used")?;
-        let tcp = match self.to {
-            Some(to) => TcpStream::connect(to).await,
-            None => TcpStream::connect((account.host.as_str(), account.port)).await,
+        let reach = async {
+            let tcp = match self.to {
+                Some(to) => TcpStream::connect(to).await,
+                None => TcpStream::connect((account.host.as_str(), account.port)).await,
+            };
+            let tcp = tcp.map_err(|e| format!("the server cannot be reached: {e}"))?;
+            TlsConnector::from(Arc::new(config)).connect(name, tcp).await.map_err(|e| format!("the encrypted connection failed: {e}"))
         };
-        let tcp = tcp.map_err(|e| format!("the server cannot be reached: {e}"))?;
-        let tls = TlsConnector::from(Arc::new(config)).connect(name, tcp).await.map_err(|e| format!("the encrypted connection failed: {e}"))?;
+        // One limit for both: the commands after it have their own (`imap.rs`).
+        let tls = tokio::time::timeout(self.most.unwrap_or(CONNECT_MOST), reach).await.map_err(|_| CONNECT_SLOW.to_string())??;
         Ok(Wire::new(tls))
     }
 }

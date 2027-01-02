@@ -103,3 +103,40 @@ async fn no_password_means_no_connection() {
     assert!(matches!(none, Err(Error::Failed(why)) if why == NO_PASSWORD));
     assert!(rig.lock().unwrap().commands.is_empty());
 }
+
+#[tokio::test]
+async fn a_server_that_accepts_and_says_nothing_ends_at_the_limit() {
+    let b = bench();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = listener.local_addr().unwrap();
+    // It takes the connection and never answers the TLS hello.
+    let held = tokio::spawn(async move {
+        let mut kept = Vec::new();
+        while let Ok((stream, _)) = listener.accept().await {
+            kept.push(stream);
+        }
+    });
+    let (root, _) = server(HOST, &rig()).await;
+    let dial = Dial::test(root, at).within(std::time::Duration::from_millis(200));
+    let began = std::time::Instant::now();
+    let silent = open(&watch(), &dial, &Given(Some(PASSWORD)), &b.shelf.states).await;
+    assert!(matches!(silent, Err(Error::Failed(why)) if why == crate::mailwatch::wire::CONNECT_SLOW));
+    assert!(began.elapsed() < std::time::Duration::from_secs(5));
+    held.abort();
+}
+
+#[tokio::test]
+async fn the_third_refusal_stops_the_watch_at_once_and_tells_the_open_pages() {
+    let (b, rig) = (bench(), rig());
+    let (root, at) = server(HOST, &rig).await;
+    let mut events = b.events.subscribe();
+    let mut seen = crate::mailwatch::run::seen_or_new(&b.shelf.states, &watch());
+    seen.refused = REFUSALS - 1;
+    b.shelf.states.save("mw_0000abcd", &seen).unwrap();
+    let shelf = Arc::new(b.shelf);
+    // It returns by itself: no wait of minutes comes after the third refusal.
+    let followed = crate::mailwatch::run::follow(watch(), Dial::test(root, at), Arc::new(Given(Some("a wrong password 4471"))), shelf.clone());
+    tokio::time::timeout(std::time::Duration::from_secs(10), followed).await.unwrap();
+    assert_eq!((shelf.states.get("mw_0000abcd").unwrap().refused, rig.lock().unwrap().logins), (REFUSALS, 1));
+    assert!(matches!(events.try_recv(), Ok(kagent_core::protocol::AgentEvent::MailWatchChanged)));
+}

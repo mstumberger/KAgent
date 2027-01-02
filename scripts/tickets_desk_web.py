@@ -172,3 +172,19 @@ async def desk(env, results, theme, w, h):
     await page.js("[...document.querySelectorAll('.tk-section[data-state=todo] .tk-item')].find(r => r.dataset.key === 'KA-11')?.click()")
     await page.until("document.querySelector('aside.tk-detail')?.dataset.key === 'KA-11'", "the note")
     results[f"{t}: a note has no plan block"] = not await page.js("!!document.querySelector('.tk-desk')")
+
+
+async def desk_outside(env, results):
+    """The plan of a ticket that was made from a mail: an address in it is text; in any other ticket's plan it is a link."""
+    page = env.page
+    await env.size(1200, 820)
+    for outside, want in ((True, 0), (False, 1)):
+        views = desk_views()
+        views["KA-7"]["plan"] = "Pay at [the page](https://evil.example/pay)."
+        tickets = [dict(t, outsideText=outside) if t["key"] == "KA-7" else t for t in DESK_TICKETS]
+        await env.open("dark", hash=HASH, **dict(CFG, tickets=tickets, ticket_desk=views))
+        await page.until("!!document.querySelector('.tk-item[data-key=KA-7]')", "the rows")
+        await page.click_when(".tk-item[data-key=KA-7]", ".tk-item[data-key=KA-7]")
+        await page.until("!!document.querySelector('.tk-desk .tk-plan')", "the plan")
+        got = await page.js("(() => { const p = document.querySelector('.tk-plan'); return [p.querySelectorAll('a[href]').length, p.innerText]; })()")
+        results[f"desk: the plan of a ticket {'made from a mail has its address as text' if outside else 'of the owner has its link'}"] = got[0] == want and "the page" in got[1]

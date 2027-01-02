@@ -51,6 +51,27 @@ pub struct KeptPasswords {
 }
 
 impl KeptPasswords {
+    /// Beside the config: it is there from the moment a password of this watch was kept until it is cleared. Without it nothing
+    /// was ever kept, so a keyring that does not answer holds nothing of this watch.
+    fn kept_mark(&self, watch: &str) -> PathBuf {
+        // Named as a secret's file, so a backup takes it with the keys and only with them.
+        self.config.join(format!("mail-watch-{watch}-kept.secret"))
+    }
+
+    /// The end of a clear. A store that could not say whether the secret is gone is an error only when a password was ever kept:
+    /// a watch that never had one can be corrected and deleted on a machine with neither a keyring nor a password file.
+    pub(super) fn cleared(&self, watch: &str, store: anyhow::Result<()>) -> anyhow::Result<()> {
+        let mark = self.kept_mark(watch);
+        match store {
+            Ok(()) => match std::fs::remove_file(&mark) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+                _ => Ok(()),
+            },
+            Err(_) if !mark.exists() => Ok(()),
+            Err(e) => Err(e),
+        }
+    }
+
     fn store(&self, watch: &str) -> TokenStore {
         let file = format!("mail-watch-{watch}.secret");
         match self.files_only {
@@ -72,11 +93,14 @@ impl Passwords for KeptPasswords {
     async fn set(&self, watch: &Watch, password: &str) -> anyhow::Result<()> {
         // The store tells the redactor of the record; the password is told apart, whatever characters it has.
         kagent_core::redact::note_raw(LABEL, password);
+        // The mark first: a password that is kept without its mark could be left behind by a clear.
+        std::fs::write(self.kept_mark(&watch.id), "")?;
         self.store(&watch.id).set(&format!("{}\n{password}", watch.account.login())).await
     }
 
+    /// A keyring that does not answer is an error: the password may still be in it, and the watch is not deleted over it.
     async fn clear(&self, watch: &str) -> anyhow::Result<()> {
-        self.store(watch).clear().await
+        self.cleared(watch, self.store(watch).clear_surely().await)
     }
 }
 
@@ -130,17 +154,26 @@ async fn session(watch: &Watch, dial: &Dial, passwords: &dyn Passwords, shelf: &
     }
 }
 
+/// How long the watch waits after this many failures in a row (1 and more): 1, 2, 5, 15 minutes, then 30 for every further one.
+pub fn wait_after(failures: usize) -> Duration {
+    Duration::from_secs(60 * WAITS[failures.clamp(1, WAITS.len()) - 1])
+}
+
 /// Follow one mailbox for as long as the daemon runs, or until the server refused the password three times.
 pub async fn follow(watch: Watch, dial: Dial, passwords: Arc<dyn Passwords>, shelf: Arc<Shelf>) {
     let (mut failures, mut said): (usize, Option<(String, Instant)>) = (0, None);
     loop {
         if seen_or_new(&shelf.states, &watch).refused >= REFUSALS {
             tracing::warn!(watch = %watch.id, "the mail server refuses the password: the watch stops until the password is saved again");
+            // An open page shows the warning now, not at its next load.
+            shelf.reading.changed();
             return;
         }
         let began = Instant::now();
         let why = match session(&watch, &dial, passwords.as_ref(), &shelf).await {
             Ok(()) => continue,
+            // The third refusal stops the watch at once, not after the wait below.
+            Err(Error::Refused) if seen_or_new(&shelf.states, &watch).refused >= REFUSALS => continue,
             Err(Error::Refused) => "the server refused the user name and password".to_string(),
             Err(Error::Failed(why)) => why,
         };
@@ -150,6 +183,6 @@ pub async fn follow(watch: Watch, dial: Dial, passwords: Arc<dyn Passwords>, she
             tracing::warn!(watch = %watch.id, "the mailbox is not watched for now: {why}");
             said = Some((why, Instant::now()));
         }
-        sleep(Duration::from_secs(60 * WAITS[failures.min(WAITS.len()) - 1])).await;
+        sleep(wait_after(failures)).await;
     }
 }

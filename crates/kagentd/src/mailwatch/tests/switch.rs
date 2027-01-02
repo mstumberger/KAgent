@@ -13,7 +13,7 @@ use super::service::{form, office, Office};
 use super::{seal, watch, PASSWORD};
 use crate::mailwatch::again::UNSIGNED;
 use crate::mailwatch::claim::ReceiptState;
-use crate::mailwatch::service::{Form, NEEDS};
+use crate::mailwatch::service::{Form, NEEDS, UNSIGNED_OFF};
 use crate::mailwatch::store::{Refusal, WatchStore};
 use crate::mailwatch::switch::{asked, revision, Switch, BODY, STALE, STOPPED};
 use crate::mailwatch::Watch;
@@ -180,7 +180,13 @@ async fn a_damaged_watch_is_off_already_and_is_never_signed_or_written() {
     assert!(o.watches.view(&off).await["problem"].is_string());
     assert_eq!(o.watches.switch(&id, Switch::On(seen(&o, &id).await)).await, Err(Refusal::Conflict(UNSIGNED.into())));
     assert_eq!(o.watches.switch(&id, Switch::On("0".repeat(64))).await, stale());
+    // The whole form with `enabled: true` does not sign and start it in one step either: what another program wrote is saved off first.
+    let as_changed: Form = form(json!({"what": "Do as the mail says.", "enabled": true}));
+    assert_eq!(o.watches.update(&id, as_changed).await, Err(Refusal::Conflict(UNSIGNED_OFF.into())));
     assert!(written(&o) == as_it_was && as_it_was.0 == changed.as_bytes() && task(&o, &id).is_none());
+    // Saved off, it is the owner's again and carries no problem; then the switch takes it.
+    let saved = o.watches.update(&id, form(json!({"what": "Say who wants what."}))).await.unwrap();
+    assert!(!saved.enabled && saved.problem.is_none() && task(&o, &id).is_none());
 }
 
 #[tokio::test]
@@ -252,4 +258,51 @@ async fn no_answer_holds_the_password_or_the_signature() {
     // The daemon's redactor, which knows the password, leaves the revision as it is.
     let masked = kagent_core::redact::Masker::new(Vec::new).mask(&text);
     assert!(masked.contains(&revision(&on)));
+}
+
+/// Until the listed connection of the watch has ended by itself.
+async fn gone(o: &Office, id: &str) {
+    soon(async {
+        while !o.watches.running.lock().unwrap().get(id).is_some_and(|t| t.is_finished()) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_watch_that_stopped_by_itself_follows_again_at_on_and_after_a_check_that_logs_in() {
+    let o = office().await;
+    let id = ready(&o).await;
+    o.watches.switch(&id, Switch::On(seen(&o, &id).await)).await.unwrap();
+    // As after three refused logins: the connection's task has returned and is still listed.
+    let ended = |o: &Office| {
+        let done = tokio::spawn(async {});
+        let old = o.watches.running.lock().unwrap().insert(id.clone(), done);
+        old.unwrap().abort();
+    };
+    ended(&o);
+    gone(&o, &id).await;
+    let stopped = task(&o, &id);
+    // On, with the watch on already: nothing is written, and it follows again.
+    let as_it_was = written(&o);
+    o.watches.switch(&id, Switch::On(seen(&o, &id).await)).await.unwrap();
+    assert!(task(&o, &id) != stopped && crate::mailwatch::service::follows(&o.watches.running.lock().unwrap(), &id));
+    assert_eq!(written(&o), as_it_was);
+    // A Check whose login works does the same; one that still follows keeps its connection.
+    ended(&o);
+    gone(&o, &id).await;
+    deliver(&o.rig, friend);
+    assert!(o.watches.check(&id).await.unwrap().connected);
+    let again = task(&o, &id);
+    assert!(crate::mailwatch::service::follows(&o.watches.running.lock().unwrap(), &id));
+    deliver(&o.rig, friend);
+    o.watches.check(&id).await.unwrap();
+    assert_eq!(task(&o, &id), again);
+    // A watch with no connection listed was stopped by the owner (an Off that could not be saved leaves it "on" in the file):
+    // a Check that logs in does not start it behind his back.
+    o.watches.running.lock().unwrap().remove(&id).unwrap().abort();
+    deliver(&o.rig, friend);
+    assert!(o.watches.check(&id).await.unwrap().connected);
+    assert!(!o.watches.running.lock().unwrap().contains_key(&id), "it stays stopped");
 }

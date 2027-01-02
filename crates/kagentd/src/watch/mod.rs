@@ -284,8 +284,10 @@ impl AlertManager {
             return;
         }
         let urgency = if a.severity == Severity::High { "critical" } else { "normal" };
-        let _ = kagent_core::footprint::std_command("notify-send")
-            .args(["-a", "KAgent", "-i", "dialog-warning", "-u", urgency, &a.title, &format!("{}\n{}", a.cause, a.proposal)])
+        // An alert's cause can hold a stranger's words (a log line, a process name): text, as every notification (`desktop_note`).
+        let argv = kagent_core::desktop_note::argv(Some("dialog-warning"), urgency, &a.title, &format!("{}\n{}", a.cause, a.proposal));
+        let _ = kagent_core::footprint::std_command(&argv[0])
+            .args(&argv[1..])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
