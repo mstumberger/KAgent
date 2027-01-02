@@ -901,7 +901,8 @@ Small security fixes found by reviews of the work above, each with its own spec 
 - [ ] The owner's real-world checks of v0.0.3 (everything above that says "Not verified" against a real service, machine or account; the lists are in `docs/milestones/v0.0.3.md` section 6): a real Home Assistant, the microphone and speakers (`voice-audio.md` section 9), a real GitHub repository for the push step and the readiness watch, the window and the widget on a real KWin and Wayland, the extension in his browsers, Jira, Telegram, Gemini, Deepgram, ElevenLabs, OpenRouter and OpenCode, the llama.cpp setup and migration checklists (`local-models.md` 13F.11, 13D.10), the models folder before the first Move, the first dataset download, a real coder run each, and the what's-new pictures by eye.
 - [ ] Tests that fail now and then under load: `remote_door` "the window hears of the change", the pairing listener "address in use"
   in `remote_pairing`, `shutdown_kills_what_runs_and_waits_for_nothing` (#431), `a_file_that_vanishes_or_changes_is_left_out_with_a_note`
-  (#449).
+  (#449), and `coders::tests::notice::a_long_run_that_ends_sends_one_toast_and_one_notification_...` ("the failure toast" is
+  missing; failed once in the whole gate on master 30f873ad9 on 2027-01-02 beside other builds, passed 5 of 5 alone).
 - [ ] Found by the live walk of What's new and not fixed there: the compare entry promises a cost the table does not show, and an
   import refuses a whole file for one placeholder line (#380).
 
