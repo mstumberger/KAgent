@@ -5,7 +5,8 @@ from showcase import borrow, scene
 
 allow, _ = borrow("test-allowlist-web.py")
 health, _ = borrow("test-health-web.py")
-net, NET_ROUTES = borrow("test-network-web.py")
+net, _ = borrow("network_web_lib.py")
+NET_ROUTES = [net.route]
 footprint, FOOTPRINT_ROUTES = borrow("footprint_web_mock.py")
 AT = "2026-12-22T{:02d}:00:00Z"
 HOME = "/home/alex"
@@ -62,12 +63,13 @@ def found(i, where):
     return {"id": f"f_{i}", "target": FOLDER["id"], "severity": "medium", "title": "a key or secrets file is tracked in git", "where": where, "state": "open",
             "caveat": "Found by the file name. The file was not opened, so it may hold nothing secret.",
             "fix": "Take it out of git, keep it out with .gitignore, and change the key or password it holds: the history keeps the old one.",
-            "evidence": [{"sha256": f"{i}" * 64, "role": "proof", "size": len(where)}]}
+            "evidence": [{"sha256": f"{i}" * 64, "role": "proof", "size": len(where)}], "retests": [], "retestsTotal": 0}
 
 
 def security(method, path, body):
     if method == "GET" and path == "/api/seccheck":
-        return 200, {"enabled": True, "cloudReports": False, "targets": [FOLDER], "checks": [{"id": "inventory", "kinds": ["repo"], "title": "List tracked files"}],
+        return 200, {"revision": "r1", "enabled": True, "cloudReports": False, "changedOutside": False, "targets": [FOLDER],
+                     "checks": [{"id": "inventory", "kinds": ["repo"], "title": "List tracked files"}], "trusted": [], "thisPc": {"on": False, "trustedPrograms": []},
                      "notChecked": ["no stage has built a check of the contents and history of files, of packages, of sites or of servers yet"]}
     if method == "GET" and path == "/api/seccheck/findings":
         return 200, {"findings": [found(1, ".env"), found(2, "deploy/server.pem")]}
@@ -113,6 +115,8 @@ def alert(i, rule, title, evidence, sev="high"):
 
 
 def guard():
+    net.ng.reset()
+    net.nc.reset()
     net.fresh(cfg=dict(net.CFG, host="10.0.0.1", fingerprint="3F:91:0C:5A"),
               devices=[dev(2, "nas"), dev(5, "smart-tv"), dev(7, "laptop"), dev(9, "phone")],
               alerts=[alert(1, "guard-mining-port", "Mining traffic from smart-tv", "device 10.0.0.5 to 203.0.113.9:3333"),
@@ -131,7 +135,7 @@ SCENES = [
     scene("health-disk-1", "Package cache", hash="&view=system", after=open_tab("health", ".hc-card"), handlers=FOOTPRINT_ROUTES, sidebar=False,
           health=mine(health.REPORT)),
     scene("health-disk-2", "Videos", hash="&view=system", after=scan_home, handlers=FOOTPRINT_ROUTES, sidebar=False, disk=mine(health.DISK),
-          disk_polls=0, health=mine(health.REPORT)),
+          disk_polls=0, dupes={}, health=mine(health.REPORT)),
     scene("network-guard-1", "Mining traffic from smart-tv", hash="&view=network", before=guard, after=to_guard, handlers=NET_ROUTES, sidebar=False),
     scene("security-checks-1", "A key or secrets file is tracked in git", hash="&view=settings&section=security-checks", after=to_findings, handlers=[security]),
 ]

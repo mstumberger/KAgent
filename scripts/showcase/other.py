@@ -3,7 +3,7 @@ Settings -> MCP servers."""
 from showcase import borrow, scene
 
 times, TIME_ROUTES = borrow("test-time-web.py")
-mcp, _ = borrow("test-mcp-import-web.py")
+mcp, _ = borrow("mcp_import_web_lib.py")
 
 
 def day():

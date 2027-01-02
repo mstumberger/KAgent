@@ -5,7 +5,7 @@ import json
 from showcase import borrow, scene
 
 ins, INS_ROUTES = borrow("test-instructions-import-web.py")
-imports, _ = borrow("test-mcp-import-web.py")
+imports, _ = borrow("mcp_import_web_lib.py")
 tg, TG_ROUTES = borrow("test-telegram-web.py")
 PREVIEWS = {"1111111111111111": ["Always answer in Slovene.", "Keep answers short.", "Ask before you delete anything."], "2222222222222222": ["Run the gate before a pull request.", "Tests live next to the code."]}
 
