@@ -183,7 +183,8 @@ impl Tool for Notify {
     }
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let urgency = match s(&input, "urgency") { "low" => "low", "critical" => "critical", _ => "normal" };
-        let r = exec(&ctx, &["notify-send", "-a", "KAgent", "-i", "audio-input-microphone", "-u", urgency, s(&input, "title"), s(&input, "body")]).run().await?;
+        // The model's words, which can repeat a page's or a mail's: text for the server, and no option (`desktop_note`).
+        let r = exec(&ctx, &crate::desktop_note::argv(Some("audio-input-microphone"), urgency, s(&input, "title"), s(&input, "body"))).run().await?;
         Ok(if r.success() { ToolOutput::ok("notification shown") } else { ToolOutput::error(r.render()) })
     }
 }

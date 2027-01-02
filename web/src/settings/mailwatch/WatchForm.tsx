@@ -9,6 +9,12 @@ import { CHANNELS, TOOLS, type WatchForm as Form } from "./api";
 
 type Props = { initial: Form; models: PickerModel[]; busy: boolean; isNew: boolean; onSave: (form: Form) => void; onCancel?: () => void };
 
+/** The wait as typed; what is no number keeps the wait that stands (0 would read every message as it comes). */
+function wait(typed: string, stands: number): number {
+  const n = Number(typed);
+  return typed.trim() !== "" && Number.isFinite(n) ? n : stands;
+}
+
 export default function WatchForm({ initial, models, busy, isNew, onSave, onCancel }: Props) {
   const [f, setF] = useState<Form>(initial);
   const account = (patch: Partial<Form["account"]>) => setF((d) => ({ ...d, account: { ...d.account, ...patch } }));
@@ -82,7 +88,7 @@ export default function WatchForm({ initial, models, busy, isNew, onSave, onCanc
           <NumberField value={String(f.policy.maxPerDay)} lo={1} hi={200} ariaLabel="At most a day" onChange={(v) => setF({ ...f, policy: { ...f.policy, maxPerDay: Number(v) || 0 } })} />
         </Field>
         <Field label="Wait between two readings (seconds)" hint="0 to 604800 (a week). 0 reads every message as it comes.">
-          <NumberField value={String(f.policy.cooldownSec)} lo={0} hi={604800} unit="s" ariaLabel="Wait between two readings, seconds" onChange={(v) => setF({ ...f, policy: { ...f.policy, cooldownSec: Number(v) || 0 } })} />
+          <NumberField value={String(f.policy.cooldownSec)} lo={0} hi={604800} unit="s" ariaLabel="Wait between two readings, seconds" onChange={(v) => setF({ ...f, policy: { ...f.policy, cooldownSec: wait(v, f.policy.cooldownSec) } })} />
         </Field>
         <Field label="Read of a message at most (bytes)" hint="2000 to 100000. A longer message is cut and the answer says so.">
           <NumberField value={String(f.maxBytes)} lo={2000} hi={100000} ariaLabel="Read of a message at most, bytes" onChange={(v) => setF({ ...f, maxBytes: Number(v) || 0 })} />

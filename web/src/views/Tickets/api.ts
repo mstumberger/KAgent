@@ -47,6 +47,8 @@ export interface Ticket {
   ready?: boolean;
   /** Left out by the daemon while nothing is missing. */
   missing?: Missing[];
+  /** The text came from outside (a captured page, a mailbox watch's reader, a check): the window draws its links as text. */
+  outsideText?: boolean;
   notes: { at: string; by: "owner" | "agent"; text: string }[];
   history: { at: string; by: "owner" | "agent"; what: string }[];
   /** The desk's word on a listed ticket (factory.md section 12.11); left out while there is nothing to say. */

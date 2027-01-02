@@ -78,6 +78,11 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
       is saved. A form that would be refused (section 2 rules, a taken name, `enabled` without what rule 2 asks) is refused before the
       password is touched. When the watch cannot be written after that, the old account stays, without a password.
     - A secret without the first line (saved before this rule) counts as none: the owner saves the password once more.
+    - **Cleared with the watch.** Delete clears the password first; when it cannot be cleared the watch stays. A keyring that does not
+      answer counts as "cannot be cleared" here (`TokenStore::clear_surely`; other features keep the plain `clear`, which only
+      warns): the password may still be in it. The way out when the keyring is gone for good: the page then offers "Delete the watch
+      anyway" (`DELETE /api/mail-watches/:id?leavePassword=true`), which deletes the watch, says in the audit log that its password
+      may still be in the keyring, and tells the owner to remove that entry himself.
 11. **On and off by itself** (`switch.rs`): `PUT /api/mail-watches/:id/enabled`. It changes `enabled` and the signature, nothing else, so a
     phone never sends the whole form back. The body is exactly `{"enabled": false}` or `{"enabled": true, "revision": "<64 hex>"}`.
     - **Revision.** Every view of a watch carries `revision`: SHA-256 over all that is stored about the watch and over `problem`, made from
@@ -108,6 +113,8 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
 - No answer for 60 seconds to a command, or 30 minutes of silence in `IDLE`: the connection is closed and made again.
 - **Failures.** `LOGIN` refused three times in a row: the watch stops ("the server refuses the password") until the owner saves the
   password again. The third refusal stops it at once, without a wait, and `mailWatchChanged` is sent so an open page shows the warning.
+  A watch that stopped this way follows its mailbox again when the owner saves the password, when a Check logs in (which sets the
+  count back), and at On: a connection that has ended by itself does not count as one that runs (`service.rs` `follows`, `revive`).
   Every other failure waits 1, 2, 5, 15, then 30 minutes. A log line for a cause at most once an hour, without the user name.
 
 ## 4. Which messages
@@ -230,13 +237,19 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
   is stored as "(the reader wrote) ...": the daemon's line is the last one and the only one of its shape (`reader.rs` `own_lines`).
 - In the window each thing of that line has Open (the ticket, the Tasks view, Settings -> Memory) and, for a ticket and a reminder,
   Delete, which asks once more (`web/src/components/MailMade.tsx`). Only in a conversation of origin `mail`, and only for a name of
-  exactly the daemon's shape (`mailMade.ts`). A memory proposal has no Delete: it is held until the owner accepts it.
+  exactly the daemon's shape (`mailMade.ts`), in a note that has the daemon's header line ("A mailbox watch read a message. From").
+  A memory proposal has no Delete: it is held until the owner accepts it. What Open shows holds the mail's words too: a ticket with
+  `outsideText` draws its description with addresses as text (`views/Tickets/Detail.tsx`), and so does the last result of a reminder
+  the reader made, known by the line the daemon ends its text with (`views/Tasks.tsx`).
 - Shown as Markdown without HTML, images or widgets, and **links as plain text that cannot be clicked**: an address written from the mail's
   words is the one way left by which the owner's click could carry something out. Built in part M4: in a
   conversation of origin `mail` an address is drawn as text with the address in sight, and a widget or diagram line stays text,
   a Mermaid fence (`diagrams.md` section 12) code (`components/outsideText.ts`). The window's Markdown draws no image at all (`markdownParse.tsx`).
-- `desktop`: a notification with the watch's name and the first 200 characters, as text: `&`, `<` and `>` of a body are escaped for every
-  notification of KAgent (`notify.rs` `plain_body`), since a notification server reads markup in a body. `telegram`: the whole answer to the paired chat; nothing
+- `desktop`: a notification with the watch's name and the first 200 characters, as text. Every desktop notification of KAgent gets its
+  arguments from one function (`kagent_core::desktop_note::argv`: the notifier, alerts, the `notify` tool, KRunner, the greeting), with
+  `--` before the title: `&`, `<` and `>` of a body are escaped, since a notification server reads markup in a body, and each backslash
+  is doubled, since `notify-send` turns `\74` into `<` and `\377` into a byte that loses the notification. The listening notice has a
+  fixed text of its own (`audio/notice.rs`). A test walks both crates for another place that names the program. `telegram`: the whole answer to the paired chat; nothing
   while the bot is off. With a read tool on any sender and `telegram` on, the form says that what the reader looks up may go to Telegram.
 - Event `mailWatchChanged` after a save or a state change, `mailRead {watch, session}` after an answer.
 

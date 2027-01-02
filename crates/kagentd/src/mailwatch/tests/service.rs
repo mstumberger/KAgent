@@ -136,9 +136,9 @@ async fn the_password_is_a_private_file_that_no_answer_holds_and_goes_with_the_w
     assert!(!list.to_string().contains(PASSWORD));
     // The watch's own files do not hold it either.
     assert!(!all_text(&o.dir.path().join("mail-watch")).contains(PASSWORD) && !std::fs::read_to_string(o.dir.path().join("config/mail-watch.json")).unwrap().contains(PASSWORD));
-    o.watches.delete(&id).await.unwrap();
+    o.watches.delete(&id, false).await.unwrap();
     assert!(!file.exists() && o.watches.store.list().is_empty());
-    assert!(matches!(o.watches.delete(&id).await, Err(Refusal::NotFound(_))));
+    assert!(matches!(o.watches.delete(&id, false).await, Err(Refusal::NotFound(_))));
 }
 
 /// A watch with a password and one message that was claimed and never read.

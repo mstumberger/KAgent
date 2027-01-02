@@ -75,8 +75,9 @@ impl Passwords for KeptPasswords {
         self.store(&watch.id).set(&format!("{}\n{password}", watch.account.login())).await
     }
 
+    /// A keyring that does not answer is an error: the password may still be in it, and the watch is not deleted over it.
     async fn clear(&self, watch: &str) -> anyhow::Result<()> {
-        self.store(watch).clear().await
+        self.store(watch).clear_surely().await
     }
 }
 

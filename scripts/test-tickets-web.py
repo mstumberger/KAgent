@@ -128,8 +128,12 @@ async def checks(env, results, theme):
     await page.js("(() => { const i = document.querySelector('input[aria-label=\"Filter tickets\"]'); const s2 = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; s2.call(i, ''); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
     # --- the detail pane
     await page.until("document.querySelectorAll('.tk-item').length >= 6", "all rows again")
+    # A ticket whose text came from outside (a mailbox watch's reader, a captured page): an address in it is text, nothing to click.
+    await page.click_when(".tk-item[data-key=KA-2]", ".tk-item[data-key=KA-2]")
+    await page.until("!!document.querySelector('aside.tk-detail .tk-preview')", "the description of KA-2")
+    results[f"{t}: a description that came from outside draws its address as text that cannot be clicked"] = await page.js("(() => { const p = document.querySelector('aside.tk-detail .tk-preview'); return p.querySelectorAll('a').length === 0 && p.innerText.includes('the page (https://evil.example/x)'); })()")
     await page.click_when(".tk-item[data-key=KA-1]", ".tk-item[data-key=KA-1]")
-    await page.until("!!document.querySelector('aside.tk-detail')", "the detail pane")
+    await page.until("!!document.querySelector('aside.tk-detail') && document.querySelector('aside.tk-detail h3').textContent === 'KA-1'", "the detail pane")
     d = await page.js("(() => { const a = document.querySelector('aside.tk-detail'); return {head: a.querySelector('h3').textContent, project: a.querySelector('.tk-project').textContent, title: a.querySelector('#tk-title').value, state: a.querySelector('#tk-state').value, pri: a.querySelector('#tk-priority').value, assignee: a.querySelector('#tk-assignee').value, desc: a.querySelector('#tk-description').value, preview: a.querySelector('.tk-preview').textContent, done: a.querySelector('#tk-done').value, labels: [...a.querySelectorAll('.tk-chips .tk-label')].map(l => l.textContent.trim()), history: a.querySelectorAll('.tk-history li').length}; })()")
     # --- related work (section 11): opening KA-1 asks for it, and each item shows its kind, title and why
     await page.until("!!document.querySelector('.tk-related li')", "the related work")

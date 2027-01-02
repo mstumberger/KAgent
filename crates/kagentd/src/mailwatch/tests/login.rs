@@ -240,12 +240,17 @@ async fn a_watch_whose_password_cannot_be_cleared_is_not_deleted() {
     let o = office_of(HOST, |kept| Arc::new(Stuck { kept, stuck: stuck.clone() })).await;
     let id = with_password(&o).await;
     let written = std::fs::read(o.dir.path().join("config/mail-watch.json")).unwrap();
-    assert!(matches!(o.watches.delete(&id).await, Err(Refusal::Failed(why)) if why.contains("was not deleted") && !why.contains(PASSWORD)));
+    assert!(matches!(o.watches.delete(&id, false).await, Err(Refusal::Failed(why)) if why.contains("was not deleted") && !why.contains(PASSWORD)));
     // The watch and its password are both still there: no password is left without its watch.
     assert!(o.watches.store.get(&id).is_some() && has(&o, &id).await);
     assert_eq!(std::fs::read(o.dir.path().join("config/mail-watch.json")).unwrap(), written);
+    // The owner's way out when the keyring is gone for good: that watch goes, though its password could not be cleared.
+    let other = o.watches.create(form(json!({"name": "second"}))).unwrap().id;
+    o.watches.set_password(&other, PASSWORD).await.unwrap();
+    o.watches.delete(&other, true).await.unwrap();
+    assert!(o.watches.store.get(&other).is_none() && o.watches.store.get(&id).is_some());
     stuck.store(false, Ordering::SeqCst);
-    o.watches.delete(&id).await.unwrap();
+    o.watches.delete(&id, false).await.unwrap();
     assert!(o.watches.store.get(&id).is_none() && !o.dir.path().join(format!("config/mail-watch-{id}.secret")).exists());
-    assert!(matches!(o.watches.delete(&id).await, Err(Refusal::NotFound(_))));
+    assert!(matches!(o.watches.delete(&id, false).await, Err(Refusal::NotFound(_))));
 }

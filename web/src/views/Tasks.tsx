@@ -3,6 +3,7 @@
 // again whenever the daemon says it changed (`tasksChanged`, `taskRun`).
 import { useEffect, useState } from "react";
 import Markdown from "../components/Markdown";
+import { OutsideText } from "../components/outsideText";
 import { openSession, setSection, setView, useStore } from "../store";
 import { errorMessage, rel, tasksApi, type Task, type TaskTemplate } from "./tasks/api";
 import TaskForm from "./tasks/TaskForm";
@@ -32,6 +33,12 @@ function policy(t: Task): string {
     parts.push(`at most ${t.timeoutMin} min a run`);
   }
   return parts.join(" | ");
+}
+
+/** The daemon ends the text of a reminder that a mailbox watch's reader made with this line (`mailwatch/reader_tools.rs`). A text that
+ * only looks like it loses its links and nothing else. */
+function fromMail(t: Task): boolean {
+  return /\n\(Made by the mailbox watch .+ from a message of .+\.\)$/.test(t.what);
 }
 
 export default function Tasks() {
@@ -124,7 +131,10 @@ export default function Tasks() {
             {t.lastResult && (
               <div className="task-last">
                 <div className="hint">{t.kind === "remind" ? "Last" : "Last answer"}</div>
-                <Markdown text={t.lastResult} />
+                {/* A reminder a mailbox watch's reader made holds a stranger's words: its links are text (mail-watch.md section 8). */}
+                <OutsideText value={fromMail(t)}>
+                  <Markdown text={t.lastResult} />
+                </OutsideText>
               </div>
             )}
             <div className="row">
