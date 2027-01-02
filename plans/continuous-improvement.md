@@ -64,6 +64,11 @@ Areas: (a) product, (b) look, (c) offering. A run picks the top open item of the
 
 ## Notes for the next run
 
+- 2027-01-02: the gate's clippy step fails on master itself (481e77465) with two findings that are not in `scripts/gate-known.txt`:
+  `crates/kagentd/src/goal/mod.rs:262` (`and_then(|_| next)`, clippy asks for `and(next)`) and
+  `crates/kagentd/src/secret_request/run.rs:77` (a complex return type). The pictures run left them alone (not its theme, and the
+  second is in security work) and ran the gate with `--without clippy`. Fix both at the cause first, as a small pull request of its own.
+
 - The repository has no CI workflows (`.github/` holds only the templates), so a pull request has no checks and no preview
   deployment. The gate on the machine is the check. Setting up CI or previews is the owner's decision (it changes what runs on
   GitHub); until then every run reports "no preview".
