@@ -1,0 +1,49 @@
+/* The goal of a conversation above the composer (session-goal.md section 14). */
+.goal-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  font-size: 12.5px;
+  border: 1px solid color-mix(in srgb, var(--signal) 40%, transparent);
+  background: color-mix(in srgb, var(--signal) 8%, transparent);
+  border-radius: 8px;
+}
+.goal-state {
+  flex: 0 0 auto;
+  font-weight: 600;
+  color: var(--signal);
+}
+.goal-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goal-reason,
+.goal-count {
+  opacity: 0.75;
+}
+.goal-count {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.goal-strip button {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.goal-blocked .goal-state {
+  color: var(--danger);
+}
+@media (max-width: 480px) {
+  .goal-strip {
+    flex-wrap: wrap;
+  }
+  .goal-text {
+    flex-basis: 100%;
+    order: 5;
+  }
+}
