@@ -66,6 +66,17 @@ async fn get<'a>(ss: &SecretService<'_>, attrs: HashMap<&'a str, &'a str>) -> an
     }
 }
 
+/// The values of every item under these attributes.
+async fn held<'a>(ss: &SecretService<'_>, attrs: HashMap<&'a str, &'a str>) -> anyhow::Result<Vec<Vec<u8>>> {
+    let col = ss.get_default_collection().await?;
+    col.unlock().await?;
+    let mut values = Vec::new();
+    for item in col.search_items(attrs).await? {
+        values.push(item.get_secret().await?);
+    }
+    Ok(values)
+}
+
 /// Connect, load keys of providers marked `secret-service`, install the sink and migrate
 /// plain keys (the save moves them). Returns false when no keyring is available.
 pub async fn attach(store: Arc<ProviderStore>) -> bool {
@@ -274,8 +285,10 @@ impl TokenStore {
                 let Some(item) = self.item() else { anyhow::bail!("this store has no keyring item") };
                 match connect().await {
                     Some(ss) => {
-                        delete(&ss, item.attrs()).await?;
+                        // One step, as `all::keep`: never "delete, then create", an error between the two would lose both.
                         put(&ss, item.label, item.attrs(), token).await?;
+                        // A keyring that does not replace by the attributes keeps the old entry: that fails here, with nothing deleted.
+                        anyhow::ensure!(held(&ss, item.attrs()).await? == [token.as_bytes()], "the keyring did not keep the new value");
                         // An older copy in the file that stood in for the keyring is not left beside it, in plain text.
                         remove_secret(&item.file)
                     }

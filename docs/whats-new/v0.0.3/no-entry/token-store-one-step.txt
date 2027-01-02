@@ -1,0 +1,1 @@
+A fix: saving a token replaces the old one in one step, so an error in between can no longer lose it.

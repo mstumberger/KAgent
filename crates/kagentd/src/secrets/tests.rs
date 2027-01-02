@@ -74,3 +74,26 @@ async fn a_keyring_that_does_not_answer_clears_nothing_when_the_caller_must_know
     store.clear_in(gone, false).await.unwrap();
     assert!(!file.exists());
 }
+
+/// config.md section 11: a token is replaced in one step and read back; a delete before the create could lose both.
+#[test]
+fn setting_a_token_never_deletes_the_old_one_first() {
+    let code = include_str!("../secrets.rs");
+    let set = code.split("pub async fn set(").nth(1).unwrap().split("\n    }\n").next().unwrap();
+    assert!(set.contains("put(&ss") && !set.contains("delete("), "{set}");
+    assert!(set.find("put(&ss").unwrap() < set.find("held(&ss").expect("read back"), "{set}");
+    assert!(set.find("held(&ss").unwrap() < set.find("remove_secret(").unwrap(), "the file goes only after the read-back: {set}");
+}
+
+#[tokio::test]
+async fn a_token_set_in_a_file_store_is_replaced() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(TELEGRAM_SECRET);
+    let store = TokenStore::File(path.clone());
+    store.set("a").await.unwrap();
+    store.set("b").await.unwrap();
+    assert_eq!(store.get().await.unwrap().as_deref(), Some("b"));
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "one file");
+    assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+}
