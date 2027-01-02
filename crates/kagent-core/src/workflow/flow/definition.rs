@@ -1,5 +1,4 @@
-//! The definition of a flow (flows.md section 2.1): the nodes, the edges and the pipeline definition made from it for the code that reads a
-//! run's definition.
+//! The definition of a flow (flows.md section 2.1): the nodes and the edges.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -7,7 +6,7 @@ use serde_json::{Map, Value};
 use super::output::Scalar;
 use crate::workflow::budget::Budget;
 use crate::workflow::checks::{CheckCommand, DEFAULT_TIMEOUT};
-use crate::workflow::definition::{parse_budget, Definition, ForEach, Kind, Role, Step, WorkerRef};
+use crate::workflow::definition::{parse_budget, Definition, Kind, WorkerRef};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -53,6 +52,23 @@ impl StartBy {
             Self::Trigger => "trigger",
         }
     }
+}
+
+/// Where a `conversation` node posts (flows.md section 3.8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    /// The conversation that started the run.
+    Origin,
+    New,
+}
+
+fn one() -> u32 {
+    1
+}
+
+fn is_one(n: &u32) -> bool {
+    *n == 1
 }
 
 fn by_hand() -> Vec<StartBy> {
@@ -104,6 +120,22 @@ pub enum Node {
         #[serde(default, skip_serializing_if = "Map::is_empty")]
         args: Map<String, Value>,
     },
+    /// One other node, once per item of a list that a worker gave (flows.md section 3.7).
+    ForEach {
+        id: String,
+        list: String,
+        node: String,
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        parallel: u32,
+    },
+    /// A text for a conversation (flows.md section 3.8).
+    Conversation {
+        id: String,
+        to: Place,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        text: String,
+    },
     Check {
         id: String,
         argv: Vec<String>,
@@ -138,15 +170,15 @@ pub enum Node {
 impl Node {
     pub fn id(&self) -> &str {
         match self {
-            Self::Start { id, .. } | Self::Workflow { id, .. } | Self::Worker { id, .. } | Self::Skill { id, .. } | Self::Tool { id, .. } | Self::Check { id, .. } | Self::Decision { id, .. } | Self::WaitOwner { id, .. } | Self::Notify { id, .. } | Self::End { id, .. } => id,
+            Self::Start { id, .. } | Self::Workflow { id, .. } | Self::Worker { id, .. } | Self::Skill { id, .. } | Self::Tool { id, .. } | Self::ForEach { id, .. } | Self::Conversation { id, .. } | Self::Check { id, .. } | Self::Decision { id, .. } | Self::WaitOwner { id, .. } | Self::Notify { id, .. } | Self::End { id, .. } => id,
         }
     }
 
     /// The outcomes an edge can leave it on.
     pub fn outcomes(&self) -> Vec<&str> {
         match self {
-            Self::Start { .. } | Self::Notify { .. } => vec!["ok"],
-            Self::Workflow { .. } | Self::Worker { .. } | Self::Skill { .. } | Self::Tool { .. } | Self::Check { .. } => vec!["ok", "failed"],
+            Self::Start { .. } | Self::Notify { .. } | Self::Conversation { .. } => vec!["ok"],
+            Self::Workflow { .. } | Self::Worker { .. } | Self::Skill { .. } | Self::Tool { .. } | Self::ForEach { .. } | Self::Check { .. } => vec!["ok", "failed"],
             Self::Decision { .. } => vec!["yes", "no"],
             Self::WaitOwner { buttons, .. } => buttons.iter().map(String::as_str).collect(),
             Self::End { .. } => Vec::new(),
@@ -158,6 +190,9 @@ impl Node {
         match self {
             Self::Worker { .. } | Self::Skill { .. } => None,
             Self::Tool { .. } => Some(&["status"]),
+            Self::ForEach { .. } => Some(&["total", "done", "failed", "failed_items"]),
+            Self::Conversation { to: Place::New, .. } => Some(&["posted", "session"]),
+            Self::Conversation { .. } => Some(&["posted"]),
             Self::Workflow { .. } => Some(&["run", "state", "done", "total"]),
             Self::Check { .. } => Some(&["outcome", "exit_code", "seconds"]),
             Self::Decision { .. } => Some(&["answer"]),
@@ -171,7 +206,7 @@ impl Node {
         match self {
             Self::Workflow { goal, .. } => Some(("goal", goal)),
             Self::Worker { prompt, .. } | Self::Skill { prompt, .. } => Some(("prompt", prompt)),
-            Self::WaitOwner { text, .. } | Self::Notify { text, .. } => Some(("text", text)),
+            Self::WaitOwner { text, .. } | Self::Notify { text, .. } | Self::Conversation { text, .. } => Some(("text", text)),
             _ => None,
         }
     }
@@ -201,7 +236,7 @@ impl Node {
 
     /// It does work of its own: it has a task in the run (flows.md section 2.8).
     pub fn works(&self) -> bool {
-        matches!(self, Self::Workflow { .. } | Self::Worker { .. } | Self::Skill { .. } | Self::Tool { .. } | Self::Check { .. })
+        matches!(self, Self::Workflow { .. } | Self::Worker { .. } | Self::Skill { .. } | Self::Tool { .. } | Self::ForEach { .. } | Self::Check { .. })
     }
 }
 
@@ -327,39 +362,5 @@ impl FlowDefinition {
             }
         }
         out
-    }
-
-    /// The pipeline definition of a flow's run (flows.md section 2.8): a step per worker or skill node with the node's id, the commands of the check
-    /// nodes (the same command once), the budget. Never saved as a workflow, and not one: a workflow has one implementer step.
-    pub fn as_run_definition(&self) -> Definition {
-        let steps = self.nodes.iter().filter_map(|n| {
-            let (worker, model) = n.worker()?;
-            Some(Step {
-                id: n.id().to_string(),
-                role: Role::Implementer,
-                worker: Some(worker.clone()),
-                model: model.cloned(),
-                gate: None,
-                for_each: Some(ForEach::Task),
-                parallel: None,
-                on_changes: None,
-                r#do: None,
-                output: None,
-                isolation: None,
-                budget: Default::default(),
-                hard: None,
-                write_set: None,
-                commit: None,
-                remote: None,
-                protect: Vec::new(),
-            })
-        });
-        let mut checks: Vec<CheckCommand> = Vec::new();
-        for c in self.nodes.iter().filter_map(Node::command) {
-            if !checks.iter().any(|o| o.hash() == c.hash()) {
-                checks.push(c);
-            }
-        }
-        Definition { name: self.name.clone(), description: self.description.clone(), steps: steps.collect(), checks, budget: self.budget, team: Vec::new(), per_node: true }
     }
 }

@@ -262,6 +262,13 @@ impl Agent {
         self.push_messages(session_id, &state, messages).await
     }
 
+    /// Keep `text` in `session_id` as a message that is not the owner's (`Via::Agent`) and start no turn with it, now or later (flows.md
+    /// section 3.8): while a turn runs there it waits for the end of that, as what is queued behind a turn can start the next one.
+    pub async fn leave(&self, session_id: &str, text: &str) -> anyhow::Result<()> {
+        self.wait_idle(session_id).await;
+        self.append_external(session_id, vec![Message::user(text).with_via(crate::protocol::Via::Agent)]).await
+    }
+
     /// The session's todo list (plan-todo.md section 1); empty while it has none.
     pub async fn todo(&self, session_id: &str) -> anyhow::Result<Vec<TodoItem>> {
         Ok(self.state(session_id).await?.meta.lock().await.todo.clone())

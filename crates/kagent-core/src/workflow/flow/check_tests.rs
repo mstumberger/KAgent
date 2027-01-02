@@ -33,16 +33,16 @@ fn tool(name: &str, args: &serde_json::Map<String, Value>) -> Option<String> {
     super::tools::problem(&crate::tools::builtin_registry(), name, args, None)
 }
 
-fn known() -> Known<'static> {
+pub(super) fn known() -> Known<'static> {
     Known { profile: &profile, workflow: &workflow, tool: &tool, skill: &|name| name == "triage" }
 }
 
-fn read(v: &Value) -> Result<FlowDefinition, String> {
+pub(super) fn read(v: &Value) -> Result<FlowDefinition, String> {
     FlowDefinition::from_json(v, &known())
 }
 
 /// start -> fix -> tests -> (failed, 3 times) fix; tests -> risky -> yes ask, no done; ask -> done or stop.
-fn good() -> Value {
+pub(super) fn good() -> Value {
     json!({
         "name": "a-flow", "description": "d", "budget": {"run": {"requests": 400}},
         "nodes": [
@@ -76,7 +76,7 @@ fn refused(change: impl FnOnce(&mut Value), sentence: &str) {
     assert!(!err.contains('\n'));
 }
 
-fn push(v: &mut Value, list: &str, item: Value) {
+pub(super) fn push(v: &mut Value, list: &str, item: Value) {
     v[list].as_array_mut().unwrap().push(item);
 }
 

@@ -8,6 +8,12 @@ use serde_json::{Number, Value};
 pub const MAX_OUTPUT_BYTES: usize = 16 * 1024;
 pub const MAX_FIELDS: usize = 32;
 pub const MAX_FIELD_CHARS: usize = 500;
+/// The items of a list a `for_each` runs over (flows.md section 3.7): more is a failed node, never a cut list.
+pub const MAX_ITEMS: usize = 20;
+pub const MAX_ITEM_CHARS: usize = 500;
+
+/// An item as it was given; `None`: it was no text.
+pub type Item = Option<String>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -42,6 +48,12 @@ impl From<&str> for Scalar {
     }
 }
 
+impl From<bool> for Scalar {
+    fn from(b: bool) -> Self {
+        Self::Bool(b)
+    }
+}
+
 impl From<u64> for Scalar {
     fn from(n: u64) -> Self {
         Self::Number(n.into())
@@ -55,6 +67,9 @@ pub struct Output {
     pub text: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub fields: BTreeMap<String, Scalar>,
+    /// The lists a `for_each` reads, each with one item and one character over the limit at most, so that too many are seen.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lists: BTreeMap<String, Vec<Item>>,
 }
 
 impl Output {
@@ -64,7 +79,7 @@ impl Output {
         while !text.is_char_boundary(end) {
             end -= 1;
         }
-        Self { ok, text: text[..end].to_string(), fields: BTreeMap::new() }
+        Self { ok, text: text[..end].to_string(), fields: BTreeMap::new(), lists: BTreeMap::new() }
     }
 
     /// The end of `text`: a command says what went wrong last.
@@ -73,7 +88,7 @@ impl Output {
         while !text.is_char_boundary(from) {
             from += 1;
         }
-        Self { ok, text: text[from..].to_string(), fields: BTreeMap::new() }
+        Self { ok, text: text[from..].to_string(), fields: BTreeMap::new(), lists: BTreeMap::new() }
     }
 
     /// A value of the engine's own: it wins over one of the same name.
@@ -91,8 +106,7 @@ pub fn valid_field(name: &str) -> bool {
 
 /// The values of a worker's answer: the last fenced `json` block that is an object, of it the texts, numbers and true/false with a good name.
 pub fn fields_of(answer: &str) -> BTreeMap<String, Scalar> {
-    let Some(object) = blocks(answer).into_iter().rev().find_map(|b| serde_json::from_str::<Value>(&b).ok().and_then(|v| v.as_object().cloned())) else { return BTreeMap::new() };
-    object
+    last_object(answer)
         .into_iter()
         .filter(|(name, _)| valid_field(name))
         .filter_map(|(name, v)| {
@@ -107,6 +121,17 @@ pub fn fields_of(answer: &str) -> BTreeMap<String, Scalar> {
         // One place is the engine's own `changed_files`.
         .take(MAX_FIELDS - 1)
         .collect()
+}
+
+/// The lists `names` of the same block. What is no list is not there.
+pub fn lists_of(answer: &str, names: &[String]) -> BTreeMap<String, Vec<Item>> {
+    let object = if names.is_empty() { Default::default() } else { last_object(answer) };
+    let items = |v: &Value| v.as_array().map(|a| a.iter().take(MAX_ITEMS + 1).map(|v| v.as_str().map(|s| s.chars().take(MAX_ITEM_CHARS + 1).collect())).collect());
+    names.iter().filter_map(|n| Some((n.clone(), items(object.get(n)?)?))).collect()
+}
+
+fn last_object(answer: &str) -> serde_json::Map<String, Value> {
+    blocks(answer).into_iter().rev().find_map(|b| serde_json::from_str::<Value>(&b).ok().and_then(|v| v.as_object().cloned())).unwrap_or_default()
 }
 
 fn blocks(text: &str) -> Vec<String> {

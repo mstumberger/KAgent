@@ -196,7 +196,7 @@ The loop rule: with every edge that has `max_rounds` taken out, the graph has no
 When a node ends it has one output: `{ok: bool, text: string, fields: {name: string | number | bool}}`. It is kept in the run: `text` up to 16 KB (the
 end of a check's output, the beginning of every other text), at most 32 fields, a field's text up to 500 characters. A node that runs again replaces its output.
 
-**Templates** are plain substitution of four references, and nothing else: `{{input.goal}}`, `{{input.project}}`, `{{nodes.<id>.text}}`,
+**Templates** are plain substitution of four references (and `{{item}}` in the one place of 3.7), and nothing else: `{{input.goal}}`, `{{input.project}}`, `{{nodes.<id>.text}}`,
 `{{nodes.<id>.fields.<name>}}`. A reference that cannot have a value is refused at save (2.3). One that has none yet (the first round of a loop) is
 `(nothing yet)`. A value that is put in is never read for references again.
 
@@ -473,7 +473,9 @@ project.
 - `new`: a conversation in the run's project with that title.
 - **The text is not the owner's word.** It is stored as a message marked `via: agent`, the mark of a subagent's and a run's report (`agents.md` section 3), with the first line
   `[Run <id> "<title>" says]` and every value of a node in its fence. An idle conversation only keeps it: **no turn starts** (`Agent::leave`, over `append_external`), which is safer than a run's own reports,
-  which start one. While a turn runs there it waits in that turn's queue as such a report does. A turn that reads it is never one the owner started (`attended.rs`).
+  which start one. While a turn runs there the node waits for its end: what is queued behind a turn, as such a report is, can start the next one. A turn that reads it later is never one the flow started,
+  and the text is never one of the owner's messages (`attended.rs`).
+- A post that the daemon's end interrupted may be made again when the run goes on.
 - Outcome `ok`. Fields `posted` (true/false) and, with `new`, `session`.
 
 ### 3.9 Routes of this part

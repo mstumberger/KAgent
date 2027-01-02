@@ -2,7 +2,7 @@
 //! something was reviewed: no step of a flow is.
 
 use super::state::{FlowRun, NodeState};
-use super::{FlowDefinition, Node, Output};
+use super::{FlowDefinition, Node, Output, Place};
 use crate::agent::children::cut;
 use crate::workflow::model::Run;
 
@@ -13,6 +13,8 @@ fn kind_word(node: &Node) -> &'static str {
         Node::Worker { .. } => "worker",
         Node::Skill { .. } => "skill",
         Node::Tool { .. } => "tool",
+        Node::ForEach { .. } => "for each",
+        Node::Conversation { .. } => "conversation",
         Node::Check { .. } => "check",
         Node::Decision { .. } => "decision",
         Node::WaitOwner { .. } => "question to the owner",
@@ -39,6 +41,11 @@ impl FlowDefinition {
                     // With its arguments: a yes is a yes to them too.
                     Node::Tool { tool, args, .. } => format!("{tool} {}", cut(&serde_json::Value::Object(args.clone()).to_string(), 200)),
                     Node::Workflow { workflow, .. } => workflow.clone(),
+                    Node::ForEach { list, node, .. } => format!("item of {list}: {node}"),
+                    Node::Conversation { to, title, .. } => match to {
+                        Place::New => format!("new: {}", cut(title.as_deref().unwrap_or_default(), 60)),
+                        Place::Origin => "this one".into(),
+                    },
                     Node::Check { argv, .. } => format!("`{}`", cut(&crate::workflow::checks::as_line(argv), 120)),
                     _ => return None,
                 };
@@ -70,7 +77,7 @@ pub(super) fn text(run: &Run, flow: &FlowRun, reason: &str) -> String {
     out.push_str(&crate::workflow::report::usage_lines(run, "Usage"));
     out.push_str(&crate::workflow::report::budget_lines(run));
     out.push_str("\nSteps:\n");
-    for n in flow.nodes.iter().filter(|n| n.rounds > 0) {
+    for n in flow.nodes.iter().filter(|n| n.rounds > 0 && flow.definition.runner_of(&n.id).is_none()) {
         let Some(node) = flow.definition.node(&n.id) else { continue };
         let (now, rounds) = (n.id == flow.current, if n.rounds > 1 { format!(", {} rounds", n.rounds) } else { String::new() });
         let state = match (n.state, &n.outcome) {
