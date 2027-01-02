@@ -220,12 +220,16 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
 - A fork of this conversation, an edit in it and a fork of the fork keep the origin `mail` (`fork.md` section 2), so all that hangs on
   the origin holds there too. Today's conversation of a watch is the one whose id the daemon stored
   (`<data>/mail-watch/sessions/<watch>.json`), never one found by its origin or title: a new answer does not go to a fork.
-- Under it, by the daemon and not the model: "made: ticket IN-12, reminder task_1a2b3c4d" and "ended by: ..." when a limit ended it (the
-  buttons Open and Delete come with the page, part M4). What was made is told also when the model then fails or answers NOTHING.
+- Under it, by the daemon and not the model: "made: ticket IN-12, reminder task_1a2b3c4d" and "ended by: ..." when a limit ended it.
+  What was made is told also when the model then fails or answers NOTHING. A line of the model's answer that reads like one of these two
+  is stored as "(the reader wrote) ...": the daemon's line is the last one and the only one of its shape (`reader.rs` `own_lines`).
+- In the window each thing of that line has Open (the ticket, the Tasks view, Settings -> Memory) and, for a ticket and a reminder,
+  Delete, which asks once more (`web/src/components/MailMade.tsx`). Only in a conversation of origin `mail`, and only for a name of
+  exactly the daemon's shape (`mailMade.ts`). A memory proposal has no Delete: it is held until the owner accepts it.
 - Shown as Markdown without HTML, images or widgets, and **links as plain text that cannot be clicked**: an address written from the mail's
   words is the one way left by which the owner's click could carry something out. Built in part M4: in a
   conversation of origin `mail` an address is drawn as text with the address in sight, and a widget or diagram line stays text,
-  a Mermaid fence (`diagrams.md` section 12) code (`components/outsideText.ts`). Not built: the buttons Open and Delete under "made:", and images are drawn as in any conversation.
+  a Mermaid fence (`diagrams.md` section 12) code (`components/outsideText.ts`). The window's Markdown draws no image at all (`markdownParse.tsx`).
 - `desktop`: a notification with the watch's name and the first 200 characters. `telegram`: the whole answer to the paired chat; nothing
   while the bot is off. With a read tool on any sender and `telegram` on, the form says that what the reader looks up may go to Telegram.
 - Event `mailWatchChanged` after a save or a state change, `mailRead {watch, session}` after an answer.
@@ -328,7 +332,7 @@ Built (M2): `message.rs` (the text of a message, by `mail-parser`), `reader.rs` 
 `kagent-core`; `TokenStore::named` in `secrets.rs`, so the password is a keyring item (`kind=mail-watch`, `id` the watch's id) or the 0600
 file where a daemon keeps its secrets in files.
 
-The page is not under Workflows -> Triggers as section 10 first said (there is no such page): it is its own page, Settings -> Mailboxes. It has no field for `deliver`, `maxBytes` and the cooldown (the defaults are kept). What is left on purpose: a watch in a Mail conversation shows as any
+The page is not under Workflows -> Triggers as section 10 first said (there is no such page): it is its own page, Settings -> Mailboxes. The form has every field of section 2: where the answer goes (`desktop`, `telegram`; `session` is always kept), `maxBytes` and the cooldown; with `telegram` on and a read tool on any sender it says that what the reader looks up may go to Telegram. What is left on purpose: a watch in a Mail conversation shows as any
 conversation in the list. A `calendar_read` against a connected calendar has no test (the calendar's test server is private to its module).
 
 ## 15. Open, not verified, not built

@@ -63,6 +63,12 @@ export const TOOLS: { name: string; says: string; writes: boolean }[] = [
   { name: "memory_read", says: "Read your memories: a search of up to 5, or one.", writes: false },
 ];
 
+/** Where an answer can go besides the watch's conversation, which always keeps it (section 2 rule 6). */
+export const CHANNELS: { name: "desktop" | "telegram"; says: string }[] = [
+  { name: "desktop", says: "A notification on the desktop with the first 200 characters." },
+  { name: "telegram", says: "The whole answer to your paired Telegram chat. Nothing while the bot is off." },
+];
+
 export const emptyForm = (): WatchForm => ({
   enabled: false,
   name: "",

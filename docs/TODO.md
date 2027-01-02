@@ -919,12 +919,12 @@ first. Not verified: only the head of each of those pages was read, no source co
   session, webhooks. Not verified: a real `gh` and a real repository.
   Mailbox watch, `specs/mail-watch.md`. Built (parts M1 to M3): the watch and its signed store, the read-only IMAP connection, the sender
   and proof checks, the claim, the decisions; the reader, its answer in a conversation of its own, the owner's routes, the
-  password, Check, Read now; (M3) the reader's six tools with their limits. (M4) the page Settings -> Mailboxes and links as text in a watch's conversation. Not verified: any real
+  password, Check, Read now; (M3) the reader's six tools with their limits. (M4) the page Settings -> Mailboxes with every field of the watch, links as text in a watch's conversation, Open and Delete under what a reading made. Not verified: any real
   mail server, a real model as the reader, the page against the real daemon.
 - [ ] Session goal: one objective per conversation; after each turn another one starts until the goal is done or blocked, it survives a
   restart and runs under the spend caps and the rules of unattended work (`specs/spend.md`). (`specs/session-goal.md`)
-  Built (part G1): the stored goal, the driver, the tool `goal_end`, the four routes, the restart; the window (part G2): `/goal` and the
-  goal above the composer with Pause, Resume and Remove. Not verified: a real model, the window against the real daemon.
+  Built (part G1): the stored goal, the driver, the tool `goal_end`, the four routes, the restart; the window (part G2): `/goal` (with `--turns N`) and the
+  goal above the composer with Pause, Resume (ten more turns at the limit) and Remove. Not verified: a real model, the window against the real daemon.
 - [ ] Masked secret request: a tool by which the agent asks for a secret, the owner types it into a masked card and the model gets only a
   reference, never the value; generalises the PDF password card (`specs/ocr.md` 12.10). References into the keyring, then KeePassXC
   (security work). (`specs/secret-request.md`)
