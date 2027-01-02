@@ -154,6 +154,8 @@ pub struct SecretRequests {
     pub wait: Duration,
     /// Where the words of a call came from and what started its turn, as the agent said it when the call was assessed (`saw`).
     seen: Mutex<HashMap<(String, String), Turn>>,
+    /// The names whose value is on its way into the keyring.
+    storing: Arc<Mutex<std::collections::HashSet<String>>>,
 }
 
 /// Where the words of a turn came from, and what started it when that was not a message of the owner.
@@ -161,7 +163,7 @@ type Turn = (Origin, Option<&'static str>);
 
 impl SecretRequests {
     pub fn new(vault: Arc<dyn Vault>, events: broadcast::Sender<AgentEvent>, audit: Option<Arc<AuditLog>>) -> Self {
-        Self { waiting: Mutex::default(), asked: Mutex::default(), order: Default::default(), vault, events, audit, wait: WAIT, seen: Mutex::default() }
+        Self { waiting: Mutex::default(), asked: Mutex::default(), order: Default::default(), vault, events, audit, wait: WAIT, seen: Mutex::default(), storing: Default::default() }
     }
 
     /// The agent assessed a call of one of the two tools: what its turn is, is kept for the call (`Tool::assess_for`).
@@ -215,7 +217,8 @@ impl SecretRequests {
             // what the owner types for the first, under another name. Checked and put in one step.
             let mut asked = self.asked.lock().unwrap();
             // Nor two cards for one name, in whatever conversations: the second would not say that it replaces.
-            if asked.values().any(|(_, card)| card["sessionId"] == session || card["name"] == name) {
+            // Nor for a name that is being stored: a Stop of the turn frees the card while the store still runs.
+            if asked.values().any(|(_, card)| card["sessionId"] == session || card["name"] == name) || self.storing.lock().unwrap().contains(name) {
                 return Asked::Busy;
             }
             let order = self.order.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -240,22 +243,22 @@ impl SecretRequests {
                 // The owner typed it and the page was told "taken": it is stored in a task of its own, so a Stop of the turn or the
                 // call's limit between his click and the keyring's answer does not lose it. The record and, when the keyring
                 // refused, the word to the window are written there too.
-                let (vault, audit, events) = (self.vault.clone(), self.audit.clone(), self.events.clone());
+                let (vault, audit, events, storing) = (self.vault.clone(), self.audit.clone(), self.events.clone(), self.storing.clone());
+                storing.lock().unwrap().insert(name.to_string());
                 let (session, id, name, reason) = (session.to_string(), id.clone(), name.to_string(), reason.to_string());
                 let stored = tokio::spawn(async move {
                     // A keyring that waits to be unlocked does not hold the value for ever, and what it says it stored is read back:
                         // an entry that another item's label or attributes took would be found here, not at the first use.
-                    // Whether the keyring was told to store it: from then on it may hold the value, whatever the read-back says.
-                    let sent = std::sync::atomic::AtomicBool::new(false);
                     let kept = async {
                         vault.set(&name, &value.0).await?;
-                        sent.store(true, std::sync::atomic::Ordering::SeqCst);
                         match vault.get(&name).await? {
                             Some(now) if now == value.0 => Ok(()),
                             _ => anyhow::bail!("the keyring does not give back what was stored"),
                         }
                     };
                     let kept = tokio::time::timeout(STORE_WAIT, kept).await.unwrap_or_else(|_| Err(anyhow::anyhow!("the keyring gave no answer in {} seconds", STORE_WAIT.as_secs())));
+                    // The name is free again only now: a card asked for it while this ran could not say that it replaces.
+                    storing.lock().unwrap().remove(&name);
                     match kept {
                         Ok(()) => {
                             Self::write_note(audit.as_deref(), &session, if replace { "replaced" } else { "stored" }, &name);
@@ -263,10 +266,9 @@ impl SecretRequests {
                         }
                         Err(e) => {
                             tracing::warn!("a secret could not be stored in the keyring: {e:#}");
-                            if sent.load(std::sync::atomic::Ordering::SeqCst) {
-                                // The keyring took it and could not be read back: it may hold the new value, and the record says so.
-                                Self::write_note(audit.as_deref(), &session, "stored, not confirmed", &name);
-                            }
+                            // The keyring was asked to store it. Whether it did is not known from an error, a time that ran out
+                            // or a read-back that differs: it may hold the new value, and the record says so.
+                            Self::write_note(audit.as_deref(), &session, "store not confirmed", &name);
                             let _ = events.send(AgentEvent::SecretRequest { session_id: session, id, name, reason, replace, state: "failed".into() });
                             false
                         }

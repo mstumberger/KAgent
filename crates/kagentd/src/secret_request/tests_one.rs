@@ -55,7 +55,7 @@ async fn a_value_the_keyring_does_not_give_back_is_not_stored() {
     assert_eq!(card(&mut b.events).await.1, "failed");
     // The keyring was told to store it, so it may hold it: the record says so.
     let log = std::fs::read_to_string(b.dir.path().join("audit.jsonl")).unwrap_or_default();
-    assert!(log.contains("stored, not confirmed") && !log.contains(VALUE), "{log}");
+    assert!(log.contains("store not confirmed") && !log.contains(VALUE), "{log}");
 }
 
 /// Two conversations that ask for one name: the second gets no card, which would not say that it replaces.
@@ -87,6 +87,35 @@ async fn a_keyring_that_never_answers_ends_as_failed_after_its_limit() {
     b.requests.answer(&id, VALUE.as_bytes()).unwrap();
     assert_eq!(asked.await.unwrap(), Asked::Failed);
     assert!(b.vault.kept.lock().unwrap().is_empty());
+    // The keyring was asked and did not confirm in time: the record says so.
+    let log = std::fs::read_to_string(b.dir.path().join("audit.jsonl")).unwrap_or_default();
+    assert!(log.contains("store not confirmed") && !log.contains(VALUE), "{log}");
+}
+
+/// The owner's Stop while the keyring stores drops the call and its card; the name stays taken until the store has ended.
+#[tokio::test(start_paused = true)]
+async fn a_stop_during_a_store_keeps_the_name_until_the_store_ends() {
+    let mut b = bench_waiting(false, Duration::from_secs(60)).await;
+    b.vault.slow_ms.store(3_600_000, std::sync::atomic::Ordering::SeqCst);
+    let (r, chat) = (b.requests.clone(), b.chat.clone());
+    let asked = tokio::spawn(async move { r.ask(&chat, "shop-api", "why", &CancellationToken::new()).await });
+    let (id, _) = card(&mut b.events).await;
+    b.requests.answer(&id, VALUE.as_bytes()).unwrap();
+    // While the store runs, the owner's Stop drops the call: the name stays taken, so no second card can miss "replace".
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    asked.abort();
+    let _ = asked.await;
+    assert_eq!(b.requests.ask("another", "shop-api", "why", &CancellationToken::new()).await, Asked::Busy);
+    // The store ends at its limit: the record says that the keyring was asked and did not confirm, and the name is free.
+    tokio::time::sleep(Duration::from_secs(121)).await;
+    assert!(b.vault.kept.lock().unwrap().is_empty());
+    let log = std::fs::read_to_string(b.dir.path().join("audit.jsonl")).unwrap_or_default();
+    assert!(log.contains("store not confirmed") && !log.contains(VALUE), "{log}");
+    let r = b.requests.clone();
+    let again = tokio::spawn(async move { r.ask("another", "shop-api", "why", &CancellationToken::new()).await });
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(b.requests.pending().len(), 1, "the name can be asked for again");
+    again.abort();
 }
 
 /// Both tools tell the requests what turn a call is of when the agent assesses it: without that no call is the owner's.

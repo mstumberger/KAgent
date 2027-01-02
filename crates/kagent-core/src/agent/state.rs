@@ -257,6 +257,9 @@ impl Agent {
     pub async fn append_external(&self, session_id: &str, messages: Vec<Message>) -> anyhow::Result<()> {
         let state = self.state(session_id).await?;
         self.wrote_into(session_id, crate::audit::remote::words());
+        // A turn that runs reads them at its next request: it is no longer a turn the owner typed (`took_in`). A turn that starts
+        // later is judged by what starts it.
+        self.took_in_outside(session_id);
         self.push_messages(session_id, &state, messages).await
     }
 

@@ -19,6 +19,8 @@ KEPT = [{"name": "github-token", "ref": "secret:github-token"}, {"name": "db_pas
 
 def route(method, path, body):
     if path.startswith("/api/secret-request/"):
+        if method == "POST" and path.endswith("/q9"):
+            return 400, {"error": {"code": "bad_value", "message": "a secret is text of 6 to 4096 bytes"}}
         if method == "POST":
             # Only the shape is recorded: a test never prints the value.
             lib.CALLS.append(f"POST {path} {'text' if isinstance(body, str) else 'other'}")
@@ -130,7 +132,7 @@ async def checks(env, results, theme, w, h):
     await asyncio.sleep(3.2)
     await page.js("document.activeElement && document.activeElement.blur()")
     await emit(page, card("q5", state="failed"))
-    await page.until("document.body.innerText.includes('was not stored')", "the word that the keyring refused")
+    await page.until("document.body.innerText.includes('was not stored for sure')", "the word that the keyring refused or did not confirm")
     await asyncio.sleep(0.2)
     results[f"{t}: a card that takes the place of one that went away by itself does not take the focus"] = await page.js("document.querySelectorAll('.secret-card').length === 1 && document.activeElement !== document.querySelector('.secret-card input')")
     results[f"{t}: a value the keyring refused after it was taken is said, and the next card shows"] = await page.js("document.querySelectorAll('.secret-card').length === 1") and SECRET not in await page.js("document.body.innerText")
@@ -146,7 +148,26 @@ async def checks(env, results, theme, w, h):
     await emit(page, card("q7", state="closed"))
     await emit(page, card("q8"))
     await page.until("document.querySelectorAll('.secret-card').length === 1", "the card after his own focus")
+    await asyncio.sleep(0.2)
+    results[f"{t}: a card he put the focus into himself, which then went away by itself, leaves the next one without focus too"] = await page.js("document.activeElement !== document.querySelector('.secret-card input')")
+    # His own Dismiss ends that: the next card takes the focus again.
+    await press(page, "Dismiss")
     await emit(page, card("q8", state="closed"))
+    await emit(page, card("q9"))
+    await page.until("document.querySelectorAll('.secret-card').length === 1", "the card after his Dismiss")
+    await asyncio.sleep(0.2)
+    results[f"{t}: after his own Dismiss the next card takes the focus"] = await page.js("document.activeElement === document.querySelector('.secret-card input')")
+    # A Store the daemon refuses leaves the card: he types again, the card's time runs out, and the next card takes no focus.
+    await type_secret(page, SECRET)
+    await press(page, "Store")
+    results[f"{t}: a Store that is refused leaves the card with the daemon's words"] = await page.js("document.querySelectorAll('.secret-card').length === 1 && document.querySelector('.secret-card').innerText.includes('6 to 4096')")
+    await emit(page, card("q9", state="closed"))
+    await emit(page, card("q10"))
+    await page.until("document.querySelectorAll('.secret-card').length === 1", "the card after a refused Store")
+    await asyncio.sleep(0.2)
+    results[f"{t}: after a Store that failed and a card that went away by itself the next card takes no focus"] = await page.js("document.activeElement !== document.querySelector('.secret-card input')")
+    await press(page, "Dismiss")
+    await emit(page, card("q10", state="closed"))
     await page.js("history.pushState(null, '', '/settings/agent-secrets'); window.dispatchEvent(new PopStateEvent('popstate'))")
     await page.until("!!document.querySelector('[data-testid=agent-secrets]')", "the list again")
     await page.js("document.querySelector('[aria-label=\"Delete db_pass\"]').click()")
@@ -160,7 +181,8 @@ async def main():
         for w, h in ((1200, 820), (360, 640)):
             for theme in ("dark", "light"):
                 await checks(env, results, theme, w, h)
-        errors = list(env.page.errors)
+        # The one Store the fake daemon refuses on purpose is the browser's own line of a 400.
+        errors = [e for e in env.page.errors if not ("/api/secret-request/q9" in e and "status of 400" in e)]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

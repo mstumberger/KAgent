@@ -124,6 +124,28 @@ async fn a_typed_turn_that_took_in_a_message_from_telegram_gets_no_more_card() {
     assert_eq!(states(&mut b.events), ["closed"]);
 }
 
+/// The side ways into a running turn: the note of a queued message is there before the turn reads its queue, and spoken words
+/// are written into the history beside the queue. Both end the typed turn for a secret card at once.
+#[tokio::test]
+async fn a_message_that_waits_in_the_queue_and_words_written_beside_it_end_the_typed_turn_at_once() {
+    use kagent_core::protocol::Message;
+    for spoken in [false, true] {
+        let mut b = bench_waiting(false, Duration::from_secs(60)).await;
+        let agent = agent_asking(&b, 1);
+        agent.send_with(&b.chat, "get the key".into(), Via::Text, owners()).await.unwrap();
+        let (id, _) = card(&mut b.events).await;
+        assert!(agent.not_typed_because(&b.chat).is_none(), "the typed turn is the owner's");
+        match spoken {
+            true => agent.append_external(&b.chat, vec![Message::user("spoken words".to_string())]).await.unwrap(),
+            false => drop(agent.send_with(&b.chat, "from the phone".into(), Via::Telegram, owners()).await.unwrap()),
+        }
+        // Not yet read by the turn (its card still waits), and already not the owner's typed turn.
+        assert!(agent.not_typed_because(&b.chat).is_some(), "spoken: {spoken}");
+        b.requests.dismiss(&id).unwrap();
+        agent.wait_idle(&b.chat).await;
+    }
+}
+
 /// The owner's Stop of the turn, through the agent: the card is taken down, and a value typed after it is refused.
 #[tokio::test]
 async fn the_owners_stop_of_the_turn_takes_the_card_down() {

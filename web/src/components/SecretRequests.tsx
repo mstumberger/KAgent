@@ -63,6 +63,8 @@ function SecretCard({ card }: { card: Card }) {
     // The daemon's errors are fixed words; they never hold what was typed.
     setError(e instanceof ApiError ? e.message : words);
     setBusy(false);
+    // Nothing was done with the card: the owner may type again, and a card that then goes away by itself left him typing.
+    acted.current = false;
   };
   const store = async () => {
     const input = field.current;

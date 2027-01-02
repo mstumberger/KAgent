@@ -59,6 +59,8 @@ impl Agent {
                 Err(last_turn::RetryRefused::Running.into())
             }
             Taken::Queued => {
+                // Before the note: its first words reach the model one request before the turn reads the queue.
+                self.took_in(session_id, &input);
                 // The running turn is told what the new message means (agent-loop.md C.2): it replaces the task.
                 if matches!(input.via, Via::Text | Via::Voice | Via::Telegram) {
                     self.notes.push(session_id, notes::NoteKind::Owner, "", notes::owner_message(&input.text));

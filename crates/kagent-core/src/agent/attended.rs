@@ -73,8 +73,13 @@ impl Agent {
     /// The call `Tool::assess_for` is asked about.
     pub(crate) fn site<'a>(&self, session_id: &'a str, call_id: &'a str, origin: crate::permission::Origin) -> crate::tool::CallSite<'a> {
         // A call from voice is the owner's session, whatever ran in the conversation before it.
-        let started_by = if origin == crate::permission::Origin::Voice { None } else { self.conduct.places.1.lock().unwrap().get(session_id).copied().unwrap_or(Some(NOT_THE_OWNERS)) };
+        let started_by = if origin == crate::permission::Origin::Voice { None } else { self.not_typed_because(session_id) };
         crate::tool::CallSite { session_id, call_id, origin, started_by }
+    }
+
+    /// Why the turn of `session_id` is not one the owner typed at the machine, as it stands now; none: it is one.
+    pub fn not_typed_because(&self, session_id: &str) -> Option<&'static str> {
+        self.conduct.places.1.lock().unwrap().get(session_id).copied().unwrap_or(Some(NOT_THE_OWNERS))
     }
 
     /// A turn starts: where it came from is kept, and a new turn of the owner with a task file gets the file first, then his message,
@@ -107,8 +112,14 @@ impl Agent {
     /// is offered only there (a card for a secret) is not offered after it.
     pub(crate) fn took_in(&self, session_id: &str, input: &super::state::TurnInput) {
         if !(input.by_owner && input.via == Via::Text && input.remote.is_none()) {
-            self.conduct.places.1.lock().unwrap().insert(session_id.to_string(), Some(TOOK_IN));
+            self.took_in_outside(session_id);
         }
+    }
+
+    /// The same for words that reach a conversation beside its queue: spoken words and the results of the live voice's tools
+    /// (`append_external`), and the note that tells a running turn of a queued message before the turn reads it.
+    pub(crate) fn took_in_outside(&self, session_id: &str) {
+        self.conduct.places.1.lock().unwrap().insert(session_id.to_string(), Some(TOOK_IN));
     }
 
     /// A turn of `session_id` starts with an input that came `via`.

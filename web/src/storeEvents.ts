@@ -163,10 +163,11 @@ export function handleEvent(ev: AgentEvent) {
       break;
     case "secretRequest":
       onSecretRequest(ev);
-      // The page had "taken" for the value; the keyring then refused it. Said here, without the value (the page never kept it).
+      // The page had "taken" for the value; the keyring then refused it or did not confirm it, so it may or may not hold it.
+      // Said here, without the value (the page never kept it).
       if (ev.state === "failed")
         notify(
-          `The secret ${ev.name} was not stored: the keyring refused it. Ask the agent to request it again.`,
+          `The secret ${ev.name} was not stored for sure: the keyring refused it or did not confirm it. Ask the agent to request it again.`,
         );
       break;
     case "researchUpdated":
