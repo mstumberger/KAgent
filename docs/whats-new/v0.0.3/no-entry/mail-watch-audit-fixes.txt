@@ -1,1 +1,1 @@
-
+Fixes of an audit of the mailbox watch, which is already in the list: the switch, the connection's time limit, plain notification text, the page.
