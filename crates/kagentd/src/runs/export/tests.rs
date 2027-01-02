@@ -1,6 +1,7 @@
 //! The export of a run (workflows.md section 33) on a run folder and sessions in a temporary folder: what is in the archive, what the
 //! manifest says, and that no secret is in any byte of it.
 
+mod flow;
 mod identity;
 mod left_out;
 mod limits;

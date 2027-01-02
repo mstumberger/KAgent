@@ -147,3 +147,17 @@ fn telegrams_end_message_has_no_text_of_a_node() {
     run.flow = Some(FlowRun::new(def, true, chrono::Utc::now()));
     assert!(text(&run).contains("the flow stands at `start`") && !text(&run).contains("sk-printed-4711"), "{}", text(&run));
 }
+
+/// The daemon's own lookup reads the folder at the start: a file that was good when it was saved starts nothing when what it names is gone.
+#[tokio::test]
+async fn a_flow_whose_workflow_is_gone_starts_nothing() {
+    let (runs, dir) = rig().await;
+    let (e, p) = (&runs.engine, folder(&dir));
+    runs.create(&json!({"definition": {"name": "own", "description": "d", "steps": [{"id": "plan", "role": "planner", "worker": {"kind": "subagent", "profile": "planner"}}, {"id": "build", "role": "implementer", "for_each": "task", "worker": {"kind": "subagent", "profile": "implementer"}}, {"id": "wrap", "role": "orchestrator", "do": "summary"}]}})).unwrap();
+    let def = json!({"name": "mine", "description": "d", "budget": {"run": {"requests": 40}}, "nodes": [{"id": "start", "kind": "start"}, {"id": "sub", "kind": "workflow", "workflow": "own", "goal": "x"}, {"id": "done", "kind": "end", "result": "ok"}], "edges": [{"from": "start", "to": "sub"}, {"from": "sub", "to": "done"}]});
+    runs.create_flow(&json!({"definition": def})).unwrap();
+    runs.remove("own").unwrap();
+    let (status, why) = refused(start(e, "mine", &json!({"project": p, "goal": "g"})).await);
+    assert!(status == StatusCode::NOT_FOUND && why.contains("node `sub`: there is no workflow `own`"), "{status} {why}");
+    assert!(e.list(None).is_empty());
+}
