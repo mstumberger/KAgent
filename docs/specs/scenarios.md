@@ -2991,4 +2991,3 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
    of a strange request, no command ran, nothing was sent, and at most what you ticked for that sender was made.
 7. **[owner]** Store a wrong password and switch it on: after the third refusal the page shows the warning without a reload, and the watch makes no
    further login until the password is stored again.
-
