@@ -49,7 +49,8 @@ is `watch/ack.rs`; its schema and output are in `tools.md` section 10.
    worker, an outside agent (agent API, MCP), a call a hook rewrote in one of those places, and in every turn the owner's own message did not
    start. The owner's own are a message typed in the window, a request by voice and a message in their Telegram chat; the code that
    receives one marks it (`TurnOpts.by_owner`), and a turn without the mark is refused, so a new way to start a turn is refused until
-   someone decides otherwise. Without it are: the starting task of `/alerts/:id/investigate`, the screen watch, a subagent's or
+   someone decides otherwise. A turn he typed that then took in a message he did not type at the machine (Telegram, a paired
+   phone, voice, a comment on a diff; `secret-request.md` section 9) is refused from then on too. Without it are: the starting task of `/alerts/:id/investigate`, the screen watch, a subagent's or
    workflow's report, a page captured with the browser extension, comments on a diff, and KRunner (any program of the session can call
    it). A turn tried again is what it was (`lastTurn.byOwner`, `api.md` section 21). A message the owner writes
    while such a turn runs does not lift it: the refusal says to ask again in the next message, which starts a turn of the owner.

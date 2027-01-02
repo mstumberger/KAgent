@@ -58,7 +58,18 @@ pub struct Exec<'a> {
     env_only: Option<Vec<(String, String)>>,
     env_add: Vec<(String, String)>,
     stop_at: Option<usize>,
+    ends_group: bool,
     ctx: &'a ToolContext,
+}
+
+/// Kills the whole process group of a program when its run is over, however it ends: at its end, at the limit, at a stop, and when
+/// the call itself is dropped.
+struct GroupEnd(u32);
+
+impl Drop for GroupEnd {
+    fn drop(&mut self) {
+        kill_group(self.0, "KILL");
+    }
 }
 
 pub fn exec<'a, S: AsRef<str>>(ctx: &'a ToolContext, argv: &[S]) -> Exec<'a> {
@@ -71,6 +82,7 @@ pub fn exec<'a, S: AsRef<str>>(ctx: &'a ToolContext, argv: &[S]) -> Exec<'a> {
         env_only: None,
         env_add: Vec::new(),
         stop_at: None,
+        ends_group: false,
         ctx,
     }
 }
@@ -102,6 +114,12 @@ impl Exec<'_> {
     /// The program gets these variables besides its environment: a secret for this one program (secret-request.md section 6).
     pub fn env_add(mut self, vars: Vec<(String, String)>) -> Self {
         self.env_add = vars;
+        self
+    }
+    /// Nothing the program started outlives this run: its whole process group is killed when the run is over (a program that was
+    /// given a secret, secret-request.md section 6). A child that left the group (`setsid`) is not reached.
+    pub fn ends_its_group(mut self) -> Self {
+        self.ends_group = true;
         self
     }
     /// Kill the program as soon as stdout or stderr passes `bytes`, and keep the start (without it all output is collected, then cut).
@@ -153,6 +171,7 @@ impl Exec<'_> {
         let mut child = cmd.spawn().with_context(|| format!("failed to start {}", argv[0]))?;
         let pid = child.id();
         let _running = pid.map(RunningGuard::new);
+        let _ends = pid.filter(|_| self.ends_group).map(GroupEnd);
         if let Some(data) = self.stdin {
             if let Some(mut si) = child.stdin.take() {
                 si.write_all(data.as_bytes()).await?;

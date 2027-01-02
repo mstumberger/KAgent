@@ -264,7 +264,9 @@ The store is `<data>/seccheck/seccheck.sqlite` (0600 in a folder of 0700; both a
 - Voice: the tool has no voice turn at all (live voice, `think`, pipeline voice); every action is refused at execution.
 - Details only in the owner's chat: `list` and `report` (and what `run` answers) give them only in a conversation whose channel is Chat,
   in a turn the owner's own message started. Every other conversation (task, workflow, alert, voice, Telegram or another bot, unknown) and
-  every turn of a chat that something else started (a captured page, the screen watch, a report) gets the outcome of each check and the count
+  every turn of a chat that something else started (a captured page, the screen watch, a report), or that the owner typed and
+  that then took in a message he did not type at the machine (Telegram, a paired phone, voice, a comment on a diff;
+  `secret-request.md` section 9), gets the outcome of each check and the count
   of findings per severity only, with the sentence that the details are on the page; `list` then gives id, kind and proof state. The cloud
   rule below holds on top of this.
 - Telegram is not on this machine: `run` is refused in every turn of a Telegram conversation (also one typed in the window, and an agent or

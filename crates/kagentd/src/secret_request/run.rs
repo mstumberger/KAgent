@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use kagent_core::agent::hooks::protect;
 use kagent_core::permission::{ApprovalDecision, ApprovalKind, ApprovalRequest, PermissionBroker};
 use kagent_core::session::SessionStore;
-use kagent_core::tool::{CallAssessment, Risk, Tool, ToolContext, ToolContract, ToolOutput};
+use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 use kagent_core::tools::exec::exec;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -55,12 +55,36 @@ fn var_ok(var: &str) -> Result<(), &'static str> {
     if steers { Err(BAD_VAR) } else { Ok(()) }
 }
 
+/// The shortest piece of a value at a cut that is masked; a shorter one tells next to nothing and would mask ordinary text.
+const PIECE: usize = 4;
+
+/// `text` with `[secret:<name>]` in place of the value, and in place of a piece of it at the start or the end of the text: an output is
+/// cut to its size before it gets here, and the cut can go through the value.
+pub fn masked(text: &str, name: &str, value: &str) -> String {
+    let mark = format!("[secret:{name}]");
+    let mut out = text.replace(value, &mark);
+    let ends: Vec<usize> = value.char_indices().map(|(i, _)| i).chain([value.len()]).collect();
+    // A cut inside a character of more than one byte leaves the sign of a broken character at that end: it is part of the piece.
+    const BROKEN: char = '\u{FFFD}';
+    // The longest end of the value the text starts with, and the longest start of it the text ends with.
+    let lead = out.len() - out.trim_start_matches(BROKEN).len();
+    if let Some(cut) = ends.iter().copied().find(|&i| value.len() - i >= PIECE && i > 0 && out[lead..].starts_with(&value[i..])) {
+        out.replace_range(..lead + value.len() - cut, &mark);
+    }
+    let trail = out.len() - out.trim_end_matches(BROKEN).len();
+    if let Some(cut) = ends.iter().rev().copied().find(|&i| i >= PIECE && i < value.len() && out[..out.len() - trail].ends_with(&value[..i])) {
+        out.replace_range(out.len() - trail - cut.., &mark);
+    }
+    out
+}
+
 /// `(variable, secret name)` of one call.
 type Pairs = Vec<(String, String)>;
 
 impl SecretRun {
     pub fn new(requests: Arc<SecretRequests>, sessions: SessionStore, broker: BrokerCell) -> Self {
-        // No approval by the engine: the card of this tool is raised by the tool itself in every mode, `full` too.
+        // A changing tool: the command it runs can change anything, so it is refused in read-only mode and while a plan is made, it is
+        // recorded before it runs, and it never runs beside another call. The engine raises no card of its own (see `assess`).
         let contract = ToolContract::read_only(
             NAME,
             "Run one bash command that needs a secret the owner stored with secret_request. Give the reference in secret_env, {\"VAR\": \"secret:<name>\"}; \
@@ -71,6 +95,7 @@ impl SecretRun {
                 "secret_env":{"type":"object","description":"1 to 4 entries: variable name (A-Z, 0-9, _) to reference secret:<name>","additionalProperties":{"type":"string"}}
             }}),
         )
+        .mutating(SideEffect::System, Risk::High)
         // The call waits for the owner's card first; the command itself has `LIMIT_MS`.
         .timeout(900_000, 900_000);
         Self { contract, requests, sessions, broker }
@@ -104,9 +129,16 @@ impl Tool for SecretRun {
     fn assess(&self, input: &Value) -> CallAssessment {
         let command = input.get("command").and_then(Value::as_str).unwrap_or("");
         let mut a = CallAssessment::from_contract(&self.contract, format!("with a secret: {}", command.chars().take(100).collect::<String>()), NAME.into());
+        // One card, not two: the tool raises its own at every call, in every mode, `full` too, and only a click at the machine allows it.
+        a.needs_approval = false;
         // Refused in every mode, as `shell` refuses it (token-guard.md section 2).
         a.refuse = protect::refusal(command, input.get("cwd").and_then(Value::as_str));
         a
+    }
+
+    fn assess_for(&self, input: &Value, site: &kagent_core::tool::CallSite<'_>) -> CallAssessment {
+        self.requests.saw(site);
+        self.assess(input)
     }
 
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -115,7 +147,7 @@ impl Tool for SecretRun {
             Err(why) => return Ok(ToolOutput::error(why)),
         };
         let command = args.command.as_str();
-        if !at_the_window(&self.sessions, &ctx.session_id).await {
+        if !at_the_window(&self.requests, &self.sessions, &ctx).await {
             return Ok(ToolOutput::error(AT_THE_WINDOW));
         }
         // What `shell` refuses is refused here too, whatever let the call through.
@@ -173,12 +205,13 @@ impl Tool for SecretRun {
         }
         let values: Vec<(String, String)> = pairs.iter().zip(&vars).map(|((_, name), (_, value))| (name.clone(), value.clone())).collect();
         let run_ctx = ToolContext { timeout: std::time::Duration::from_millis(LIMIT_MS), ..ctx.clone() };
-        let r = exec(&run_ctx, &["bash".to_string(), "-c".into(), command.to_string()]).cwd(Some(folder.display().to_string())).env_add(vars).run().await?;
-        // Masked here as well as by the agent's redactor: the value itself never leaves this call.
-        let mut out = r.render();
+        let mut r = exec(&run_ctx, &["bash".to_string(), "-c".into(), command.to_string()]).cwd(Some(folder.display().to_string())).env_add(vars).ends_its_group().run().await?;
+        // Masked here as well as by the agent's redactor: the value itself never leaves this call. Each stream by itself and before it is
+        // put together: a long output is kept from its end, so a value at the cut is there only in part.
         for (name, value) in &values {
-            out = out.replace(value.as_str(), &format!("[secret:{name}]"));
+            (r.stdout, r.stderr) = (masked(&r.stdout, name, value), masked(&r.stderr, name, value));
         }
+        let out = r.render();
         Ok(if r.success() { ToolOutput::ok(out) } else { ToolOutput::error(out) })
     }
 }

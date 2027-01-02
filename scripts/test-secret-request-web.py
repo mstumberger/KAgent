@@ -19,6 +19,8 @@ KEPT = [{"name": "github-token", "ref": "secret:github-token"}, {"name": "db_pas
 
 def route(method, path, body):
     if path.startswith("/api/secret-request/"):
+        if method == "POST" and path.endswith("/q9"):
+            return 400, {"error": {"code": "bad_value", "message": "a secret is text of 6 to 4096 bytes"}}
         if method == "POST":
             # Only the shape is recorded: a test never prints the value.
             lib.CALLS.append(f"POST {path} {'text' if isinstance(body, str) else 'other'}")
@@ -102,6 +104,72 @@ async def checks(env, results, theme, w, h):
     results[f"{t}: the list shows the references of the stored secrets"] = "secret:github-token" in text and "secret:db_pass" in text
     results[f"{t}: the list fits the width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"list-{theme}-{w}")
+    # A card asked while another view is open, and one that waited while the page was away, are there in the conversation.
+    await emit(page, card("q3"))
+    results[f"{t}: a card asked while Settings is open is not shown there"] = await page.js(f"!{CARD}")
+    await page.js("history.pushState(null, '', '/'); window.dispatchEvent(new PopStateEvent('popstate'))")
+    await page.until(f"!!{CARD}", "the card asked while another view was open")
+    results[f"{t}: a card asked while another view was open waits in its conversation"] = NAME in await page.js(f"{CARD}.innerText")
+    await emit(page, {"type": "hello", "version": "t", "pendingSecretRequests": []})
+    results[f"{t}: after the daemon started again its cards are gone"] = await page.js(f"!{CARD}")
+    waiting = {k: v for k, v in card("q4").items() if k not in ("type", "state")}
+    await emit(page, {"type": "hello", "version": "t", "pendingSecretRequests": [waiting]})
+    await page.until(f"!!{CARD}", "the card of the hello frame")
+    await type_secret(page, SECRET)
+    await press(page, "Store")
+    results[f"{t}: a card that waited while the page was away is shown again and stores to its id"] = "POST /api/secret-request/q4 text" in calls()
+    await emit(page, card("q4", state="closed"))
+    # The owner is typing a message when a card appears, and a second card comes while the first waits.
+    await page.js("document.querySelector('textarea[aria-label=Message]').focus()")
+    await emit(page, card("q5"))
+    await page.until(f"!!{CARD}", "the card that came while the owner typed")
+    results[f"{t}: a card that appears while the owner types a message does not take the focus"] = await page.js("document.activeElement === document.querySelector('textarea[aria-label=Message]')")
+    await emit(page, card("q6"))
+    await asyncio.sleep(0.3)
+    shown = await page.js("[document.querySelectorAll('.secret-card').length, document.querySelector('.approvals').innerText]")
+    results[f"{t}: one card at a time, and the page says that another waits"] = shown[0] == 1 and "1 more secret is asked for" in shown[1]
+    # The card goes away by itself, long after it came, while the owner types nowhere else.
+    await asyncio.sleep(3.2)
+    await page.js("document.activeElement && document.activeElement.blur()")
+    await emit(page, card("q5", state="failed"))
+    await page.until("document.body.innerText.includes('was not stored for sure')", "the word that the keyring refused or did not confirm")
+    await asyncio.sleep(0.2)
+    results[f"{t}: a card that takes the place of one that went away by itself does not take the focus"] = await page.js("document.querySelectorAll('.secret-card').length === 1 && document.activeElement !== document.querySelector('.secret-card input')")
+    results[f"{t}: a value the keyring refused after it was taken is said, and the next card shows"] = await page.js("document.querySelectorAll('.secret-card').length === 1") and SECRET not in await page.js("document.body.innerText")
+    await emit(page, card("q6", state="closed"))
+    # Much later the agent asks under another name: the owner may still be typing the first secret, so this card takes no focus
+    # either, until he puts it there himself.
+    await asyncio.sleep(3.3)
+    await emit(page, card("q7"))
+    await page.until("document.querySelectorAll('.secret-card').length === 1", "the later card")
+    await asyncio.sleep(0.2)
+    results[f"{t}: a card that comes long after one went away by itself takes no focus until the owner puts it there"] = await page.js("document.activeElement !== document.querySelector('.secret-card input')")
+    await page.js("document.querySelector('.secret-card input').focus()")
+    await emit(page, card("q7", state="closed"))
+    await emit(page, card("q8"))
+    await page.until("document.querySelectorAll('.secret-card').length === 1", "the card after his own focus")
+    await asyncio.sleep(0.2)
+    results[f"{t}: a card he put the focus into himself, which then went away by itself, leaves the next one without focus too"] = await page.js("document.activeElement !== document.querySelector('.secret-card input')")
+    # His own Dismiss ends that: the next card takes the focus again.
+    await press(page, "Dismiss")
+    await emit(page, card("q8", state="closed"))
+    await emit(page, card("q9"))
+    await page.until("document.querySelectorAll('.secret-card').length === 1", "the card after his Dismiss")
+    await asyncio.sleep(0.2)
+    results[f"{t}: after his own Dismiss the next card takes the focus"] = await page.js("document.activeElement === document.querySelector('.secret-card input')")
+    # A Store the daemon refuses leaves the card: he types again, the card's time runs out, and the next card takes no focus.
+    await type_secret(page, SECRET)
+    await press(page, "Store")
+    results[f"{t}: a Store that is refused leaves the card with the daemon's words"] = await page.js("document.querySelectorAll('.secret-card').length === 1 && document.querySelector('.secret-card').innerText.includes('6 to 4096')")
+    await emit(page, card("q9", state="closed"))
+    await emit(page, card("q10"))
+    await page.until("document.querySelectorAll('.secret-card').length === 1", "the card after a refused Store")
+    await asyncio.sleep(0.2)
+    results[f"{t}: after a Store that failed and a card that went away by itself the next card takes no focus"] = await page.js("document.activeElement !== document.querySelector('.secret-card input')")
+    await press(page, "Dismiss")
+    await emit(page, card("q10", state="closed"))
+    await page.js("history.pushState(null, '', '/settings/agent-secrets'); window.dispatchEvent(new PopStateEvent('popstate'))")
+    await page.until("!!document.querySelector('[data-testid=agent-secrets]')", "the list again")
     await page.js("document.querySelector('[aria-label=\"Delete db_pass\"]').click()")
     await page.until("!document.querySelector('[data-testid=agent-secrets]').innerText.includes('db_pass')", "the row to go")
     results[f"{t}: Delete sends DELETE for that name and the row goes"] = "DELETE /api/agent-secrets/db_pass" in calls() and "secret:github-token" in await page.js("document.querySelector('[data-testid=agent-secrets]').innerText")
@@ -113,7 +181,8 @@ async def main():
         for w, h in ((1200, 820), (360, 640)):
             for theme in ("dark", "light"):
                 await checks(env, results, theme, w, h)
-        errors = list(env.page.errors)
+        # The one Store the fake daemon refuses on purpose is the browser's own line of a 400.
+        errors = [e for e in env.page.errors if not ("/api/secret-request/q9" in e and "status of 400" in e)]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])
