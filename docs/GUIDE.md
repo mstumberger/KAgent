@@ -99,6 +99,10 @@ After **Go** the ticket says Building and links the plan run and the build run.
 
 ![The ticket after Go, building](../web/public/whats-new/ticket-plan-go-2.png)
 
+**Board**, on top of the Tickets view, shows the same tickets in a column per state; drag a card to another column to move it.
+
+![The ticket board](images/tickets-board.png)
+
 What is needed and what is off:
 
 - Claude Code must be installed and logged in, as in your terminal. KAgent never installs it. Settings, Coding agents lists the tools
@@ -144,6 +148,8 @@ time limit and the starts per minute.
 
 - **Tasks**: your scheduled tasks and background commands. **Alerts**: what the watchers found (kernel warnings, failed services, disk
   space, logins that fail, changes to autostart). **System**: the health check and the Disk page.
+
+  ![The Alerts view](images/alerts.png)
 
 ## 8. Read what changed, then merge it yourself
 

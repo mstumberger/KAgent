@@ -7,7 +7,8 @@ from showcase import borrow, scene
 usage, _ = borrow("test-usage-page-web.py")
 chooser, _ = borrow("test-chooser-web.py")
 ocr, OCR_ROUTES = borrow("test-ocr-web.py")
-media, MEDIA_ROUTES = borrow("test-media-web.py")
+media, _ = borrow("media_web_lib.py")
+MEDIA_ROUTES = [media.route]
 compare, COMPARE_ROUTES = borrow("test-compare-web.py")
 training, TRAINING_ROUTES = borrow("test-training-web.py")
 hubds, HUBDS_ROUTES = borrow("training_hub_web_lib.py")

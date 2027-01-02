@@ -20,11 +20,12 @@ MAX_BYTES = 110 * 1024
 CURRENT = {"routes": []}
 
 
-def scene(name, expect, hash="", ready=None, query="", init=None, before=None, after=None, handlers=(), settings=None, clip=None, theme="dark", wait=0.6, sidebar=True, **cfg):
+def scene(name, expect, hash="", ready=None, query="", init=None, before=None, after=None, handlers=(), settings=None, clip=None, theme="dark", wait=0.6, sidebar=True, size=None, **cfg):
     """One picture: the stand-in's settings are the defaults with `settings` laid over them, `before()` runs, the window opens at `hash` with
-    the mock set to `cfg`, the side menu is closed unless `sidebar`, `after(page)` runs, then `expect` must be on the page."""
+    the mock set to `cfg`, the side menu is closed unless `sidebar`, `after(page)` runs, then `expect` must be on the page. `size` is this
+    scene's own width and height (a board with six columns), else the run's."""
     return dict(name=name, expect=expect, hash=hash, ready=ready, query=query, init=init, before=before, after=after, handlers=list(handlers),
-                settings=settings or {}, clip=clip, theme=theme, wait=wait, sidebar=sidebar, cfg=cfg)
+                settings=settings or {}, clip=clip, theme=theme, wait=wait, sidebar=sidebar, size=size, cfg=cfg)
 
 
 def borrow(file):
@@ -76,12 +77,13 @@ def quantize(src, dst):
     return os.path.getsize(dst)
 
 
-async def run(only=frozenset()):
+async def run(only=frozenset(), found=None, size=(W, H), out=OUT, max_bytes=MAX_BYTES):
+    """Take the scenes of the showcase, or `found` (the README's views, readme_views.py) at `size` into `out`."""
     os.environ.setdefault("KAGENT_TEST_STUB", "1")
     import picker_web_lib as lib
     from picker_web_lib import FAKE_LIVE, Env, report
     lib.ROUTES.insert(0, route)
-    todo = scenes(only)
+    todo = scenes(only) if found is None else [x for x in found if not only or x["name"] in only]
     work = tempfile.mkdtemp(prefix="kagent-showcase-")
     results = {}
     try:
@@ -90,7 +92,7 @@ async def run(only=frozenset()):
             for s in todo:
                 CURRENT["routes"] = s["handlers"]
                 page.errors.clear()
-                await env.size(W, H)
+                await env.size(*(s["size"] or size))
                 lib.STUB["settings"] = json.loads(json.dumps(lib.STUB_BASE))
                 lib.merge(lib.STUB["settings"], json.loads(json.dumps(s["settings"])))
                 try:
@@ -120,9 +122,9 @@ async def run(only=frozenset()):
                 if os.environ.get("KAGENT_SHOWCASE_DEBUG"):  # a folder for the raw shots while a scene is written
                     shutil.copy(raw, os.environ["KAGENT_SHOWCASE_DEBUG"])
                 if shown:
-                    os.makedirs(OUT, exist_ok=True)
-                    size = quantize(raw, f"{OUT}/{s['name']}.png")
-                    results[f"{s['name']}: {size} bytes, at most {MAX_BYTES}"] = size <= MAX_BYTES
+                    os.makedirs(out, exist_ok=True)
+                    wrote = quantize(raw, f"{out}/{s['name']}.png")
+                    results[f"{s['name']}: {wrote} bytes, at most {max_bytes}"] = wrote <= max_bytes
             CURRENT["routes"] = []
     finally:
         lib.ROUTES.remove(route)

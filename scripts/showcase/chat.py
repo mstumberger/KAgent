@@ -7,7 +7,7 @@ fork, _ = borrow("test-fork-web.py")
 memory, _ = borrow("test-memory-web.py")
 context, CONTEXT_ROUTES = borrow("test-context-web.py")
 import context_leave_web_lib as leaving
-imports, _ = borrow("test-mcp-import-web.py")
+imports, _ = borrow("mcp_import_web_lib.py")
 projects, _ = borrow("test-projects-settings-web.py")
 AT = "2026-12-22T{:02d}:00:00Z"
 WEB, API = "/home/alex/projects/website", "/home/alex/projects/api-server"
