@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""The Flows section (flow-canvas.md): the menu entry, the Map, the tabs, the picture of a workflow and its side panel, the links to
-and from Settings -> Workflows, that nothing can be dragged or wired, and the empty and error states, in headless Chrome against the
+"""The Flows section (flow-canvas.md): the menu entry, the Map, the tabs, the canvas of a workflow and its side panel, the links to
+and from Settings -> Workflows, what can be moved, wired and saved, and the empty and error states, in headless Chrome against the
 mocked API. The pure functions (scripts/flows_unit.mjs, run with node) are counted with them.
 
 The mock and the page driver are picker_web_lib.py; this suite answers the workflows, the triggers and the runs itself (its `ROUTES`
 hook). The shipped definitions are scripts/fixtures/flows-shipped-workflows.json; the suite first checks that the test daemon answers
 exactly them. Screenshots go to /tmp/kagent-flows-shots/. Run from the repo root with KAGENT_DIST set to a build of web/. Nothing
 real is touched."""
-import asyncio, json, os, subprocess, sys, tempfile
+import asyncio, json, os, re, subprocess, sys, tempfile
 import picker_web_lib as lib
 from picker_web_lib import Env, report
 
@@ -33,21 +33,98 @@ S = {}
 
 def fresh(**kw):
     S.clear()
-    S.update(workflows=SHIPPED + [MINE, BROKEN], invalid=[{"file": "typo.yaml", "reason": "steps[0].worker.profile: no profile 'ghost'"}], triggers=TRIGGERS, runs=[], fail=False, triggers_fail=False)
+    S.update(workflows=SHIPPED + [MINE, BROKEN], invalid=[{"file": "typo.yaml", "reason": "steps[0].worker.profile: no profile 'ghost'"}], triggers=TRIGGERS, runs=[], fail=False, triggers_fail=False,
+             layouts={}, calls=[], refuse="", layout_fail=False, permission="ask")
     S.update(kw)
+
+
+def find(name):
+    return next((w for w in S["workflows"] if w["name"] == name), None)
+
+
+def missing():
+    return 404, {"error": {"code": "not_found", "message": "no such workflow"}}
+
+
+def layouts(method, key, body):
+    if method == "PUT":
+        S["calls"].append(("PUT", f"layout:{key}", body))
+        S["layouts"][key] = body["nodes"]
+    elif S["layout_fail"]:
+        return 500, {"error": {"code": "internal", "message": "the disk is gone"}}
+    return 200, {"version": 1, "nodes": S["layouts"].get(key, {})}
+
+
+def definitions(method, path, body):
+    """The layout, workflow and schedule routes of the daemon (api.md section 13), over S."""
+    if path == "/api/flows/map/layout":
+        return layouts(method, "", body)
+    m = re.fullmatch(r"/api/workflows(?:/([^/]+))?(?:/(layout|duplicate|schedule))?", path)
+    if not m:
+        return None
+    name, part = m.groups()
+    if part == "layout":
+        return layouts(method, name, body)
+    if method != "GET":
+        S["calls"].append((method, path, body))
+    if part == "duplicate":
+        copy = dict(find(name), name=f"{name}-copy", shipped=False, schedule=None)
+        S["workflows"] = S["workflows"] + [copy]
+        S["layouts"][copy["name"]] = dict(S["layouts"].get(name, {}))
+        return 201, {"name": copy["name"]}
+    if part == "schedule":
+        on = None if method == "DELETE" else dict(SCHEDULE, id=f"task_wf_{name}", scheduleText=body["schedule"], goal=body["goal"], project=body["project"], enabled=body.get("enabled", True))
+        S["workflows"] = [dict(w, schedule=on) if w["name"] == name else w for w in S["workflows"]]
+        return (204, {}) if method == "DELETE" else (200, {"schedule": on})
+    if name is None:
+        if method != "POST":
+            return None
+        made = dict(body["definition"], shipped=False, checks=[], budget={}, schedule=None)
+        S["workflows"] = S["workflows"] + [made]
+        return 201, {"name": made["name"]}
+    w = find(name)
+    if w is None:
+        return missing()
+    if method == "GET":
+        return 200, {"name": name, "shipped": w["shipped"], "definition": {k: w[k] for k in ("name", "description", "steps")}, "yaml": "", "schedule": w["schedule"]}
+    if method == "PUT":
+        if S["refuse"]:
+            return 400, {"error": {"code": "invalid_input", "message": S["refuse"]}}
+        S["workflows"] = [dict(w, **body["definition"]) if x["name"] == name else x for x in S["workflows"]]
+        return 200, {"name": name}
+    return None
+
+
+def triggers(method, path, body):
+    """The trigger routes (api.md section 35), over S."""
+    if path == "/api/triggers" and method == "GET":
+        down = {"error": {"code": "unavailable", "message": "the daemon is not reachable"}}
+        hashes = [{"name": w["name"], "hash": f"hash-{w['name']}"} for w in S["workflows"]]
+        return (500, down) if S["triggers_fail"] else (200, {"triggers": S["triggers"], "workflows": hashes, "permissionMode": S["permission"], "problem": None})
+    if path.endswith("/decisions"):
+        return 200, {"decisions": []}
+    S["calls"].append((method, path, body))
+    if path == "/api/triggers" and method == "POST":
+        made = dict(trigger(f"trg_new{len(S['calls'])}", body["workflow"], body["source"]), **body, enabled=False)
+        S["triggers"] = S["triggers"] + [made]
+        return 201, made
+    tid = path.rsplit("/", 1)[1]
+    if method == "DELETE":
+        S["triggers"] = [t for t in S["triggers"] if t["id"] != tid]
+        return 204, {}
+    S["triggers"] = [dict(t, **body) if t["id"] == tid else t for t in S["triggers"]]
+    return 200, next(t for t in S["triggers"] if t["id"] == tid)
 
 
 def route(method, path, body):
     down = {"error": {"code": "unavailable", "message": "the daemon is not reachable"}}
     if path == "/api/workflows" and method == "GET":
-        return (503, down) if S["fail"] else (200, {"workflows": S["workflows"], "invalid": S["invalid"], "workers": {"subagent": ["reviewer"], "coder": []}})
-    if path == "/api/triggers" and method == "GET":
-        return (500, down) if S["triggers_fail"] else (200, {"triggers": S["triggers"], "workflows": [], "permissionMode": "ask", "problem": None})
-    if path.startswith("/api/triggers/") and path.endswith("/decisions"):
-        return 200, {"decisions": []}
+        return (503, down) if S["fail"] else (200, {"workflows": S["workflows"], "invalid": S["invalid"], "workers": {"subagent": ["planner", "implementer", "reviewer"], "coder": []}})
+    if path == "/api/triggers" or path.startswith("/api/triggers/"):
+        return triggers(method, path, body)
     if path == "/api/runs" and method == "GET":
         return 200, {"runs": S["runs"]}
-    return None
+    return definitions(method, path, body)
 
 
 NODES = "[...document.querySelectorAll('.flows .react-flow__node')].map((n) => n.dataset.id).sort()"
@@ -101,18 +178,41 @@ async def menu_and_map(env, results):
     await page.shot("map-dark")
 
 
-async def read_only(env, results):
+async def shipped(env, results):
     page = env.page
     await flows(env, path="flows/plan-implement-review")
-    results["the canvas is in view mode"] = await page.js("document.querySelector('.fl-canvas').dataset.mode") == "view"
-    results["no node is draggable or connectable"] = await page.js("!document.querySelector('.react-flow__node.draggable, .react-flow__handle.connectionindicator, .react-flow__handle.connectable, .react-flow__edgeupdater')")
+    results["a shipped workflow: nothing is wired, added or deleted"] = await page.js("!document.querySelector('.react-flow__handle.connectionindicator, .react-flow__handle.connectable, .fl-palette, [data-tool=wire], [data-tool=delete], [data-tool=save]')")
     node = NODE("step:build")
     at = f"{node}.style.transform"
     before = await page.js(at)
     x, y = await point(page, node)
     view = "document.querySelector('.react-flow__viewport').style.transform"
     await drag(page, x, y, 120, 60)
-    results["dragging a node does not move it"] = await page.js(at) == before
+    moved = await page.js(at)
+    await page.until("!document.querySelector('[data-tool=undo]').disabled", "a step to undo")
+    await page.settle(0.6)
+    kept = S["layouts"].get("plan-implement-review", {})
+    results["a shipped box is dragged and its place is saved"] = moved != before and list(kept) == ["step:build"]
+    await page.click("[data-tool=undo]")
+    results["Undo puts it back, and saves that"] = await page.js(at) == before and S["layouts"]["plan-implement-review"] == {}
+    await page.click("[data-tool=redo]")
+    results["Redo moves it again"] = await page.js(at) == moved
+    await page.js("window.__before = 1")
+    await page.send("Page.reload")
+    await page.until(f"!window.__before && !!{node}", "after the reload")
+    await page.settle(1.0)
+    results["a reload keeps the place"] = await page.js(at) == moved
+    await page.click("[data-tool=tidy]")
+    await page.settle(0.6)
+    results["Tidy puts every box where the layout does, and writes the places"] = await page.js(at) == before and len(S["layouts"]["plan-implement-review"]) == 7
+    await page.js(f"{node}.focus()")
+    await page.key(" ", "Space", 32, text=" ")
+    await page.key("ArrowRight", "ArrowRight", 39)
+    await page.settle(0.6)
+    results["the arrow keys move a selected box"] = await page.js(at) != before
+    await page.key("z", "KeyZ", 90, 2)
+    await page.settle(0.4)
+    results["Ctrl+Z undoes it"] = await page.js(at) == before
     handle = await point(page, f"{node}.querySelector('.react-flow__handle-bottom')")
     edges = await page.js("document.querySelectorAll('.react-flow__edge').length")
     await drag(page, *handle, 80, -90)
@@ -127,7 +227,7 @@ async def read_only(env, results):
     await page.js(f"{node}.click()")
     await page.until("!!document.querySelector('.fl-side [data-field=worker]')", "the step's fields")
     await page.key("Delete", "Delete", 46)
-    results["Delete removes nothing"] = await page.js(NODES) == sorted(["start", "step:plan", "gate:plan", "step:build", "step:review", "step:wrap", "end"])
+    results["Delete removes nothing of a shipped workflow"] = await page.js(NODES) == sorted(["start", "step:plan", "gate:plan", "step:build", "step:review", "step:wrap", "end"])
     side = await page.js("document.querySelector('.fl-side').innerText")
     results["the side panel shows the step's fields"] = all(t in side for t in ("Step build", "subagent implementer", "for each", "task", "parallel", "write set", "required"))
     results["the side panel is read-only"] = await page.js("!document.querySelector('.fl-side input, .fl-side select, .fl-side textarea')")
@@ -135,7 +235,8 @@ async def read_only(env, results):
     await page.until("document.querySelector('.fl-side').innerText.includes('Step review')", "the review step")
     results["the loop of a step is said in words"] = "back to build, at most 3 rounds, then the owner" in await page.js("document.querySelector('.fl-side').innerText")
     await page.js(f"{NODE('gate:plan')}.click()")
-    results["a mark says what it is"] = await page.js("document.querySelector('.fl-side').innerText.includes('waits until you approve')")
+    await page.until("document.querySelector('.fl-side').innerText.includes('waits until you approve')", "the gate's line")
+    results["a mark says what it is"] = True
     results["there is one back edge, from review to build"] = await page.js("document.querySelectorAll('.fl-edge[data-kind=back]').length") == 1
     results["a node is a named button for a screen reader"] = await page.js(f"{NODE('step:build')}.getAttribute('role') === 'button' && {NODE('step:build')}.getAttribute('aria-label').startsWith('build (implementer), subagent implementer')")
     await page.js(f"{NODE('step:plan')}.focus()")
@@ -143,6 +244,133 @@ async def read_only(env, results):
     await page.until("document.querySelector('.fl-side').innerText.includes('Step plan')", "the keyboard choice")
     results["the keyboard chooses a node"] = True
     await page.shot("workflow-dark")
+
+
+    await page.click_text_when(".fl-side", "button", "Duplicate", "the copy")
+    await page.until("location.pathname === '/flows/plan-implement-review-copy' && !!document.querySelector('.fl-palette')", "the own copy")
+    results["Duplicate makes an own copy and opens it as a tab"] = await page.js(ACTIVE) == "plan-implement-review-copy"
+    await flows(env, path="flows/review-only", layout_fail=True)
+    results["places that cannot be read: nothing is moved, and why"] = await page.js("document.querySelector('.fl-work').dataset.mode === 'view' && !document.querySelector('.react-flow__node.draggable') && document.querySelector('.flows').innerText.includes('the disk is gone')")
+
+
+OWN = dict(next(w for w in SHIPPED if w["name"] == "plan-implement-review"), name="mine", shipped=False, description="Mine.")
+EDGE = lambda kind: f"document.querySelector('.fl-edge[data-kind={kind}] .react-flow__edge-path')"
+
+
+async def press(page, x, y):
+    for kind, buttons in (("mouseMoved", 0), ("mousePressed", 1), ("mouseReleased", 0)):
+        await page.send("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", buttons=buttons, clickCount=1)
+    await page.settle(0.4)
+
+
+async def on_edge(page, path):
+    """A point in the middle of a wire, on the screen."""
+    return await page.js(f"(() => {{ const p = {path}; const m = p.getScreenCTM(); const q = p.getPointAtLength(p.getTotalLength() * 0.3).matrixTransform(m); return [q.x, q.y]; }})()")
+
+
+BACKS = "document.querySelectorAll('.fl-edge[data-kind=back]').length"
+DIRTY = "!!document.querySelector('.fl-tabs [data-tab=mine] .fl-dirty')"
+
+
+def saved():
+    return [c for c in S["calls"] if c[0] == "PUT" and c[1] == "/api/workflows/mine"]
+
+
+async def own(env, results):
+    page = env.page
+    await env.size(1500, 950)
+    await flows(env, path="flows/mine", workflows=SHIPPED + [OWN])
+    await page.until("!!document.querySelector('.fl-palette')", "the palette")
+    await page.settle(1.0)
+    results["an own workflow offers only the do steps it has not"] = await page.js("[...document.querySelectorAll('.fl-palette [data-add]')].map((b) => b.dataset.add)") == ["do:push", "do:pull_request"]
+    await press(page, *await on_edge(page, EDGE("back")))
+    await page.until("!!document.querySelector('.fl-side input[aria-label=\"Review rounds\"]')", "the rounds of the back wire")
+    results["the back wire is selected and its rounds are edited"] = True
+    await page.js("""(() => { const i = document.querySelector('input[aria-label="Review rounds"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, '5'); i.dispatchEvent(new Event('input', { bubbles: true })); })()""")
+    await page.until(f"{EDGE('back')}.closest('.fl-edge').textContent.includes('at most 5') || document.querySelector('.fl-side input').value === '5'", "5 rounds")
+    results["a change makes the tab unsaved, and nothing is sent"] = await page.js(DIRTY) and not saved()
+    await press(page, *await on_edge(page, EDGE("back")))
+    await page.key("Delete", "Delete", 46)
+    await page.until(f"{BACKS} === 0", "the back wire gone")
+    results["Delete removes the back wire"] = True
+    await page.key("z", "KeyZ", 90, 2)
+    await page.until(f"{BACKS} === 1", "undo")
+    await page.key("Z", "KeyZ", 90, 10)
+    await page.until(f"{BACKS} === 0", "redo")
+    results["Ctrl+Z and Ctrl+Shift+Z undo and redo it"] = True
+    await page.js(f"{NODE('step:review')}.focus()")
+    await page.key(" ", "Space", 32, text=" ")
+    await page.key("w", "KeyW", 87, text="w")
+    await page.until("!!document.querySelector('.fl-wirepick [data-target]')", "the list of targets")
+    await page.click(".fl-wirepick [data-target='step:plan']")
+    results["a refused wire says why"] = await page.js("document.querySelector('.fl-note').textContent.startsWith('This wire is fixed') && !document.querySelector('.fl-wirepick')") and await page.js(BACKS) == 0
+    await page.js(f"{NODE('step:review')}.click()")
+    await page.click("[data-tool=wire]")
+    await page.until("!!document.querySelector('.fl-wirepick [data-target]')", "the list again")
+    await page.click(".fl-wirepick [data-target='step:build']")
+    await page.until(f"{BACKS} === 1", "the keyboard wire")
+    results["a wire is drawn from the keyboard list"] = True
+    await press(page, *await on_edge(page, EDGE("back")))
+    await page.click("[data-tool=delete]")
+    await page.until(f"{BACKS} === 0", "the button deletes")
+    await drag_wire(page, "step:review", "step:build")
+    await page.until(f"{BACKS} === 1", "the dragged wire")
+    results["a wire is drawn by dragging from an end to an end"] = True
+    await drag_wire(page, "step:plan", "step:review")
+    results["a dragged wire that is refused says why"] = await page.js("document.querySelector('.fl-note').textContent.startsWith('This wire is fixed')") and await page.js(BACKS) == 1
+    await page.js(f"{NODE('step:build')}.click()")
+    await page.until("!!document.querySelector('.fl-side .wf-step[data-step=build]')", "the step card")
+    results["a selected step opens the step card of Settings"] = True
+    await page.js(f"{NODE('step:build')}.focus()")
+    await page.key("Delete", "Delete", 46)
+    await page.until(f"!{NODE('step:build')} && !!document.querySelector('.fl-palette [data-add=\"role:implementer\"]')", "the step removed")
+    results["a deleted step is offered again, and its back wire is gone"] = await page.js(BACKS) == 0
+    await page.click(".fl-palette [data-add='role:implementer']")
+    await page.until(f"!!{NODE('step:implementer')}", "the step added")
+    order = await page.js("[...document.querySelectorAll('.react-flow__node')].sort((a, b) => a.getBoundingClientRect().y - b.getBoundingClientRect().y).map((n) => n.dataset.id)")
+    results["an added step takes its place in the order"] = order.index("gate:plan") < order.index("step:implementer") < order.index("step:review")
+    S["refuse"] = "steps[2].on_changes: a reviewer after an implementer says where findings go back to"
+    await page.click("[data-tool=save]")
+    await page.until("!!document.querySelector('.react-flow__node.fl-bad')", "the refusal on the node")
+    results["a refused Save shows the daemon's sentence on the node it names"] = await page.js(f"{NODE('step:review')}.classList.contains('fl-bad') && {NODE('step:review')}.textContent.includes('says where findings go back to')") and await page.js(DIRTY)
+    S["refuse"] = ""
+    await drag_wire(page, "step:review", "step:implementer")
+    await page.until(f"{BACKS} === 1", "the new back wire")
+    await page.click("[data-tool=save]")
+    await page.until(f"!{DIRTY}", "saved")
+    sent = saved()[-1][2]["definition"]
+    results["Save sends the drawn definition"] = [x["id"] for x in sent["steps"]] == ["plan", "implementer", "review", "wrap"] and sent["steps"][2]["on_changes"] == {"back_to": "implementer", "max_rounds": 3, "then": "owner"}
+    await page.js(f"{NODE('step:wrap')}.click()")
+    await page.js(f"{NODE('step:wrap')}.focus()")
+    await page.key("Delete", "Delete", 46)
+    await page.until(DIRTY, "unsaved again")
+    await page.click(".fl-tabwrap[data-name='mine'] .fl-tabx")
+    await page.until("!!document.querySelector('.ui-confirm')", "the question")
+    results["closing a tab with unsaved changes asks"] = await page.js(TABS) == ["", "mine"]
+    await page.click_text_when(".ui-confirm", "button", "Cancel", "keep it")
+    await page.click(".sb-nav-item:nth-of-type(1)")
+    await page.click_text_when(".sb-nav", "span", "Flows", "back again")
+    await page.until(f"!!{NODE('step:implementer')}", "the draft")
+    results["leaving the view keeps the draft"] = await page.js(DIRTY) and await page.js(f"!{NODE('step:wrap')}")
+    await page.click("[data-tool=discard]")
+    await page.until(f"!!{NODE('step:wrap')} && !{DIRTY}", "the saved one")
+    results["Discard returns to the saved definition"] = True
+    await page.click(".fl-add")
+    await page.click_text_when(".fl-chooser", "button", "New workflow", "the name")
+    await page.until("!!document.querySelector('.fl-chooser input[placeholder=my-workflow]')", "the name field")
+    await page.send("Input.insertText", text="fresh")
+    await page.click(".fl-chooser button[type=submit]")
+    await page.until(f"location.pathname === '/flows/fresh' && !!{NODE('step:wrap')}", "the new workflow")
+    made = next(c for c in S["calls"] if c[0] == "POST" and c[1] == "/api/workflows")[2]["definition"]
+    results["+ New workflow creates the smallest definition and opens it"] = made == {"name": "fresh", "description": "A new workflow.", "steps": [{"id": "wrap", "role": "orchestrator", "do": "summary"}]}
+    await page.shot("edit-dark")
+    await env.size(1280, 800)
+
+
+async def drag_wire(page, source, target):
+    a = await point(page, f"{NODE(source)}.querySelector('.react-flow__handle-bottom')")
+    b = await point(page, f"{NODE(target)}.querySelector('.react-flow__handle-top')")
+    await drag(page, a[0], a[1], b[0] - a[0], b[1] - a[1])
 
 
 async def tabs(env, results):
@@ -178,8 +406,9 @@ async def tabs(env, results):
     order = ["", "review-only", "plan-implement-review", "nightly"]
     await page.until(f"JSON.stringify({TABS}) === {json.dumps(json.dumps(order, separators=(',', ':')))}", "the new order")
     results["a tab is moved by dragging it"] = True
+    await page.js("window.__before = 1")
     await page.send("Page.reload")
-    await page.until(f"!!document.querySelector('.flows .react-flow__node') && {TABS}.length === 4", "after the reload")
+    await page.until(f"!window.__before && !!document.querySelector('.flows .react-flow__node') && {TABS}.length === 4", "after the reload")
     results["a reload keeps the tabs, their order and the active one"] = await page.js(TABS) == order and await page.js(ACTIVE) == "review-only"
     await page.click(".sb-nav-item:nth-of-type(1)")
     await page.click_text_when(".sb-nav", "span", "Flows", "the menu entry")
@@ -269,14 +498,16 @@ async def main():
             status, data, _ = lib.daemon("GET", "/api/workflows")
             results["the fixture is what the daemon answers for the shipped workflows"] = status == 200 and json.loads(data)["workflows"] == SHIPPED
         await menu_and_map(env, results)
-        await read_only(env, results)
+        await shipped(env, results)
+        await own(env, results)
         await tabs(env, results)
         await links(env, results)
         await running_and_gone(env, results)
         await states(env, results)
         await light_and_narrow(env, results)
         # The browser logs the refusals the suite provokes (the unreachable daemon, the triggers that fail).
-        errors = [e for e in env.page.errors if not ("status of 503" in e and "/api/workflows" in e) and not ("status of 500" in e and "/api/triggers" in e)]
+        errors = [e for e in env.page.errors if not ("status of 503" in e and "/api/workflows" in e) and not ("status of 500" in e and ("/api/triggers" in e or "/review-only/layout" in e))
+                  and not ("status of 400" in e and e.endswith("/api/workflows/mine"))]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

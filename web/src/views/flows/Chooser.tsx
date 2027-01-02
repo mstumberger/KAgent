@@ -1,16 +1,25 @@
 // The chooser behind "+" (flow-canvas.md section 2): the workflows, shipped first, with a filter.
 import { useEffect, useRef, useState } from "react";
 import { useOverlay } from "../../router/overlays";
-import type { Row } from "../../settings/workflows/api";
+import { NAME_RULE, type Row } from "../../settings/workflows/api";
 
 interface Props {
   rows: Row[];
   onPick: (name: string) => void;
   onClose: () => void;
+  /** Make an empty own workflow of this name and open it. */
+  onNew: (name: string) => Promise<void>;
 }
 
-export default function Chooser({ rows, onPick, onClose }: Props) {
+export default function Chooser({ rows, onPick, onClose, onNew }: Props) {
   const [filter, setFilter] = useState("");
+  const [naming, setNaming] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const create = (name: string) => {
+    if (!NAME_RULE.test(name)) return setError("Lower case letters, digits and hyphens, at most 64, starting with a letter or a digit.");
+    setError("");
+    onNew(name).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  };
   const input = useRef<HTMLInputElement>(null);
   useOverlay(true, onClose);
   useEffect(() => {
@@ -32,6 +41,15 @@ export default function Chooser({ rows, onPick, onClose }: Props) {
           onClose();
         }}
       >
+        {naming === null ? (
+          <button type="button" className="fl-new" onClick={() => setNaming("")}>New workflow</button>
+        ) : (
+          <form className="row" aria-label="New workflow" onSubmit={(e) => { e.preventDefault(); create(naming.trim()); }}>
+            <input autoFocus aria-label="Name of the new workflow" placeholder="my-workflow" value={naming} onChange={(e) => setNaming(e.target.value)} />
+            <button type="submit" className="primary">Create</button>
+          </form>
+        )}
+        {error && <p className="sb-error" role="alert" data-error="new">{error}</p>}
         <input ref={input} type="search" placeholder="Filter workflows" aria-label="Filter workflows" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <ul>
           {shown.map((r) => (
