@@ -217,6 +217,9 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
 - It is stored in a conversation of origin `mail` ("Mail: <watch name>", one per watch, a new one each local day) as untrusted content
   with the label of `web_fetch`, headed with the sender and the arrival time. **It starts no turn**: the agent reads it only when the owner
   writes there next (`research.md` section 5 rule 4).
+- A fork of this conversation, an edit in it and a fork of the fork keep the origin `mail` (`fork.md` section 2), so all that hangs on
+  the origin holds there too. Today's conversation of a watch is the one whose id the daemon stored
+  (`<data>/mail-watch/sessions/<watch>.json`), never one found by its origin or title: a new answer does not go to a fork.
 - Under it, by the daemon and not the model: "made: ticket IN-12, reminder task_1a2b3c4d" and "ended by: ..." when a limit ended it (the
   buttons Open and Delete come with the page, part M4). What was made is told also when the model then fails or answers NOTHING.
 - Shown as Markdown without HTML, images or widgets, and **links as plain text that cannot be clicked**: an address written from the mail's

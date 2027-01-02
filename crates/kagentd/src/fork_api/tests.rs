@@ -218,3 +218,17 @@ async fn the_audit_log_gets_one_line_without_any_text() {
     let _ = fork(&r.agent, &r.id, &json!({"messageIndex": 9, "name": "x"})).await;
     assert_eq!(std::fs::read_to_string(&r.audit).unwrap().lines().count(), 1);
 }
+
+/// The window and the phone app know a stranger's text by this word alone (mail-watch.md section 8).
+#[tokio::test]
+async fn the_answer_for_a_mail_conversation_says_origin_mail() {
+    let r = rig().await;
+    let mut meta = r.agent.store().meta(&r.id).await.unwrap();
+    meta.origin = SessionOrigin::Mail;
+    r.agent.store().save_meta(&meta).await.unwrap();
+    for body in [json!({"messageIndex": 1, "name": "f"}), json!({"messageIndex": 2, "name": "e", "edit": true})] {
+        let out = fork(&r.agent, &r.id, &body).await.ok().unwrap();
+        assert_eq!(serde_json::to_value(&out.session).unwrap()["origin"], "mail", "{body}");
+        assert_eq!(out.original.origin, SessionOrigin::Mail, "{body}");
+    }
+}

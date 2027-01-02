@@ -226,3 +226,19 @@ async fn a_notification_goes_to_the_one_channel_that_was_named() {
     let seen: Vec<(&[Channel], &str)> = sent.iter().map(|n| (n.channels.as_slice(), n.body.as_str())).collect();
     assert_eq!(seen, vec![(&[Channel::Desktop][..], "short"), (&[Channel::Telegram][..], "whole")]);
 }
+
+/// fork.md section 2: a fork keeps the origin `mail`, and the watch still writes to its own conversation, which it knows by its id.
+#[tokio::test]
+async fn new_mail_goes_to_the_watchs_own_conversation_and_never_to_a_fork_of_it() {
+    let d = desk();
+    let session = d.desk.keep(&watch(), "first").await.unwrap();
+    let fork = d.agent.store().fork(&session, "Mail: invoices", 0, false).await.unwrap();
+    assert_eq!(fork.origin, SessionOrigin::Mail);
+    assert_eq!(d.desk.keep(&watch(), "second").await.unwrap(), session);
+    assert_eq!(d.agent.store().load_messages(&fork.id).await.unwrap().len(), 1, "the fork got nothing");
+    // The owner deleted the original: a new conversation is made, the fork is not taken for it.
+    d.agent.store().delete(&session).await.unwrap();
+    let next = d.desk.keep(&watch(), "third").await.unwrap();
+    assert!(next != session && next != fork.id);
+    assert_eq!(d.agent.store().load_messages(&fork.id).await.unwrap().len(), 1);
+}

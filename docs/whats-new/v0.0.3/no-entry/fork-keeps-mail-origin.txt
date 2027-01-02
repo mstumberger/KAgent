@@ -1,0 +1,1 @@
+A security fix: a fork or an edit of a mailbox watch's conversation stays marked as text from outside, so its links stay text and root stays refused there.
