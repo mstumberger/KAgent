@@ -2,11 +2,12 @@
 """Diagrams in an answer (docs/specs/diagrams.md sections 5 and 8) in headless Chrome against a throwaway daemon that serves the stored diagrams from its
 own temporary data folder (the real route): both types draw, their code loads with the first diagram, no two texts overlap at the limits (12 actors, 40
 messages, 200 spans), hostile labels show as text and run nothing, the page never scrolls sideways, the box stops at 600 px and scrolls with the actors
-kept at the top, Full size opens and closes by keyboard, and a missing and a malformed diagram leave the answer readable. Mermaid fences are in diagram_mermaid_web.py (section 12). Dark and light at 1280x800 and
+kept at the top, Full size opens and closes by keyboard, and a missing and a malformed diagram leave the answer readable. Mermaid fences are in diagram_mermaid_web.py (section 12). Editing a flow is in diagram_edit_web.py (section 13). Dark and light at 1280x800 and
 700x500. The layout's own checks (without a browser) are diagram_layout_web.py and diagram_flow_web.py. Screenshots go to
 /tmp/kagent-dg-web-shots/. Run from the repo root with a build of web/ (KAGENT_DIST=<dir> names one elsewhere) and a debug daemon."""
 import asyncio, json, os, sys, tempfile
 import diagram_flow_page_web
+import diagram_edit_web
 import diagram_flow_web
 import diagram_layout_web
 import diagram_mermaid_web
@@ -62,6 +63,7 @@ SESSIONS = {
     "bigfalls": [BIG_FALLS],
     "hostile": [HOSTILE_SEQ, HOSTILE_FALLS, MALFORMED, "junk", None],
     **diagram_flow_page_web.SESSIONS,
+    **diagram_edit_web.SESSIONS,
 }
 
 
@@ -89,6 +91,7 @@ LOST = [{"role": "user", "content": "show me"}, {"role": "assistant", "content":
         {"role": "tool", "toolCallId": "c1", "toolName": "diagram_show", "content": '::diagram{id="small/1"}\nPut this line on its own line in your answer.'},
         {"role": "assistant", "content": 'Here it is:\n\ndiagram{id="small/1"}\n\nThat is all.'}, {"role": "user", "content": "thanks"}, {"role": "assistant", "content": "Welcome."}]
 CFG = dict(sessions={sid: {"title": sid} for sid in [*SESSIONS, "lost", *diagram_mermaid_web.MESSAGES]}, messages={"lost": LOST, **{sid: [{"role": "user", "content": "show me"}, {"role": "assistant", "content": answer(sid, d)}] for sid, d in SESSIONS.items()}, **diagram_mermaid_web.MESSAGES,
+                                                             "editflow": diagram_edit_web.messages("editflow"),
                                                              "s1": [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "no diagram here"}]})
 
 # Every pair of texts of one drawing that cover each other by more than a pixel.
@@ -205,6 +208,7 @@ async def main():
     diagram_layout_web.run(results, lib.ROOT)
     diagram_flow_web.run(results, lib.ROOT)
     diagram_mermaid_web.run(results, lib.ROOT)
+    diagram_edit_web.run(results, lib.ROOT)
     async with Env("kagent-dg", SHOTS) as env:
         stored(env)
         for w, h in ((1280, 800), (700, 500)):
@@ -219,6 +223,9 @@ async def main():
                 await diagram_flow_page_web.flows(env, results, t, open_chat, NO_SIDEWAYS)
                 await diagram_mermaid_web.mermaid(env, results, t, CFG, OVERLAPS, NO_SIDEWAYS, diagram_flow_page_web.CATCH)
                 await diagram_mermaid_web.streaming(env, results, t, CFG)
+                # The editor is not offered on a narrow window, so it runs at the wide size only.
+                if w == 1280:
+                    await diagram_edit_web.edit(env, results, theme, t, CFG, NO_SIDEWAYS)
         # The missing diagram is a 404 by design, which the browser logs.
         errors = [e for e in env.page.errors if not ("status of 404" in e and "/api/diagrams/hostile/5" in e)]
         results["no other console errors"] = not errors

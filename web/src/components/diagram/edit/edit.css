@@ -1,0 +1,75 @@
+/* The editor of a flow of an answer (diagrams.md section 13.3), over the page. The canvas brings its own look. */
+.dg-edit {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--night);
+  color: var(--ink);
+}
+.dg-edit:focus {
+  outline: none;
+}
+.dg-edit > .dg-head {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--rim);
+}
+.dg-edit-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.dg-panel {
+  flex: 0 0 240px;
+  min-width: 0;
+  overflow: auto;
+  padding: 10px 12px;
+  border-left: 1px solid var(--rim);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.dg-panel h3,
+.dg-confirm h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+.dg-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 10px;
+}
+.dg-panel label > span:first-child {
+  color: var(--dim);
+}
+.dg-refused,
+.dg-confirm-failed {
+  color: var(--bad);
+}
+.dg-confirm {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--night) 70%, transparent);
+}
+.dg-confirm-box {
+  width: min(560px, 100%);
+  max-height: 100%;
+  overflow: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--rim-strong);
+  border-radius: var(--radius-m);
+  background: var(--glass-2);
+  overflow-wrap: anywhere;
+}
+.dg-confirm-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}

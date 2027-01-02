@@ -1,15 +1,22 @@
 // The frame round a diagram (docs/specs/diagrams.md section 5): title, badge, Full size and Save, then the drawing. It takes the
 // checked data, so a diagram of an answer, a run and a Mermaid fence all look and work the same.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 import Icon from "../Icon";
 import { useOverlay } from "../../router/overlays";
-import { EVIDENCE, type DiagramData } from "./data";
+import { EVIDENCE, type DiagramData, type Source } from "./data";
+import { useEditable } from "./editing";
 import FlowView, { type Clearable } from "./FlowView";
 import SaveButtons from "./SaveButtons";
 import SequenceView from "./SequenceView";
 import WaterfallView from "./WaterfallView";
 import "./diagram.css";
+
+// The editor brings the canvas: loaded at the first "Edit" (section 13.3).
+const EditDiagram = lazy(() => import("./edit/EditDiagram"));
+
+/** What the diagram was drawn from (section 13.1), as one line of text. */
+const fromLine = (source: Source[]) => source.map((s) => (s.workflow !== undefined ? `workflow ${s.workflow}` : `${s.file}${s.symbol !== undefined ? ` (${s.symbol})` : ""}`)).join(", ");
 
 /** The width laid out for before the box is measured. */
 const FIRST_WIDTH = 680;
@@ -95,6 +102,8 @@ export default function DiagramFigure({ d, id, badge, actions, body, onChosen, l
   const [full, setFull] = useState(false);
   const figure = useRef<HTMLElement>(null);
   const said = badge ?? EVIDENCE[d.evidence];
+  const session = useEditable(id, d.type);
+  const [editing, setEditing] = useState(false);
   return (
     <figure className="dg" data-diagram={id} data-type={d.type} ref={figure}>
       <figcaption className="dg-head">
@@ -104,6 +113,11 @@ export default function DiagramFigure({ d, id, badge, actions, body, onChosen, l
           {actions}
           {body ? null : (
             <>
+              {session && (
+                <button type="button" className="dg-button" data-edit="open" onClick={() => setEditing(true)}>
+                  Edit
+                </button>
+              )}
               <button type="button" className="dg-button" onClick={() => setFull(true)}>
                 Full size
               </button>
@@ -113,6 +127,12 @@ export default function DiagramFigure({ d, id, badge, actions, body, onChosen, l
         </span>
       </figcaption>
       {body ?? <Drawing d={d} full={false} onChosen={onChosen} least={least} />}
+      {d.source?.length ? <div className="dg-from">from: {fromLine(d.source)}</div> : null}
+      {editing && session && d.type === "flow" && id !== undefined ? (
+        <Suspense fallback={null}>
+          <EditDiagram d={d} id={id} session={session} onClose={() => setEditing(false)} />
+        </Suspense>
+      ) : null}
       {full ? <FullSize d={d} badge={said} onClose={() => setFull(false)} /> : null}
     </figure>
   );

@@ -140,6 +140,8 @@ export interface Message {
   via?: "text" | "voice" | "telegram" | "task" | "agent" | "watch" | "note";
   /** The images of a user message (vision.md section 1). */
   images?: ImageRef[];
+  /** A flow the owner edited (diagrams.md section 13.7): drawn in place of the text, which the daemon wrote for the model. */
+  diagramEdit?: { of: string; changes: { text: string; under?: string[] }[]; diagram: unknown };
 }
 
 /** An image stored beside the session: fetched with `GET /api/sessions/:id/images/:imageId`. */

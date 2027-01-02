@@ -17,6 +17,8 @@ import { TOOL_RESULT_LABEL, toolResultKind } from "./toolResult";
 import { ResearchNote } from "./research/ResearchCard";
 import { reportOf } from "./research/research";
 import MessageActions from "./fork/MessageActions";
+import { EditedDiagram } from "./diagram/DiagramBlock";
+import ChangeList from "./diagram/ChangeList";
 
 export function ToolCard({ m, sessionId }: { m: Message; sessionId?: string | null }) {
   const [open, setOpen] = useState(false);
@@ -106,6 +108,17 @@ export const Bubble = memo(function Bubble({ m, streaming, thinking, sessionId, 
   }
   // A note of the daemon into a running turn (agent-loop.md C.1): its own dimmed line, never the owner's bubble.
   if (isUser && via === "note") return <DaemonNote m={m} />;
+  // A flow the owner edited (diagrams.md section 13.8): the drawing and the changes, not the text the daemon wrote for the model.
+  if (isUser && m.diagramEdit) {
+    return (
+      <div className="bubble user dg-edited">
+        {index !== undefined && sessionId && <MessageActions sessionId={sessionId} index={index} mine={false} text={m.diagramEdit.changes.map((c) => c.text).join("\n")} />}
+        <span className="via">edited by you</span>
+        <ChangeList changes={m.diagramEdit.changes} />
+        <EditedDiagram raw={m.diagramEdit.diagram} />
+      </div>
+    );
+  }
   const text = (streaming !== undefined ? streaming : m.content) || "";
   // A step that only calls tools has no words: its results show as tool chips.
   if (!isUser && !text && !thinking && m.toolCalls && m.toolCalls.length > 0) return null;
