@@ -1,4 +1,4 @@
-// The read-only panel of a workflow tab (flow-canvas.md section 6): the fields of the chosen step, and the way to the form.
+// The read-only panel of a shipped workflow's tab (flow-canvas.md section 6): the fields of the chosen step, and the ways to change it.
 import type { Row, Step } from "../../settings/workflows/api";
 import type { NodeRef } from "./definitionToFlow";
 
@@ -44,16 +44,21 @@ interface Props {
   row: Row;
   chosen: NodeRef | undefined;
   onEdit: () => void;
+  onDuplicate?: () => void;
 }
 
-export default function SidePanel({ row, chosen, onEdit }: Props) {
+export default function SidePanel({ row, chosen, onEdit, onDuplicate }: Props) {
   const step = chosen && "step" in chosen ? row.steps[chosen.step] : undefined;
   return (
     <aside className="fl-side" aria-label="Details">
       <h3>{step ? `Step ${step.id}` : row.name}</h3>
       {step ? <Fields step={step} /> : chosen && "mark" in chosen ? <p>{MARKS[chosen.mark]}</p> : <p>{row.description}</p>}
       {!chosen && <p className="fl-none">Select a step to see its fields.</p>}
-      <button type="button" onClick={onEdit}>Edit in Settings</button>
+      <p className="fl-none">A shipped workflow is read-only: you can move its boxes. Duplicate it to change it.</p>
+      <div className="row">
+        <button type="button" data-tool="duplicate" disabled={!onDuplicate} onClick={onDuplicate}>Duplicate</button>
+        <button type="button" onClick={onEdit}>Edit in Settings</button>
+      </div>
     </aside>
   );
 }

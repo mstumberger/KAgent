@@ -36,7 +36,7 @@ function Words({ box }: { box: NodeBox }) {
 }
 
 function FlowNodeBox({ data, selected, isConnectable }: NodeProps<CanvasNode>) {
-  const { box, kind, tone } = data;
+  const { box, kind, tone, error } = data;
   return (
     <>
       <Handle type="target" position={Position.Top} isConnectable={isConnectable} />
@@ -49,6 +49,7 @@ function FlowNodeBox({ data, selected, isConnectable }: NodeProps<CanvasNode>) {
         </g>
       </svg>
       <Handle type="source" position={Position.Bottom} isConnectable={isConnectable} />
+      {error ? <div className="fl-nodeerr">{error}</div> : null}
     </>
   );
 }
@@ -77,7 +78,7 @@ function FlowEdgeLine({ id, source, target, sourceX, sourceY, targetX, targetY, 
   const l = still ? data.label : undefined;
   return (
     <g className={`dg-flow fl-edge ${EDGE_CLASS[data.kind]}`} data-kind={data.kind}>
-      <BaseEdge id={id} path={path} className="dg-line" interactionWidth={0} />
+      <BaseEdge id={id} path={path} className="dg-line" interactionWidth={16} />
       <path className="dg-head-full" d={tip} />
       {l ? (
         <g className="dg-edge-label">

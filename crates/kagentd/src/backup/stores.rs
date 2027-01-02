@@ -27,7 +27,7 @@ const CONFIG: &[(Class, &[&str])] = &[
         &[
             "settings.json", "providers.json", "projects.json", "allow-list.json", "allow-list-rules-backup.json", "check-approvals.json", "mcp.json", "triggers.json", "mail-watch.json", "markets.json",
             "market-rules.json", "skill-projects.json", "skill-sources.json", "telegram.json", "telegram-strangers.json", "telegram-pins.json", "telegram-unanswered.json", "agents", "coders",
-            "workflows", "memory", "memory.bak-*", "models", "skills", "skills-imported",
+            "workflows", "flows", "memory", "memory.bak-*", "models", "skills", "skills-imported",
         ],
     ),
 ];

@@ -108,6 +108,7 @@ impl Runs {
         let _guard = self.lock.lock().unwrap();
         self.taken(&def.name)?;
         self.write(&def)?;
+        self.drop_layout(&def.name);
         Ok(def)
     }
 
@@ -148,6 +149,7 @@ impl Runs {
         check_name(&def.name)?;
         self.taken(&def.name)?;
         self.write(&def)?;
+        self.copy_layout(name, &def.name);
         Ok(def)
     }
 
@@ -170,7 +172,9 @@ impl Runs {
             return Err(self.read_only());
         }
         let _guard = self.lock.lock().unwrap();
-        std::fs::remove_file(self.path(name)?).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { not_found(format!("no workflow '{name}'")) } else { HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", format!("the file cannot be removed: {e}")) })
+        std::fs::remove_file(self.path(name)?).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { not_found(format!("no workflow '{name}'")) } else { HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", format!("the file cannot be removed: {e}")) })?;
+        self.drop_layout(name);
+        Ok(())
     }
 
     /// The profile check of the validator, as the catalog uses it.

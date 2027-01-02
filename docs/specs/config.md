@@ -654,6 +654,9 @@ Spec: `workflows.md`.
   (a card in every mode: `workflows.md` section 12.1); the owner's page writes it (section 12.2). The shipped definitions are built into the daemon (`workflows/*.yaml` in the source tree).
   A definition may name `checks` (H3, `workflows.md` section 16.2): `[{name, argv, cwd?, timeout (1..3600, default 600), required (default true), env? (names)}]`, 0 to 8;
   a check that runs as root or looks destructive, or names a secret or `KAGENT_` variable, makes the file invalid.
+- `<config>/flows/layouts/<name>.json` and `<config>/flows/layouts/.map.json` (mode 0600, atomic): the places of the boxes on the Flows
+  canvas, `{"version": 1, "nodes": {"<node id>": {"x", "y"}}}`, unknown fields refused, at most 200 nodes, x and y within -100000 to 100000
+  (`flow-canvas.md` section 10). Only a picture: a file that cannot be read counts as none.
 - `<config>/check-approvals.json` (H3, mode 0600, atomic): `{approvals: [{id, project, hash, name, argv, cwd, timeout, env, files: [{path, sha256}], approvedAt}]}`, the
   owner's approvals of exact check commands, keyed by the canonical project folder and the SHA-256 of `{v, argv, cwd, timeout, env (sorted)}` (`workflows.md` section 16.3).
   Written only by the owner's route `POST /api/runs/:id/checks/approve`; revoked by `DELETE /api/checks/approvals/:id`. Protected like `settings.json` (a card in every

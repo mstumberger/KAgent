@@ -1,7 +1,8 @@
 # The Flows section: tabs, the Map and pictures of workflows
 
-Status: parts F1 and F2a of the flow work (owner, 2027-01-02), read-only. Web only: no daemon change, no new route. Editing on the
-canvas, saved positions, triggers made by drawing, a palette and graph-shaped flows come later and are not built here.
+Status: parts F1, F2a and F2 of the flow work (owner, 2027-01-02). F1 and F2a are the pictures (sections 1 to 8); F2 is editing by
+drawing (sections 9 to 12): boxes are moved, wires drawn and deleted, and that changes what KAgent already has (workflow definitions,
+schedules, triggers). It adds no new kind of step. Graph-shaped flows, new step kinds and the state of a live run on the canvas come later.
 
 Code: `web/src/views/flows/` (the view, the tabs, the two pure functions), `web/src/components/canvas/` (the canvas). Read with
 `workflows.md` (definitions and schedules), `triggers.md` (event triggers), `diagrams.md` section 9 (the layout and the look) and
@@ -22,7 +23,7 @@ Code: `web/src/views/flows/` (the view, the tabs, the two pure functions), `web/
 
 - Entering at `/flows` (a click in the menu) replaces the address with the tab left open (no history entry of its own). A change of
   tab is a place: Back and Forward move between tabs. A link to `/flows/<name>` opens that tab, adding it when it is not open.
-- `ui show flows` is NOT part of this: the daemon's list of views (`crates/kagentd/src/ui.rs`) is a daemon change and comes with a later part.
+- `ui show flows` opens the view: `flows` is in the daemon's list of views (`crates/kagentd/src/ui.rs`).
 
 ## 2. Tabs
 
@@ -48,12 +49,18 @@ Code: `web/src/views/flows/` (the view, the tabs, the two pure functions), `web/
   node and edge components; they use the classes of `diagram.css`, so the picture looks like the diagrams of answers, in both skins,
   light and dark. The library's attribution link stays visible.
 - `FlowCanvas` (`web/src/components/canvas/`) takes `canvasMode: 'view' | 'edit'`. It is the one place that decides what may be
-  changed. In `view` (the only mode used now): nodes cannot be dragged or connected, edges cannot be reconnected or focused, the
-  Delete key removes nothing, and there is no button that unlocks it. Selecting, zooming, panning, Fit, the minimap and keyboard
-  focus work.
+  changed. In `view` nodes cannot be dragged or connected, edges cannot be focused, the Delete key removes nothing; selecting, zooming,
+  panning, Fit, the minimap and keyboard focus work. In `edit` (section 9) the caller says what may be done by what it gives: a way to
+  delete, to wire, to move, to add. `view` is what a tab shows while its stored positions cannot be read (section 10).
 - `nodeTypes` and `edgeTypes` are constants outside the components.
+- **First view.** The canvas fits its whole graph into itself, with a margin of 5% on each side and never larger than 1:1, once: when it is
+  made and its boxes are measured. A canvas is made for each tab, and the Map's is made only when the workflows, the stored places and the
+  triggers (or their refusal) are there, so the first view holds every box. After that the view is the owner's: it is fitted again only by
+  the Fit button and by Tidy. A change of the graph (a move, a wire, a new box, a Save) does not fit, and neither does a change of the
+  canvas's size (a side panel that opens, a resized window): the canvas is then narrower beside the panel, not under it, and panning reaches
+  the rest.
 - Positions come from our layered layout (`diagrams.md` section 9.2, `layoutFlow`), not from the library and not from a new
-  dependency: a node is placed and sized as the layout says, and an edge follows the layout's line and label box while both its ends
+  dependency: a node is sized as the layout says and placed there unless the daemon keeps another place for it (section 10), and an edge follows the layout's line and label box while both its ends
   stand where the layout put them (else it is drawn as a plain step line).
 - A node is a button in the accessibility tree: Tab reaches it, Space selects it, Escape clears. Enter selects, and on the Map it
   also opens a workflow's tab.
@@ -98,8 +105,9 @@ Double-click on a workflow node, or Enter on it, opens its tab. A workflow that 
 
 ## 6. The side panel and the links
 
-- In a workflow tab, selecting a step node shows a read-only panel with the step's fields (every field that is set, as text). Start,
-  end and gate nodes show one line saying what they are. No selection: the workflow's description.
+- In the tab of a shipped workflow, selecting a step node shows a read-only panel with the step's fields (every field that is set, as
+  text). Start, end and gate nodes show one line saying what they are. No selection: the workflow's description. In the tab of an own
+  workflow the panel edits the draft (section 11).
 - The panel has "Edit in Settings": `/settings/workflows/<name>`, where that workflow is selected.
 - Settings -> Workflows has, for each workflow, "Open in Flows".
 
@@ -110,7 +118,8 @@ Double-click on a workflow node, or Enter on it, opens its tab. A workflow that 
 | loading | "Loading the workflows." |
 | the daemon cannot be reached, or the list is refused | the reason and a "Try again" button; no canvas, no tab closed |
 | the triggers cannot be read | the Map without them, and a line saying why |
-| no own workflows | the Map shows the shipped ones and a line: "You have no workflows of your own yet. Duplicate a shipped one in Settings." |
+| no own workflows | the Map shows the shipped ones and a line: "You have no workflows of your own yet. Duplicate a shipped one, or press + for a new one." |
+| the stored positions cannot be read | the canvas in `view` mode with the automatic places, and a line saying why |
 | a definition that cannot be drawn | its tab says the reason |
 | a file the daemon does not use (`invalid`) | its tab says the daemon's reason |
 | the canvas code cannot load or throws | the view's error boundary, the rest of the app stays |
@@ -123,4 +132,85 @@ All words of a workflow, a schedule and a trigger are set as text.
   definitions as the daemon answers them (`scripts/fixtures/flows-shipped-workflows.json`) and with made-up schedules and triggers.
 - `scripts/test-flows-web.py` (headless Chrome, the mock API and a test daemon): runs the unit file; checks that the fixture is what
   the daemon answers today; the menu entry, the Map, the tabs (open, close, reorder, reload, deep link, gone workflow), the running
-  mark, the side panel and the links, nothing draggable, the states of section 7, dark and light.
+  mark, the side panel and the links, what may be moved and wired (sections 9 to 12), the states of section 7, dark and light.
+- `scripts/flows_unit.mjs` also holds the history, the rule functions of both canvases, the draft changes and the keyboard wire's list.
+
+## 9. The canvas in `edit` mode
+
+- **Move.** Nodes are dragged. Shift, Ctrl or Meta with a click adds a node to the selection; Shift with a drag on the background draws
+  a box. A selected node is moved with the arrow keys (Shift: faster).
+- **Wire.** A wire is drawn from the lower end of a node (out) to the upper end of another (in). One function, `isValidConnection` of the
+  canvas, asks the caller's rule `rule(source, target): string | null`; a sentence refuses the wire and is shown in the canvas's status
+  line (`role="status"`) when the wire is let go.
+- **Keyboard wire.** Select one node and press `w` (or the button "Wire"): a list "Wire from <node> to" opens with every other node;
+  choosing asks the same rule. Escape closes it.
+- **Delete.** The Delete or Backspace key, or the button "Delete", removes the selection. An edge is focusable and selectable (Tab, then
+  Enter or Space). The caller decides what a deletion means and what cannot be deleted, and says why.
+- **Undo and redo.** Ctrl+Z, Ctrl+Shift+Z (Meta on a Mac) and two buttons. The history is our own (`history.ts`): snapshots, at most
+  100. A key typed in a field is not ours.
+- **Tidy** places every node where our layered layout puts it, as one undo step.
+- **Palette.** A list on the left of what the caller offers; a click adds the thing, a drag onto the canvas adds it at that place.
+  An entry that cannot be used says why.
+- The library's built-in texts are set through `ariaLabelConfig`.
+
+## 10. Positions
+
+- The daemon keeps them beside the definitions, never inside them: `<config>/flows/layouts/<name>.json` for a workflow and
+  `<config>/flows/layouts/.map.json` for the Map (`config.md` section 17), written at once on every move, Tidy, undo and redo.
+- `{"version": 1, "nodes": {"<node id>": {"x": 0, "y": 0}}}`: unknown fields are refused, at most 200 nodes, ids of 1 to 200
+  characters without control characters, x and y finite and within -100000 to 100000. The name follows the rule of workflow names.
+- A node without a stored place, or a stored place of a node that is gone, falls back to the automatic layout. No file: all automatic.
+- Shipped workflows have positions too: a layout is not a definition.
+- Deleting a workflow deletes its layout; duplicating copies it; creating a workflow removes a layout left over under its name.
+- Routes: `GET` and `PUT /api/workflows/:name/layout`, `GET` and `PUT /api/flows/map/layout` (`api.md` section 13).
+
+## 11. A workflow tab
+
+- **Shipped**: read-only. Nodes may be moved and Tidy used; nothing is wired, added or deleted. A button "Duplicate" makes an own copy
+  (`POST /api/workflows/:name/duplicate`) and opens it as a tab.
+- **Own**: the canvas edits a **draft**, taken from `GET /api/workflows/:name` (the whole definition). Nothing is live until "Save",
+  which sends `PUT /api/workflows/:name` as the form in Settings does. "Discard" returns to the saved one (itself one undo step). A tab
+  with unsaved changes shows a dot. Closing it asks. Leaving the view keeps the drafts (they are still there on return); reloading or
+  closing the window asks.
+- The draft is changed by these only; everything else in the definition is kept as it is:
+
+| What is drawn | What changes in the draft |
+|---|---|
+| a palette entry "planner", "implementer", "reviewer" (an unused role), or "summary", "push", "pull request" (an unused `do`) | that step, at its place in the order planner, implementer, reviewer, orchestrator (push, pull request, summary); at most 8 steps |
+| the palette entry "Your approval" (a planner without `gate`), or deleting the gate node or a wire into or out of it | `gate: owner` added to or removed from the planner step |
+| a wire from the reviewer down-out to the implementer | `on_changes: {back_to, max_rounds: 3, then: owner}` |
+| deleting that wire | `on_changes` removed |
+| selecting that wire | its `max_rounds`, 1 to 5, in the side panel |
+| deleting a step node | the step removed (never the last one); a `back_to` that named it goes too |
+| selecting a step node | the `StepCard` of Settings in the side panel (the same component) |
+| no selection | the description in the side panel |
+
+- Every other wire is fixed by the order of the steps and says so when it is drawn or deleted. Start and end cannot be deleted.
+- The daemon's validator is the only judge. A refused Save shows its sentence above the canvas, and on the node it names
+  (`steps[i]...`) that node is marked and carries the sentence, and its card shows it.
+- "+" offers "New workflow": a name (the rule of workflow names), then `POST /api/workflows` with the smallest definition the validator
+  accepts, `{name, description: "A new workflow.", steps: [{id: "wrap", role: "orchestrator", do: "summary"}]}`, and its tab.
+
+## 12. The Map in `edit` mode
+
+Changes are applied one by one, when made; each has an undo that calls the opposite route. Palette: "Schedule", "GitHub pull request";
+each drops a node that is not saved yet, to be wired to one workflow.
+
+| What is drawn | What is called |
+|---|---|
+| a wire from workflow A to workflow B | a form on the side (the trigger form, filled in: a run of A ended, start B; outcomes, goal, folder); Save: `POST /api/triggers`. The new trigger is off (`triggers.md` section 2), and the panel's switch turns it on |
+| a wire from the new GitHub node to B | the same form with the source "a pull request changed on GitHub"; `POST /api/triggers` |
+| a wire from the new Schedule node to B (no schedule yet) | the schedule card of Settings; `PUT /api/workflows/:name/schedule` |
+| selecting a trigger's wire or GitHub node | its form and switch; `PUT /api/triggers/:id` |
+| selecting a schedule's wire or node | its schedule card; `PUT` or `DELETE /api/workflows/:name/schedule` |
+| deleting a trigger's wire or node, after a confirm | `DELETE /api/triggers/:id`; a wire of a trigger that names several source workflows takes only that one out (`PUT` of its source) |
+| deleting a schedule's wire or node, after a confirm | `DELETE /api/workflows/:name/schedule` |
+
+- A workflow node cannot be deleted here (Settings does that). "Any run" is not drawn from.
+- A wire from a workflow to itself is allowed (a retry, for example "on failed") and is drawn as a loop at its node; the keyboard's list
+  of targets offers the node itself then. The chain limit of `triggers.md` section 5 bounds it.
+- A loop of run triggers through two or more workflows that name their sources is refused by the daemon (`triggers.md` section 2, rule 10)
+  and, before the form, by the canvas's rule for the loops that hold whatever the folder is: "This makes a loop of runs that start each
+  other (a -> b -> a)."
+- Undo of a deleted trigger makes it again with the hash of the workflow as it was when it was deleted (the daemon refuses another one,
+  409); it is switched on again only when it was on, nothing had changed since its approval, and the permission mode is the same.

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useStore } from "../../store";
 import { workflowsApi, type Listed } from "../../settings/workflows/api";
-import { triggersApi, type Trigger } from "../../settings/workflows/triggersApi";
+import { triggersApi, type Trigger, type TriggerList } from "../../settings/workflows/triggersApi";
 import { runsApi } from "../runs/api";
 import { runOver } from "../runs/timeData";
 
@@ -15,6 +15,11 @@ export interface FlowsData {
   error: string;
   triggers: Trigger[];
   triggersError: string;
+  /** The triggers were asked for and answered, with a list or with a refusal: the Map then has all its boxes. */
+  triggersRead: boolean;
+  /** The hash of each workflow as a trigger would approve it, and the permission mode now. */
+  hashes: TriggerList["workflows"];
+  mode: string;
   running: ReadonlySet<string>;
   retry: () => void;
 }
@@ -25,6 +30,9 @@ export function useFlowsData(): FlowsData {
   const [error, setError] = useState("");
   const [triggers, setTriggers] = useState<Trigger[]>([]);
   const [triggersError, setTriggersError] = useState("");
+  const [triggersRead, setTriggersRead] = useState(false);
+  const [hashes, setHashes] = useState<TriggerList["workflows"]>([]);
+  const [mode, setMode] = useState("");
   const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
   const [round, setRound] = useState(0);
   const tick = s.tasksTick;
@@ -46,10 +54,15 @@ export function useFlowsData(): FlowsData {
       (next) => {
         if (!open) return;
         setTriggers(next.triggers);
+        setHashes(next.workflows);
+        setMode(next.permissionMode);
         setTriggersError(next.problem ?? "");
+        setTriggersRead(true);
       },
       (e: unknown) => {
-        if (open) setTriggersError(why(e));
+        if (!open) return;
+        setTriggersError(why(e));
+        setTriggersRead(true);
       },
     );
     return () => {
@@ -79,5 +92,5 @@ export function useFlowsData(): FlowsData {
     setError("");
     setRound((n) => n + 1);
   }, []);
-  return { list, error, triggers, triggersError, running, retry };
+  return { list, error, triggers, triggersError, triggersRead, hashes, mode, running, retry };
 }

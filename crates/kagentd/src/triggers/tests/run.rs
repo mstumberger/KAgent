@@ -85,6 +85,31 @@ async fn the_end_of_a_run_starts_the_workflow_once_and_unattended() {
 }
 
 #[tokio::test]
+async fn a_workflow_that_retries_itself_stops_at_the_chain_limit() {
+    let (runs, d) = rig_with(Arc::new(Hang)).await;
+    let t = over(&runs, d.path());
+    let project = d.path().join("proj");
+    std::fs::create_dir_all(&project).unwrap();
+    let itself = Source::Run { workflows: vec!["plan-only".into()], outcomes: vec![Outcome::Done], project: None };
+    let id = on_source(&t, &runs, &project.to_string_lossy(), itself);
+    // The owner's own run: depth 0. Every run the trigger starts ends too, and is the next event.
+    let mut next = ended("run_0000000a", None);
+    next.workflow = "plan-only".into();
+    let mut depths = Vec::new();
+    for _ in 0..10 {
+        t.run_ended(&next).await;
+        let Some(made) = runs.engine.list(None).into_iter().find(|r| r.trigger.as_ref().is_some_and(|x| x.id == id && x.depth as usize == depths.len() + 1)) else { break };
+        depths.push(made.trigger.as_ref().unwrap().depth);
+        runs.engine.stop_run(&made.id).await.unwrap();
+        next = made;
+        next.state = RunState::Done;
+    }
+    assert_eq!(depths, [1, 2, 3]);
+    assert_eq!(runs.engine.list(None).len(), 3, "no fourth run");
+    assert_eq!(t.log.list(&id).last().unwrap().decision, Word::ChainLimit);
+}
+
+#[tokio::test]
 async fn an_unapproved_check_refuses_the_start_and_is_a_decision() {
     let (runs, d) = rig_with(Arc::new(Hang)).await;
     std::fs::create_dir_all(d.path().join("workflows")).unwrap();

@@ -7,13 +7,15 @@ interface Props {
   open: string[];
   active: string;
   running: ReadonlySet<string>;
+  /** Tabs with changes that are not saved. */
+  dirty: ReadonlySet<string>;
   onPick: (name: string) => void;
   onClose: (name: string) => void;
   onMove: (name: string, onto: string) => void;
   onAdd: () => void;
 }
 
-export default function TabBar({ open, active, running, onPick, onClose, onMove, onAdd }: Props) {
+export default function TabBar({ open, active, running, dirty, onPick, onClose, onMove, onAdd }: Props) {
   const dragged = useRef("");
   const keys = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -34,6 +36,12 @@ export default function TabBar({ open, active, running, onPick, onClose, onMove,
         </>
       )}
       {name || "Map"}
+      {dirty.has(name) && (
+        <>
+          <span className="fl-dirty" aria-hidden="true" />
+          <span className="fl-sr"> unsaved</span>
+        </>
+      )}
     </button>
   );
   return (

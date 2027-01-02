@@ -1,5 +1,5 @@
 // Main navigation (ui-settings.md section 1): the tabs of the header, in order. The
-// daemon's allow-list (`crates/kagentd/src/ui.rs`, `VIEWS`) holds the same ids, except `flows`, which it does not open yet.
+// daemon's allow-list (`crates/kagentd/src/ui.rs`, `VIEWS`) holds the same ids.
 
 export const VIEWS = ["chat", "voice", "tasks", "tickets", "time", "runs", "flows", "alerts", "changes", "security", "network", "system", "settings"] as const;
 export type View = (typeof VIEWS)[number];

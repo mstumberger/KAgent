@@ -4,7 +4,8 @@ import type { Edge, Node } from "@xyflow/react";
 import { layoutFlow } from "../diagram/flow/layout";
 import type { EdgeKind, Flow, LabelBox, NodeBox, NodeKind, NodeTone, Point } from "../diagram/flow/types";
 
-export type CanvasNodeData = { box: NodeBox; kind: NodeKind; tone?: NodeTone };
+/** `error`: what the daemon refused about this box, shown on it. */
+export type CanvasNodeData = { box: NodeBox; kind: NodeKind; tone?: NodeTone; error?: string };
 /** `points` and `label` are the layout's line, used while both ends still stand at `from` and `to`. */
 export type CanvasEdgeData = { kind: EdgeKind; text?: string; points: Point[]; label?: LabelBox; from: Point; to: Point };
 export type CanvasNode = Node<CanvasNodeData, "flow">;
