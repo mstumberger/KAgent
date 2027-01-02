@@ -28,6 +28,7 @@ mod rig;
 mod service;
 mod store;
 mod switch;
+mod switch_baseline;
 mod switch_race;
 
 pub const HOST: &str = "imap.example.com";

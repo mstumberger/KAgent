@@ -110,6 +110,14 @@ fn built(id: String, enabled: bool, form: Form) -> Watch {
     }
 }
 
+/// Wait for the end of a connection that was stopped. It can be storing its place at that moment, which must not come after what the next
+/// one starts from.
+pub(super) async fn ended(old: Option<JoinHandle<()>>) {
+    if let Some(old) = old {
+        let _ = old.await;
+    }
+}
+
 impl MailWatches {
     fn passed_path(&self, id: &str) -> PathBuf {
         self.dir.join("checks").join(format!("{id}.json"))
@@ -135,23 +143,36 @@ impl MailWatches {
     }
 
     /// Save a change and let the connection follow it, both under the lock of the connections, so what runs is always what the last save
-    /// says. `save` also answers whether the connection starts anew.
-    pub(super) fn saved<T>(&self, id: &str, save: impl FnOnce(&Running) -> Result<(T, bool), Refusal>) -> Result<T, Refusal> {
-        let mut running = self.running.lock().unwrap();
-        let (out, again) = save(&running)?;
-        if again {
-            self.run_again(&mut running, id);
-        }
+    /// says. `save` also answers whether the connection starts anew. The old one has ended when this returns.
+    pub(super) async fn saved<T>(&self, id: &str, save: impl FnOnce(&Running) -> Result<(T, bool), Refusal>) -> Result<T, Refusal> {
+        let (out, old) = {
+            let mut running = self.running.lock().unwrap();
+            let (out, again) = save(&running)?;
+            (out, if again { self.run_again(&mut running, id) } else { None })
+        };
+        ended(old).await;
         Ok(out)
     }
 
-    fn run_again(&self, running: &mut Running, id: &str) {
-        if let Some(old) = running.remove(id) {
+    /// A watch that is switched on reads what comes from then on (section 4 rule 1). Called under the lock of the connections and before the
+    /// save: when it cannot be stored nothing is switched on. One that is on and runs is not switched on, and keeps its place.
+    pub(super) fn begin_anew(&self, running: &Running, id: &str) -> Result<(), Refusal> {
+        if running.contains_key(id) && self.store.get(id).is_some_and(|w| w.enabled) {
+            return Ok(());
+        }
+        self.shelf.states.start_anew(id).map_err(|e| Refusal::Failed(format!("where the watch starts could not be stored, so it was not switched on: {e}")))
+    }
+
+    /// The connection that was there and is being stopped.
+    fn run_again(&self, running: &mut Running, id: &str) -> Option<JoinHandle<()>> {
+        let old = running.remove(id);
+        if let Some(old) = &old {
             old.abort();
         }
         if let Some(watch) = self.store.on().into_iter().find(|w| w.id == id) {
             running.insert(id.to_string(), tokio::spawn(follow(watch, self.dial.clone(), self.passwords.clone(), self.shelf.clone())));
         }
+        old
     }
 
     /// Start the watches that are on; how many. No watch on: nothing is spawned and nothing connects.
@@ -189,7 +210,13 @@ impl MailWatches {
             self.passwords.clear(id).await.map_err(|e| Refusal::Failed(format!("the password of the old account could not be cleared, so nothing was saved: {e:#}")))?;
             self.change_line(id, "password cleared");
         }
-        let saved = self.saved(id, |_| Ok((self.store.put(new)?, true)))?;
+        let saved = self.saved(id, |running| {
+            if new.enabled {
+                self.begin_anew(running, id)?;
+            }
+            Ok((self.store.put(new)?, true))
+        })
+        .await?;
         self.change_line(id, if saved.enabled { "saved, on" } else { "saved, off" });
         Ok(saved)
     }
@@ -217,7 +244,7 @@ impl MailWatches {
         let _ = self.shelf.states.save(id, &seen);
         self.change_line(id, "password saved");
         // A watch that was stopped while that could not be saved stays stopped.
-        self.saved(id, |running| Ok(((), running.contains_key(id))))?;
+        self.saved(id, |running| Ok(((), running.contains_key(id)))).await?;
         Ok(())
     }
 

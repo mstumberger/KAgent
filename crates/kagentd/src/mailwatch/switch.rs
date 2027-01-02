@@ -5,7 +5,7 @@ use kagent_core::workflow::event::sha256_hex;
 use serde_json::Value;
 
 use super::again::UNSIGNED;
-use super::service::{MailWatches, NEEDS, NOT_THERE};
+use super::service::{ended, MailWatches, NEEDS, NOT_THERE};
 use super::store::{bare, Refusal};
 use super::Watch;
 
@@ -50,20 +50,23 @@ pub fn asked(body: &Value) -> Result<Switch, Refusal> {
 impl MailWatches {
     pub async fn switch(&self, id: &str, to: Switch) -> Result<Watch, Refusal> {
         match &to {
-            Switch::Off => self.switch_off(id),
+            Switch::Off => self.switch_off(id).await,
             Switch::On(seen) => self.switch_on(id, seen, &to).await,
         }
     }
 
     /// The connection ends first and the file is written after, both under the lock of the connections: no save comes between, and a file
-    /// that cannot be written leaves the watch stopped.
-    fn switch_off(&self, id: &str) -> Result<Watch, Refusal> {
-        let mut running = self.running.lock().unwrap();
-        if let Some(old) = running.remove(id) {
-            old.abort();
-        }
-        let done = self.store.switch(id, &Switch::Off);
-        drop(running);
+    /// that cannot be written leaves the watch stopped. The answer comes when the connection has ended.
+    async fn switch_off(&self, id: &str) -> Result<Watch, Refusal> {
+        let (done, old) = {
+            let mut running = self.running.lock().unwrap();
+            let old = running.remove(id);
+            if let Some(old) = &old {
+                old.abort();
+            }
+            (self.store.switch(id, &Switch::Off), old)
+        };
+        ended(old).await;
         match done {
             Ok((watch, changed)) => {
                 if changed {
@@ -91,10 +94,12 @@ impl MailWatches {
         }
         // Asking for the password took time: the store compares the revision again, under the lock it writes under.
         let (watch, changed) = self.saved(id, |running| {
+            self.begin_anew(running, id)?;
             let (watch, changed) = self.store.switch(id, to)?;
             // One that is on already keeps its connection; it has none when switching it off could not be saved.
             Ok(((watch, changed), changed || !running.contains_key(id)))
-        })?;
+        })
+        .await?;
         if changed {
             self.change_line(id, "switched on");
         }

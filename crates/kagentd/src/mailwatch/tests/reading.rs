@@ -82,15 +82,19 @@ pub async fn soon<F: Future>(f: F) -> F::Output {
     tokio::time::timeout(Duration::from_secs(30), f).await.expect("it did not come")
 }
 
-/// A watch that is on and has a message its first look reads.
+/// A watch that is on and has a message that came while KAgent was not running, which its first look reads.
 pub async fn running(o: &Office) -> (String, String) {
     let id = o.watches.create(form(json!({}))).unwrap().id;
     o.watches.set_password(&id, PASSWORD).await.unwrap();
     let uid = deliver(&o.rig, friend);
     assert!(o.watches.check(&id).await.unwrap().passed);
+    o.watches.update(&id, form(json!({"enabled": true}))).await.unwrap();
+    let first = o.watches.running.lock().unwrap().remove(&id).unwrap();
+    first.abort();
+    let _ = first.await;
     let account = mark(&o.watches.store.get(&id).unwrap().account);
     o.watches.shelf.states.save(&id, &Seen { account, uidvalidity: 7, next: uid, refused: 0 }).unwrap();
-    o.watches.update(&id, form(json!({"enabled": true}))).await.unwrap();
+    o.watches.restart(&id);
     let hash = kagent_core::workflow::event::sha256_hex(format!("mail:{id}:7:{uid}").as_bytes());
     (id, hash)
 }
