@@ -51,6 +51,7 @@
 /background/{task_id}/output | GET |
 /background/{task_id}/stop | POST |
 /sessions/{id}/plan | POST |
+/sessions/{id}/workflow | POST |
 /sessions/{id}/model | PUT |
 /sessions/{id}/pin | PUT |
 /sessions/{id}/title | PUT |

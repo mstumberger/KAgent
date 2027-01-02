@@ -17,6 +17,7 @@ fn state() -> SessionState {
             summary_upto: None,
             todo: Vec::new(),
             planning: false,
+            workflow: None,
             approved_plan: None, goal: None,
             coder: None,
             model: None,

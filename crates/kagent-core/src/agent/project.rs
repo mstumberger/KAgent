@@ -70,6 +70,17 @@ impl Agent {
         .await
     }
 
+    /// Choose or clear the workflow of session `id` (flows.md section 1). The caller has checked that it exists.
+    pub async fn set_workflow(&self, id: &str, name: Option<String>) -> anyhow::Result<SessionMeta> {
+        self.change_meta(id, |meta| {
+            if meta.origin == SessionOrigin::Subagent {
+                anyhow::bail!("the session of a subagent is read-only: it takes no workflow");
+            }
+            Ok(std::mem::replace(&mut meta.workflow, name.clone()) != name)
+        })
+        .await
+    }
+
     /// Pin or unpin session `id` in the sidebar.
     pub async fn set_pinned(&self, id: &str, pinned: bool) -> anyhow::Result<SessionMeta> {
         self.change_meta(id, |meta| {

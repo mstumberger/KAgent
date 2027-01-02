@@ -127,6 +127,7 @@ mod voice_levels;
 mod watch;
 mod web;
 mod widgets;
+mod workflow_api;
 mod panels;
 mod diagrams;
 mod mailwatch;

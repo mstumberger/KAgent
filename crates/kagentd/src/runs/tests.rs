@@ -148,6 +148,10 @@ async fn the_routes_check_their_bodies_and_answer_with_a_status_that_says_why() 
     assert_eq!((row["state"].as_str(), row["done"].as_u64(), row["total"].as_u64(), row["needsOwner"].as_bool()), (Some("failed"), Some(0), Some(0), Some(false)), "{row}");
     assert_eq!(row["reason"], "no model in this test", "{row}");
     assert!(row.get("definition").is_none() && row["project"].as_str().is_some());
+    assert_eq!(row.get("originSession"), Some(&serde_json::Value::Null), "a run not started from a conversation");
+    let mut from_chat = engine.get(&run.id).unwrap();
+    from_chat.origin_session = Some("s1".into());
+    assert_eq!(http::summary(&from_chat)["originSession"], "s1", "the page files the row under its conversation");
 
     // Each route on a run in the wrong state.
     assert_eq!(refused(http::plan(&engine, &run.id, &json!({"action": "approve"}))).0, StatusCode::CONFLICT);
