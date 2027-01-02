@@ -259,7 +259,7 @@ impl Goals {
                 }
                 _ => false,
             });
-            let Some(goal) = step.await.ok().and_then(|_| next) else {
+            let Some(goal) = step.await.ok().and(next) else {
                 if let Some(goal) = self.now(session).await.filter(|g| g.state == GoalState::Paused) {
                     self.note(session, "pause", Some(&goal));
                 }
