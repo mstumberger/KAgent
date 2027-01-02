@@ -49,6 +49,25 @@ async fn ended(r: &Rig) {
     panic!("the session did not end by itself");
 }
 
+/// The inode of the UDP socket bound to `at` (127.0.0.1): it names that one socket, whoever gets the port after it.
+fn udp_inode(at: std::net::SocketAddr) -> String {
+    let local = format!("0100007F:{:04X}", at.port());
+    let list = std::fs::read_to_string("/proc/net/udp").unwrap();
+    let line = list.lines().find(|l| l.split_whitespace().nth(1) == Some(local.as_str())).unwrap_or_else(|| panic!("no UDP socket on {at}"));
+    line.split_whitespace().nth(9).unwrap().to_string()
+}
+
+/// Waits until the socket `inode` is gone. A program that another test starts holds a copy of it from its fork to its exec.
+async fn released(inode: &str) -> bool {
+    for _ in 0..200 {
+        if !std::fs::read_to_string("/proc/net/udp").unwrap().lines().any(|l| l.split_whitespace().nth(9) == Some(inode)) {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    false
+}
+
 fn query(src: [u8; 4], name: &str) -> Vec<u8> {
     build::tzsp(&build::ipv4(src, &build::dns(name, 1), false))
 }
@@ -64,6 +83,7 @@ async fn a_session_ends_by_itself_and_the_stop_is_sent_again_when_the_first_fail
     assert_eq!((s["running"].as_str(), s["filter-ip-address"].as_str(), s["filter-port"].as_str(), s["streaming-enabled"].as_str(), s["streaming-server"].as_str(), s["filter-stream"].as_str()), (Some("true"), Some("192.168.88.20/32"), Some("53"), Some("yes"), Some("127.0.0.1"), Some("yes")));
     assert!(r.net.guard.sniff.marker().is_some(), "the marker is written before the first write");
     let to = r.net.guard.sniff.bound.lock().unwrap().unwrap();
+    let socket = udp_inode(to);
     send("127.0.0.1", to, &query([192, 168, 88, 20], "Example.COM")).await;
     send("127.0.0.1", to, &query([192, 168, 88, 21], "laptop.example")).await;
     send("127.0.0.2", to, &query([192, 168, 88, 20], "spoofed.example")).await;
@@ -79,8 +99,8 @@ async fn a_session_ends_by_itself_and_the_stop_is_sent_again_when_the_first_fail
     let names: Vec<&str> = rows["rows"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
     assert_eq!(names, vec!["example.com"], "only the session's device, only from the router");
     assert_eq!(rows["rows"][0]["type"], "A");
-    // The port is gone with the session.
-    assert!(tokio::net::UdpSocket::bind(to).await.is_ok(), "the UDP port is closed after the session");
+    // The socket is gone with the session. Binding the port again would not show that: the kernel may give a freed port to anyone.
+    assert!(released(&socket).await, "the UDP port is closed after the session");
     assert!(r.net.guard.sniff.bound.lock().unwrap().is_none());
     let written = r.written();
     assert!(written.contains("dns-start") && written.contains("dns-stop") && written.contains("\"reason\":\"time\""), "{written}");

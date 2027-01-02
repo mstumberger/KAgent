@@ -1,0 +1,1 @@
+Only tests changed: the router restart test and the DNS session test now wait for the thing they check, so they pass on a loaded machine.

@@ -892,16 +892,18 @@ class Page:
         q = json.dumps(sel)
         gate = "!e.disabled && " if enabled else ""
         shown = " && e.getClientRects().length > 0" if drawn else ""
-        await self.until(f"(() => {{ const e = document.querySelector({q}); return !!e && {gate}true{shown}; }})()", what, seconds)
-        await self.js(f"document.querySelector({q}).click()")
+        # Found and clicked in ONE evaluation: between two, the element can be gone again (a dropdown's list closes on a scroll or a
+        # resize), and the click then found nothing (remote suite under load, 2027-01-02).
+        ready = f"!!e && {gate}true{shown}"
+        await self.until(f"(() => {{ const e = document.querySelector({q}); if (!({ready})) return false; e.click(); return true; }})()", what, seconds)
 
     async def click_text_when(self, scope_sel, tag, text, what, seconds=10, enabled=True):
         """The same for the first `tag` element inside any `scope_sel` (a CSS selector, "" for the whole page) whose text is exactly `text`."""
         sel = f"{scope_sel} {tag}" if scope_sel else tag
         find = f"[...document.querySelectorAll({json.dumps(sel)})].find(b => b.textContent === {json.dumps(text)})"
         gate = "&& !e.disabled " if enabled else ""
-        await self.until(f"(() => {{ const e = {find}; return !!e {gate}&& e.getClientRects().length > 0; }})()", what, seconds)
-        await self.js(f"{find}.click()")
+        ready = f"!!e {gate}&& e.getClientRects().length > 0"
+        await self.until(f"(() => {{ const e = {find}; if (!({ready})) return false; e.click(); return true; }})()", what, seconds)
 
     async def click(self, sel):
         """Wait for the element, click it, and let the page settle (the old contract: the shell suite opens a menu again at once after Back
