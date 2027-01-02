@@ -178,7 +178,7 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     triggers.follow_cards(Arc::new(cards), runs.engine.clone());
     // The mailbox watches (mail-watch.md): off until the owner makes one, checks it and switches it on; with none on nothing connects.
     let mail_watches = {
-        use crate::mailwatch::{claim::Receipts, log::Log, look::Shelf, reader, reader_live, run::KeptPasswords, service::MailWatches, state::States, store::WatchStore, wire::Dial};
+        use crate::mailwatch::{claim::Receipts, log::Log, look::Shelf, reader, reader_live, reading::Reading, run::KeptPasswords, service::MailWatches, state::States, store::WatchStore, wire::Dial};
         let seal = triggers::seal::Seal::new(key);
         let data = paths.data.join("mail-watch");
         let now: Arc<dyn Fn() -> chrono::DateTime<chrono::Local> + Send + Sync> = Arc::new(chrono::Local::now);
@@ -199,7 +199,7 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
         let hands = crate::mailwatch::reader_tools::Tools { tickets: tickets.clone(), tasks: task_store.clone(), memory: memory.clone(), calendar: calendar_cell.clone(), audit: Some(audit.clone()), now: now.clone() };
         let limit = std::time::Duration::from_secs(u64::from(settings_arc.read().unwrap().tasks_config().timeout_min) * 60);
         let reader = reader::ModelReader { brain: Arc::new(brain), desk: Arc::new(desk), mark: Arc::new(reader::random_mark), hands: Some(Arc::new(hands)), limit };
-        let shelf = Shelf { receipts: Receipts::new(data.join("receipts"), seal.clone()), log: Log::new(data.join("decisions")), states: States::new(data.join("state")), now, reader: Arc::new(reader) };
+        let shelf = Shelf { receipts: Receipts::new(data.join("receipts"), seal.clone()), log: Log::new(data.join("decisions")), states: States::new(data.join("state")), now, reader: Arc::new(reader), reading: Reading::new(events.clone()) };
         Arc::new(MailWatches {
             store: WatchStore::load(paths.config.join("mail-watch.json"), seal),
             shelf: Arc::new(shelf),

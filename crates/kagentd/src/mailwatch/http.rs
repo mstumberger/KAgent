@@ -1,5 +1,5 @@
 //! The owner's routes of the mailbox watches (mail-watch.md section 10, api.md). Only the owner's token reaches them (`guard_api`); from
-//! a paired phone the two reads pass and every write needs a Step-up (`remote/routes.txt`). No route returns a password.
+//! a paired phone the two reads and switching off pass and every other write needs a Step-up (`remote/`). No route returns a password.
 
 use std::sync::Arc;
 
@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 
 use super::service::Form;
 use super::store::Refusal;
+use super::switch::asked;
 use crate::runs::http::redacted;
 use crate::server::{bad_request, ApiResult, HttpError};
 use crate::AppState;
@@ -21,6 +22,7 @@ impl From<Refusal> for HttpError {
         match e {
             Refusal::Invalid(m) => bad_request(m),
             Refusal::NotFound(m) => HttpError(StatusCode::NOT_FOUND, "not_found", m),
+            Refusal::Stale(m) => HttpError(StatusCode::CONFLICT, "revision_changed", m),
             Refusal::Conflict(m) => HttpError(StatusCode::CONFLICT, "conflict", m),
             Refusal::Failed(m) => HttpError(StatusCode::INTERNAL_SERVER_ERROR, "internal", m),
         }
@@ -53,6 +55,12 @@ pub async fn post(State(st): State<Arc<AppState>>, Json(value): Json<Value>) -> 
 pub async fn put(State(st): State<Arc<AppState>>, Path(id): Path<String>, Json(value): Json<Value>) -> ApiResult<Response> {
     let saved = st.mail_watches.update(&id, form(value)?).await?;
     Ok(redacted(&st, StatusCode::OK, st.mail_watches.view(&saved).await))
+}
+
+/// `PUT /api/mail-watches/{id}/enabled`: on or off and nothing else. Off passes from a phone, on needs a Step-up (`remote/class.rs`).
+pub async fn put_enabled(State(st): State<Arc<AppState>>, Path(id): Path<String>, Json(value): Json<Value>) -> ApiResult<Response> {
+    let watch = st.mail_watches.switch(&id, asked(&value)?).await?;
+    Ok(redacted(&st, StatusCode::OK, st.mail_watches.view(&watch).await))
 }
 
 /// `DELETE /api/mail-watches/{id}`: the watch and its password.

@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use super::class::{decided, of, of_body, rows, Class, REFUSED};
+use super::class::{decided, may_need_step_up, of, of_body, rows, Class, REFUSED};
 use crate::server::route_walk::owner_routes;
 
 const METHODS: [&str; 5] = ["get", "post", "put", "delete", "patch"];
@@ -55,7 +55,7 @@ fn the_tables_hold_no_route_that_is_gone_and_none_twice() {
 fn what_sends_code_out_or_widens_what_the_agent_may_do_needs_a_step_up() {
     // The rows are data (`routes_pinned.txt`), as the table is: source walks of other modules count who names their routes in `.rs` files.
     let rows: Vec<&str> = include_str!("routes_pinned.txt").lines().filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
-    assert_eq!(rows.len(), 92, "a pinned row was taken out");
+    assert_eq!(rows.len(), 93, "a pinned row was taken out");
     for row in rows {
         let parts: Vec<&str> = row.split_whitespace().collect();
         let [class, method, path] = parts[..] else { panic!("not a row: {row}") };
@@ -77,6 +77,8 @@ fn what_nobody_decided_is_refused() {
     }
     assert_eq!(of("HEAD", "/api/state"), Class::Pass);
     assert_eq!(of("PUT", "/api/settings"), Class::Body);
+    // Whether a challenge is made for it: on may need one, and no other method does.
+    assert!(may_need_step_up("PUT", "/api/mail-watches/mw_1a2b3c4d/enabled") && !may_need_step_up("POST", "/api/mail-watches/mw_1a2b3c4d/enabled"));
 }
 
 /// remote.md section 9.2 B: the same route changes what the agent is told or may reach, or does not.
@@ -84,12 +86,17 @@ fn what_nobody_decided_is_refused() {
 fn what_the_body_asks_decides() {
     let is = |route: &str, body: &str| of_body(route, body.as_bytes());
     let (switch, project, settings, plan) = ("/api/skills/{name}/enabled", "/api/projects/{name}", "/api/settings", "/api/runs/{id}/plan");
+    let mail = "/api/mail-watches/{id}/enabled";
     for (route, body) in [
         (switch, r#"{"enabled":false}"#),
         (project, r#"{"name":"Tower","note":"x","hidden":true}"#),
         (settings, r#"{"memory":{"enabled":true},"desktop":{"editor":"kate"},"skills":{"indexBudgetChars":900}}"#),
         (settings, r#"{"vision":{"images":"textOnly"}}"#),
         (plan, r#"{"action":"reject","reason":"no"}"#),
+        (mail, r#"{"enabled":false}"#),
+        (mail, r#" { "enabled" : false } "#),
+        // The handler reads the same last key.
+        (mail, r#"{"enabled":true,"enabled":false}"#),
     ] {
         assert_eq!(is(route, body), Class::Pass, "{route} {body}");
     }
@@ -122,6 +129,22 @@ fn what_the_body_asks_decides() {
         (plan, r#"{"action":"reject","action":"approve"}"#),
         (plan, "{}"),
         (plan, ""),
+        (mail, r#"{"enabled":true}"#),
+        (mail, r#"{"enabled":true,"revision":"00"}"#),
+        (mail, r#"{"enabled":false,"enabled":true}"#),
+        (mail, r#"{"enabled":false,"revision":"00"}"#),
+        (mail, r#"{"enabled":false,"revision":null}"#),
+        (mail, r#"{"enabled":false,"name":"x"}"#),
+        (mail, r#"{"enabled":"false"}"#),
+        (mail, r#"{"enabled":0}"#),
+        (mail, r#"{"enabled":null}"#),
+        (mail, r#"{"Enabled":false}"#),
+        (mail, r#"{"enabled":false} x"#),
+        (mail, r#"[{"enabled":false}]"#),
+        (mail, "false"),
+        (mail, "{}"),
+        (mail, "enabled=false"),
+        (mail, ""),
         ("/api/other", r#"{"enabled":false}"#),
     ] {
         assert_eq!(is(route, body), Class::StepUp, "{route} {body}");

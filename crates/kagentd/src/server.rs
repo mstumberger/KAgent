@@ -227,6 +227,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/triggers/{id}/mismatch/dismiss", post(crate::triggers::http::dismiss))
         .route("/mail-watches", get(crate::mailwatch::http::get).post(crate::mailwatch::http::post))
         .route("/mail-watches/{id}", axum::routing::put(crate::mailwatch::http::put).delete(crate::mailwatch::http::delete))
+        .route("/mail-watches/{id}/enabled", axum::routing::put(crate::mailwatch::http::put_enabled))
         .route("/mail-watches/{id}/password", axum::routing::put(crate::mailwatch::http::put_password))
         .route("/mail-watches/{id}/check", post(crate::mailwatch::http::check))
         .route("/mail-watches/{id}/decisions", get(crate::mailwatch::http::decisions))
