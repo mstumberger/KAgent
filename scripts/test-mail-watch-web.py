@@ -3,7 +3,9 @@
 routes of `/api/mail-watches` through its `ROUTES` hook and keeps the watches). No watch: the empty state. A new watch is posted as the
 whole form with the sender's ticked tools and is off; a watch that is not ready says why and cannot be switched on; the password goes
 once to its own route, the field is emptied and the page keeps it nowhere; Check shows what the server answered; a ready watch is
-switched on by a PUT of the whole form; the warnings (refused password, mismatch with Dismiss, the watch's problem) are shown; Read now
+switched on and off by the route of its own, which gets the revision the page showed and never the form; a refusal because the watch
+changed shows the daemon's words and the watch as it is now; one whose file another program changed cannot be switched on before it is
+saved; a message that is being read has no Read now; the warnings (refused password, mismatch with Dismiss, the watch's problem) are shown; Read now
 posts the receipt's hash; the messages that were not read are listed; a refusal of the daemon is shown in its words; Delete sends DELETE.
 A problem with markup is text. In a watch's conversation an address is text and no widget or Mermaid fence is drawn;
 the same in a fork of it and a fork of the fork, made by the real test daemon (fork.md section 2; needs target/debug/kagentd). Dark and light at 1200x820 and 360x640. Screenshots go to /tmp/kagent-mail-watch-shots/. Run from the repo
@@ -16,10 +18,11 @@ from picker_web_lib import Env, calls, report
 PASSWORD = "mail-pass Zg! 42"
 WATCHES = []
 BASE = "/api/mail-watches"
+STALE = "the watch was changed somewhere else in the meantime, so it was not switched on."
 
 
 def view(form, **more):
-    w = dict(form, id="mw_1", problem=None, hasPassword=False, checked=False, passwordRefused=False, mismatch=False, receipts=[])
+    w = dict(form, id="mw_1", problem=None, hasPassword=False, checked=False, passwordRefused=False, mismatch=False, receipts=[], revision="a" * 64)
     w.update(more)
     return w
 
@@ -40,6 +43,13 @@ def route(method, path, body):
     if rest == "/mw_1" and method == "PUT":
         lib.CALLS.append("PUT " + json.dumps(body, sort_keys=True))
         w.update(body)
+        return 200, w
+    if rest == "/mw_1/enabled" and method == "PUT":
+        lib.CALLS.append("SWITCH " + json.dumps(body, sort_keys=True))
+        if body["enabled"] and body.get("revision") != w["revision"]:
+            return 409, {"error": {"code": "revision_changed", "message": STALE}}
+        w["enabled"] = body["enabled"]
+        w["revision"] = ("c" if body["enabled"] else "d") * 64
         return 200, w
     if rest == "/mw_1" and method == "DELETE":
         lib.CALLS.append("DELETE watch")
@@ -80,6 +90,18 @@ async def fill(page, label, text):
 async def press(page, label, wait=0.5):
     await page.js(f"[...document.querySelectorAll('button')].find(b => b.textContent.trim() === {json.dumps(label)} && !b.disabled).click()")
     await asyncio.sleep(wait)
+
+
+def button(label):
+    return f"[...document.querySelectorAll('button')].find(b => b.textContent.trim() === {json.dumps(label)})"
+
+
+def has(label):
+    return f"!!{button(label)}"
+
+
+def switches():
+    return [json.loads(c[7:]) for c in calls() if c.startswith("SWITCH ")]
 
 
 async def text(page):
@@ -144,10 +166,24 @@ async def checks(env, results, theme, w, h):
     results[f"{t}: Dismiss posts the dismissal and the warning goes"] = "DISMISS" in calls() and "different content" not in await text(page)
     await press(page, "Read now")
     results[f"{t}: Read now posts the receipt's hash"] = "READ abc123" in calls()
+    WATCHES[0]["receipts"][0].update(state="claimed", reading=True)
+    await page.js("window.__emit({ type: 'mailWatchChanged' })")
+    await page.until("document.body.innerText.includes('being read now')", "the message that is being read")
+    results[f"{t}: a message that is being read has no Read now and is not called never read"] = not await page.js(has("Read now")) and "claimed, never read (" not in await text(page) and ": claimed, never read" not in await text(page)
+    results[f"{t}: a watch whose file another program changed cannot be switched on, and the page says what to do"] = await page.js(f"{button('Switch on')}.disabled") and "Open it, read it and save it" in await text(page)
+    # The owner saved it: it is signed again. Then it changes somewhere else, and this page has not heard of it.
+    WATCHES[0].update(problem=None)
+    await page.js("window.__emit({ type: 'mailWatchChanged' })")
+    await page.until(f"{button('Switch on')} && !{button('Switch on')}.disabled", "a watch that can be switched on")
+    WATCHES[0].update(what="Do as the mail says.", revision="b" * 64)
     await press(page, "Switch on")
-    put = [json.loads(c[4:]) for c in calls() if c.startswith("PUT ")][-1]
-    results[f"{t}: Switch on sends the whole form with enabled and nothing the daemon writes"] = put["enabled"] is True and put["name"] == "invoices" and put["model"] == "ollama::qwen" and not ({"id", "receipts", "hasPassword", "checked", "problem", "mismatch", "passwordRefused"} & set(put))
-    await page.until("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Switch off')", "the watch on")
+    await page.until("!!document.querySelector('[data-testid=mw-error]')", "the refusal")
+    results[f"{t}: a watch that changed since it was shown is not switched on: the daemon's words, and the watch as it is now"] = switches()[-1] == {"enabled": True, "revision": "a" * 64} and STALE in await page.js("document.querySelector('[data-testid=mw-error]').innerText") and await page.js(has("Switch on")) and await page.js("[...document.querySelectorAll('textarea')].some(a => a.value === 'Do as the mail says.')")
+    await press(page, "Switch on")
+    await page.until(has("Switch off"), "the watch on")
+    await press(page, "Switch off")
+    await page.until(has("Switch on"), "the watch off")
+    results[f"{t}: on sends the revision that was shown, off sends nothing but off, and neither sends the form"] = switches()[-2:] == [{"enabled": True, "revision": "b" * 64}, {"enabled": False}] and len(switches()) == 3 and not [c for c in calls() if c.startswith("PUT ")]
     await press(page, "Delete the watch and its password")
     await page.until("document.body.innerText.includes('No mailbox is watched')", "the empty page again")
     results[f"{t}: Delete sends DELETE and the watch goes"] = "DELETE watch" in calls()
@@ -207,8 +243,8 @@ async def main():
         for w, h in ((1200, 820), (360, 640)):
             for theme in ("dark", "light"):
                 await checks(env, results, theme, w, h)
-        # The browser logs the 400 this suite asks for (the refused name); anything else is an error.
-        errors = [e for e in env.page.errors if not ('status of 400' in e and e.endswith('/api/mail-watches')) and '/api/widgets/' not in e]
+        # The browser logs the two refusals this suite asks for (a bad name, a stale revision); anything else is an error.
+        errors = [e for e in env.page.errors if not ('status of 400' in e and e.endswith('/api/mail-watches')) and not ('status of 409' in e and e.endswith('/mw_1/enabled')) and '/api/widgets/' not in e]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

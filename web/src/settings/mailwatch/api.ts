@@ -24,10 +24,14 @@ export interface Receipt {
   state: "claimed" | "read" | "failed";
   reason?: string | null;
   session?: string | null;
+  /** It is being read at this moment, by the watch or by Read now. */
+  reading?: boolean;
 }
 
 export interface WatchView extends WatchForm {
   id: string;
+  /** Of what is stored about the watch: switching on names the one the page showed. */
+  revision: string;
   problem: string | null;
   hasPassword: boolean;
   checked: boolean;
@@ -81,8 +85,12 @@ export function formOf(w: WatchView): WatchForm {
   return { enabled: w.enabled, name: w.name, account: { ...w.account }, senders: w.senders.map((s) => ({ address: s.address, tools: [...s.tools] })), auth: { ...w.auth }, what: w.what, model: w.model, deliver: [...w.deliver], maxBytes: w.maxBytes, policy: { ...w.policy } };
 }
 
-/** Why the watch cannot be switched on yet (section 2 rule 2), or "" when it can. */
+/** The body of `PUT /api/mail-watches/:id/enabled` (section 2 rule 11): the other state and nothing of the form. */
+export const switchOf = (w: WatchView) => (w.enabled ? { enabled: false } : { enabled: true, revision: w.revision });
+
+/** Why the watch cannot be switched on yet (section 2 rules 2 and 11), or "" when it can. */
 export function notReady(w: WatchView): string {
+  if (w.problem) return "Another program may have changed it. Open it, read it and save it, then switch it on.";
   if (!w.hasPassword) return "It has no password yet.";
   if (!w.model) return "It has no model yet.";
   if (w.senders.length === 0) return "It has no sender yet.";
