@@ -207,3 +207,48 @@ fn the_report_of_a_restore_says_that_a_trial_run_writes_into_the_folder_of_now()
     let r = restore(&h.paths, &made.file, &h.dir.path().join("back2"), None, &Stop(&GO)).unwrap();
     assert!(!report::restored(&r, &h.paths).contains("writes there"));
 }
+
+/// The folder lies in a part of the data a backup leaves out: the hours are not in it, and that is a fault (exit 3), not "0 day files".
+#[test]
+fn a_folder_in_a_part_a_backup_leaves_out_is_named_as_a_fault() {
+    let h = Home::new();
+    let folder = h.paths.data.join("research/hours");
+    h.put("config/settings.json", &json!({"tracker": {"worklog": {"folder": folder}}}).to_string());
+    h.put("data/research/hours/November/2026-11-03.json", DAY);
+    h.put("data/research/hours/November/2026-11-04.json", DAY);
+    let made = h.make().unwrap();
+    let why: Vec<&str> = made.manifest.lists.unreadable.iter().filter(|l| l.path == "worklog").map(|l| l.why.as_str()).collect();
+    assert!(why.len() == 1 && why[0].contains("leaves out") && why[0].contains("2 of its 2 day files are not in the backup"), "{:?}", made.manifest.lists.unreadable);
+    let said = report::made(&made);
+    assert!(said.contains("NOT in it, although it should be") && !said.contains("whole"), "{said}");
+}
+
+/// The tracker reads day files through a linked folder of any name: the hours behind one are named. A link that holds no day file is not.
+#[test]
+fn a_linked_folder_with_day_files_is_named_whatever_its_name() {
+    let (h, folder) = home();
+    h.put("hours/November/2026-11-03.json", DAY);
+    h.put("elsewhere/old/2025-01-02.json", DAY);
+    h.put("elsewhere/music/song.txt", OTHER);
+    symlink(h.dir.path().join("elsewhere/old"), folder.join("archive-2025")).unwrap();
+    symlink(h.dir.path().join("elsewhere/music"), folder.join("music")).unwrap();
+    let made = h.make().unwrap();
+    let links: Vec<&str> = made.manifest.lists.links_out.iter().map(|l| l.path.as_str()).collect();
+    assert_eq!(links, ["worklog/archive-2025"], "{:?}", made.manifest.lists.links_out);
+}
+
+/// Settings that are JSON and say nothing usable about the folder are named too.
+#[test]
+fn settings_of_another_shape_are_named() {
+    let h = Home::new();
+    for (text, word) in [("[]", "not a JSON object"), (r#"{"tracker": {"worklog": {"folder": 7}}}"#, "not a text"), (r#"{"tracker": {"worklog": {"folder": ["/a"]}}}"#, "not a text")] {
+        h.put("config/settings.json", text);
+        let found = collect::collect(&h.paths, false);
+        let why: Vec<&str> = found.lists.unreadable.iter().filter(|l| l.path == "config/settings.json").map(|l| l.why.as_str()).collect();
+        assert!(why.len() == 1 && why[0].contains(word) && why[0].contains("no time file is in the backup"), "{text}: {why:?}");
+    }
+    for fine in ["{}", r#"{"tracker": {"worklog": {"folder": ""}}}"#, r#"{"tracker": {"worklog": {}}}"#] {
+        h.put("config/settings.json", fine);
+        assert!(collect::collect(&h.paths, false).lists.unreadable.is_empty(), "{fine}");
+    }
+}

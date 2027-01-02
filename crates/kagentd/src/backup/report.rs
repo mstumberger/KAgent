@@ -71,7 +71,7 @@ fn day_files(n: usize) -> String {
 fn time_files(paths: impl Iterator<Item = impl AsRef<str>>, folder: Option<&Path>, inside: Option<usize>) -> String {
     let Some(folder) = folder else { return String::new() };
     if let Some(n) = inside {
-        return format!("Time files: {} of {}, which lies inside KAgent's own folders and is in the backup with them, whole.\n", day_files(n), plain(&folder.display().to_string()));
+        return format!("Time files: {} of {}, which lies inside KAgent's own folders: what a backup takes of those folders is in it.\n", day_files(n), plain(&folder.display().to_string()));
     }
     let n = paths.filter(|p| outside::is_day_path(p.as_ref())).count();
     format!("Time files: {} of {} (a folder, then DATE.json). Nothing else of that folder is in a backup.\n", day_files(n), plain(&folder.display().to_string()))

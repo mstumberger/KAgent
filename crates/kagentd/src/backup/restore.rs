@@ -78,7 +78,7 @@ fn shape(file: &mut Source, stop: &Stop) -> Result<(), String> {
 }
 
 /// Every path stands under `config/` or `data/` or is a day file under `worklog/`, once, and nothing lies below a file or a link.
-fn names(manifest: &Manifest) -> Result<(), String> {
+pub(super) fn names(manifest: &Manifest) -> Result<(), String> {
     let files = &manifest.files;
     if files.len() > MOST_ENTRIES {
         return Err(format!("it has more than {MOST_ENTRIES} entries"));
