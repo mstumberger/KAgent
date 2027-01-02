@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use kagent_core::atomic::{write_with, Options};
 use serde::{Deserialize, Serialize};
 
+use super::loops::no_loop;
 use super::seal::{Seal, NO_KEY};
 use super::Trigger;
 
@@ -127,6 +128,7 @@ impl TriggerStore {
                 return Err(TriggerError::Conflict(format!("there are {MAX_TRIGGERS} triggers already: delete one first")));
             }
             free(all, &new)?;
+            no_loop(all, &new).map_err(TriggerError::Invalid)?;
             all.push(new.clone());
             Ok(new)
         })
@@ -139,6 +141,10 @@ impl TriggerStore {
             let old = all[at].clone();
             let new = self.signed(Trigger { id: old.id.clone(), ..f(&old)? })?;
             free(all, &new)?;
+            // A switch is no new wire: a loop saved before the rule stays, ended by the chain limit.
+            if (&new.workflow, &new.source, &new.project) != (&old.workflow, &old.source, &old.project) {
+                no_loop(all, &new).map_err(TriggerError::Invalid)?;
+            }
             all[at] = new.clone();
             Ok((old, new))
         })

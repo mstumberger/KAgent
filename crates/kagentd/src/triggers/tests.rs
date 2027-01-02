@@ -22,6 +22,7 @@ mod filter;
 mod fire;
 mod github;
 mod http;
+mod loops;
 mod poll;
 mod run;
 mod seal;

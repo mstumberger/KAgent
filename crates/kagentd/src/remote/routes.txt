@@ -4,6 +4,7 @@
 # PUT /settings, PUT /skills/{name}/enabled, PATCH /projects/{name}, POST /runs/{id}/plan and PUT /mail-watches/{id}/enabled are not here: the body decides (class::of_body).
 # POST /sessions, PUT /sessions/{id}/project, POST /runs, POST /compare, PUT /memory/{name} and POST /alerts/{id}/ack are not here or without that method: the handler decides (class::BY_HANDLER).
 # A data file: it names routes and calls nothing, so the source tests that look for callers of a module do not count it.
+/flows/map/layout | GET | PUT
 /state | GET |
 /providers/templates | GET |
 /providers | GET | POST
@@ -174,6 +175,7 @@
 /workflows | GET | POST
 /workflows/{name} | GET | PUT DELETE
 /workflows/{name}/duplicate |  | POST
+/workflows/{name}/layout | GET | PUT
 /workflows/{name}/schedule | GET | PUT DELETE
 /runs | GET |
 /runs/{id} | GET |

@@ -51,6 +51,7 @@ fn every_section_and_view_is_accepted() {
     for v in VIEWS {
         assert_eq!(show_command(v, "", "").unwrap().0["view"], v, "{v} is a tab");
     }
+    assert_eq!(show_command("flows", "", "").unwrap().0["view"], "flows", "the Flows view opens by `ui show`");
     assert!(!VIEWS.contains(&"providers") && !VIEWS.contains(&"tools"), "the former tabs are settings sections");
     assert!(show_command("settings", "", "nope").unwrap().1.contains("unknown section nope, dropped"));
     assert!(show_command("", "", "").is_err());

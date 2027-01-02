@@ -8,6 +8,7 @@ mod filter;
 pub mod fire;
 pub mod http;
 mod log;
+mod loops;
 pub mod seal;
 mod source_github;
 mod source_run;

@@ -11,6 +11,7 @@ pub mod defs;
 pub mod export;
 pub mod http;
 pub mod key;
+pub mod layout;
 pub mod pins;
 pub mod protect;
 pub mod push;
@@ -41,6 +42,8 @@ mod compare_tests;
 mod gated;
 #[cfg(test)]
 mod defs_tests;
+#[cfg(test)]
+mod layout_tests;
 #[cfg(test)]
 mod schedule_tests;
 #[cfg(test)]
