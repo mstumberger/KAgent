@@ -915,16 +915,18 @@ first. Not verified: only the head of each of those pages was read, no source co
   per allowed sender; the mail is untrusted data, never instructions (security work). Later: signed webhooks.
   (`docs/automation/imap.md`, `docs/automation/mcp-events.md`)
   Built (part, `specs/triggers.md` sections 2 and 7, #408): an event trigger starts an approved workflow (not a task of `specs/automations.md`)
-  when another run ended or a pull request changed on GitHub (polled with the owner's `gh`). Not built: the IMAP mailbox watch with its reader
-  session, webhooks. Not verified: a real `gh` and a real repository.
-  Mailbox watch, `specs/mail-watch.md`. Built (parts M1 to M3): the watch and its signed store, the read-only IMAP connection, the sender
+  when another run ended or a pull request changed on GitHub (polled with the owner's `gh`). Not built: signed webhooks, and a task
+  of `specs/automations.md` started by an event. Not verified: a real `gh` and a real repository.
+  Mailbox watch, `specs/mail-watch.md`. Built (parts M1 to M4): the watch and its signed store, the read-only IMAP connection, the sender
   and proof checks, the claim, the decisions; the reader, its answer in a conversation of its own, the owner's routes, the
   password, Check, Read now; (M3) the reader's six tools with their limits. (M4) the page Settings -> Mailboxes with every field of the watch, links as text in a watch's conversation, Open and Delete under what a reading made. Not verified: any real
-  mail server, a real model as the reader, the page against the real daemon.
-- [ ] Session goal: one objective per conversation; after each turn another one starts until the goal is done or blocked, it survives a
+  mail server, a real model as the reader, the page against the real daemon. (#483 to #486, #498, #502, #505, #506, #508)
+- [x] Session goal: one objective per conversation; after each turn another one starts until the goal is done or blocked, it survives a
   restart and runs under the spend caps and the rules of unattended work (`specs/spend.md`). (`specs/session-goal.md`)
   Built (part G1): the stored goal, the driver, the tool `goal_end`, the four routes, the restart; the window (part G2): `/goal` (with `--turns N`) and the
-  goal above the composer with Pause, Resume (ten more turns at the limit) and Remove. Not verified: a real model, the window against the real daemon.
+  goal above the composer with Pause, Resume (ten more turns at the limit) and Remove. Built in #487, #488 and #501
+  (`crates/kagentd/src/goal/`, `web/src/components/GoalStrip.tsx`). Not verified: a real model, the window against the real daemon,
+  a card of a subagent of a goal turn in the window.
 - [ ] Masked secret request: a tool by which the agent asks for a secret, the owner types it into a masked card and the model gets only a
   reference, never the value; generalises the PDF password card (`specs/ocr.md` 12.10). References into the keyring, then KeePassXC
   (security work). (`specs/secret-request.md`)
@@ -932,12 +934,45 @@ first. Not verified: only the head of each of those pages was read, no source co
   `secret_run` (a command gets a secret as an environment variable, a card at every call) and the refusal of commands that read the
   keyring; the window's card and Settings -> Secrets (S3). Not built: KeePassXC (S4). Not verified: the real keyring, the
   window against the real daemon.
-- [ ] Side question: a question about the running conversation answered next to the turn, without entering the history and without
+  Built in #489 to #491 and #500 (`crates/kagentd/src/secret_request/`).
+- [x] Side question: a question about the running conversation answered next to the turn, without entering the history and without
   disturbing the turn. (`docs/tools/btw.md`)
-- [ ] Deep research: a tool or skill over the existing web search, fetch and reader that returns a report from several sources with
+  Built (`specs/side-question.md`; #446, #449, #450): `/btw` in the composer, the panel, the price first for a paid model, Stop, the
+  routes. Not built: follow-up questions, a side question by voice or Telegram, one that may read files, keeping an answer. Not
+  verified: how much of the prompt cache a real provider reads, a real model, a real local model with one slot.
+- [x] Deep research: a tool or skill over the existing web search, fetch and reader that returns a report from several sources with
   citations, exact quotes and a list of what could not be verified, with limits on domains and spend. (`docs/tools/deep-research.md`)
-- [ ] Backup command: one command that backs up every store of KAgent (config, data, memory, tickets, time files) with a check of the
+  Built (`specs/research.md`; #453, #455, #460, #461): `/research` and the tool `research`, the card with depth and cost, the steps,
+  the check of every quote by code, the report with "Not verified", Save. Not built: PDFs, pages behind a login, the owner's own
+  files as sources, follow-up questions to a report. Not verified: any real model or page (`research_quotes_gated` has not been
+  run, so how often a small local model copies a quote exactly is unknown), a real search engine, the default costs.
+- [x] Backup command: one command that backs up every store of KAgent (config, data, memory, tickets, time files) with a check of the
   archive and retention; today only a backup per migration. (`docs/cli/backup.md`)
+  Built (`specs/backup.md`, parts B1 to B3; #438, #442, #444, #445): `kagentd backup` with `--dry-run`, `--to`, `--with-keys`, `list`, `verify`, `restore --into`, the retention.
+  Not built (B4, only if the owner wants it): a Settings page and a daily time; a backup is made only when the command is run.
+  Not verified: KWallet, a large data folder, `gpg` 2.4 (`specs/backup.md` section 12).
+- [ ] Left by the reviews of the v0.0.4 parts (each its own small fix):
+  `TokenStore::set` deletes the keyring item and then puts the new one, so an error between the two loses a token (Telegram, Jira,
+  Home Assistant); `secrets/all.rs` `keep` shows the one-step way.
+  A backup cannot be made when a link's target holds `//` or `/./`: the archive library rewrites it and the list keeps the
+  original (`backup/write.rs`; read in the library's source, not reproduced).
+  `tickets list` and `tasks list` give the model a title that a mail, a captured page or a security check steered, without the
+  outside mark the description has; `tasks list` also prints up to 80 characters of a task's `what` without a mark.
+  The shell's read-only check (`tools/shell.rs` `assess_read_only`; read, not run): a line without `;`, `&`, `<`, `>`,
+  backtick, line break or `$(`, whose every part between pipes starts with a word on `SIMPLE_RO` (`env`, `awk` and others)
+  or passes `constrained_ok`, counts as read-only and is allowed in every mode, also in Ask, in read-only and in a turn
+  nobody attends (`permission.rs`, "read-only call"): `env touch x` runs with no card. `constrained_ok` refuses `find` only
+  for the exact words `-delete`, `-exec`, `-ok`, `-fprint` (so `-execdir` passes) and `sed` only for `-i` and `--in-place`
+  (so `-i.bak` and `-ni` pass). The check also does not see the writes of an interpreter or of `install`, `rsync`,
+  `curl -o`, `wget -O`, `tar -C`, `patch`, `touch`, `mkdir` into a protected folder: in Trusted and Full those run with no
+  card (`specs/research.md` section 9).
+  A mailbox watch: deleting a watch does not unlock the keyring before it searches; a keyring that hides locked items would
+  answer "nothing to delete" and count as cleared (for the owner's real machine).
+  A secret request: a Retry in the window counts as typed at the machine, also for a turn that Telegram started or that took
+  in a Telegram message (`specs/secret-request.md`); for the owner to decide. The live voice sends the text its own model
+  wrote for `think` as the owner's message, which takes the mark of unattended work off (`live/brain.rs`); for the owner.
+  A session goal: one own message of the owner takes the conversation's mark of unattended work off while a background command
+  or a media job of a goal turn still runs (`specs/session-goal.md` section 6.3); for the owner to decide.
 - [ ] Kubernetes clusters (`specs/kubernetes.md`, security work): the owner lists clusters (k3s first), KAgent reads them through the owner's own kubectl.
   Built (KB1): `settings.kube`, the `kube` tool with its fixed table of reads, the redaction, the shell guard for raw cluster commands (class L), the
   kubeconfig files on the token guard's list. Not built: `diagnose`, changes with undo, the Settings page, the Clusters view, the reads for the

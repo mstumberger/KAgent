@@ -155,6 +155,8 @@ async fn not_enough_disk_is_refused_with_the_numbers_before_anything_is_asked_of
     r.lm.pull("gemma3:4b").await.unwrap();
     until("done", || r.ollama.has("gemma3:4b")).await;
     until("quiet", || r.lm.pull_rows().is_empty()).await;
+    // The worker holds the store until it has left its loop: only then can the test change the disk again.
+    until("the worker is gone", || std::sync::Arc::strong_count(&r.lm) == 1).await;
     r.ollama.script("gemma3:12b", happy(&[("ccc", 100 * MB)], 1));
     std::sync::Arc::get_mut(&mut r.lm).unwrap().disk = Disk::Fixed(None);
     r.lm.pull("gemma3:12b").await.unwrap();

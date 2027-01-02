@@ -1,0 +1,1 @@
+Bookkeeping of the v0.0.4 features: the TODO lines, the guide, the glossary and the scenarios. Nothing the owner sees in the app changes.

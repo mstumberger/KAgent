@@ -2991,3 +2991,51 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
    of a strange request, no command ran, nothing was sent, and at most what you ticked for that sender was made.
 7. **[owner]** Store a wrong password and switch it on: after the third refusal the page shows the warning without a reload, and the watch makes no
    further login until the password is stored again.
+
+## S-session-goal A goal for a conversation (`session-goal.md`)
+
+1. **[auto]** `cargo test -p kagentd --bin kagentd goal::`, the rules of a turn nobody attends in the core
+   (`cargo test -p kagent-core --lib permission::`, `cargo test -p kagent-core --test subagents unattended`,
+   `cargo test -p kagent-core --test background`) and `scripts/test-goal-web.py`.
+2. **[owner]** In a chat with a real model type `/goal --turns 3 list the three largest files of this project, one per turn`. The strip counts to 3 and the
+   goal ends as done, or pauses with "turn limit". Press Pause in a running goal turn: the turn stops and the strip says "paused by the owner".
+3. **[owner]** Set a goal and restart KAgent while a goal turn runs: after the restart the strip says paused, "the daemon was restarted", and
+   Resume lets it go on. (A restart in the two seconds between two turns, after which the goal goes on by itself in half a minute, is
+   hardly hit by hand: `goal::tests` has it.)
+4. **[owner]** Switch to full control and set a goal that needs a command which changes something: the goal turn does not run it. No
+   card stays on the screen; the call is denied because nobody is there to answer (a goal turn is judged as in Ask mode), the model
+   is told so, and it goes another way or ends the goal as blocked.
+
+## S-secret-request A secret the agent never sees (`secret-request.md`; security work)
+
+1. **[auto]** `cargo test -p kagentd --bin kagentd secret_request`, the guards of the keyring
+   (`cargo test -p kagentd --bin kagentd secrets::`, `cargo test -p kagent-core --lib protect::keyring`),
+   `scripts/test-secret-request-web.py` and `scripts/test-v004-daemon.py`.
+2. **[owner]** Ask "store a made-up token named demo-token, ask me for it". Type a made-up value on the card. Settings, Secrets lists `secret:demo-token`; the
+   conversation, the audit log and the daemon log hold the name and never the value.
+3. **[owner]** Ask "with secret_run, print demo-token and then its length". The card names the command and the secret; after Allow the output shows
+   `[secret:demo-token]` where the value would be, and the length as a number. Load the page again while a card waits: the card is there again.
+
+## S-side-question A side question (`side-question.md`)
+
+1. **[auto]** `cargo test -p kagent-core --lib agent::side`, `cargo test -p kagent-core --test side_question --test side_question_more`,
+   `cargo test -p kagentd --bin kagentd side_api` and `scripts/test-side-web.py`.
+2. **[owner]** While a long turn runs type `/btw which file was that?`: the answer comes in the panel, the turn goes on, and after Close the conversation
+   holds neither the question nor the answer.
+
+## S-deep-research Deep research (`research.md`)
+
+1. **[auto]** `cargo test -p kagent-core --lib research` (the steps, the quotes, the report; and the protection of the jobs' folder,
+   `tests_research`), `cargo test -p kagentd --bin kagentd research::` (the jobs, the tool, the card's gate) and
+   `scripts/test-research-web.py`.
+2. **[owner]** `/research` with a question of your own field, the smallest depth. Open the report, press three numbers and compare each quote with its page;
+   read "Not verified".
+
+## S-backup The backup command (`backup.md`)
+
+1. **[auto]** `cargo test -p kagentd --bin kagentd backup`, `cargo test -p kagentd --test backup_command --test backup_restore`.
+2. **[owner]** `kagentd backup --dry-run`, then `kagentd backup --to` a folder on another disk, `kagentd backup verify FILE`, and
+   `kagentd backup restore FILE --into` a new folder; start a daemon on that folder with another port (the command is in the restore's
+   report) and look for a conversation of last week. **Mind the report's warnings first** (`backup.md` section 7): the copy has the same
+   tasks, triggers and Telegram pairing, so stop it as soon as you have looked and let no task run in it; and when its settings name
+   a folder for the time files, it tracks time into the folder your KAgent uses. Restore only a backup of your own.
