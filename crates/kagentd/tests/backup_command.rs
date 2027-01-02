@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 fn program(home: &Path, args: &[&str]) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_kagentd"));
-    c.arg("backup").args(args).env("KAGENT_HOME", home).env("HOME", home).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.arg("backup").args(args).env("KAGENT_HOME", home).env("HOME", home).env_remove("KAGENT_KEYRING").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     c
 }
 
@@ -50,6 +50,29 @@ fn make_list_verify_and_the_exit_codes() {
     let (code, said) = run(d.path(), &[]);
     assert!(code == 3 && said.contains("config/providers.json"), "{said}");
     assert_eq!(run(d.path(), &["--to", d.path().join("data").to_str().unwrap()]).0, 1);
+}
+
+/// The day files of the time tracker (section 3.3), through the program: in the backup, back under `worklog/`, and exit 3 without their folder.
+#[test]
+fn the_time_files_go_in_come_back_and_a_missing_folder_is_exit_3() {
+    let d = home();
+    std::fs::write(d.path().join("config/settings.json"), r#"{"tracker":{"worklog":{"folder":"~/hours"}}}"#).unwrap();
+    std::fs::create_dir_all(d.path().join("hours/November")).unwrap();
+    std::fs::write(d.path().join("hours/November/2026-11-03.json"), r#"{"date":"2026-11-03","rows":[]}"#).unwrap();
+    std::fs::write(d.path().join("hours/November/notes.txt"), "not a day file").unwrap();
+    let folder = d.path().join("hours");
+    let (code, said) = run(d.path(), &["--dry-run"]);
+    assert!(code == 0 && said.contains("1 day file of") && said.contains(folder.to_str().unwrap()), "{said}");
+    let (code, said) = run(d.path(), &[]);
+    assert!(code == 0 && said.contains("1 day file of") && said.contains(folder.to_str().unwrap()), "{said}");
+    let file = d.path().join("backups").join(&names(&d.path().join("backups"))[0]);
+    let into = d.path().join("back");
+    let (code, said) = run(d.path(), &["restore", file.to_str().unwrap(), "--into", into.to_str().unwrap()]);
+    assert!(code == 0 && said.contains("1 day file in") && said.contains("cp -rn"), "{said}");
+    assert!(into.join("worklog/November/2026-11-03.json").is_file() && !into.join("worklog/November/notes.txt").exists());
+    std::fs::remove_dir_all(&folder).unwrap();
+    let (code, said) = run(d.path(), &[]);
+    assert!(code == 3 && said.contains("the folder of the time files") && said.contains(folder.to_str().unwrap()), "{said}");
 }
 
 /// A file large enough that the run is still writing when the signal comes.

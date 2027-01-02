@@ -45,6 +45,9 @@ impl Ring for FakeRing {
     fn all(&mut self) -> Result<Option<Vec<Kept>>, String> {
         Ok(self.0.clone())
     }
+    fn names(&mut self) -> Result<Option<Vec<(String, String)>>, String> {
+        Ok(self.0.as_ref().map(|all| all.iter().map(|k| (k.kind.clone(), k.id.clone())).collect()))
+    }
     fn now(&mut self, k: &Kept) -> Result<Option<String>, String> {
         Ok(self.0.iter().flatten().find(|o| o.kind == k.kind && o.id == k.id).map(|o| o.value.clone()))
     }
@@ -79,7 +82,7 @@ fn home() -> Home {
 }
 
 fn sealed(h: &Home, lock: &Lock) -> Made {
-    make(&h.paths, h.to(), Utc::now(), Some((lock, &mut ring())), &Stop(&GO)).unwrap()
+    make(&h.paths, h.to(), Utc::now(), Some(lock), &mut ring(), &Stop(&GO)).unwrap()
 }
 
 fn back(h: &Home, file: &Path, lock: &Lock, into: &str) -> Result<Restored, String> {
@@ -170,7 +173,7 @@ fn each_key_goes_back_only_on_a_yes() {
 fn no_keyring_is_said_and_the_file_keys_still_go_in() {
     let h = home();
     let lock = lock(PHRASE);
-    let made = make(&h.paths, h.to(), Utc::now(), Some((&lock, &mut FakeRing(None))), &Stop(&GO)).unwrap();
+    let made = make(&h.paths, h.to(), Utc::now(), Some(&lock), &mut FakeRing(None), &Stop(&GO)).unwrap();
     assert!(made.manifest.lists.unreadable.iter().any(|l| l.path == "keys.json"));
     assert!(made.manifest.files.iter().any(|f| f.path == "config/jira.secret"));
 }
@@ -235,4 +238,85 @@ fn both_kinds_are_tidied_apart() {
     let made = sealed(&h, &l);
     assert!(!made.removed.is_empty() && made.file.exists() && h.to().join("kagent-keys-20200120T000000Z.tar.gz.gpg").exists());
     assert_eq!(count(".tar.gz"), 1, "the plain one stays");
+}
+
+/// A keyring that gives names and would fail the test if a value were asked of it.
+struct NamesOnly;
+
+impl Ring for NamesOnly {
+    fn all(&mut self) -> Result<Option<Vec<Kept>>, String> {
+        panic!("a backup without keys read the values of the keyring")
+    }
+    fn names(&mut self) -> Result<Option<Vec<(String, String)>>, String> {
+        ring().names()
+    }
+    fn now(&mut self, _: &Kept) -> Result<Option<String>, String> {
+        panic!("a backup without keys read a value of the keyring")
+    }
+    fn keep(&mut self, _: &Kept) -> Result<(), String> {
+        panic!("a backup without keys wrote to the keyring")
+    }
+}
+
+#[test]
+fn a_backup_without_keys_names_the_keyrings_entries_for_the_restore() {
+    let h = home();
+    let made = make(&h.paths, h.to(), Utc::now(), None, &mut NamesOnly, &Stop(&GO)).unwrap();
+    let names = ["provider key \"acme\"", "telegram key \"bot\""];
+    assert_eq!(made.manifest.lists.keyring, names);
+    for (name, bytes) in super::tests::unpacked(&made.file) {
+        assert!(!KEYS.iter().any(|k| bytes.windows(k.len()).any(|w| w == k.as_bytes())), "a key in {name}");
+    }
+    let said = report::made(&made);
+    assert!(names.iter().all(|n| said.contains(n)) && said.contains("entered again") && !KEYS.iter().any(|k| said.contains(k)), "{said}");
+    let r = restore(&h.paths, &made.file, &h.dir.path().join("back"), None, &Stop(&GO)).unwrap();
+    assert!(r.keys.is_empty());
+    let said = report::restored(&r, &h.paths);
+    assert!(names.iter().all(|n| said.contains(n)) && said.contains("to be entered again") && said.contains("config/jira.secret") && !KEYS.iter().any(|k| said.contains(k)), "{said}");
+    // No keyring: the sentence without names, as before.
+    let none = make(&h.paths, h.to(), Utc::now(), None, &mut FakeRing(None), &Stop(&GO)).unwrap();
+    assert!(none.manifest.lists.keyring.is_empty() && report::made(&none).contains("After a restore the keys are entered again."));
+    // With keys the entries themselves are in it, so no list of names.
+    assert!(sealed(&h, &lock(PHRASE)).manifest.lists.keyring.is_empty());
+}
+
+/// A record of keys that KAgent set aside as unreadable is a key still: out of a plain backup (`tests.rs`), in one with keys, and back.
+#[test]
+fn a_set_aside_record_of_keys_goes_into_a_backup_with_keys_and_comes_back() {
+    let h = home();
+    for aside in ["gateway-key.damaged", "agent-tokens.damaged", "capture-keys.json.damaged-20261103T080000.000000Z"] {
+        h.put(&format!("config/{aside}"), KEYS[1]);
+    }
+    let lock = lock(PHRASE);
+    let made = sealed(&h, &lock);
+    let names: Vec<&str> = made.manifest.files.iter().map(|f| f.path.as_str()).filter(|p| p.contains("damaged")).collect();
+    assert_eq!(names, ["config/agent-tokens.damaged", "config/capture-keys.json.damaged-20261103T080000.000000Z", "config/gateway-key.damaged"]);
+    assert!(!made.manifest.lists.left_out.iter().any(|l| l.path.contains("damaged")));
+    let raw = std::fs::read(&made.file).unwrap();
+    assert!(!raw.windows(KEYS[1].len()).any(|w| w == KEYS[1].as_bytes()), "encrypted");
+    let r = back(&h, &made.file, &lock, "back-aside").unwrap();
+    assert_eq!(std::fs::read_to_string(r.into.join("config/gateway-key.damaged")).unwrap(), KEYS[1]);
+    // Without keys none of them is in it.
+    let plain = h.make().unwrap();
+    assert!(!plain.manifest.files.iter().any(|f| f.path.contains("damaged")));
+    assert_eq!(plain.manifest.lists.left_out.iter().filter(|l| l.path.contains("damaged")).count(), 3);
+}
+
+#[test]
+fn a_keyring_that_connects_and_then_says_nothing_ends_with_an_error() {
+    let never = std::future::pending::<anyhow::Result<()>>();
+    let said = Desktop::run_within(std::time::Duration::from_millis(50), never).unwrap_err();
+    assert!(said.contains("gave no answer"), "{said}");
+    assert_eq!(Desktop::run_within(std::time::Duration::from_secs(5), async { Ok(7) }), Ok(7));
+    let failed = Desktop::run_within(std::time::Duration::from_secs(5), async { anyhow::bail!("locked") as anyhow::Result<()> }).unwrap_err();
+    assert!(failed.contains("locked"), "{failed}");
+}
+
+/// The wiring: each of the four calls of the desktop keyring goes through the one that has the limit.
+#[test]
+fn every_call_of_the_desktop_keyring_has_the_limit() {
+    let code = include_str!("keys.rs");
+    let ring = code.split("impl Ring for Desktop {").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert_eq!((ring.matches("Self::run(all::").count(), ring.matches("fn ").count()), (4, 4), "{ring}");
+    assert!(code.contains("Self::run_within(RING_WAIT, work)") && code.contains("const RING_WAIT: std::time::Duration = std::time::Duration::from_secs(120);"));
 }

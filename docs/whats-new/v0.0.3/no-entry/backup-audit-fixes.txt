@@ -1,0 +1,1 @@
+Fixes to the backup command: day files of the time tracker go in under a new format number, unreadable settings are named, reports count rightly.

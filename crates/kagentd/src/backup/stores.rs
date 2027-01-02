@@ -83,6 +83,24 @@ fn on_the_way(table: &[(Class, &[&str])], rel: &str) -> bool {
     table.iter().flat_map(|(_, names)| names.iter()).any(|p| p.split('/').count() > n && rel.split('/').zip(p.split('/')).all(|(r, p)| name_fits(p, r)))
 }
 
+/// The name a record had before KAgent moved it aside as unreadable: `gateway-key.json` becomes `gateway-key.damaged` (`remote/key.rs`,
+/// `remote/devices.rs`, `capture/keys.rs`, `agent_api/tokens.rs`). The copy still holds what the record held, so it has the record's class
+/// when that is `Key`; any other one stays a name the table does not know, and is named.
+///
+/// The other names stores give such a copy are read too, so a record of keys that is ever set aside that way stays out as well:
+/// `x.json.bad`, `x.json.bad.N` (`readiness/store.rs`), `x.json.damaged` and `x.json.damaged-<time>` (`tickets/signals/record.rs`,
+/// `bots/unanswered.rs`, `local_models/preset_ids.rs`).
+fn set_aside(rel: &str) -> Option<String> {
+    if let Some(stem) = rel.strip_suffix(".damaged") {
+        return Some(if stem.ends_with(".json") { stem.to_string() } else { format!("{stem}.json") });
+    }
+    let at = rel.rfind(".json.")?;
+    let (was, mark) = (&rel[..at + 5], &rel[at + 6..]);
+    let numbered = |rest: &str| rest.is_empty() || rest.strip_prefix('.').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    let aside = mark.strip_prefix("bad").is_some_and(numbered) || mark.strip_prefix("damaged-").is_some_and(|t| !t.is_empty() && !t.contains('/'));
+    aside.then(|| was.to_string())
+}
+
 /// The class of `path` (`config/...` or `data/...`), `None` when the table does not know it. `size`: of a file.
 pub fn class(path: &str, size: Option<u64>) -> Option<Class> {
     let (area, rel) = path.split_once('/')?;
@@ -99,7 +117,8 @@ pub fn class(path: &str, size: Option<u64>) -> Option<Class> {
             return Some(Fetch);
         }
     }
-    let found = table.iter().find(|(_, names)| names.iter().any(|p| fits(p, rel))).map(|(c, _)| *c);
+    let listed = |rel: &str| table.iter().find(|(_, names)| names.iter().any(|p| fits(p, rel))).map(|(c, _)| *c);
+    let found = listed(rel).or_else(|| set_aside(rel).filter(|was| listed(was) == Some(Key)).map(|_| Key));
     found.or_else(|| (size.is_none() && on_the_way(table, rel)).then_some(Keep))
 }
 

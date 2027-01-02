@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use kagent_core::platform::open_flags::{O_NOFOLLOW, O_NONBLOCK};
 
 use super::manifest::{Left, Lists};
+use super::outside;
 use super::stores::{class, why, Class};
 use crate::paths::Paths;
 
@@ -39,6 +40,12 @@ pub struct Item {
 pub struct Found {
     pub items: Vec<Item>,
     pub lists: Lists,
+    /// The models folder as it is set: named in the report, not read.
+    pub models: String,
+    /// The folder of the time tracker's day files, when one is set.
+    pub worklog: Option<PathBuf>,
+    /// That folder lies inside KAgent's own two: how many day files of it went in with them.
+    pub worklog_inside: Option<usize>,
     unknown: BTreeSet<String>,
     with_keys: bool,
 }
@@ -65,6 +72,14 @@ pub fn collect(paths: &Paths, with_keys: bool) -> Found {
             Err(e) => found.lists.unreadable.push(Left::new(area, &e.to_string())),
         }
     }
+    found.models = outside::models_folder(&paths.config);
+    found.worklog = outside::worklog_folder(&paths.config);
+    if let Some(why) = outside::settings_problem(&paths.config) {
+        found.lists.unreadable.push(Left::new("config/settings.json", &why));
+    }
+    if let Some(folder) = found.worklog.clone() {
+        found.worklog_inside = outside::day_files(&folder, &roots(paths), &mut found.items, &mut found.lists);
+    }
     found.lists.unknown = std::mem::take(&mut found.unknown).into_iter().collect();
     found
 }
@@ -74,6 +89,10 @@ fn roots(paths: &Paths) -> Vec<PathBuf> {
 }
 
 impl Found {
+    pub fn with_keys(&self) -> bool {
+        self.with_keys
+    }
+
     fn folder(&mut self, at: &str, dir: &Path, roots: &[PathBuf]) {
         let entries = match std::fs::read_dir(dir) {
             Ok(e) => e,
@@ -90,7 +109,9 @@ impl Found {
         names.sort();
         for name in names {
             let from = dir.join(&name);
-            let Some(name) = name.to_str().filter(|n| !n.contains(['\n', '\r'])) else {
+            // The same test as restore's (`restore.rs` `names`): a name restore would refuse never goes in, or one such file would
+            // make a backup that is "made and checked" and cannot be restored at all.
+            let Some(name) = name.to_str().filter(|n| !n.contains(char::is_control)) else {
                 self.lists.unreadable.push(Left::new(&format!("{at}/{}", name.to_string_lossy().escape_debug()), "its name cannot be stored"));
                 continue;
             };

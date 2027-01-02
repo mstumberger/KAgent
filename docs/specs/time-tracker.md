@@ -362,6 +362,8 @@ month name (`November`). The format is the plan's: `{"date", "rows": [{"start", 
 - A row: `issue` a ticket key, `start` before `end` on the same day, `comment` at most 2000 characters, at most 100 rows. Overlaps and gaps are shown
   by the view, not refused.
 - A day with no rows and no file is not written; saving no rows to an existing file writes `"rows": []`.
+- `kagentd backup` takes the day files, and nothing else of the folder, as `worklog/<Month>/DATE.json` (`backup.md` section 3.3); a restore puts
+  them beside the restored folders and never into this folder.
 
 ### 12.5 The Time view
 

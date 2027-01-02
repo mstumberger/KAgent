@@ -21,6 +21,8 @@ pub trait Owner {
 pub trait Ring {
     /// `None`: there is no keyring here.
     fn all(&mut self) -> Result<Option<Vec<Kept>>, String>;
+    /// The kind and id of every entry and no value; `None`: there is no keyring here.
+    fn names(&mut self) -> Result<Option<Vec<(String, String)>>, String>;
     fn now(&mut self, k: &Kept) -> Result<Option<String>, String>;
     fn keep(&mut self, k: &Kept) -> Result<(), String>;
 }
@@ -53,16 +55,30 @@ impl Owner for Terminal<'_> {
 /// The keyring of the login. An instance under `KAGENT_HOME` has none.
 pub struct Desktop;
 
+/// How long one call of the keyring may take: it can wait for the owner to unlock it, and it can hang.
+const RING_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
 impl Desktop {
     fn run<T>(work: impl std::future::Future<Output = anyhow::Result<T>>) -> Result<T, String> {
+        Self::run_within(RING_WAIT, work)
+    }
+
+    /// `work` to its end, or an error after `wait`: a keyring that connected and then says nothing does not hold the command for ever.
+    pub(super) fn run_within<T>(wait: std::time::Duration, work: impl std::future::Future<Output = anyhow::Result<T>>) -> Result<T, String> {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
-        rt.block_on(work).map_err(|e| format!("the desktop keyring: {e:#}"))
+        match rt.block_on(async { tokio::time::timeout(wait, work).await }) {
+            Ok(done) => done.map_err(|e| format!("the desktop keyring: {e:#}")),
+            Err(_) => Err(format!("the desktop keyring gave no answer in {} seconds (is it waiting to be unlocked?)", wait.as_secs())),
+        }
     }
 }
 
 impl Ring for Desktop {
     fn all(&mut self) -> Result<Option<Vec<Kept>>, String> {
         if all::uses_keyring() { Self::run(all::all()) } else { Ok(None) }
+    }
+    fn names(&mut self) -> Result<Option<Vec<(String, String)>>, String> {
+        if all::uses_keyring() { Self::run(all::names()) } else { Ok(None) }
     }
     fn now(&mut self, k: &Kept) -> Result<Option<String>, String> {
         Self::run(all::now(k))
@@ -136,5 +152,10 @@ pub fn offer(keys: &[Kept], ring: &mut dyn Ring, owner: &mut dyn Owner) -> Retur
 
 /// The kind and the id, never the value; from an untrusted file, so without what a terminal would act on.
 fn name(k: &Kept) -> String {
-    super::report::plain(&format!("{} key \"{}\"", k.kind, k.id))
+    named(&k.kind, &k.id)
+}
+
+/// How an entry of the keyring is called in a report and in a backup's list.
+pub fn named(kind: &str, id: &str) -> String {
+    super::report::plain(&format!("{kind} key \"{id}\""))
 }

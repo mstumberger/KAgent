@@ -42,11 +42,29 @@ impl Home {
         self.dir.path().join("out")
     }
     pub fn make(&self) -> Result<Made, String> {
-        make(&self.paths, self.to(), Utc::now(), None, &Stop(&GO))
+        make(&self.paths, self.to(), Utc::now(), None, &mut NoRing, &Stop(&GO))
     }
 }
 
-fn verified(file: &Path) -> Result<manifest::Manifest, Vec<String>> {
+/// A KAgent without a desktop keyring, as one under `KAGENT_HOME` is.
+pub(super) struct NoRing;
+
+impl keys::Ring for NoRing {
+    fn all(&mut self) -> Result<Option<Vec<crate::secrets::all::Kept>>, String> {
+        Ok(None)
+    }
+    fn names(&mut self) -> Result<Option<Vec<(String, String)>>, String> {
+        Ok(None)
+    }
+    fn now(&mut self, _: &crate::secrets::all::Kept) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+    fn keep(&mut self, _: &crate::secrets::all::Kept) -> Result<(), String> {
+        Err("no keyring".into())
+    }
+}
+
+pub(super) fn verified(file: &Path) -> Result<manifest::Manifest, Vec<String>> {
     check::verify(&mut Source::new(file, None).map_err(|e| vec![e])?, &Stop(&GO))
 }
 
@@ -63,7 +81,7 @@ pub(super) fn unpacked(file: &Path) -> BTreeMap<String, Vec<u8>> {
     a.entries().unwrap().map(read).collect()
 }
 
-fn names_in(dir: &Path) -> Vec<String> {
+pub(super) fn names_in(dir: &Path) -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n != ".lock").collect();
     v.sort();
     v
@@ -75,6 +93,10 @@ fn full() -> Home {
     h.put("config/token", KEY);
     h.put("config/new-thing.secret", KEY);
     h.put("config/gateway/tls.key", KEY);
+    // Key records that KAgent could not read and moved aside (`remote/devices.rs`, `remote/key.rs`, `capture/keys.rs`, `agent_api/tokens.rs`).
+    for aside in ["remote-devices", "gateway-key", "capture-keys", "agent-tokens"] {
+        h.put(&format!("config/{aside}.damaged"), KEY);
+    }
     h.put("config/providers.json", &format!(r#"[{{"id":"a","apiKey":"{KEY}","credentials":[{{"apiKey":"{KEY}"}}],"headers":{{"X-Api-Key":"{KEY}","X-Team":"blue"}}}}]"#));
     h.put("config/memory/user/me.md", "likes tea");
     h.put("data/sessions/s1.jsonl", "{\"a\":1}\n{\"half");
@@ -185,7 +207,7 @@ fn damage_of_any_kind_is_found() {
 fn a_run_that_ends_early_leaves_nothing_and_the_next_one_cleans_up() {
     let h = full();
     let first = h.make().unwrap().file;
-    assert!(make(&h.paths, h.to(), Utc::now(), None, &Stop(&HALT)).is_err());
+    assert!(make(&h.paths, h.to(), Utc::now(), None, &mut NoRing, &Stop(&HALT)).is_err());
     assert_eq!(names_in(&h.to()).len(), 1, "a stop removes what it began");
     // What a kill leaves, and what is not ours.
     h.put("out/kagent-20200101T000000Z.tar.gz.partial", "x");
@@ -201,15 +223,15 @@ fn a_run_that_ends_early_leaves_nothing_and_the_next_one_cleans_up() {
 fn folders_that_are_not_safe_are_refused() {
     let h = full();
     for inside in ["config", "data/backups", "config/../data/x"] {
-        let e = make(&h.paths, h.dir.path().join(inside), Utc::now(), None, &Stop(&GO)).err().unwrap();
+        let e = make(&h.paths, h.dir.path().join(inside), Utc::now(), None, &mut NoRing, &Stop(&GO)).err().unwrap();
         assert!(e.contains("KAgent's own folder"), "{e}");
     }
     symlink(&h.paths.data, h.dir.path().join("way-in")).unwrap();
-    assert!(make(&h.paths, h.dir.path().join("way-in/b"), Utc::now(), None, &Stop(&GO)).is_err());
+    assert!(make(&h.paths, h.dir.path().join("way-in/b"), Utc::now(), None, &mut NoRing, &Stop(&GO)).is_err());
     let open = h.dir.path().join("open");
     std::fs::create_dir(&open).unwrap();
     std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).unwrap(); // not a program
-    assert!(make(&h.paths, open, Utc::now(), None, &Stop(&GO)).err().unwrap().contains("others can write"));
+    assert!(make(&h.paths, open, Utc::now(), None, &mut NoRing, &Stop(&GO)).err().unwrap().contains("others can write"));
     let held = Folder::open(&h.to(), &h.paths).unwrap();
     assert!(h.make().err().unwrap().contains("another backup"));
     drop(held);

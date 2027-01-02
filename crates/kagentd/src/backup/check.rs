@@ -25,8 +25,8 @@ pub fn head(from: &mut Source) -> Result<Head, String> {
         return Err("it is not a backup of KAgent".into());
     }
     let head: Head = serde_json::from_reader(first.take(HEAD_BYTES)).map_err(|_| "it is not a backup of KAgent".to_string())?;
-    if head.format != FORMAT {
-        return Err(format!("it has format {}, this KAgent reads format {FORMAT}: use the KAgent that made it, or a newer one", head.format));
+    if head.format == 0 || head.format > FORMAT {
+        return Err(format!("it has format {}, this KAgent reads formats 1 to {FORMAT}: use the KAgent that made it, or a newer one", head.format));
     }
     Ok(head)
 }
@@ -87,6 +87,10 @@ pub fn verify(from: &mut Source, stop: &Stop) -> Result<Manifest, Vec<String>> {
     let manifest = manifest.ok_or_else(|| one("the list at its end is missing: the file is cut off".into()))?;
     if manifest.head != head {
         wrong.push("its head and its list do not belong together".into());
+    }
+    // What restore would refuse is no good backup: said when it is made and read back, and by `verify`, not first at a restore.
+    if let Err(why) = super::restore::names(&manifest) {
+        wrong.push(format!("it could not be restored: {why}"));
     }
     for f in &manifest.files {
         match seen.remove(&f.path) {
