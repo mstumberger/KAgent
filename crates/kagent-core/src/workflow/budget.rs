@@ -331,22 +331,22 @@ impl Reached {
     }
 }
 
-/// Seconds of workers running now, and requests in flight: of the task and of the run.
+/// What is used now, and the requests in flight: of the task and of the run.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Moment {
-    pub live_task: u64,
-    pub live_run: u64,
+    /// What the task (the planner for no task) and the run have used now: the totals, the workers that run and the streams of its coders.
+    pub mine: Used,
+    pub all: Used,
     pub flying_task: u64,
     pub flying_run: u64,
 }
 
 /// May a worker of `role` in `task` send a request? The run's units come first, then the task's.
 pub fn check(run: &Run, task: &str, role: Role, m: &Moment) -> Option<Reached> {
-    let (mine, all) = used_of(run, task, m.live_task, m.live_run);
-    if let Some((unit, used, limit)) = first_reached(&run_limits(run), &all, m.flying_run) {
+    if let Some((unit, used, limit)) = first_reached(&run_limits(run), &m.all, m.flying_run) {
         return Some(Reached { scope: Scope::Run, unit, used, limit });
     }
-    first_reached(&task_limits(run, task, role), &mine, m.flying_task).map(|(unit, used, limit)| Reached { scope: Scope::Task, unit, used, limit })
+    first_reached(&task_limits(run, task, role), &m.mine, m.flying_task).map(|(unit, used, limit)| Reached { scope: Scope::Task, unit, used, limit })
 }
 
 /// Make a note when what was just counted is beyond a limit (section 17.3): once per holder and unit, kept up to date.

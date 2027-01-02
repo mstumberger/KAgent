@@ -210,6 +210,52 @@ async fn the_budget_of_the_run_counts_every_item_and_a_park_keeps_what_ended() {
     assert_eq!((f.w.model.requests(), f.w.model.of(&item(1)).len()), (4, 1));
 }
 
+/// Each of the four alone is far below the run's 12 requests (the security review: each could spend the whole rest).
+#[tokio::test]
+async fn coders_that_work_at_once_share_what_the_run_has_left() {
+    let (w, fake) = super::coder::coded().await;
+    let flows = Flows::default();
+    let (texts, lookup) = (flows.clone(), definitions(w.defs.clone()));
+    w.engine.set_flows(Arc::new(move |name: &str| parsed(&texts.lock().unwrap()[name], name, &lookup)));
+    let f = Fl { w, flows };
+    each(&f, "budget: {run: {requests: 12}}\n", "worker, worker: {kind: coder, profile: claude-edit}, prompt: \"Do {{item}} now\"", 4);
+    parts(&f, json!(["a", "b", "c", "d", "e"]));
+    for _ in 0..4 {
+        fake.play(super::coder::Play::Streaming(&[(1, None, None), (2, None, None), (3, None, None), (4, None, None), (5, None, None)]));
+    }
+    let id = f.start().await.id;
+    let parked = f.w.until_state(&id, RunState::Parked).await;
+    until(10, "every coder is stopped", || fake.stopped.lock().unwrap().len() == 4).await;
+    assert_eq!(fake.started.lock().unwrap().len(), 4, "the fifth item has not started");
+    let used = f.w.run(&id).usage.requests.unwrap();
+    assert!((12..=14).contains(&used), "1 of the planner and the streams, not 21: {used}");
+    assert!(parked.task("each").unwrap().error.is_empty() && f.node(&id, "each").items.is_empty(), "a stopped item did not fail");
+}
+
+/// A call uses no model, so no budget would end a flow that only calls.
+#[tokio::test]
+async fn a_run_calls_tools_only_so_often() {
+    let f = fl().await;
+    each(&f, "", "tool, tool: notify", 4);
+    parts(&f, json!(["a", "b", "c"]));
+    f.tool_is("notify", ToolOverride::Ask);
+    let id = f.try_start(false, None).await.unwrap().id;
+    f.until_node(&id, "each", NodeState::NeedsOwner).await;
+    f.w.engine.pause_run(&id).await.unwrap();
+    // The record of a run that made all calls but two before the daemon was started again.
+    let mut run = f.w.run(&id);
+    run.flow.as_mut().unwrap().calls = 98;
+    kagent_core::workflow::RunStore::new(f.w.dir.path().join("runs")).save(&run).unwrap();
+    f.tool_is("notify", ToolOverride::Allow);
+    let engine = super::protect_add::restarted(&f.w);
+    engine.continue_run(&id).await.unwrap();
+    let since = engine.get(&id).unwrap().flow.unwrap().node("each").unwrap().ask.as_ref().unwrap().since;
+    engine.answer_node(&id, "each", CONTINUE, since).unwrap();
+    until(10, "the end", || engine.get(&id).unwrap().state == RunState::Failed).await;
+    assert!(engine.get(&id).unwrap().reason.contains("the flow called tools 100 times, the most one run may"), "{}", engine.get(&id).unwrap().reason);
+    assert_eq!((f.ran("notify"), engine.flow_kinds()["limits"]["toolCalls"].clone()), (2, json!(100)));
+}
+
 // ------------------------------------------------------------------ conversation
 
 const TALE: &str = "text: \"Look: {{nodes.w.text}}\"";

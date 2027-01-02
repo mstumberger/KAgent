@@ -1065,7 +1065,8 @@ A coder makes its own requests inside its tool, so nothing can be refused before
   the run is cancelled, the process group is killed). No timer is made per worker.
 - **Requests and tokens: checked after the fact, per streamed event.** The adapter's stream says what the tool did as it goes: each turn
   (Claude Code: an assistant message; OpenCode: a `step_finish`) and the tokens of a step (OpenCode). The feed passes the running sums to the
-  engine (`Agent::coder_streamed`); the engine adds what the holders used **before this worker** and stops the coder when a limit is **reached**
+  engine (`Agent::coder_streamed`); the engine adds what the holders used before and what **every coder of the run that works now** has streamed (several at once share one remainder), and stops
+  each coder that shares the limit when it is **reached**
   (`>=`, as for a subagent: the next request would be beyond it). The event that shows the limit was already made by the tool: a coder can pass a
   limit by what one event carries, and the page says so ("stopped at its budget: 41 of 40 requests"; the overshoot is in `Run.over`).
 - **What cannot be stopped.** Claude Code reports its tokens only in its final `result` line, so a **token** budget does not stop it in flight (it

@@ -284,11 +284,13 @@ A `workflow` node is `needs_owner` without an `ask` while the run it started nee
    together. With the run's budget spent no `workflow` node starts a run: it waits as a worker does. A started run is held, while it works, to what
    the flow had left when it started it: its `cap`, unit by unit, and the smaller of the cap and of the workflow's own `budget.run` wins (minutes are rounded
    down, at least 1 while seconds are left). At that limit it parks as at every budget, and only the owner's own raise of that run goes above it; what it
-   used counts for the flow all the same. So a `workflow` node needs a run budget, the flow's or the workflow's: without both the definition is refused at
+   used counts for the flow all the same. Coding agents that work at once (a `for_each`) share one remainder: what all of them have streamed so far is counted together at
+   every event, and the limit stops all of them (`workflows.md` section 17.4). So a `workflow` node needs a run budget, the flow's or the workflow's: without both the definition is refused at
    save and at the start (2.3), and the node fails when the workflow's file lost its budget meanwhile.
 5. **Limits.** 40 nodes, 60 edges, 8 check nodes; in an hour at most **20 starts of one flow by hand** and **3 with nobody there**, each kind counted by itself
    from the run files, so a restart does not reset it (409 ``the flow <name> was started <20, 3> times <by hand, with nobody there> in the last hour: wait
-   until <time>``); depth 1: a flow starts workflows, and a workflow starts no flow.
+   until <time>``); **100 calls of tool nodes in one run**, an item's too: a call uses no model, so no budget counts it, and the run fails with ``the flow called tools 100
+   times, the most one run may``, before the next one is made; depth 1: a flow starts workflows, and a workflow starts no flow.
 6. **The same start as every run**: the folder check, the goal's length, the profiles, the project's provider rule for every worker node, the coding agents'
    presence, `workflows.maxRuns`. A run started by a flow uses the place of the flow's run, because two runs waiting for each other's place would never end.
 7. Not for a flow run, refused with a sentence: a task's decision, Retry, another member, reopened findings, added protected paths, a re-run from
@@ -301,7 +303,7 @@ A `workflow` node is `needs_owner` without an `ask` while the run it started nee
 would need a second place in the board, the tickets, Telegram, the calendar, the limit of active runs and the revoke of a phone, and each place that was
 forgotten would be a way around a rule. So:
 
-- `flow`: `{attended, definition, current, nodes, edges}`. `definition` is the copy the run uses; `nodes` has for each node `{id, state, rounds, startedAt, endedAt,
+- `flow`: `{attended, definition, calls, current, nodes, edges}`. `calls` counts the calls of tool nodes (absent: none). `definition` is the copy the run uses; `nodes` has for each node `{id, state, rounds, startedAt, endedAt,
   outcome, output, error, ask, run, ownerThere, items}` (`items`, 3.7: `{n, ok, text}` for each item that ended); `edges` the edges with `max_rounds`, each `{from, to, on, rounds}`. Absent in every other run, so older files load
   and older runs are written as before.
 - `parentRun`, `parentNode` and `cap` (`{requests?, tokens?, minutes?}`, 2.7) on a run a flow started. It is a normal run of its workflow in every other way, with the same `originSession`
@@ -465,7 +467,7 @@ project.
   is no text, or no list: the node is **failed** and nothing ran. An empty list is `ok` with nothing run.
 - Outcome `ok` when every item was, else `failed`. Fields `total`, `done`, `failed`, `failed_items` (the numbers of the items that failed, from 1, like `2, 5`). The text has each
   item's number, how it ended and the beginning of what it gave.
-- Every inner run is a worker, a check or a call of the run: counted in the node's `budget.task` and the run's, one place of `subagents.maxConcurrent` each. At a limit or a budget
+- Every inner run is a worker, a check or a call of the run: counted in the node's `budget.task` and the run's, one place of `subagents.maxConcurrent` each; a call has neither and counts toward the 100 of 2.7. At a limit or a budget
   the node parks as a worker does; items that ended are not run again. A provider's transient failure fails the item. What would ask with nobody there holds the whole node; no further item starts.
 - The one task of it is the `for_each`'s own; the inner node has none, and its state in the run follows the `for_each`.
 

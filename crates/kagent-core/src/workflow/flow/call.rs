@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use super::output::Output;
-use super::state::FlowRun;
+use super::state::{FlowRun, MAX_TOOL_CALLS};
 use super::walk::Ran;
 use crate::protocol::{ToolCall, ToolCallStatus};
 use crate::tool::PrivilegeMethod;
@@ -76,6 +76,11 @@ impl Engine {
     }
 
     pub(super) async fn tool_node(self: &Arc<Self>, run: &Run, flow: &FlowRun, id: &str, call: (&str, &Map<String, Value>), cancel: &CancellationToken) -> Ran {
+        match self.modify_if(&run.id, Some(cancel), |r| r.flow.as_mut().map(FlowRun::count_call)) {
+            Ok(Some(Some(true))) => {}
+            Ok(Some(Some(false))) => return Ran::broken(format!("the flow called tools {MAX_TOOL_CALLS} times, the most one run may")),
+            _ => return Ran::Gone,
+        }
         let turn = format!("{}:{id}:{}", run.id, flow.now().map_or(1, |n| n.rounds));
         match self.flow_call(run, flow.may_ask(), &turn, call, cancel).await {
             Called::Done(output) => Ran::ok(output),

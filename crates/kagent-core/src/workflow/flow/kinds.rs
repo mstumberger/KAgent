@@ -67,7 +67,7 @@ impl Engine {
             "tools": tools,
             "limits": {
                 "nodes": MAX_NODES, "edges": MAX_EDGES, "maxRounds": MAX_EDGE_ROUNDS, "checks": MAX_CHECKS, "buttonChars": MAX_BUTTON_CHARS, "references": MAX_REFS,
-                "checkTimeout": DEFAULT_TIMEOUT, "argsBytes": MAX_ARGS_BYTES, "items": MAX_ITEMS, "itemChars": MAX_ITEM_CHARS,
+                "checkTimeout": DEFAULT_TIMEOUT, "argsBytes": MAX_ARGS_BYTES, "toolCalls": state::MAX_TOOL_CALLS, "items": MAX_ITEMS, "itemChars": MAX_ITEM_CHARS,
                 "startsPerHourByHand": MAX_STARTS_BY_HAND, "startsPerHourUnattended": MAX_STARTS_UNATTENDED,
             },
         })

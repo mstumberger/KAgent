@@ -106,6 +106,9 @@ pub struct FlowRun {
     /// The parts the owner approved with the start of a run nobody watches (flows.md sections 3.3 and 3.4): what the run uses later is compared with them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved: Option<BTreeMap<String, String>>,
+    /// Calls of tool nodes so far, an item's too.
+    #[serde(default, skip_serializing_if = "none")]
+    pub calls: u32,
     /// The node of now.
     pub current: String,
     pub nodes: Vec<NodeRun>,
@@ -113,13 +116,27 @@ pub struct FlowRun {
     pub edges: Vec<EdgeRun>,
 }
 
+fn none(n: &u32) -> bool {
+    *n == 0
+}
+
+/// Calls of tool nodes in one run: they use no model, so no budget counts them (flows.md section 2.7).
+pub const MAX_TOOL_CALLS: u32 = 100;
+
 impl FlowRun {
+    /// One more call, when the run has one left.
+    pub fn count_call(&mut self) -> bool {
+        let left = self.calls < MAX_TOOL_CALLS;
+        self.calls += u32::from(left);
+        left
+    }
+
     pub fn new(definition: FlowDefinition, attended: bool, now: DateTime<Utc>) -> Self {
         let blank = |n: &Node| NodeRun { id: n.id().into(), state: NodeState::Waiting, rounds: 0, started_at: None, ended_at: None, outcome: None, output: None, error: String::new(), ask: None, run: None, owner_there: false, items: Vec::new() };
         let nodes = definition.nodes.iter().map(blank).collect();
         let edges = definition.edges.iter().filter(|e| e.max_rounds.is_some()).map(|e| EdgeRun { from: e.from.clone(), to: e.to.clone(), on: e.on.clone(), rounds: 0 }).collect();
         let current = definition.start().map(|n| n.id().to_string()).unwrap_or_default();
-        let mut flow = Self { attended, definition, approved: None, current: current.clone(), nodes, edges };
+        let mut flow = Self { attended, definition, approved: None, calls: 0, current: current.clone(), nodes, edges };
         flow.enter(&current, now);
         flow
     }
