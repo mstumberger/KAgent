@@ -13,6 +13,7 @@ use super::check;
 use super::folder;
 use super::keys::FILE as KEYS;
 use super::locked::Lock;
+use super::outside;
 use super::manifest::{Entry, EntryKind, Manifest, HEAD, HEAD_BYTES, MANIFEST, MANIFEST_BYTES};
 use super::snapshot::Stop;
 use super::source::Source;
@@ -76,8 +77,8 @@ fn shape(file: &mut Source, stop: &Stop) -> Result<(), String> {
     Ok(())
 }
 
-/// Every path stands under `config/` or `data/`, once, and nothing lies below a file or a link.
-fn names(manifest: &Manifest) -> Result<(), String> {
+/// Every path stands under `config/` or `data/` or is a day file under `worklog/`, once, and nothing lies below a file or a link.
+pub(super) fn names(manifest: &Manifest) -> Result<(), String> {
     let files = &manifest.files;
     if files.len() > MOST_ENTRIES {
         return Err(format!("it has more than {MOST_ENTRIES} entries"));
@@ -90,7 +91,8 @@ fn names(manifest: &Manifest) -> Result<(), String> {
         }
         let path = Path::new(&f.path);
         let plain = path.components().all(|c| matches!(c, Component::Normal(_))) && path.components().collect::<PathBuf>().as_os_str() == path.as_os_str() && !f.path.contains(char::is_control);
-        let place = path.components().count() > 1 && (path.starts_with("config") || path.starts_with("data"));
+        // The two folders, and beside them the day files of the time tracker, which have one shape (section 3.3).
+        let place = (path.components().count() > 1 && (path.starts_with("config") || path.starts_with("data"))) || (manifest.head.format >= 2 && f.kind == EntryKind::File && outside::is_day_path(&f.path));
         if !plain || !place {
             return Err(format!("it has a name that no backup of KAgent has: {:?}", f.path));
         }
@@ -147,8 +149,8 @@ impl Drop for Target {
         if self.kept {
             return;
         }
-        // Only what this run makes: the folder was empty, and it writes these two names.
-        for area in ["config", "data"] {
+        // Only what this run makes: the folder was empty, and it writes these three names.
+        for area in ["config", "data", outside::AREA] {
             let _ = std::fs::remove_dir_all(self.dir.join(area));
         }
         if self.made {
@@ -194,7 +196,7 @@ fn unpack(from: &mut Source, manifest: &Manifest, into: &Path, stop: &Stop) -> R
         }
         let at = into.join(&name);
         let said = |e: std::io::Error| format!("{name}: {e}");
-        folders(at.parent().expect("a name under config or data")).map_err(said)?;
+        folders(at.parent().expect("a name under one of the three folders")).map_err(said)?;
         let mode = if known.mode & 0o100 == 0 { 0o600 } else { 0o700 };
         let mut out = std::fs::OpenOptions::new().write(true).create_new(true).mode(mode).open(&at).map_err(said)?;
         let (mut sum, mut size, mut buf) = (Sha256::new(), 0u64, vec![0u8; 64 << 10]);
@@ -223,7 +225,7 @@ fn unpack(from: &mut Source, manifest: &Manifest, into: &Path, stop: &Stop) -> R
     }
     for (name, to) in &links {
         let at = into.join(name);
-        folders(at.parent().expect("a name under config or data")).and_then(|()| std::os::unix::fs::symlink(to, &at)).map_err(|e| format!("{name}: {e}"))?;
+        folders(at.parent().expect("a name under one of the three folders")).and_then(|()| std::os::unix::fs::symlink(to, &at)).map_err(|e| format!("{name}: {e}"))?;
     }
     Ok((links, keys))
 }

@@ -90,23 +90,23 @@ fn a_place_that_is_not_safe_is_refused_and_left_alone() {
 }
 
 /// One entry of an archive made by hand: its raw name, so that names the `tar` crate would refuse to write get in too.
-struct Raw {
+pub(super) struct Raw {
     name: String,
     kind: tar::EntryType,
     bytes: Vec<u8>,
     link: String,
 }
 
-fn file(name: &str, bytes: &str) -> Raw {
+pub(super) fn file(name: &str, bytes: &str) -> Raw {
     Raw { name: name.into(), kind: tar::EntryType::Regular, bytes: bytes.into(), link: String::new() }
 }
 
-fn link(name: &str, to: &str) -> Raw {
+pub(super) fn link(name: &str, to: &str) -> Raw {
     Raw { name: name.into(), kind: tar::EntryType::Symlink, bytes: Vec::new(), link: to.into() }
 }
 
 /// A whole and well-formed backup of `entries`, its list and sums included: only what the entries are is wrong with it.
-fn archive(h: &Home, format: u32, entries: &[Raw]) -> PathBuf {
+pub(super) fn archive(h: &Home, format: u32, entries: &[Raw]) -> PathBuf {
     use sha2::Digest;
     let head = json!({"format": format, "version": "0", "commit": "x", "createdAt": "2026-12-30T00:00:00Z", "withKeys": false});
     let files: Vec<_> = entries
@@ -148,7 +148,8 @@ fn a_hostile_archive_writes_nothing() {
     let hard = |name: &str, kind| Raw { name: name.into(), kind, bytes: Vec::new(), link: "config/a".into() };
     let long = Raw { name: "././@LongLink".into(), kind: tar::EntryType::GNULongName, bytes: vec![b'a'; 1 << 20], link: String::new() };
     let cases: Vec<(&str, u32, Vec<Raw>)> = vec![
-        ("another format", 2, vec![file("config/a", "x")]),
+        ("a newer format", 3, vec![file("config/a", "x")]),
+        ("no format", 0, vec![file("config/a", "x")]),
         ("an absolute path", 1, vec![file("/tmp/kagent-hostile", "x")]),
         ("a way up", 1, vec![file("config/../../outside/x", "x")]),
         ("a way up at the end", 1, vec![file("config/..", "x")]),

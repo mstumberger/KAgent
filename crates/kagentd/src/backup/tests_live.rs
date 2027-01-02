@@ -43,7 +43,7 @@ fn a_backup_while_everything_is_written_is_whole() {
                 f.write_all(b"1}\n").unwrap();
             }
         });
-        let made: Vec<_> = (0..5).map(|_| make(&h.paths, h.to(), Utc::now(), None, &Stop(&GO))).collect();
+        let made: Vec<_> = (0..5).map(|_| make(&h.paths, h.to(), Utc::now(), None, &mut super::tests::NoRing, &Stop(&GO))).collect();
         done.store(true, Ordering::Relaxed);
         made
     });
@@ -70,6 +70,6 @@ fn a_large_log_is_cut_and_copied_outside_memory() {
     let n = (33 << 20) / line.len();
     f.write_all(line.repeat(n).as_bytes()).unwrap();
     f.write_all(b"{\"half").unwrap();
-    let m = make(&h.paths, h.to(), Utc::now(), None, &Stop(&GO)).unwrap();
+    let m = make(&h.paths, h.to(), Utc::now(), None, &mut super::tests::NoRing, &Stop(&GO)).unwrap();
     assert_eq!(m.manifest.files[0].size, (line.len() * n) as u64);
 }

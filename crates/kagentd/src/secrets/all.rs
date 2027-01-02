@@ -54,6 +54,21 @@ pub async fn all() -> anyhow::Result<Option<Vec<Kept>>> {
     Ok(Some(out))
 }
 
+/// The kind and id of every entry, and no value: the keyring is not unlocked for it. `None` when no keyring answers.
+pub async fn names() -> anyhow::Result<Option<Vec<(String, String)>>> {
+    let Some(ss) = reach().await else { return Ok(None) };
+    let col = ss.get_default_collection().await?;
+    let mut out = Vec::new();
+    for item in col.search_items(HashMap::from([("app", APP)])).await? {
+        let mut a = item.get_attributes().await?;
+        if let (Some(kind), Some(id)) = (a.remove("kind"), a.remove("id")) {
+            out.push((kind, id));
+        }
+    }
+    out.sort();
+    Ok(Some(out))
+}
+
 /// What the keyring has under the name of `k` now.
 pub async fn now(k: &Kept) -> anyhow::Result<Option<String>> {
     let ss = reach().await.ok_or_else(|| anyhow::anyhow!("no keyring answers"))?;
