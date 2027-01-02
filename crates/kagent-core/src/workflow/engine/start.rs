@@ -11,8 +11,8 @@ pub(in crate::workflow) enum Extra {
     Replay(Box<super::super::backtest::Replay>),
     /// A graph flow, checked (flows.md section 2).
     Flow(Box<super::super::flow::FlowDefinition>),
-    /// The node `node` of the flow's run `run` starts it.
-    Sub { run: String, node: String },
+    /// The node `node` of the flow's run `run` starts it. `title`: its name without the text of a node, which its goal can hold.
+    Sub { run: String, node: String, title: String },
 }
 
 impl Engine {
@@ -65,7 +65,7 @@ impl Engine {
             Extra::None => (None, None, None),
             Extra::Replay(r) => (Some(*r), None, None),
             Extra::Flow(f) => (None, Some(*f), None),
-            Extra::Sub { run, node } => (None, None, Some((run, node))),
+            Extra::Sub { run, node, title } => (None, None, Some((run, node, title))),
         };
         let mut def = match (&candidate, &pinned, &flow) {
             (_, _, Some(f)) => f.as_run_definition(),
@@ -182,7 +182,7 @@ impl Engine {
         if parent.is_none() && self.full() {
             return Err(EngineError::Conflict(format!("{max} runs are active already (workflows.maxRuns): wait for one to end, or stop one")));
         }
-        let title = title_of(&goal);
+        let title = parent.as_ref().map_or_else(|| title_of(&goal), |(_, _, title)| title.clone());
         let mut meta = self.agent.store().create_with(&format!("Run: {title}"), SessionOrigin::Run, None).await.map_err(|e| EngineError::Failed(e.to_string()))?;
         meta.project = Some(project.clone());
         self.agent.store().save_meta(&meta).await.map_err(|e| EngineError::Failed(e.to_string()))?;
@@ -242,14 +242,18 @@ impl Engine {
             trigger: req.trigger.map(|t| t.origin),
             event: req.event,
             flow: None,
-            parent_run: parent.as_ref().map(|(run, _)| run.clone()),
-            parent_node: parent.map(|(_, node)| node),
+            parent_run: parent.as_ref().map(|(run, ..)| run.clone()),
+            parent_node: parent.map(|(_, node, _)| node),
             created_at: now,
             updated_at: now,
         };
         if let Some(plan) = plan {
             run.plan_summary = plan.summary.clone();
             run.tasks = plan.tasks;
+            // The one task without a planner is named after the goal: as the run is.
+            if run.parent_run.is_some() {
+                run.tasks.iter_mut().for_each(|t| t.title = run.title.clone());
+            }
         }
         if let Some(f) = flow {
             let flow = super::super::flow::FlowRun::new(f, attended, now);

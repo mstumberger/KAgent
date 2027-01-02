@@ -11,6 +11,8 @@ use crate::workflow::worktree::clean_line;
 
 /// What stands for a value that is not there yet.
 pub const NOTHING: &str = "(nothing yet)";
+/// What stands for a node's text in a notice.
+pub const IN_THE_RUN: &str = "(see the run)";
 /// One value in the goal of a started run.
 const MAX_IN_GOAL: usize = 2_000;
 /// One value in a line the owner reads.
@@ -90,8 +92,10 @@ enum Reader {
     Model,
     /// The goal of a started run: the same, each value short.
     Goal,
-    /// The owner: each value one plain line.
+    /// The owner at the run: each value one plain line.
     Owner,
+    /// A notice, a title: read away from the run, and kept by other programs. A number or true/false stands, a text does not.
+    Notice,
 }
 
 /// What the references of a run stand for now.
@@ -122,12 +126,15 @@ impl Values<'_> {
                 }
                 Piece::Ref(r) => r,
             };
-            let value = self.get(&r).map(|v| v.text());
+            let value = self.get(&r);
+            let plain = !matches!(value, Some(Scalar::Text(_)));
+            let value = value.map(|v| v.text());
             match (r.node(), value) {
                 // The owner's own words and the folder they chose.
                 (None, v) => out.push_str(&v.unwrap_or_default()),
                 (Some(_), None) => out.push_str(NOTHING),
                 (Some(_), Some(v)) if reader == Reader::Owner => out.push_str(&one_line(&v)),
+                (Some(_), Some(v)) if reader == Reader::Notice => out.push_str(if plain { &v } else { IN_THE_RUN }),
                 (Some(id), Some(v)) => {
                     let v = if reader == Reader::Goal { fence::cut(&v, MAX_IN_GOAL) } else { v };
                     if !out.is_empty() && !out.ends_with('\n') {
@@ -151,6 +158,10 @@ impl Values<'_> {
 
     pub fn for_owner(&self, text: &str) -> Result<String, String> {
         self.render(text, Reader::Owner)
+    }
+
+    pub fn for_notice(&self, text: &str) -> Result<String, String> {
+        self.render(text, Reader::Notice)
     }
 }
 
@@ -211,6 +222,9 @@ mod tests {
         assert_eq!(v.for_model("{{input.goal}} in {{input.project}}").unwrap(), "fix {{nodes.a.text}} in /p");
         assert_eq!(v.for_model("{{nodes.b.text}}").unwrap(), NOTHING);
         assert_eq!(v.for_owner("It said: {{nodes.a.text}}").unwrap(), "It said: one two");
+        let out = Output::new(true, "sk-secret").with("risk", 7).with("word", "sk-other").with("sure", "x");
+        let notice = values(&out).for_notice("{{input.project}}: {{nodes.a.text}}, {{nodes.a.fields.risk}}, {{nodes.a.fields.word}}, {{nodes.b.text}}").unwrap();
+        assert_eq!(notice, format!("/p: {IN_THE_RUN}, 7, {IN_THE_RUN}, {NOTHING}"), "a notice leaves the run without a text of a node");
         let long = Output::new(true, &"x".repeat(9_000));
         assert!(values(&long).for_goal("{{nodes.a.text}}").unwrap().len() < 2_200);
         assert!(values(&long).for_owner("{{nodes.a.text}}").unwrap().chars().count() <= 310);

@@ -31,6 +31,7 @@ mod conflict;
 mod evalset;
 mod findings;
 mod flow;
+mod flow_fence;
 mod flow_guard;
 mod flow_rig;
 mod foreign;

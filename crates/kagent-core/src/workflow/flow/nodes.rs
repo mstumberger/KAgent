@@ -9,11 +9,13 @@ use super::definition::Node;
 use super::output::{fields_of, Output, Scalar};
 use super::state::{FlowRun, NodeState};
 use super::walk::Ran;
+use crate::agent::children::ChildStatus;
 use crate::workflow::attempts::{transient_reason, Retried};
 use crate::workflow::checks::CheckOutcome;
 use crate::workflow::definition::Role;
 use crate::workflow::engine::{Engine, EngineError, Extra, StartRequest, MAX_GOAL_CHARS};
-use crate::workflow::model::{Run, RunState, TaskState};
+use crate::workflow::model::{title_of, Run, RunState, TaskState};
+use crate::workflow::limit::LimitHit;
 use crate::workflow::park::RESET_LINE;
 use crate::workflow::prompts;
 use crate::workflow::worker::{Outcome, Prompt, Stop};
@@ -40,7 +42,10 @@ impl Engine {
         let Some(task) = run.task(id).cloned() else { return Ran::broken(format!("the node `{id}` has no task")) };
         // The parks or the new attempt were used up.
         if task.state == TaskState::Failed {
-            return Ran::failed(&task.error);
+            return match transient_reason(&task.error) {
+                Some(kind) => Ran::failed_with(&format!("{kind}, twice"), &task.error),
+                None => Ran::failed(&task.error),
+            };
         }
         if self.ensure_attempt(run, &task, cancel) {
             return Ran::Again;
@@ -78,7 +83,8 @@ impl Engine {
             }
             Err(Stop::Interrupted) => Ran::Gone,
             Err(Stop::Limited(hit)) => {
-                self.park_task(&run.id, id, cancel, &hit);
+                // What was said about the limit can be a program's own text: the park and its notice say only that there is one, and until when.
+                self.park_task(&run.id, id, cancel, &LimitHit { until: hit.until, said: "a usage limit was reached".into() });
                 Ran::Again
             }
             Err(Stop::Budget(hold)) => {
@@ -89,8 +95,16 @@ impl Engine {
                 Retried::Again(_) | Retried::Failed => Ran::Again,
                 Retried::Gone => Ran::Gone,
             },
+            Err(Stop::Failed(said)) if self.worker_failed(&run.id, id) => Ran::failed_with("the worker failed", &said),
             Err(Stop::Failed(why)) => Ran::failed(&why),
         }
+    }
+
+    /// Did the node's last worker run and fail? Then the text of the failure is its own, or its provider's. Else the engine says why it did not run.
+    fn worker_failed(&self, run_id: &str, id: &str) -> bool {
+        let Some(run) = self.get(run_id) else { return true };
+        let Some(session) = run.task(id).and_then(|t| t.workers.last()).map(|w| w.session.clone()) else { return false };
+        self.agent.child_of(&run.run_session, &session).is_none_or(|(_, _, end)| end.borrow().as_ref().is_some_and(|e| e.status == ChildStatus::Failed))
     }
 
     /// `run_worker`, with the driver's look at the minutes and the stall of what runs beside it (workflows.md section 17.4).
@@ -137,7 +151,7 @@ impl Engine {
         if let Some(code) = result.exit_code {
             output.fields.insert("exit_code".into(), Scalar::Number(code.into()));
         }
-        Ran::Ended { on: if ok { "ok" } else { "failed" }.into(), output, used: None }
+        Ran::Ended { on: if ok { "ok" } else { "failed" }.into(), output, why: if ok { String::new() } else { result.status_words() }, used: None }
     }
 
     /// The approval of a command does not hold (any more): the owner is shown the card, or the node is held when nobody is there.
@@ -170,9 +184,11 @@ impl Engine {
         if sub.state.is_final() {
             let ok = sub.state == RunState::Done;
             let (done, total) = sub.counts();
-            let text = if ok { sub.report.clone() } else { format!("the run {} {}{}", sub.id, sub.state.word(), if sub.reason.is_empty() { String::new() } else { format!(": {}", sub.reason) }) };
+            // Its reason can hold words of its workers: for the next node it is data, for everyone else the state is said.
+            let why = if ok { String::new() } else { format!("the run {} it started is {}", sub.id, sub.state.word()) };
+            let text = if ok { sub.report.clone() } else { format!("{why}{}", if sub.reason.is_empty() { String::new() } else { format!(": {}", sub.reason) }) };
             let output = Output::new(ok, &text).with("run", sub.id.as_str()).with("state", sub.state.word()).with("done", done as u64).with("total", total as u64);
-            return Ran::Ended { on: if ok { "ok" } else { "failed" }.into(), output, used: Some(sub.usage.clone()) };
+            return Ran::Ended { on: if ok { "ok" } else { "failed" }.into(), output, why, used: Some(sub.usage.clone()) };
         }
         if entering && sub.state == RunState::Paused {
             match self.continue_run(&sub.id).await {
@@ -205,14 +221,15 @@ impl Engine {
             self.park_hold(&run.id, id, cancel, &hold);
             return Ran::Again;
         }
-        let goal = match flow.values(run).for_goal(goal) {
-            Ok(g) if g.trim().chars().count() <= MAX_GOAL_CHARS => g,
+        let values = flow.values(run);
+        let (goal, title) = match values.for_goal(goal).and_then(|g| Ok((g, values.for_notice(goal)?))) {
+            Ok((g, title)) if g.trim().chars().count() <= MAX_GOAL_CHARS => (g, title_of(&title)),
             Ok(_) => return Ran::failed(&format!("the goal for the workflow {workflow} is over {MAX_GOAL_CHARS} characters with what the nodes gave")),
             Err(why) => return Ran::broken(format!("the node `{id}`: {why}")),
         };
         let attended = flow.may_ask();
         let req = StartRequest { workflow: workflow.into(), project: run.project.clone(), goal, origin_session: run.origin_session.clone(), ticket: None, models: Default::default(), schedule: None, attended, desk: false, trigger: None, event: None };
-        match Box::pin(self.start_inner_on(req, None, None, None, None, Extra::Sub { run: run.id.clone(), node: id.into() })).await {
+        match Box::pin(self.start_inner_on(req, None, None, None, None, Extra::Sub { run: run.id.clone(), node: id.into(), title })).await {
             Ok(sub) => {
                 let kept = self.modify_if(&run.id, Some(cancel), |r| r.flow.as_mut().and_then(|f| f.node_mut(id)).map(|n| n.run = Some(sub.id.clone())));
                 if matches!(kept, Ok(Some(_))) {

@@ -98,7 +98,7 @@ impl Engine {
                     let output = Output::new(true, button).with("button", button);
                     match next {
                         Ok(next) => {
-                            flow.step(button, output, &next, Utc::now());
+                            flow.step(button, output, "", &next, Utc::now());
                             let round = flow.now().map_or(1, |n| n.rounds);
                             if let Some(t) = run.tasks.iter_mut().find(|t| t.id == next) {
                                 super::walk::enter(t, round);

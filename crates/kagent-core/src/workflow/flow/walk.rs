@@ -16,8 +16,9 @@ use crate::workflow::usage::Totals;
 
 /// What one look at a node came to.
 pub(super) enum Ran {
-    /// It ended on this outcome. `used`: what a run it started used.
-    Ended { on: String, output: Output, used: Option<Totals> },
+    /// It ended on this outcome. `why`: when it failed, in the engine's own words, never a word of the output (flows.md section 2.4). `used`:
+    /// what a run it started used.
+    Ended { on: String, output: Output, why: String, used: Option<Totals> },
     /// The run reached an end, or cannot go on.
     Finish(RunState, String),
     /// Nothing to do until something changes.
@@ -30,11 +31,17 @@ pub(super) enum Ran {
 
 impl Ran {
     pub(super) fn ok(output: Output) -> Self {
-        Self::Ended { on: "ok".into(), output, used: None }
+        Self::Ended { on: "ok".into(), output, why: String::new(), used: None }
     }
 
+    /// `why` is said everywhere, so it is the engine's own.
     pub(super) fn failed(why: &str) -> Self {
-        Self::Ended { on: "failed".into(), output: Output::new(false, why), used: None }
+        Self::failed_with(why, why)
+    }
+
+    /// It failed, and `said` is text of a worker or a provider: that stays in the output.
+    pub(super) fn failed_with(why: &str, said: &str) -> Self {
+        Self::Ended { on: "failed".into(), output: Output::new(false, said), why: why.into(), used: None }
     }
 
     pub(super) fn broken(why: String) -> Self {
@@ -84,8 +91,8 @@ impl Engine {
                 entering = true;
             } else {
                 match self.run_node(&run, &node, entering, cancel).await {
-                    Ran::Ended { on, output, used } => {
-                        if !self.leave(id, &node, &on, output, used, cancel) {
+                    Ran::Ended { on, output, why, used } => {
+                        if !self.leave(id, &node, &on, (output, &why), used, cancel) {
                             return;
                         }
                         entering = true;
@@ -120,28 +127,28 @@ impl Engine {
             Node::Decision { id, field, op, value } => match decide(field, *op, value, &values) {
                 Ok(yes) => {
                     let word = if yes { "yes" } else { "no" };
-                    Ran::Ended { on: word.into(), output: Output::new(true, word).with("answer", word), used: None }
+                    Ran::Ended { on: word.into(), output: Output::new(true, word).with("answer", word), why: String::new(), used: None }
                 }
                 Err(why) => Ran::broken(format!("the decision `{id}` cannot be made: {why}")),
             },
-            Node::Notify { id, text } => match (values.for_owner(text), values.for_model(text)) {
-                (Ok(owner), Ok(model)) => {
-                    self.agent.emit(AgentEvent::keyed_notice("info", format!("Run \"{}\": {owner}", run.title), format!("run:{}:node:{id}", run.id)));
+            Node::Notify { id, text } => match (values.for_owner(text), values.for_model(text), values.for_notice(text)) {
+                (Ok(owner), Ok(model), Ok(notice)) => {
+                    self.agent.emit(AgentEvent::keyed_notice("info", format!("Run \"{}\": {notice}", run.title), format!("run:{}:node:{id}", run.id)));
                     self.tell_origin(run, &format!("[Run {} \"{}\" says] {model}", run.id, run.title));
                     Ran::ok(Output::new(true, &owner))
                 }
-                (Err(why), _) | (_, Err(why)) => Ran::broken(format!("the node `{id}`: {why}")),
+                (Err(why), ..) | (_, Err(why), _) | (.., Err(why)) => Ran::broken(format!("the node `{id}`: {why}")),
             },
-            Node::WaitOwner { id, text, buttons } => match (values.for_owner(text), values.for_model(text)) {
-                (Ok(owner), Ok(model)) => {
+            Node::WaitOwner { id, text, buttons } => match (values.for_owner(text), values.for_model(text), values.for_notice(text)) {
+                (Ok(owner), Ok(model), Ok(notice)) => {
                     if !self.ask_owner(&run.id, AskKind::Wait, &owner, buttons.clone(), cancel) {
                         return Ran::Gone;
                     }
-                    self.agent.emit(AgentEvent::keyed_notice("warn", format!("Run \"{}\" needs you: {owner} ({})", run.title, buttons.join(" / ")), format!("run:{}:owner", run.id)));
+                    self.agent.emit(AgentEvent::keyed_notice("warn", format!("Run \"{}\" needs you: {notice} ({})", run.title, buttons.join(" / ")), format!("run:{}:owner", run.id)));
                     self.tell_origin(run, &format!("[Run {} \"{}\" needs the owner at the step {id}] {model}", run.id, run.title));
                     Ran::Again
                 }
-                (Err(why), _) | (_, Err(why)) => Ran::broken(format!("the node `{id}`: {why}")),
+                (Err(why), ..) | (_, Err(why), _) | (.., Err(why)) => Ran::broken(format!("the node `{id}`: {why}")),
             },
             Node::Worker { id, prompt, .. } => self.worker_node(run, flow, id, prompt, cancel).await,
             Node::Check { id, .. } => self.check_node(run, flow, id, node, cancel).await,
@@ -166,9 +173,9 @@ impl Engine {
     }
 
     /// The node ended on `on`: its output, its task and the step to the next node are one write. `false`: the run is over or was stopped.
-    fn leave(&self, id: &str, node: &Node, on: &str, output: Output, used: Option<Totals>, cancel: &CancellationToken) -> bool {
+    fn leave(&self, id: &str, node: &Node, on: &str, (output, why): (Output, &str), used: Option<Totals>, cancel: &CancellationToken) -> bool {
         let now = Utc::now();
-        let why = if output.ok { String::new() } else { crate::workflow::attempts::clean(&output.text) };
+        let why = crate::workflow::attempts::clean(why);
         let left = self.modify_if(id, Some(cancel), |run| {
             if let Some(used) = &used {
                 run.usage.merge(used);
@@ -188,7 +195,7 @@ impl Engine {
                 }
             };
             let ok = output.ok;
-            flow.step(on, output, &next, now);
+            flow.step(on, output, &why, &next, now);
             let round = flow.now().map_or(1, |n| n.rounds);
             if let Some(t) = run.tasks.iter_mut().find(|t| t.id == node.id()) {
                 t.state = if ok { TaskState::Done } else { TaskState::Failed };

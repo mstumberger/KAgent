@@ -39,7 +39,7 @@ async fn a_flow_runs_its_nodes_in_order_and_an_output_reaches_the_next_prompt_as
     let tests = flow.node("tests").unwrap().output.clone().unwrap();
     assert!(tests.text.contains("args: one\n"), "the definition's own words: {}", tests.text);
     assert_eq!((tests.fields.get("exit_code").unwrap().number(), tests.fields.get("outcome").unwrap().text()), (Some(0.0), "passed".into()));
-    assert!(f.w.notices().iter().any(|n| n.contains("Ready: fine")), "{:?}", f.w.notices());
+    assert!(f.w.notices().iter().any(|n| n.ends_with("Ready: (see the run)")), "a notice holds no text of a node: {:?}", f.w.notices());
     assert!(run.report.contains("- look (worker): ok") && !run.report.contains("reviewed"), "{}", run.report);
 }
 

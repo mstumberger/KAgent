@@ -21,7 +21,7 @@ fn kind_word(node: &Node) -> &'static str {
 
 /// One line of an output: words of a worker or a command, cut.
 fn line_of(output: &Output) -> String {
-    cut(&output.text.split_whitespace().collect::<Vec<_>>().join(" "), 400).to_string()
+    cut(&crate::fence::defuse_marks(&output.text.split_whitespace().collect::<Vec<_>>().join(" ")), 400).to_string()
 }
 
 impl FlowRun {

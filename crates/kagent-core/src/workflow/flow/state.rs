@@ -161,23 +161,23 @@ impl FlowRun {
         }
     }
 
-    /// The node of now ended on `on`: its output is kept and the next node is the one of now.
-    pub fn step(&mut self, on: &str, output: Output, next: &str, now: DateTime<Utc>) {
+    /// The node of now ended on `on`: its output is kept and the next node is the one of now. `why`: when it failed, in the engine's words.
+    pub fn step(&mut self, on: &str, output: Output, why: &str, next: &str, now: DateTime<Utc>) {
         let from = self.current.clone();
-        self.close(Some(on), output, now);
+        self.close(on, output, why, now);
         if let Some(e) = self.edges.iter_mut().find(|e| e.from == from && e.on == on) {
             e.rounds += 1;
         }
         self.enter(next, now);
     }
 
-    fn close(&mut self, on: Option<&str>, output: Output, now: DateTime<Utc>) {
+    fn close(&mut self, on: &str, output: Output, why: &str, now: DateTime<Utc>) {
         let current = self.current.clone();
         if let Some(n) = self.node_mut(&current) {
             // A decision that says no and a button are no failures.
             n.state = if output.ok { NodeState::Done } else { NodeState::Failed };
-            n.error = if output.ok { String::new() } else { crate::workflow::attempts::clean(&output.text) };
-            n.outcome = on.map(str::to_string);
+            n.error = if output.ok { String::new() } else { why.to_string() };
+            n.outcome = Some(on.to_string());
             n.output = Some(output);
             n.ended_at = Some(now);
             n.ask = None;
@@ -267,18 +267,18 @@ mod tests {
     fn a_step_keeps_the_output_counts_the_edge_and_enters_the_next_node() {
         let (mut f, now) = (flow(), Utc::now());
         assert_eq!((f.current.as_str(), f.now().unwrap().state, f.now().unwrap().rounds), ("s", NodeState::Running, 1));
-        f.step("ok", Output::new(true, "goal"), "t", now);
+        f.step("ok", Output::new(true, "goal"), "", "t", now);
         assert_eq!((f.node("s").unwrap().state, f.current.as_str()), (NodeState::Done, "t"));
         for n in 1..=2 {
             assert_eq!(f.way("failed", "it broke").unwrap(), "n");
-            f.step("failed", Output::new(false, "it broke"), "n", now);
+            f.step("failed", Output::new(false, "what it printed"), "it broke", "n", now);
             assert_eq!((f.node("t").unwrap().state, f.node("t").unwrap().error.as_str(), f.edges[0].rounds), (NodeState::Failed, "it broke", n));
-            f.step("ok", Output::new(true, ""), "t", now);
-            assert_eq!(f.node("t").unwrap().output.as_ref().unwrap().text, "it broke", "the last output stays until the next one");
+            f.step("ok", Output::new(true, ""), "", "t", now);
+            assert_eq!(f.node("t").unwrap().output.as_ref().unwrap().text, "what it printed", "the last output stays until the next one");
         }
         assert_eq!(f.way("failed", "it broke").unwrap_err(), "the edge `t` -> `n` was taken 2 times already (max_rounds)");
         assert_eq!(f.way("ok", "").unwrap(), "e");
-        f.step("ok", Output::new(true, ""), "e", now);
+        f.step("ok", Output::new(true, ""), "", "e", now);
         assert_eq!(f.way("failed", "why").unwrap_err(), "the node `e` failed: why", "an outcome without an edge");
         assert_eq!(f.tasks().iter().map(|t| (t.id.as_str(), t.title.as_str())).collect::<Vec<_>>(), [("t", "run ./t.sh")]);
     }
