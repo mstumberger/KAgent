@@ -95,8 +95,11 @@ out of memory: refused while a turn runs, with "The running turn uses another lo
   **Ask** and **Cancel**, and **Ask** sends `accept: <estimateMicro>`. The daemon counts again and sends only when the new estimate is at most
   1.2 x `accept`. The answer to that question is in the audit log like the card's, the no as well as the yes: an `approval` record with
   `{tool: "spend", summary: "Side question", model, tokens, estimateMicro, currency, decision}`, `decision` being `allowOnce` or `deny`, and the
-  device when a phone answered. **Cancel**, and closing the panel while the price stands, send `POST .../side/decline`. The record of a no holds the
-  figures the daemon answered with, which it keeps in memory per conversation until the yes, the no, a newer price or the end of the conversation: the
+  device when a phone answered. **Cancel**, closing the panel while the price stands, and whatever else takes a shown price off the panel without a yes (the empty box opened
+  anew, another question in its place) send `POST .../side/decline`; before another question it is sent first and waited for, so the no is
+  not taken for a no to the new one's price. The record of a no holds the
+  figures the daemon answered with, which it keeps in memory per conversation until the yes, the no, the next side question of that conversation (whatever comes of it: a newer
+  price, a model without a price, a cap that stops it) or the end of the conversation: the
   window sends none. A window that is closed or reloaded on the price leaves no record: nothing was answered. No yes is remembered for a later question.
 - The owner is there by definition: the route is the window's. No tool, task, bot or workflow can ask a side question.
 - What it used is counted like every request (`usage.sqlite`, source `chat`) and against the conversation's day (`Spend::answered`). It does not

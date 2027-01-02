@@ -12,13 +12,14 @@ from picker_web_lib import ROUTES, Env, report
 
 SHOTS = tempfile.gettempdir() + "/kagent-side-shots"
 MSGS = [{"role": "user", "content": "first question"}, {"role": "assistant", "content": "first answer"}]
-STATE = {"asked": [], "stopped": [], "declined": 0, "reply": None, "early": False, "n": 0}
+STATE = {"asked": [], "stopped": [], "declined": 0, "reply": None, "early": False, "n": 0, "order": []}
 PRICE = {"error": {"code": "cost", "message": "dear"}, "estimateMicro": 420_000, "currency": "USD", "tokens": 52_000}
 
 
 def route(method, path, body):
     if path == "/api/sessions/s1/side" and method == "POST":
         STATE["asked"].append(body)
+        STATE["order"].append("ask")
         reply = STATE["reply"]
         if reply:
             STATE["reply"] = None
@@ -27,6 +28,7 @@ def route(method, path, body):
         return 202, {"sideId": f"side_{STATE['n']}", "model": "deepseek::deepseek-flash", "waits": STATE["early"]}
     if path == "/api/sessions/s1/side/decline" and method == "POST":
         STATE["declined"] += 1
+        STATE["order"].append("decline")
         return 204, b""
     if path.startswith("/api/sessions/s1/side/") and method == "DELETE":
         STATE["stopped"].append(path.rsplit("/", 1)[1])
@@ -134,13 +136,37 @@ async def checks(env, results, t, size):
     await write(page, INPUT, "/btw a dear one")
     await phase(page, "price")
     STATE["early"] = True
+    declined = STATE["declined"]
     await press(page, "Ask")
     v = await phase(page, "writing")
     results[f"{k}: Ask sends the accepted price"] = STATE["asked"][-1] == {"question": "a dear one", "accept": 420_000}
+    results[f"{k}: a yes to the price is no decline"] = STATE["declined"] == declined
     results[f"{k}: a local model that is busy is named as the reason"] = v["note"].startswith("Waiting: this model answers one")
     await press(page, "Stop")
     v = await phase(page, "stopped")
     results[f"{k}: Stop calls the daemon, and one that is over there ends here"] = STATE["stopped"] == [f"side_{STATE['n']}"]
+
+    # Another question in place of a price that is shown: the no to that price goes to the daemon first, then the question.
+    STATE["reply"] = (409, PRICE)
+    await write(page, INPUT, "/btw a dear one")
+    await phase(page, "price")
+    declined, STATE["order"] = STATE["declined"], []
+    await write(page, INPUT, "/btw another one")
+    await phase(page, "writing")
+    results[f"{k}: another question in place of a shown price declines that price first"] = STATE["declined"] == declined + 1 and STATE["order"] == ["decline", "ask"] and STATE["asked"][-1] == {"question": "another one"}
+    await press(page, "Stop")
+    await phase(page, "stopped")
+    # And the bare command in place of a shown price: the box opens, and the price is declined.
+    STATE["reply"] = (409, PRICE)
+    await write(page, INPUT, "/btw a dear one")
+    await phase(page, "price")
+    declined = STATE["declined"]
+    await write(page, INPUT, "/btw ", enter=True)
+    await phase(page, "open")
+    await asyncio.sleep(0.2)
+    results[f"{k}: the empty box in place of a shown price declines it"] = STATE["declined"] == declined + 1
+    await press(page, "Close")
+    await page.until(f"!{PANEL}", "the panel closed")
 
     # A refusal, then the box of the bare command.
     STATE["reply"] = (409, {"error": {"code": "conflict", "message": "The conversation is too long for a side question. /compact makes room."}})
