@@ -2993,3 +2993,16 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
    route; a loop is refused.
 3. **[owner]** Make a workflow with +, add a planner, an implementer and a reviewer, draw the back wire, save, start a run of it.
 4. **[owner]** On the Map, wire one workflow to another, save the trigger, switch it on and see a run start the next one.
+
+## S-diagrams-D6 Edit a diagram from an answer (`diagrams.md` section 13; security work)
+
+1. **[auto]** `cargo test -p kagent-core diagram::`: `source` at its limits and its refusals; the difference of every case of
+   `scripts/fixtures/diagram-diff.json`.
+2. **[auto]** `cargo test -p kagentd diagrams::`: a diagram the conversation did not make, a diagram that is not a flow, a refused or unchanged
+   edit and any extra field are refused and post nothing; the message for a fixture is exactly the text of 13.7; a label that says what to do or
+   holds a mark stays inside the data block.
+3. **[auto]** `scripts/test-diagram-web.py`: Edit on a flow of an answer; a wire removed and one added; Done lists them; nothing changed sends
+   nothing; the message shows the drawing and the list, also after a reload; no Edit on a sequence diagram or a narrow window.
+4. **[local model, the coordinator]** "Draw how X works in this project" gives a flow with `source`; one wire is changed and Done pressed: the
+   model says which code it will change, asks as usual, and draws the diagram again.
+
