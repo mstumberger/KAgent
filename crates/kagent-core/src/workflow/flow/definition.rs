@@ -282,13 +282,16 @@ struct Raw {
     edges: Option<Vec<Value>>,
 }
 
+/// The problem of a call of this tool with these arguments.
+pub type ToolProblem<'a> = dyn Fn(&str, &Map<String, Value>) -> Option<String> + 'a;
+
 /// What a definition is checked against.
 pub struct Known<'a> {
     pub profile: &'a dyn Fn(Kind, &str) -> bool,
     /// The workflow of a name, or why it cannot be a node (the end of the sentence: "there is no workflow `x`").
     pub workflow: &'a dyn Fn(&str) -> Result<Definition, String>,
     /// What is wrong with a call of a tool with these arguments, as the end of a sentence (`Engine::flow_tool_problem`).
-    pub tool: &'a dyn Fn(&str, &Map<String, Value>) -> Option<String>,
+    pub tool: &'a ToolProblem<'a>,
     /// Whether the library has the skill, switched on.
     pub skill: &'a dyn Fn(&str) -> bool,
 }
