@@ -101,7 +101,9 @@ impl NoticeBus for Dbus {
         let flat: Vec<&str> = actions.iter().flat_map(|(key, label)| [*key, *label]).collect();
         let mut hints: HashMap<&str, Variant<'_>> = HashMap::new();
         hints.insert("urgency", Variant::U8(urgency(n.urgency)));
-        let body = ("KAgent", 0u32, "", n.title.as_str(), n.body.as_str(), flat, hints, -1i32);
+        // The body names the tool of the card, and a tool of an MCP server has a name its server chose: text, never markup.
+        let text = kagent_core::desktop_note::markup_text(&n.body);
+        let body = ("KAgent", 0u32, "", n.title.as_str(), text.as_str(), flat, hints, -1i32);
         self.call(DEST, PATH, "Notify", &body).await.and_then(|m| m.body().deserialize::<u32>().ok())
     }
 

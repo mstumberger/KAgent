@@ -171,11 +171,12 @@ impl MailWatches {
         self.shelf.states.start_anew(id).map_err(|e| Refusal::Failed(format!("where the watch starts could not be stored, so it was not switched on: {e}")))
     }
 
-    /// A watch that is on and whose connection has ended by itself (three refused logins, run.rs) follows its mailbox again. Whether it
-    /// was started. One that still follows is left alone.
+    /// A watch that is on and whose connection has ended by itself (three refused logins, run.rs) follows its mailbox again, from
+    /// where it stood: it was not switched on, so what came meanwhile is read. Whether it was started. One that still follows is
+    /// left alone, and so is one with no connection listed: the owner switched that one off, also when the Off could not be saved.
     pub fn revive(&self, id: &str) -> bool {
         let mut running = self.running.lock().unwrap();
-        if follows(&running, id) {
+        if !running.get(id).is_some_and(|task| task.is_finished()) {
             return false;
         }
         self.run_again(&mut running, id);

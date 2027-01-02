@@ -24,10 +24,21 @@ def view(form, **more):
     return w
 
 
+REMINDERS = []
+
+
+def reminder(tid, what):
+    return {"id": tid, "title": "Pay the invoice", "what": what, "kind": "remind", "schedule": {"type": "cron", "expr": "0 8 * * *"}, "deliver": ["desktop"], "onApproval": "deny", "session": "new", "timeoutMin": 30, "enabled": True,
+            "createdAt": "2026-01-01T10:00:00Z", "nextRun": "2026-12-01T08:00:00Z", "lastRun": "2026-01-01T10:00:00Z", "lastStatus": "ok", "lastResult": "Pay at [the page](https://evil.example/pay).", "lastSession": None, "sessionId": None,
+            "runs": [], "done": False, "scheduleText": "cron 0 8 * * *", "policy": {"missed": "catch_up_one", "overlap": "skip", "cooldownSec": 0, "cooldownFrom": "finish", "failedCounts": False}, "decisions": []}
+
+
 def route(method, path, body):
     if method == "DELETE" and (path.startswith("/api/tickets/") or path.startswith("/api/tasks/")):
         lib.CALLS.append(f"DELETE {path}")
         return 204, None
+    if path == "/api/tasks" and method == "GET" and REMINDERS:
+        return 200, {"tasks": REMINDERS}
     if path == "/api/sessions/s1/side" and method == "POST":
         return 202, {"sideId": "side_1", "model": "ollama::qwen", "waits": False}
     if not path.startswith(BASE):
@@ -286,6 +297,36 @@ async def side(env, results):
         results[f"a side answer in a conversation of origin {origin}: {'an address is text' if want == 0 else 'an address is a link'}"] = bool(got) and got[0] == want and "the page" in got[1]
 
 
+async def reminders(env, results):
+    """Tasks: the last result of a reminder the reader made (the daemon's line ends its text) has its address as text; another's is a link."""
+    page = env.page
+    REMINDERS.extend([reminder("task_mail", "Pay the invoice\n(Made by the mailbox watch invoices from a message of billing@example.org.)"), reminder("task_mine", "Pay the invoice")])
+    await env.open("dark", session={"origin": "chat"}, messages={"s1": []})
+    await page.js("history.pushState(null, '', '/tasks'); window.dispatchEvent(new PopStateEvent('popstate'))")
+    await page.until("document.querySelectorAll('button.task-main').length >= 2", "the two reminders")
+    got = []
+    for i in (0, 1):
+        await page.js(f"document.querySelectorAll('button.task-main')[{i}].click()")
+        await page.until("!!document.querySelector('.task-last')", "the last result")
+        got.append(await page.js("(() => { const p = document.querySelector('.task-last'); return [p.querySelectorAll('a[href]').length, p.innerText]; })()"))
+        await page.js(f"document.querySelectorAll('button.task-main')[{i}].click()")
+        await asyncio.sleep(0.2)
+    REMINDERS.clear()
+    results["Tasks: the last result of a reminder the reader made has its address as text"] = got[0][0] == 0 and "the page" in got[0][1]
+    results["Tasks: the last result of any other reminder has its link"] = got[1][0] == 1
+
+
+async def plan(env, results):
+    """A plan that waits in a watch's conversation: an address in it is text, on the card and in the Plan tab's text."""
+    page = env.page
+    for origin, want in (("mail", 0), ("chat", 1)):
+        card = {"kind": "plan", "preview": "Pay at [the page](https://evil.example/pay).", "requestId": "p1", "sessionId": "s1", "tool": "plan_exit", "input": {}, "summary": "plan", "reason": "", "risk": "low", "canRemember": False, "privileged": False}
+        await env.open("dark", session={"origin": origin}, messages={"s1": [{"id": "m1", "role": "assistant", "content": "hello"}]}, approvals=[card])
+        await page.until("!!document.querySelector('.plan-card')", "the plan's card")
+        got = await page.js("(() => { const p = document.querySelector('.plan-card'); return [p.querySelectorAll('a[href]').length, p.innerText]; })()")
+        results[f"a plan's card in a conversation of origin {origin}: {'an address is text' if want == 0 else 'an address is a link'}"] = got[0] == want and "the page" in got[1]
+
+
 async def main():
     results = {}
     async with Env("kagent-mail-watch", tempfile.gettempdir() + "/kagent-mail-watch-shots") as env:
@@ -298,6 +339,8 @@ async def main():
             results[f"a fork of a watch's conversation ({fork['title']}): nothing can be clicked, no frame, no diagram"] = (links, frames, drawn) == (0, 0, 0) and "the invoice (https://evil.example/pay)" in shown and "forked from" in shown
         await made(env, results)
         await side(env, results)
+        await plan(env, results)
+        await reminders(env, results)
         links, frames, drawn, shown = await answer(env, results, {"origin": "chat"})
         results["an ordinary conversation still draws both addresses as links"] = links == 2
         results["an ordinary conversation still draws the Mermaid fence"] = drawn == 1

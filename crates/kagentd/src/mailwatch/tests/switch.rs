@@ -299,4 +299,10 @@ async fn a_watch_that_stopped_by_itself_follows_again_at_on_and_after_a_check_th
     deliver(&o.rig, friend);
     o.watches.check(&id).await.unwrap();
     assert_eq!(task(&o, &id), again);
+    // A watch with no connection listed was stopped by the owner (an Off that could not be saved leaves it "on" in the file):
+    // a Check that logs in does not start it behind his back.
+    o.watches.running.lock().unwrap().remove(&id).unwrap().abort();
+    deliver(&o.rig, friend);
+    assert!(o.watches.check(&id).await.unwrap().connected);
+    assert!(!o.watches.running.lock().unwrap().contains_key(&id), "it stays stopped");
 }

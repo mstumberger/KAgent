@@ -63,10 +63,14 @@ async fn a_keyring_that_does_not_answer_clears_nothing_when_the_caller_must_know
     let file = dir.path().join("mail-watch-w1.secret");
     std::fs::write(&file, "me\npw").unwrap();
     let store = TokenStore::KeyringOf { kind: "mail-watch", label: "l", id: "w1".into(), file: file.clone() };
+    // A machine without a keyring keeps the secret in the file: it is removed, and that is the whole secret.
+    store.clear_in(gone, true).await.unwrap();
+    assert!(!file.exists(), "no plain copy stays");
+    // No file: the secret was in the keyring, which does not answer. The caller keeps what the secret belongs to.
     let why = store.clear_in(gone, true).await.unwrap_err().to_string();
-    assert!(why.contains("does not answer") && !why.contains("pw"), "{why}");
-    assert!(file.exists(), "nothing is removed: the caller keeps what the secret belongs to");
+    assert!(why.contains("does not answer") && why.contains("mail-watch-w1.secret") && !why.contains("pw"), "{why}");
     // The plain clear goes on as before: a token of a feature that is switched off must not block on a keyring that is gone.
+    std::fs::write(&file, "me\npw").unwrap();
     store.clear_in(gone, false).await.unwrap();
     assert!(!file.exists());
 }
