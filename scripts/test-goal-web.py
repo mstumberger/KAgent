@@ -2,8 +2,8 @@
 """The goal of a conversation in the window (session-goal.md section 14), in headless Chrome against the mocked API (picker_web_lib.py;
 this suite answers the four goal routes through its `ROUTES` hook). `/goal <text>` sets the goal and is never sent as a message; the bare
 command sends nothing; the strip above the composer shows the text, the state and the count from the conversation's meta
-(`sessionMetaChanged`), with Pause, Resume and Remove calling their routes; a goal text with markup is text; a paused goal at its limit
-cannot be resumed; no goal, no strip. Dark and light at 1200x820 and 360x640. Screenshots go to /tmp/kagent-goal-shots/. Run from the
+(`sessionMetaChanged`), with Pause, Resume and Remove calling their routes; a goal text with markup is text; `/goal --turns N <text>` sets the limit
+too; a paused goal at its limit goes on with ten more turns, never above 50; no goal, no strip. Dark and light at 1200x820 and 360x640. Screenshots go to /tmp/kagent-goal-shots/. Run from the
 repo root with KAGENT_DIST set to a build of web/."""
 import tempfile
 import asyncio, json, sys
@@ -62,6 +62,10 @@ async def checks(env, results, theme, w, h):
     await submit(page, "/goal  get the tests green ")
     results[f"{t}: /goal sets the goal by PUT with the text"] = 'PUT /api/sessions/s1/goal {"text": "get the tests green"}' in calls()
     results[f"{t}: /goal is not sent as a message and the composer is empty"] = not [c for c in calls() if "/messages" in c] and await page.js("document.querySelector('.composer textarea').value === ''")
+    await submit(page, "/goal --turns 25 sort the inbox")
+    results[f"{t}: /goal --turns sets the limit with the goal"] = 'PUT /api/sessions/s1/goal {"maxTurns": 25, "text": "sort the inbox"}' in calls()
+    await submit(page, "/goal --turns 25")
+    results[f"{t}: a limit without a goal sends nothing"] = len([c for c in calls() if c.startswith("PUT /api/sessions/s1/goal")]) == 2
     await meta(page, goal())
     await page.until(f"!!{STRIP}", "the strip")
     text = await page.js(f"{STRIP}.innerText")
@@ -78,7 +82,13 @@ async def checks(env, results, theme, w, h):
     await press(page, "Resume")
     results[f"{t}: Resume calls the resume route"] = "POST /api/sessions/s1/goal/resume" in calls()
     await meta(page, goal("paused", turns=10, reason="turn limit"))
-    results[f"{t}: a goal at its limit cannot be resumed"] = await page.js(f"[...{STRIP}.querySelectorAll('button')].find(b => b.textContent.trim() === 'Resume').disabled")
+    await press(page, "10 more turns")
+    results[f"{t}: a goal at its limit goes on with ten more turns"] = 'POST /api/sessions/s1/goal/resume {"maxTurns": 20}' in calls()
+    await meta(page, goal("paused", turns=45, max_turns=45, reason="turn limit"))
+    await press(page, "5 more turns")
+    results[f"{t}: the raised limit is never above 50"] = 'POST /api/sessions/s1/goal/resume {"maxTurns": 50}' in calls()
+    await meta(page, goal("paused", turns=50, max_turns=50, reason="turn limit"))
+    results[f"{t}: a goal at 50 turns cannot be resumed"] = await page.js(f"[...{STRIP}.querySelectorAll('button')].find(b => b.textContent.trim() === 'Resume').disabled")
     await meta(page, goal("blocked", turns=4, reason="needs your password"))
     text = await page.js(f"{STRIP}.innerText")
     results[f"{t}: a blocked goal says so with its reason and offers only Remove"] = "Blocked" in text and "needs your password" in text and await page.js(f"[...{STRIP}.querySelectorAll('button')].map(b => b.textContent.trim()).join() === 'Remove'")

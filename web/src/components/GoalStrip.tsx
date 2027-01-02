@@ -7,6 +7,8 @@ import type { Goal } from "../sessionApi";
 import { useStore } from "../store";
 import "./goal.css";
 
+/** The daemon's most turns of one goal (session-goal.md section 3). */
+const MOST = 50;
 const STATE: Record<Goal["state"], string> = { active: "Working", paused: "Paused", done: "Done", blocked: "Blocked" };
 
 export default function GoalStrip({ sessionId }: { sessionId: string | null }) {
@@ -19,6 +21,8 @@ export default function GoalStrip({ sessionId }: { sessionId: string | null }) {
     void call.catch(failed).finally(() => setBusy(false));
   };
   const atLimit = goal.turns >= goal.maxTurns;
+  // At the limit Resume raises it (session-goal.md section 8): ten more, never above the daemon's most.
+  const more = Math.min(MOST, goal.maxTurns + 10);
   return (
     <div className={`goal-strip goal-${goal.state}`} role="status" aria-label="Goal" data-testid="goal-strip">
       <span className="goal-state">{STATE[goal.state]}</span>
@@ -34,9 +38,14 @@ export default function GoalStrip({ sessionId }: { sessionId: string | null }) {
           Pause
         </button>
       )}
-      {goal.state === "paused" && (
-        <button type="button" disabled={busy || atLimit} title={atLimit ? "The goal reached its limit of turns. Set it again to go on." : undefined} onClick={() => run(api.post(`${path}/resume`))}>
+      {goal.state === "paused" && !atLimit && (
+        <button type="button" disabled={busy} onClick={() => run(api.post(`${path}/resume`))}>
           Resume
+        </button>
+      )}
+      {goal.state === "paused" && atLimit && (
+        <button type="button" disabled={busy || more === goal.maxTurns} title={more === goal.maxTurns ? `A goal has at most ${MOST} turns. Remove it and set it again to go on.` : `Go on with a limit of ${more} turns.`} onClick={() => run(api.post(`${path}/resume`, { maxTurns: more }))}>
+          {more === goal.maxTurns ? "Resume" : `${more - goal.maxTurns} more turns`}
         </button>
       )}
       <button type="button" disabled={busy} onClick={() => run(api.del(path))}>

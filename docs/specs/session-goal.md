@@ -149,8 +149,8 @@ card of a subagent of a goal turn.
   (`kagentd/src/goal/mod.rs`), the routes (`goal/http.rs`), the audit records, the restart (after the port is bound, `server.rs`).
 - **G2** (built): the window. `/goal <text>` in the composer sets the goal and is never a message (`web/src/goalCommand.ts`); the strip
   above the composer shows the text, the state, the reason and the count from the conversation's meta, with Pause, Resume (not at the
-  limit) and Remove (`web/src/components/GoalStrip.tsx`). Suite: `scripts/test-goal-web.py`. Not built: a field for the limit of turns
-  (the default is used; the route takes `maxTurns`). Not tested: the window against the real daemon and a real model.
+  limit) and Remove (`web/src/components/GoalStrip.tsx`). The limit of turns: `/goal --turns N <text>` sets it with the goal, and at
+  the limit the strip's button resumes with ten more (never above 50; at 50 Resume is off). Suite: `scripts/test-goal-web.py`. Not tested: the window against the real daemon and a real model.
 
 ## 15. Open
 
