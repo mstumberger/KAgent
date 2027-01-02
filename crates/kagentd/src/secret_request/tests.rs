@@ -22,6 +22,9 @@ pub(super) const VALUE: &str = "hunter2-made-up-7719";
 pub(super) struct Table {
     pub kept: Mutex<BTreeMap<String, String>>,
     pub off: bool,
+    /// How long the keyring takes to store, in ms, and whether it then refuses.
+    pub slow_ms: std::sync::atomic::AtomicU64,
+    pub refuses: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait]
@@ -36,6 +39,8 @@ impl Vault for Table {
         Ok(self.kept.lock().unwrap().get(name).cloned())
     }
     async fn set(&self, name: &str, value: &str) -> anyhow::Result<()> {
+        tokio::time::sleep(Duration::from_millis(self.slow_ms.load(std::sync::atomic::Ordering::SeqCst))).await;
+        anyhow::ensure!(!self.refuses.load(std::sync::atomic::Ordering::SeqCst), "the keyring is locked");
         self.kept.lock().unwrap().insert(name.into(), value.into());
         Ok(())
     }
@@ -93,6 +98,15 @@ pub(super) fn ctx(session: &str) -> ToolContext {
     ToolContext { session_id: session.into(), ..ToolContext::standalone(Duration::from_secs(5), 10_000) }
 }
 
+impl Bench {
+    /// The context of a call in a turn the owner typed at the machine, as the agent says it when it assesses the call.
+    pub(super) fn ctx(&self, session: &str) -> ToolContext {
+        let ctx = ctx(session);
+        self.requests.saw(&kagent_core::tool::CallSite { session_id: session, call_id: &ctx.call_id, origin: kagent_core::permission::Origin::Chat, started_by: None });
+        ctx
+    }
+}
+
 /// The id of the card that was asked for.
 pub(super) async fn card(events: &mut broadcast::Receiver<AgentEvent>) -> (String, String) {
     loop {
@@ -118,7 +132,7 @@ fn files(dir: &std::path::Path) -> String {
 #[tokio::test]
 async fn the_value_reaches_the_vault_and_the_model_gets_the_reference_only() {
     let mut b = bench(false).await;
-    let call = b.tool.call(json!({"name": "shop-api", "reason": "to read the orders"}), ctx(&b.chat));
+    let call = b.tool.call(json!({"name": "shop-api", "reason": "to read the orders"}), b.ctx(&b.chat));
     let typed = async {
         let (id, state) = card(&mut b.events).await;
         assert_eq!(state, "asked");
@@ -154,7 +168,7 @@ async fn the_value_reaches_the_vault_and_the_model_gets_the_reference_only() {
 #[tokio::test]
 async fn a_bad_value_is_refused_with_fixed_words_and_the_card_still_waits() {
     let mut b = bench(false).await;
-    let call = b.tool.call(json!({"name": "k", "reason": "r"}), ctx(&b.chat));
+    let call = b.tool.call(json!({"name": "k", "reason": "r"}), b.ctx(&b.chat));
     let typed = async {
         let (id, _) = card(&mut b.events).await;
         let long = "x".repeat(MAX_BYTES + 1);
@@ -167,7 +181,7 @@ async fn a_bad_value_is_refused_with_fixed_words_and_the_card_still_waits() {
     assert_eq!(out.unwrap().content, NOT_GIVEN);
     assert!(b.vault.kept.lock().unwrap().is_empty());
     // Nobody answers: the same words after the wait.
-    assert_eq!(b.tool.call(json!({"name": "k", "reason": "r"}), ctx(&b.chat)).await.unwrap().content, NOT_GIVEN);
+    assert_eq!(b.tool.call(json!({"name": "k", "reason": "r"}), b.ctx(&b.chat)).await.unwrap().content, NOT_GIVEN);
 }
 
 #[tokio::test]
@@ -176,25 +190,25 @@ async fn only_a_turn_at_the_window_in_a_chat_can_ask() {
     let input = || json!({"name": "k", "reason": "r"});
     for origin in [SessionOrigin::Task, SessionOrigin::Telegram, SessionOrigin::Voice, SessionOrigin::Subagent, SessionOrigin::Run] {
         let other = b.sessions.create_with("o", origin, None).await.unwrap().id;
-        assert_eq!(b.tool.call(input(), ctx(&other)).await.unwrap().content, AT_THE_WINDOW, "{origin:?}");
+        assert_eq!(b.tool.call(input(), b.ctx(&other)).await.unwrap().content, AT_THE_WINDOW, "{origin:?}");
     }
     let child = b.sessions.create_with("c", SessionOrigin::Chat, Some(b.chat.clone())).await.unwrap().id;
-    assert_eq!(b.tool.call(input(), ctx(&child)).await.unwrap().content, AT_THE_WINDOW);
+    assert_eq!(b.tool.call(input(), b.ctx(&child)).await.unwrap().content, AT_THE_WINDOW);
     // A task's turn or a goal turn in the owner's own chat, and a subagent's call.
     for source in [CallSource::Task, CallSource::Subagent] {
-        let out = CALL_SOURCE.scope(source, b.tool.call(input(), ctx(&b.chat))).await.unwrap();
+        let out = CALL_SOURCE.scope(source, b.tool.call(input(), b.ctx(&b.chat))).await.unwrap();
         assert_eq!(out.content, AT_THE_WINDOW, "{source:?}");
     }
     assert!(b.events.try_recv().is_err(), "no card was raised for any of them");
     for bad in [json!({"name": "Has Space", "reason": "r"}), json!({"name": "k", "reason": " "}), json!({"name": "k"}), json!({"name": "k", "reason": "r", "value": "x"}), json!({"name": "provider/openai", "reason": "r"})] {
-        assert_eq!(b.tool.call(bad, ctx(&b.chat)).await.unwrap().content, BAD_INPUT);
+        assert_eq!(b.tool.call(bad, b.ctx(&b.chat)).await.unwrap().content, BAD_INPUT);
     }
 }
 
 #[tokio::test]
 async fn without_a_keyring_nothing_is_asked_and_nothing_is_written() {
     let mut b = bench(true).await;
-    assert_eq!(b.tool.call(json!({"name": "k", "reason": "r"}), ctx(&b.chat)).await.unwrap().content, NO_KEYRING);
+    assert_eq!(b.tool.call(json!({"name": "k", "reason": "r"}), b.ctx(&b.chat)).await.unwrap().content, NO_KEYRING);
     assert!(b.events.try_recv().is_err());
 }
 
@@ -202,7 +216,7 @@ async fn without_a_keyring_nothing_is_asked_and_nothing_is_written() {
 async fn a_name_that_exists_is_marked_replace_on_the_card() {
     let mut b = bench(false).await;
     b.vault.kept.lock().unwrap().insert("k".into(), "the-old-value-1".into());
-    let call = b.tool.call(json!({"name": "k", "reason": "r\u{202E}\nsecond line"}), ctx(&b.chat));
+    let call = b.tool.call(json!({"name": "k", "reason": "r\u{202E}\nsecond line"}), b.ctx(&b.chat));
     let typed = async {
         loop {
             if let AgentEvent::SecretRequest { id, replace, reason, .. } = b.events.recv().await.unwrap() {
@@ -219,7 +233,7 @@ async fn a_name_that_exists_is_marked_replace_on_the_card() {
 }
 
 /// Answer the next approval card as the window does, and give back the card.
-async fn click(events: &mut broadcast::Receiver<AgentEvent>, broker: &kagent_core::permission::PermissionBroker, allow: bool) -> kagent_core::permission::ApprovalRequest {
+pub(super) async fn click(events: &mut broadcast::Receiver<AgentEvent>, broker: &kagent_core::permission::PermissionBroker, allow: bool) -> kagent_core::permission::ApprovalRequest {
     use kagent_core::permission::{ApprovalDecision, ApprovalVia};
     loop {
         if let AgentEvent::ApprovalRequested(card) = events.recv().await.unwrap() {
@@ -237,7 +251,7 @@ async fn a_command_gets_the_value_in_its_environment_and_the_output_is_masked() 
     b.vault.kept.lock().unwrap().insert("shop-api".into(), VALUE.into());
     let work = b.dir.path().to_str().unwrap().to_string();
     let input = json!({"command": "printf '%s|%s' \"$SHOP_TOKEN\" \"$0 $*\"; cat /proc/$$/cmdline | tr '\\0' ' '", "cwd": work, "secret_env": {"SHOP_TOKEN": "secret:shop-api"}});
-    let call = b.run.call(input.clone(), ctx(&b.chat));
+    let call = b.run.call(input.clone(), b.ctx(&b.chat));
     let mut events = b.events.resubscribe();
     let (out, card) = tokio::join!(call, click(&mut events, &b.broker, true));
     let out = out.unwrap();
@@ -254,10 +268,10 @@ async fn a_command_gets_the_value_in_its_environment_and_the_output_is_masked() 
     // It asks again at the next call, and a no runs nothing.
     let marker = b.dir.path().join("ran");
     let again = json!({"command": format!("touch {}", marker.display()), "cwd": work, "secret_env": {"SHOP_TOKEN": "secret:shop-api"}});
-    let (out, _) = tokio::join!(b.run.call(again.clone(), ctx(&b.chat)), click(&mut events, &b.broker, false));
+    let (out, _) = tokio::join!(b.run.call(again.clone(), b.ctx(&b.chat)), click(&mut events, &b.broker, false));
     assert_eq!(out.unwrap().content, DENIED);
     // Nobody answers: denied at the card's time limit.
-    assert_eq!(b.run.call(again, ctx(&b.chat)).await.unwrap().content, DENIED);
+    assert_eq!(b.run.call(again, b.ctx(&b.chat)).await.unwrap().content, DENIED);
     assert!(!marker.exists());
 }
 
@@ -266,7 +280,7 @@ async fn what_may_not_get_a_secret_is_refused_before_any_card() {
     use super::run::{AS_ROOT, BAD_INPUT, BAD_VAR, NOT_IN_TEXT, NO_SUCH};
     let mut b = bench(false).await;
     b.vault.kept.lock().unwrap().insert("k".into(), VALUE.into());
-    let run = |input: serde_json::Value, session: String| b.run.call(input, ctx(&session));
+    let run = |input: serde_json::Value, session: String| b.run.call(input, b.ctx(&session));
     let env = json!({"TOKEN": "secret:k"});
     for (input, why) in [
         (json!({"command": "true", "secret_env": {}}), BAD_INPUT),

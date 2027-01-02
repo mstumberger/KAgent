@@ -35,13 +35,26 @@ in a request, a result, an event, the transcript, a log, the audit log or a comm
   itself, so neither the 15 seconds every tool has by default nor a `timeout_ms` the model names cuts it short.
 - **A call that is dropped takes its card down** (a stopped turn, a limit): the card is no longer waited for or listed, and the window
   gets `closed` (`mod.rs` `Card`). A value typed after that is refused with 404 and dropped; it is never answered with 200.
+- **A value the owner typed is stored in a task of its own** (`mod.rs` `ask`): a Stop of the turn or the call's limit between his
+  click and the keyring's answer does not lose it, and the audit record is written there. The route answers 200 when the card took
+  the value, before the keyring has it; when the keyring then refuses, the window gets the event with state `failed` and says so
+  (a toast with the name, never the value). The keyring replaces an entry in one step (`secrets/all.rs` `keep`): it never
+  deletes first, so an error between two steps cannot lose the old value and the new one. The same `keep` puts keys back at a
+  restore.
+- **One card at a time.** The window shows the oldest card of the conversation and says how many wait after it. The field takes
+  the focus only when the owner is not typing somewhere else, so a card that appears in the middle of a message does not receive
+  the rest of it.
 - **Two cards are possible, and stay so.** `secret_request` asks no approval by itself. Where the owner made it ask (a tool override
   `ask`, a hook, a project rule), that approval card comes first and the masked card after it: the owner's rule is not skipped. The
   five minutes count from the masked card.
 
 Who can be asked (enforced in the tool, whatever the model was told): only a turn of a top conversation that began as a chat, that the
-owner started at the window. Refused with a fixed sentence: a task's turn, a goal turn, a subagent, a worker, a voice call, Telegram, a
-mail watch's reader, a turn a paired phone started, an outside agent.
+owner started by typing at the window. Refused with a fixed sentence: a task's turn, a goal turn, a subagent, a worker, a voice call,
+Telegram, a mail watch's reader, a turn a paired phone started, an outside agent. **The conversation's origin is not enough**: the
+owner can go on in a chat from Telegram, and a captured page, a search from the desktop (KRunner) and a comment on a diff start a
+turn in a chat with text he did not write. So both tools keep, for each call, what the agent says when it assesses it
+(`Tool::assess_for`: where the words came from, and what started the turn) and run only a call of a turn the owner typed at the
+machine (`SecretRequests::owners_own`); a call the agent never assessed is refused.
 
 ## 4. The card and the value's way
 
@@ -83,7 +96,10 @@ is made (`plan-todo.md` section 2), recorded in the audit log before it runs, an
 permission engine raises no card of its own for it in the other modes: the tool's own card (rule 3) is the one card.
 
 1. The daemon puts the value into **the environment of that one child process** under `VAR`. Never into the command line, the
-   command's text, a file, or the daemon's own environment.
+   command's text, a file, or the daemon's own environment. **Nothing the command starts outlives the call**: the command runs in
+   a process group of its own, and the whole group is killed when the run is over, at its end, at the limit, at a Stop and when
+   the call is dropped (`tools/exec.rs` `ends_its_group`). So `cmd &` leaves nothing behind that holds the value. Not reached: a
+   child that left the group by itself (`setsid`); the card's warning that the command can send the value anywhere covers that.
 2. `VAR` is `A-Z 0-9 _`. Refused: a name that steers bash, the loader or KAgent (`PATH`, `IFS`, `ENV`, `HOME`, `SHELL`, `PS4`,
    `SHELLOPTS`, `PROMPT_COMMAND`, `USER`, `PWD`, and anything starting `KAGENT`, `LD_`, `BASH`, `DBUS_`, `XDG_`).
 3. **Every call raises the tool's own card**, in every permission mode, and nothing remembers the answer. The card shows the command

@@ -136,13 +136,18 @@ impl Tool for SecretRun {
         a
     }
 
+    fn assess_for(&self, input: &Value, site: &kagent_core::tool::CallSite<'_>) -> CallAssessment {
+        self.requests.saw(site);
+        self.assess(input)
+    }
+
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let (args, pairs) = match Self::parse(input) {
             Ok(parsed) => parsed,
             Err(why) => return Ok(ToolOutput::error(why)),
         };
         let command = args.command.as_str();
-        if !at_the_window(&self.sessions, &ctx.session_id).await {
+        if !at_the_window(&self.requests, &self.sessions, &ctx).await {
             return Ok(ToolOutput::error(AT_THE_WINDOW));
         }
         // What `shell` refuses is refused here too, whatever let the call through.
@@ -200,7 +205,7 @@ impl Tool for SecretRun {
         }
         let values: Vec<(String, String)> = pairs.iter().zip(&vars).map(|((_, name), (_, value))| (name.clone(), value.clone())).collect();
         let run_ctx = ToolContext { timeout: std::time::Duration::from_millis(LIMIT_MS), ..ctx.clone() };
-        let mut r = exec(&run_ctx, &["bash".to_string(), "-c".into(), command.to_string()]).cwd(Some(folder.display().to_string())).env_add(vars).run().await?;
+        let mut r = exec(&run_ctx, &["bash".to_string(), "-c".into(), command.to_string()]).cwd(Some(folder.display().to_string())).env_add(vars).ends_its_group().run().await?;
         // Masked here as well as by the agent's redactor: the value itself never leaves this call. Each stream by itself and before it is
         // put together: a long output is kept from its end, so a value at the cut is there only in part.
         for (name, value) in &values {
