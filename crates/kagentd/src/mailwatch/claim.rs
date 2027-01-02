@@ -98,7 +98,7 @@ impl Receipts {
     }
 
     /// What is there for this message already; `None`: nothing. A link or an unreadable file is there too.
-    fn found(&self, watch: &str, key: &str, payload_hash: &str) -> Option<Claim> {
+    pub fn found(&self, watch: &str, key: &str, payload_hash: &str) -> Option<Claim> {
         let path = self.path(watch, key);
         std::fs::symlink_metadata(&path).ok()?;
         Some(match self.read(watch, &path) {
@@ -128,6 +128,11 @@ impl Receipts {
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(self.found(watch, &receipt.key, &receipt.payload_hash).unwrap_or(Claim::Duplicate)),
             Err(e) => Err(e),
         }
+    }
+
+    /// The receipt of this message as it is on the disk now.
+    pub fn get(&self, watch: &str, key: &str) -> Option<Receipt> {
+        self.read(watch, &self.path(watch, key))
     }
 
     /// Write what became of a claimed receipt.

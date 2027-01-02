@@ -41,7 +41,7 @@ pub async fn office_of(name: &str, keep: impl FnOnce(KeptPasswords) -> Arc<dyn P
         passwords: keep(KeptPasswords { config, files_only: true }),
         dial: Dial::test(root, at),
         dir: data,
-        events: tokio::sync::broadcast::channel(16).0,
+        events: b.events,
         audit: None,
         running: Default::default(),
     };

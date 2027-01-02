@@ -5,12 +5,14 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, FixedOffset, Local};
+use kagent_core::workflow::event::sha256_hex;
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use super::claim::{key, Claim, ReceiptState, Receipts};
 use super::gate::{self, BAD_HEADERS, MAX_HEADER_BYTES};
 use super::imap::{Client, Error, Mailbox, GONE};
 use super::log::Log;
+use super::reading::Reading;
 use super::state::{mark, Seen, States};
 use super::Watch;
 use crate::tasks::store::policy::Word;
@@ -57,6 +59,8 @@ pub struct Shelf {
     pub states: States,
     pub now: Arc<dyn Fn() -> DateTime<Local> + Send + Sync>,
     pub reader: Arc<dyn Reader>,
+    /// The messages that are being read now, by a look or by Read now.
+    pub reading: Reading,
 }
 
 /// Look once. The first look of a mailbox, of another account or after the server reset the mailbox records where it stands and reads nothing.
@@ -123,7 +127,14 @@ async fn one<S: AsyncRead + AsyncWrite + Unpin>(client: &mut Client<S>, watch: &
         note(Word::DailyLimit, DAY, Some(key));
         return Ok(());
     }
-    let mut receipt = match shelf.receipts.claim(&watch.id, uidvalidity, uid, &headers, now).map_err(|_| "a receipt could not be written, so the message is not read")? {
+    // The mark comes before the receipt and stays to the end, so nobody finds a claimed receipt whose first reading is about to start.
+    let mark = shelf.reading.enter(&key);
+    let claim = match mark {
+        Some(_) => shelf.receipts.claim(&watch.id, uidvalidity, uid, &headers, now).map_err(|_| "a receipt could not be written, so the message is not read")?,
+        // Read now reads it at this moment: it was claimed before. With no receipt there the message comes again at the next look.
+        None => shelf.receipts.found(&watch.id, &key, &sha256_hex(&headers)).ok_or("the message is being read")?,
+    };
+    let mut receipt = match claim {
         Claim::Mine(receipt) => *receipt,
         Claim::Duplicate => {
             note(Word::Duplicate, AGAIN, Some(key));

@@ -1,0 +1,1 @@
+Fixed in the mailbox watch: two presses of Read now no longer read a message twice, a lost connection no longer ends a reading, and switching off always stops the watch.

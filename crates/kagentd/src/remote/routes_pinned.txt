@@ -61,6 +61,7 @@ pass GET /triggers/{id}/decisions
 stepUp POST /mail-watches
 stepUp PUT /mail-watches/{id}
 stepUp DELETE /mail-watches/{id}
+body PUT /mail-watches/{id}/enabled
 stepUp PUT /mail-watches/{id}/password
 stepUp POST /mail-watches/{id}/check
 stepUp POST /mail-watches/{id}/receipts/{hash}/read

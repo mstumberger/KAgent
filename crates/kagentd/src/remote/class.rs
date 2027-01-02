@@ -34,7 +34,7 @@ pub enum Class {
 }
 
 /// `(path under /api, method)` of the routes whose class is read from the body.
-pub(super) const BY_BODY: &[(&str, &str)] = &[("/settings", "PUT"), ("/skills/{name}/enabled", "PUT"), ("/projects/{name}", "PATCH"), ("/runs/{id}/plan", "POST")];
+pub(super) const BY_BODY: &[(&str, &str)] = &[("/settings", "PUT"), ("/skills/{name}/enabled", "PUT"), ("/projects/{name}", "PATCH"), ("/runs/{id}/plan", "POST"), ("/mail-watches/{id}/enabled", "PUT")];
 
 /// `(path under /api, method)` of the routes whose handler asks for the Step-up (`audit::remote::unsigned`): the text of the request does not
 /// say whether a folder is one of the owner's projects, whether a memory waits for his review, or whether an alert is one that always asks.
@@ -126,6 +126,8 @@ pub fn of_body(route: &str, body: &[u8]) -> Class {
         "/api/projects/{name}" => asked().is_some_and(|b| b.as_object().is_some_and(|b| !b.contains_key("coderProfile"))),
         // A yes starts the workers of the run.
         "/api/runs/{id}/plan" => asked().is_some_and(|b| b.get("action") == Some(&Value::String("reject".into()))),
+        // Off only ends a connection. On, and every body that is not exactly this, needs the owner's finger.
+        "/api/mail-watches/{id}/enabled" => asked().is_some_and(|b| b == serde_json::json!({"enabled": false})),
         _ => false,
     };
     if harmless {

@@ -1,7 +1,7 @@
 # What a phone may do with every route (docs/specs/remote.md sections 6.4 and 9.2). One route per line:
 #   path under /api | methods that pass | methods that need a Step-up
 # The routes a phone never gets are in class.rs. A route in neither is refused, and the walk (tests_routes.rs) fails for it.
-# PUT /settings, PUT /skills/{name}/enabled, PATCH /projects/{name} and POST /runs/{id}/plan are not here: the body decides (class::of_body).
+# PUT /settings, PUT /skills/{name}/enabled, PATCH /projects/{name}, POST /runs/{id}/plan and PUT /mail-watches/{id}/enabled are not here: the body decides (class::of_body).
 # POST /sessions, PUT /sessions/{id}/project, POST /runs, POST /compare, PUT /memory/{name} and POST /alerts/{id}/ack are not here or without that method: the handler decides (class::BY_HANDLER).
 # A data file: it names routes and calls nothing, so the source tests that look for callers of a module do not count it.
 /state | GET |

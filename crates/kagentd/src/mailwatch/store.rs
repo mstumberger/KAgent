@@ -7,6 +7,8 @@ use std::sync::Mutex;
 use kagent_core::atomic::{write_with, Options};
 use serde::{Deserialize, Serialize};
 
+use super::again::UNSIGNED as SAVE_FIRST;
+use super::switch::{same, Switch};
 use super::{Watch, MAX_WATCHES};
 use crate::triggers::seal::Seal;
 
@@ -32,6 +34,8 @@ pub enum Refusal {
     Invalid(String),
     NotFound(String),
     Conflict(String),
+    /// The owner looked at another state of the watch than the one that stands.
+    Stale(String),
     Failed(String),
 }
 
@@ -103,16 +107,24 @@ impl WatchStore {
 
     /// Change the list and write the file; the list in memory changes only when the file was written.
     fn change<T>(&self, change: impl FnOnce(&mut Vec<Watch>) -> Result<T, Refusal>) -> Result<T, Refusal> {
+        self.change_if(|all| Ok((change(all)?, true))).map(|(out, _)| out)
+    }
+
+    /// `change` for what may turn out to need no change: the second of the answer says whether there is one, and without it nothing is written.
+    fn change_if<T>(&self, change: impl FnOnce(&mut Vec<Watch>) -> Result<(T, bool), Refusal>) -> Result<(T, bool), Refusal> {
         let mut inner = self.inner.lock().unwrap();
         let mut all = inner.as_ref().map_err(|why| Refusal::Failed(why.clone()))?.clone();
-        let out = change(&mut all)?;
+        let (out, changed) = change(&mut all)?;
+        if !changed {
+            return Ok((out, false));
+        }
         let text = serde_json::to_vec_pretty(&File { watches: all.clone() }).map_err(|e| Refusal::Failed(e.to_string()))?;
         if let Some(dir) = self.path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| Refusal::Failed(e.to_string()))?;
         }
         write_with(&self.path, &text, Options::PRIVATE_SYNCED).map_err(|e| Refusal::Failed(format!("the watches could not be written: {e}")))?;
         *inner = Ok(all);
-        Ok(out)
+        Ok((out, true))
     }
 
     /// Whether `put` would take this change of a watch, without making it; only the writing itself can still fail.
@@ -138,6 +150,32 @@ impl WatchStore {
                 None => all.push(signed.clone()),
             }
             Ok(signed.clone())
+        })
+    }
+
+    /// Change `enabled` and nothing else; the watch as it is then, and whether that was a change. The revision is compared under the lock
+    /// the file is written under. A watch whose signature does not hold is off already and is never signed here: that would put KAgent's
+    /// signature on what another program wrote.
+    pub fn switch(&self, id: &str, to: &Switch) -> Result<(Watch, bool), Refusal> {
+        self.change_if(|all| {
+            let watch = all.iter_mut().find(|w| w.id == id).ok_or_else(|| Refusal::NotFound("there is no such watch".into()))?;
+            let on = match to {
+                Switch::Off => false,
+                Switch::On(seen) => {
+                    same(watch, seen)?;
+                    if watch.problem.is_some() {
+                        return Err(Refusal::Conflict(SAVE_FIRST.into()));
+                    }
+                    true
+                }
+            };
+            if watch.problem.is_some() || watch.enabled == on {
+                return Ok((watch.clone(), false));
+            }
+            let mut signed = Watch { enabled: on, ..bare(watch) };
+            signed.mac = self.seal.of(KIND, id, &bare(&signed)).ok_or_else(|| Refusal::Failed(NO_KEY.into()))?;
+            *watch = signed.clone();
+            Ok((signed, true))
         })
     }
 

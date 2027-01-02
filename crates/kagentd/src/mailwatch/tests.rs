@@ -9,6 +9,7 @@ use chrono::{DateTime, Local, TimeZone};
 use super::claim::Receipts;
 use super::log::Log;
 use super::look::{Incoming, Reader, Shelf};
+use super::reading::Reading;
 use super::state::States;
 use super::store::{bare, KIND};
 use super::{Account, Auth, Deliver, Sender, Watch, WatchPolicy};
@@ -20,11 +21,14 @@ mod login;
 mod look;
 mod open;
 mod reader;
+mod reading;
 mod tools;
 mod tools_loop;
 mod rig;
 mod service;
 mod store;
+mod switch;
+mod switch_race;
 
 pub const HOST: &str = "imap.example.com";
 pub const SERVER: &str = "mx.example.com";
@@ -90,6 +94,7 @@ struct Bench {
     shelf: Shelf,
     reader: Arc<FakeReader>,
     clock: Arc<Mutex<DateTime<Local>>>,
+    events: tokio::sync::broadcast::Sender<kagent_core::protocol::AgentEvent>,
 }
 
 fn bench_with(reader: FakeReader) -> Bench {
@@ -98,8 +103,9 @@ fn bench_with(reader: FakeReader) -> Bench {
     let reader = Arc::new(reader);
     let clock = Arc::new(Mutex::new(at(1, 12)));
     let now = clock.clone();
-    let shelf = Shelf { receipts: Receipts::new(data.join("receipts"), seal()), log: Log::new(data.join("decisions")), states: States::new(data.join("state")), now: Arc::new(move || *now.lock().unwrap()), reader: reader.clone() };
-    Bench { dir, shelf, reader, clock }
+    let events = tokio::sync::broadcast::channel(64).0;
+    let shelf = Shelf { receipts: Receipts::new(data.join("receipts"), seal()), log: Log::new(data.join("decisions")), states: States::new(data.join("state")), now: Arc::new(move || *now.lock().unwrap()), reader: reader.clone(), reading: Reading::new(events.clone()) };
+    Bench { dir, shelf, reader, clock, events }
 }
 
 fn bench() -> Bench {

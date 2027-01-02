@@ -255,6 +255,38 @@ async fn what_the_agent_is_told_or_may_reach_needs_a_step_up_from_a_phone_only()
     }
 }
 
+/// mail-watch.md section 2 rule 11: a phone switches a mailbox watch off as it is, and on only with a Step-up.
+#[tokio::test]
+async fn a_phone_switches_a_mailbox_watch_off_and_not_on() {
+    let d = start_with_remote().await;
+    let key = d.issue().await;
+    let watch = json!({"name": "invoices", "account": {"host": "imap.example.com", "user": "me@example.com"}, "senders": [{"address": "billing@example.org"}], "auth": {"server": "mx.example.com"}, "what": "Say who wants what."});
+    let (status, made) = d.window(Method::POST, "/api/mail-watches", watch).await;
+    assert_eq!(status, 201, "{made}");
+    let revision = made["revision"].as_str().unwrap();
+    assert!(revision.len() == 64 && revision.bytes().all(|b| b.is_ascii_hexdigit()) && made.get("mac").is_none(), "{made}");
+    assert_eq!(d.window(Method::GET, "/api/mail-watches", Value::Null).await.1["watches"][0]["revision"], made["revision"]);
+    let path = format!("/api/mail-watches/{}/enabled", made["id"].as_str().unwrap());
+    let on = json!({"enabled": true, "revision": revision});
+    let before = d.config_files();
+    assert_eq!(d.phone(&key, Method::PUT, &path, json!({"enabled": false})).await, (200, String::new()));
+    for body in [on.clone(), json!({"enabled": true}), json!({"enabled": false, "revision": revision}), json!({"enabled": false, "name": "x"}), json!([])] {
+        assert_eq!(d.phone(&key, Method::PUT, &path, body.clone()).await, (403, "step_up_required".into()), "{body}");
+    }
+    let window = async |body: Value| {
+        let (status, out) = d.window(Method::PUT, &path, body).await;
+        (status, out["error"]["code"].as_str().unwrap_or("").to_string())
+    };
+    assert_eq!(window(json!({"enabled": true})).await, (400, "invalid_input".into()));
+    assert_eq!(window(json!({"enabled": false, "revision": revision})).await, (400, "invalid_input".into()));
+    assert_eq!(window(json!({"enabled": true, "revision": "0".repeat(64)})).await, (409, "revision_changed".into()));
+    // It has no password, no model and no Check.
+    assert_eq!(window(on).await, (409, "conflict".into()));
+    assert_eq!(d.window(Method::PUT, &path, json!({"enabled": false})).await, (200, made));
+    let watches = |files: &BTreeMap<String, Vec<u8>>| files.iter().find(|(name, _)| name.ends_with("/mail-watch.json")).unwrap().1.clone();
+    assert!(watches(&before) == watches(&d.config_files()));
+}
+
 #[tokio::test]
 async fn every_refused_row_is_refused_and_changes_nothing() {
     let d = start_with_remote().await;

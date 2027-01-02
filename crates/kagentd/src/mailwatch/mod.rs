@@ -18,10 +18,12 @@ pub mod message;
 pub mod reader;
 pub mod reader_live;
 pub mod reader_tools;
+pub mod reading;
 pub mod run;
 pub mod service;
 pub mod state;
 pub mod store;
+pub mod switch;
 pub mod wire;
 
 #[cfg(test)]

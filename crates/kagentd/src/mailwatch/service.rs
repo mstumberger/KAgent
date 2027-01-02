@@ -19,6 +19,7 @@ use super::check::{check, Checked};
 use super::look::Shelf;
 use super::run::{follow, seen_or_new, Passwords, REFUSALS};
 use super::store::{Refusal, WatchStore};
+use super::switch::revision;
 use super::wire::Dial;
 use super::{Account, Auth, Deliver, Sender, Watch, WatchPolicy};
 use crate::tasks::store::policy::{Decision, Word};
@@ -58,6 +59,8 @@ struct Passed {
     at: DateTime<Local>,
 }
 
+pub type Running = HashMap<String, JoinHandle<()>>;
+
 pub struct MailWatches {
     pub store: WatchStore,
     pub shelf: Arc<Shelf>,
@@ -67,7 +70,8 @@ pub struct MailWatches {
     pub dir: PathBuf,
     pub events: broadcast::Sender<AgentEvent>,
     pub audit: Option<Arc<AuditLog>>,
-    pub running: Mutex<HashMap<String, JoinHandle<()>>>,
+    /// One for each watch that is on, also when it ended; none for one whose switching off could not be saved. Taken before the store's lock.
+    pub running: Mutex<Running>,
 }
 
 /// What a Check is of: another account or server name needs a new one.
@@ -118,7 +122,7 @@ impl MailWatches {
     }
 
     /// One change line of the owner's: ids and fixed words only.
-    fn change_line(&self, id: &str, act: &str) {
+    pub(super) fn change_line(&self, id: &str, act: &str) {
         if let Some(e) = self.audit.as_ref().and_then(|a| a.append(AuditKind::Change, "mail-watch", json!({"mailWatch": {"id": id, "act": act}})).err()) {
             tracing::warn!(watch = %id, "the change could not be written to the audit log: {e}");
         }
@@ -127,7 +131,21 @@ impl MailWatches {
 
     /// Stop the watch's connection, and start one when it is on.
     pub fn restart(&self, id: &str) {
+        self.run_again(&mut self.running.lock().unwrap(), id);
+    }
+
+    /// Save a change and let the connection follow it, both under the lock of the connections, so what runs is always what the last save
+    /// says. `save` also answers whether the connection starts anew.
+    pub(super) fn saved<T>(&self, id: &str, save: impl FnOnce(&Running) -> Result<(T, bool), Refusal>) -> Result<T, Refusal> {
         let mut running = self.running.lock().unwrap();
+        let (out, again) = save(&running)?;
+        if again {
+            self.run_again(&mut running, id);
+        }
+        Ok(out)
+    }
+
+    fn run_again(&self, running: &mut Running, id: &str) {
         if let Some(old) = running.remove(id) {
             old.abort();
         }
@@ -153,22 +171,26 @@ impl MailWatches {
         Ok(made)
     }
 
+    /// Whether the watch can be switched on.
+    pub(super) async fn ready(&self, watch: &Watch) -> bool {
+        watch.model.is_some() && self.checked(watch) && self.passwords.get(watch).await.is_some()
+    }
+
     /// Save the whole form. Another server, port or user clears the password first (mail-watch.md section 2 rule 10): when that fails nothing
     /// is saved, and a form that would be refused is refused before it.
     pub async fn update(&self, id: &str, form: Form) -> Result<Watch, Refusal> {
         let old = self.store.get(id).ok_or_else(|| Refusal::NotFound(NOT_THERE.into()))?;
         let new = built(old.id.clone(), form.enabled, form);
         self.store.takes(&new)?;
-        if new.enabled && !(new.model.is_some() && self.checked(&new) && self.passwords.get(&new).await.is_some()) {
+        if new.enabled && !self.ready(&new).await {
             return Err(Refusal::Conflict(NEEDS.into()));
         }
         if new.account.login() != old.account.login() {
             self.passwords.clear(id).await.map_err(|e| Refusal::Failed(format!("the password of the old account could not be cleared, so nothing was saved: {e:#}")))?;
             self.change_line(id, "password cleared");
         }
-        let saved = self.store.put(new)?;
+        let saved = self.saved(id, |_| Ok((self.store.put(new)?, true)))?;
         self.change_line(id, if saved.enabled { "saved, on" } else { "saved, off" });
-        self.restart(id);
         Ok(saved)
     }
 
@@ -194,7 +216,8 @@ impl MailWatches {
         seen.refused = 0;
         let _ = self.shelf.states.save(id, &seen);
         self.change_line(id, "password saved");
-        self.restart(id);
+        // A watch that was stopped while that could not be saved stays stopped.
+        self.saved(id, |running| Ok(((), running.contains_key(id))))?;
         Ok(())
     }
 
@@ -241,11 +264,12 @@ impl MailWatches {
             .list(&watch.id)
             .iter()
             .take(SHOWN)
-            .map(|r| json!({"hash": sha256_hex(r.key.as_bytes()), "at": r.at, "state": r.state, "reason": r.reason, "session": r.session}))
+            .map(|r| json!({"hash": sha256_hex(r.key.as_bytes()), "at": r.at, "state": r.state, "reason": r.reason, "session": r.session, "reading": self.shelf.reading.has(&r.key)}))
             .collect();
         let mut v = serde_json::to_value(watch).unwrap_or_default();
         if let Some(o) = v.as_object_mut() {
             o.remove("mac");
+            o.insert("revision".into(), json!(revision(watch)));
             o.insert("problem".into(), json!(watch.problem));
             o.insert("hasPassword".into(), json!(self.passwords.get(watch).await.is_some()));
             o.insert("checked".into(), json!(self.checked(watch)));
