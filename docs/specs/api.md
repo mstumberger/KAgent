@@ -730,7 +730,9 @@ passes the daemon's redactor before it leaves (`token-guard.md`).
 | POST `/api/workflows` | `{definition}` | `201` `{name, ...}`: an own definition; 400 with the validator's sentence; 409 for a name that is shipped or taken |
 | PUT `/api/workflows/:name` | `{definition}` | `{name, ...}`; 400 for an invalid one and for another name; 404; 409 for a shipped one |
 | POST `/api/workflows/:name/duplicate` | `{name?}` | `201` the copy (own); without a name `<name>-copy`, `-copy-2` ...; 409 for a taken name |
-| DELETE `/api/workflows/:name` | | `204`; the file (valid or not) and its schedule; 409 for a shipped one |
+| DELETE `/api/workflows/:name` | | `204`; the file (valid or not), its schedule and its canvas layout; 409 for a shipped one |
+| GET, PUT `/api/workflows/:name/layout` | PUT `{version: 1, nodes: {id: {x, y}}}` | the layout (`flow-canvas.md` section 10; also of a shipped one; an empty `nodes` when none is kept); 400 for a bad name, an unknown field, over 200 nodes, a bad id or number; 404 for no such workflow |
+| GET, PUT `/api/flows/map/layout` | the same | the same for the Map |
 | GET, PUT, DELETE `/api/workflows/:name/schedule` | PUT `{schedule, goal, project, enabled?, policy?}` | `{schedule: null \| {id, enabled, scheduleText, goal, project, nextRun, problem, policy, decisions, runs: [{at, status, result, runId, runState}]}}`; PUT `201` the first time; 400 for no time, a time that does not parse, a goal over 8000, a folder that is not one or a definition that is not usable; DELETE `204`, 404 without one |
 | GET `/api/runs` | query `project` | `{runs: [{id, title, workflow, project, state, reason, done, total, needsOwner, waiting, ticket, createdAt, updatedAt}]}` (`waiting`: a task waits at a budget or a stall, H4; `needsOwner` is then true too) |
 | POST `/api/runs` | `{workflow, project, goal, ticket?, models?: {role: ref}, session?}` | `201` the Run; 400 for a goal that is empty or over 8000 characters, a folder that is not one (or is KAgent's own), an unknown workflow, a definition that is not valid, a model for a role the workflow lacks; 409 when `workflows.maxRuns` runs are active |

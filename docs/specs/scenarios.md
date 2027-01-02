@@ -2980,5 +2980,16 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 
 1. **[auto]** `scripts/test-flows-web.py` (`flows_unit.mjs` without a browser): the pictures of the 7 shipped workflows and of schedules and triggers; in the
    page the menu entry, the Map, open, close, reorder and reload of tabs, a deep link, a workflow that is gone, the running mark, the side panel and both
-   links, nothing draggable or connectable, the empty and error states, dark and light.
+   links, what may be moved and wired, the empty and error states, dark and light.
 2. **[owner]** Open Flows, look at the Map, double-click a workflow, click a step and read its fields, reload the window, and check that the tabs are as left.
+
+## S-flows-F2 Editing by drawing (`flow-canvas.md` sections 9 to 12)
+
+1. **[auto]** Daemon tests: a layout with a bad name, an unknown field or too many nodes is refused; delete and duplicate take the
+   layout with them; no file answers an empty layout; a trigger loop by name is refused; `ui show flows` is accepted.
+2. **[auto]** `scripts/test-flows-web.py`: drag and a reload keeps the place; Tidy, undo, redo; the keyboard wire; a shipped workflow is
+   not wired or deleted and has Duplicate; an own one: draw and delete the back wire, add and remove a step, Save sends the definition,
+   a refused Save shows on the node; on the Map a wire makes exactly one trigger, deleting it removes that one, undo calls the opposite
+   route; a loop is refused.
+3. **[owner]** Make a workflow with +, add a planner, an implementer and a reviewer, draw the back wire, save, start a run of it.
+4. **[owner]** On the Map, wire one workflow to another, save the trigger, switch it on and see a run start the next one.
