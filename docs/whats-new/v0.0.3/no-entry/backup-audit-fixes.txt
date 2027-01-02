@@ -1,1 +1,1 @@
-Fixes to the backup command: the time tracker's day files go in, damaged key records stay out and the reports name more; nothing new to see in the window.
+Fixes to the backup command: day files of the time tracker go in under a new format number, unreadable settings are named, reports count rightly.

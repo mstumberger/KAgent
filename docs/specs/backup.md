@@ -30,7 +30,11 @@ kagentd backup restore FILE --into DIR                  unpack into an empty or 
 - KAgent makes the folder with mode 0700. An existing one that others can write is refused. Files are 0600; a file system that does not keep
   that mode (FAT, some network shares) is refused, for an encrypted file too: copies of the databases stand in the folder while it is made.
 - Name: `kagent-<UTC yyyymmddThhmmssZ>.tar.gz`; with keys `kagent-keys-<time>.tar.gz.gpg`. While it is written: the same name with `.partial`.
-- Inside: `kagent-backup.json` first (`{format: 1, version, commit, createdAt, withKeys}`, what `list` and the tidying read), then `config/...` and
+- **Format.** 1: the two folders. 2: day files of the time tracker beside them (section 3.3). A backup says 2 only when it holds such
+  files, so one without them is read by every KAgent that reads backups. A KAgent that knows format 1 only (v0.0.3 before this
+  work) refuses a format 2 file with "use the KAgent that made it, or a newer one" and writes nothing: **such a backup cannot be
+  restored by an older KAgent.** Format 1 with a `worklog/` entry is refused as a name no backup has.
+- Inside: `kagent-backup.json` first (`{format: 1 or 2, version, commit, createdAt, withKeys}`, what `list` and the tidying read), then `config/...` and
   `data/...` (the layout of a `KAGENT_HOME`), then `worklog/...` (the day files of the time tracker, section 3.3), and `manifest.json` last: size and sum of an entry are known only when it was written, and a file that
   was cut off has no manifest. It opens with `tar` when KAgent is gone.
 
@@ -91,7 +95,13 @@ his record of his hours, small, and made by hand. The command reads the setting 
   links and is not in the backup.
 - A folder that is set and is not there (a disk that is not mounted, a setting that is out of date) or cannot be read is `unreadable`: exit 3.
   The backup is made without the time files and the report names the folder.
-- A folder inside `<config>` or `<data>` is walked with them and not a second time.
+- A folder inside `<config>` or `<data>` is walked with them and not a second time: it is in the backup whole, under its own path,
+  and the format stays 1. The report counts the day files where they are and says that the folder lies inside KAgent's own.
+- **Settings that cannot be read are said.** A `settings.json` that is there and is not valid JSON, is larger than 16 MB or is a link
+  cannot say where the time files are: `config/settings.json` is `unreadable` (exit 3) with that reason, and no time file is in the
+  backup. Only a missing file means "no folder is set".
+- A linked folder under the time folder that has no month's name is skipped without a line: the folder can be a whole home folder,
+  and what is behind a link is not looked at. One with a month's name is named under the links.
 - The report of a backup and of `--dry-run` names the folder and the number of day files.
 - Restore puts them into `<into>/worklog/` and writes nothing into the owner's folder (section 7).
 
@@ -190,7 +200,9 @@ file descriptor works, and a wrong one gives nothing.
 - The report names the keys that must be entered again: the key files that were not in the backup, and the entries of the desktop keyring by
   kind and id (section 5).
 - The report says how to look at it (`KAGENT_HOME=DIR kagentd serve` with another `KAGENT_PORT`) and warns: **a restored copy has the same tasks,
-  triggers and Telegram pairing. Do not let two KAgents work at once.**
+  triggers and Telegram pairing. Do not let two KAgents work at once.** When the restored settings name a folder for the time
+  files, it says that too: that folder is outside the copy, so a KAgent started on the copy tracks time into the files the owner's
+  KAgent writes.
 - Moving it into place is by hand in this version, with KAgent stopped. The commands are printed: the old folders are renamed, never deleted.
 - The restored folder is not on the list of section 8 until it is in its place: the agent could read it there. It is for the owner to delete or move.
 - Undo records name their copies by full path (`<data>/changes/...`), so old changes can be undone only when the data lies at its old place again.
@@ -231,7 +243,12 @@ Temporary folders, made-up keys and a made-up keyring only. A test that finds it
 - **Tidying:** a table of dates; foreign files, links and a wrong manifest stay.
 - **Restore:** every refusal of section 7 with a hostile archive; a daemon on the restored folder shows the same sessions, memory and tickets.
 - **The agent:** each command of section 8 and each read of a backup in every permission mode.
-- **Set aside:** a key record that was moved aside as damaged is in no backup without keys.
+- **Set aside:** a key record that was moved aside as damaged is in no backup without keys, and is in one with keys and comes back
+  (`tests_keys.rs`). The names read as set aside: `x.damaged`, `x.json.damaged`, `x.json.damaged-<time>`, `x.json.bad`, `x.json.bad.N`.
+- **A keyring that hangs:** a call of the desktop keyring that gives no answer in 120 seconds ends with an error (`keys.rs` `run_within`).
+- **Format and settings** (`tests_worklog.rs`): format 2 only with day files; format 1 with a `worklog/` entry, 0 and 3 are refused;
+  a folder inside KAgent's own is counted where it is; settings that are not JSON, too large or a link are named; the restore's
+  report warns of a trial run that writes into the time folder of now.
 - **Time files:** the day files of a folder with other files in it go in, and nothing else of it; a folder that is not there is named; restore puts
   them under `worklog/` and refuses any other name there.
 - **Odd files and no room:** a socket and a pipe in a store stay out, a name that is not UTF-8 is `unreadable`, a file deleted after the walk is

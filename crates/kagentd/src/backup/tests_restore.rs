@@ -148,7 +148,8 @@ fn a_hostile_archive_writes_nothing() {
     let hard = |name: &str, kind| Raw { name: name.into(), kind, bytes: Vec::new(), link: "config/a".into() };
     let long = Raw { name: "././@LongLink".into(), kind: tar::EntryType::GNULongName, bytes: vec![b'a'; 1 << 20], link: String::new() };
     let cases: Vec<(&str, u32, Vec<Raw>)> = vec![
-        ("another format", 2, vec![file("config/a", "x")]),
+        ("a newer format", 3, vec![file("config/a", "x")]),
+        ("no format", 0, vec![file("config/a", "x")]),
         ("an absolute path", 1, vec![file("/tmp/kagent-hostile", "x")]),
         ("a way up", 1, vec![file("config/../../outside/x", "x")]),
         ("a way up at the end", 1, vec![file("config/..", "x")]),

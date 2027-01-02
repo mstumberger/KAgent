@@ -55,10 +55,21 @@ impl Owner for Terminal<'_> {
 /// The keyring of the login. An instance under `KAGENT_HOME` has none.
 pub struct Desktop;
 
+/// How long one call of the keyring may take: it can wait for the owner to unlock it, and it can hang.
+const RING_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
 impl Desktop {
     fn run<T>(work: impl std::future::Future<Output = anyhow::Result<T>>) -> Result<T, String> {
+        Self::run_within(RING_WAIT, work)
+    }
+
+    /// `work` to its end, or an error after `wait`: a keyring that connected and then says nothing does not hold the command for ever.
+    pub(super) fn run_within<T>(wait: std::time::Duration, work: impl std::future::Future<Output = anyhow::Result<T>>) -> Result<T, String> {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
-        rt.block_on(work).map_err(|e| format!("the desktop keyring: {e:#}"))
+        match rt.block_on(async { tokio::time::timeout(wait, work).await }) {
+            Ok(done) => done.map_err(|e| format!("the desktop keyring: {e:#}")),
+            Err(_) => Err(format!("the desktop keyring gave no answer in {} seconds (is it waiting to be unlocked?)", wait.as_secs())),
+        }
     }
 }
 

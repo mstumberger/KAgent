@@ -60,7 +60,7 @@ fn a_file_deleted_after_the_walk_is_named_and_the_backup_is_good() {
     let file = h.dir.path().join("kagent-20270101T000000Z.tar.gz");
     std::fs::write(&file, &bytes).unwrap();
     assert_eq!(verified(&file).as_ref(), Ok(&manifest));
-    let made = Made { file, bytes: bytes.len() as u64, manifest, audit: Ok(0), removed: Vec::new(), warnings: Vec::new(), same_disk: false, models: "~/models".into(), worklog: None };
+    let made = Made { file, bytes: bytes.len() as u64, manifest, audit: Ok(0), removed: Vec::new(), warnings: Vec::new(), same_disk: false, models: "~/models".into(), worklog: None, worklog_inside: None };
     let said = report::made(&made);
     assert!(said.contains("Deleted while the backup was made") && said.contains("data/sessions/gone.jsonl") && said.contains("data/usage.sqlite"), "{said}");
 }

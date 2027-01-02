@@ -68,8 +68,11 @@ fn day_files(n: usize) -> String {
 }
 
 /// The day files of the time tracker (section 3.3): how many of which folder, said only when a folder is set.
-fn time_files(paths: impl Iterator<Item = impl AsRef<str>>, folder: Option<&Path>) -> String {
+fn time_files(paths: impl Iterator<Item = impl AsRef<str>>, folder: Option<&Path>, inside: Option<usize>) -> String {
     let Some(folder) = folder else { return String::new() };
+    if let Some(n) = inside {
+        return format!("Time files: {} of {}, which lies inside KAgent's own folders and is in the backup with them, whole.\n", day_files(n), plain(&folder.display().to_string()));
+    }
     let n = paths.filter(|p| outside::is_day_path(p.as_ref())).count();
     format!("Time files: {} of {} (a folder, then DATE.json). Nothing else of that folder is in a backup.\n", day_files(n), plain(&folder.display().to_string()))
 }
@@ -84,7 +87,7 @@ pub fn made(m: &Made) -> String {
     let l = &m.manifest.lists;
     let mut out = format!("Backup made and checked: {}\n{} files, {}\n", m.file.display(), m.manifest.files.len(), size(m.bytes));
     out += &about(l);
-    out += &time_files(m.manifest.files.iter().map(|f| &f.path), m.worklog.as_deref());
+    out += &time_files(m.manifest.files.iter().map(|f| &f.path), m.worklog.as_deref(), m.worklog_inside);
     if let Err(e) = &m.audit {
         out += &format!("Warning: the audit log in it is not one unbroken chain ({e}). `kagentd audit verify` says whether the live one is.\n");
     }
@@ -122,7 +125,7 @@ pub fn would(found: &Found, dir: &Path) -> String {
     let dbs = found.items.iter().filter(|i| i.kind == Kind::Db).count();
     out += &format!("{} files, {dbs} of them databases, whose newest rows are not in the sizes above\n", found.items.len());
     out += &about(&found.lists);
-    out += &time_files(found.items.iter().map(|i| &i.path), found.worklog.as_deref());
+    out += &time_files(found.items.iter().map(|i| &i.path), found.worklog.as_deref(), found.worklog_inside);
     // What `about` does not name: made again by itself, or no file at all.
     let dropped: Vec<Left> = found.lists.left_out.iter().filter(|l| !l.why.starts_with(A_KEY) && !found.lists.fetch_again.contains(&l.path)).cloned().collect();
     out += &lines("Left out:", &dropped, SHOWN, "");
@@ -154,7 +157,12 @@ pub fn restored(r: &Restored, paths: &Paths) -> String {
         out += "Starts that wait in the queue or for a trigger do not start in a restored copy.\n\n";
     }
     out += &format!("To look at it, while your KAgent keeps running:\n  KAGENT_HOME={} KAGENT_PORT=7979 kagentd serve\n", word(&r.into));
-    out += "A restored copy has the same tasks, triggers and Telegram pairing. Do not let two KAgents work at once: stop it when you have looked.\n\n";
+    out += "A restored copy has the same tasks, triggers and Telegram pairing. Do not let two KAgents work at once: stop it when you have looked.\n";
+    if let Some(folder) = outside::worklog_folder(&r.into.join("config")) {
+        // The restored settings name a folder outside the copy: a KAgent started on the copy tracks time into it.
+        out += &format!("Its settings name {} for the time files, outside the copy: a KAgent started on the copy writes there, into the files your KAgent writes too.\n", plain(&folder.display().to_string()));
+    }
+    out += "\n";
     out += "To put it in place, with KAgent stopped (the folders of now are renamed, not deleted):\n  systemctl --user stop kagentd\n";
     let old = format!("before-{}", Utc::now().format("%Y%m%dT%H%M%SZ"));
     for (area, live) in [("config", &paths.config), ("data", &paths.data)] {

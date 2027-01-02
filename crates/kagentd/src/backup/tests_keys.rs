@@ -279,3 +279,35 @@ fn a_backup_without_keys_names_the_keyrings_entries_for_the_restore() {
     // With keys the entries themselves are in it, so no list of names.
     assert!(sealed(&h, &lock(PHRASE)).manifest.lists.keyring.is_empty());
 }
+
+/// A record of keys that KAgent set aside as unreadable is a key still: out of a plain backup (`tests.rs`), in one with keys, and back.
+#[test]
+fn a_set_aside_record_of_keys_goes_into_a_backup_with_keys_and_comes_back() {
+    let h = home();
+    for aside in ["gateway-key.damaged", "agent-tokens.damaged", "capture-keys.json.damaged-20261103T080000.000000Z"] {
+        h.put(&format!("config/{aside}"), KEYS[1]);
+    }
+    let lock = lock(PHRASE);
+    let made = sealed(&h, &lock);
+    let names: Vec<&str> = made.manifest.files.iter().map(|f| f.path.as_str()).filter(|p| p.contains("damaged")).collect();
+    assert_eq!(names, ["config/agent-tokens.damaged", "config/capture-keys.json.damaged-20261103T080000.000000Z", "config/gateway-key.damaged"]);
+    assert!(!made.manifest.lists.left_out.iter().any(|l| l.path.contains("damaged")));
+    let raw = std::fs::read(&made.file).unwrap();
+    assert!(!raw.windows(KEYS[1].len()).any(|w| w == KEYS[1].as_bytes()), "encrypted");
+    let r = back(&h, &made.file, &lock, "back-aside").unwrap();
+    assert_eq!(std::fs::read_to_string(r.into.join("config/gateway-key.damaged")).unwrap(), KEYS[1]);
+    // Without keys none of them is in it.
+    let plain = h.make().unwrap();
+    assert!(!plain.manifest.files.iter().any(|f| f.path.contains("damaged")));
+    assert_eq!(plain.manifest.lists.left_out.iter().filter(|l| l.path.contains("damaged")).count(), 3);
+}
+
+#[test]
+fn a_keyring_that_connects_and_then_says_nothing_ends_with_an_error() {
+    let never = std::future::pending::<anyhow::Result<()>>();
+    let said = Desktop::run_within(std::time::Duration::from_millis(50), never).unwrap_err();
+    assert!(said.contains("gave no answer"), "{said}");
+    assert_eq!(Desktop::run_within(std::time::Duration::from_secs(5), async { Ok(7) }), Ok(7));
+    let failed = Desktop::run_within(std::time::Duration::from_secs(5), async { anyhow::bail!("locked") as anyhow::Result<()> }).unwrap_err();
+    assert!(failed.contains("locked"), "{failed}");
+}
