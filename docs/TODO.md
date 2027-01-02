@@ -951,6 +951,18 @@ first. Not verified: only the head of each of those pages was read, no source co
   Built (`specs/backup.md`, parts B1 to B3; #438, #442, #444, #445): `kagentd backup` with `--dry-run`, `--to`, `--with-keys`, `list`, `verify`, `restore --into`, the retention.
   Not built (B4, only if the owner wants it): a Settings page and a daily time; a backup is made only when the command is run.
   Not verified: KWallet, a large data folder, `gpg` 2.4 (`specs/backup.md` section 12).
+- [ ] Left by the reviews of the v0.0.4 parts (each its own small fix):
+  `TokenStore::set` deletes the keyring item and then puts the new one, so an error between the two loses a token (Telegram, Jira,
+  Home Assistant); `secrets/all.rs` `keep` shows the one-step way.
+  A backup cannot be made when a link's target holds `//` or `/./`: the archive library rewrites it and the list keeps the
+  original (`backup/write.rs`; read in the library's source, not reproduced).
+  `tickets list` and `tasks list` give the model a title that a mail, a captured page or a security check steered, without the
+  outside mark the description has.
+  The shell check counts every `env ...` and `awk ...` as read-only, and does not see the writes of an interpreter or of
+  `install`, `rsync`, `curl -o`, `wget -O`, `tar -C`, `patch`, `touch`, `mkdir` into a protected folder: in Trusted and Full
+  they run with no card (`specs/research.md` section 9).
+  A session goal: one own message of the owner takes the conversation's mark of unattended work off while a background command
+  or a media job of a goal turn still runs (`specs/session-goal.md` section 6.3); for the owner to decide.
 - [ ] Kubernetes clusters (`specs/kubernetes.md`, security work): the owner lists clusters (k3s first), KAgent reads them through the owner's own kubectl.
   Built (KB1): `settings.kube`, the `kube` tool with its fixed table of reads, the redaction, the shell guard for raw cluster commands (class L), the
   kubeconfig files on the token guard's list. Not built: `diagnose`, changes with undo, the Settings page, the Clusters view, the reads for the
