@@ -116,8 +116,9 @@ async def checks(env, results, theme, w, h):
     body = await text(page)
     results[f"{t}: the watch is listed with its user, off, and says why it cannot be switched on"] = "me@example.com" in body and "Off" in body and "It has no password yet." in body and await page.js("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Switch on').disabled")
     await press(page, "Open")
-    await page.js(f"document.querySelector('[aria-label=\"Password of the mailbox\"]').value = {json.dumps(PASSWORD)}")
-    await press(page, "Store the password")
+    await fill(page, "Password of the mailbox", PASSWORD)
+    await asyncio.sleep(0.2)
+    await press(page, "Save password")
     results[f"{t}: the password goes once to its own route"] = calls().count("PASSWORD right") == 1 and "PASSWORD other" not in calls()
     kept = await page.js("JSON.stringify(Object.assign({}, localStorage)) + JSON.stringify(Object.assign({}, sessionStorage)) + document.documentElement.outerHTML + [...document.querySelectorAll('input')].map(i => i.value).join()")
     results[f"{t}: the page keeps the password nowhere (field, text, storage)"] = PASSWORD not in kept

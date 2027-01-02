@@ -5,6 +5,7 @@ import { api, ApiError } from "../../api";
 import { events } from "../../events";
 import { list as listModels, type PickerModel } from "../../picker";
 import { emptyForm, formOf, notReady, type Checked, type Decision, type WatchForm as Form, type WatchView } from "../mailwatch/api";
+import SecretField from "../form/SecretField";
 import WatchForm from "../mailwatch/WatchForm";
 import type { SectionProps } from "../registry";
 import { EmptyState, GroupCard, SectionPage } from "../ui";
@@ -94,12 +95,6 @@ function Watch({ watch: w, models, busy, open, onOpen, run }: { watch: WatchView
     void api.get<{ decisions: Decision[] }>(`${path}/decisions`).then((d) => setDecisions(d.decisions), () => setDecisions([]));
   }, [open, path, w.receipts.length]);
   const why = notReady(w);
-  const setPassword = (form: HTMLFormElement) => {
-    const input = form.elements.namedItem("password") as HTMLInputElement;
-    const password = input.value;
-    input.value = "";
-    if (password) void run(() => api.put(`${path}/password`, { password }), "The password could not be stored.");
-  };
   const waiting = w.receipts.filter((r) => r.state !== "read");
   const lastRead = w.receipts.find((r) => r.state === "read");
   return (
@@ -138,24 +133,13 @@ function Watch({ watch: w, models, busy, open, onOpen, run }: { watch: WatchView
       )}
       {open && (
         <div className="mw-body">
-          <form
-            className="mw-password"
-            onSubmit={(e) => {
-              e.preventDefault();
-              setPassword(e.currentTarget);
-            }}
-          >
-            <label>
-              Password {w.hasPassword ? "(one is stored; it is never shown)" : "(none stored)"}
-              <input name="password" type="password" autoComplete="off" spellCheck={false} aria-label="Password of the mailbox" />
-            </label>
-            <button type="submit" disabled={busy}>
-              Store the password
-            </button>
+          <div className="mw-password">
+            <span>Password {w.hasPassword ? "(one is stored; it is never shown)" : "(none stored)"}</span>
+            <SecretField what="password" stored={w.hasPassword} ariaLabel="Password of the mailbox" onSave={(password) => run(() => api.put(`${path}/password`, { password }), "The password could not be stored.")} />
             <button type="button" disabled={busy || !w.hasPassword} onClick={() => void run(async () => setChecked(await api.post<Checked>(`${path}/check`)), "The check could not run.")}>
               Check
             </button>
-          </form>
+          </div>
           {checked && (
             <div className={checked.passed ? "hint" : "password-wrong"} role="status" data-testid="mw-check">
               {checked.passed ? "Check passed." : "Check did not pass."} {checked.connected ? "Logged in." : (checked.reason ?? "No connection.")}{" "}

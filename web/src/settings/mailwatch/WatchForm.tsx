@@ -3,6 +3,7 @@
 import { useState } from "react";
 import ChooserField from "../../components/chooser/ChooserField";
 import type { PickerModel } from "../../picker";
+import NumberField from "../form/NumberField";
 import { Field, GroupCard } from "../ui";
 import { TOOLS, type WatchForm as Form } from "./api";
 
@@ -36,7 +37,7 @@ export default function WatchForm({ initial, models, busy, isNew, onSave, onCanc
           <input value={f.account.mailbox} onChange={(e) => account({ mailbox: e.target.value })} aria-label="Folder" required />
         </Field>
         <Field label="Ask every (seconds)" hint="60 to 3600. Used when the server does not tell of new mail by itself.">
-          <input type="number" min={60} max={3600} value={f.account.pollSeconds} onChange={(e) => account({ pollSeconds: Number(e.target.value) })} aria-label="Ask every, seconds" />
+          <NumberField value={String(f.account.pollSeconds)} lo={60} hi={3600} unit="s" ariaLabel="Ask every, seconds" onChange={(v) => account({ pollSeconds: Number(v) || 0 })} />
         </Field>
       </GroupCard>
       <GroupCard title="Proof of the sender" description="A message is read only when your own mail server says its sender is proven (dmarc=pass). This is the word of your mail server: a server that adds no such line of its own lets a forged one pass. Check shows what your server adds.">
@@ -76,7 +77,7 @@ export default function WatchForm({ initial, models, busy, isNew, onSave, onCanc
           <ChooserField ariaLabel="Model of the watch" models={models} value={f.model ?? ""} none={{ label: "No model (the watch stays off)" }} keptHint={() => "the providers no longer list it"} onChange={(model) => setF({ ...f, model: model || null })} />
         </Field>
         <Field label="At most a day" hint="Messages read in one day; the rest are listed as not read.">
-          <input type="number" min={1} max={200} value={f.policy.maxPerDay} onChange={(e) => setF({ ...f, policy: { ...f.policy, maxPerDay: Number(e.target.value) } })} aria-label="At most a day" />
+          <NumberField value={String(f.policy.maxPerDay)} lo={1} hi={200} ariaLabel="At most a day" onChange={(v) => setF({ ...f, policy: { ...f.policy, maxPerDay: Number(v) || 0 } })} />
         </Field>
       </GroupCard>
       <div className="row">

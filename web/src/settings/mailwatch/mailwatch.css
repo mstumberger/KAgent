@@ -31,11 +31,8 @@
   align-items: flex-end;
   gap: 8px;
 }
-.mw-password label {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 200px;
-  gap: 4px;
+.mw-password > span {
+  flex: 1 1 100%;
 }
 .mw-sender {
   border: 1px solid var(--border);
