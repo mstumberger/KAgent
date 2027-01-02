@@ -1,8 +1,8 @@
 # Masked secret request
 
-Status: **parts S1 and S2 are built** (asking, the card's event and routes, the keyring, the list and delete, `secret_run`, the refusal
-of commands that read the keyring; tested with a keyring of the tests' own only). The window has no card for typing a secret yet. Section 12 names the parts and section 13 what
-is open. Security work.
+Status: **parts S1 to S3 are built** (asking, the card's event and routes, the keyring, the list and delete, `secret_run`, the refusal
+of commands that read the keyring, the window's card and Settings -> Secrets; tested with a keyring of the tests' own and a mocked daemon
+only). Not built: KeePassXC (S4). Section 12 names the parts and section 13 what is open. Security work.
 
 Related: `ocr.md` section 12.10 (the PDF password card, which this generalises), `token-guard.md` (no credential reaches the model),
 `config.md` (the secrets table), `remote.md` (what a phone may do), `tools.md`.
@@ -44,6 +44,10 @@ mail watch's reader, a turn a paired phone started, an outside agent.
 3. The daemon registers the value with the redactor as it is (no parsing of its shape), stores it in the keyring, overwrites its own
    copy, and only then lets the waiting tool call return.
 4. Dismiss: `DELETE /api/secret-request/{id}`.
+5. **A card that waits is not lost.** The daemon keeps each waiting card (its event's fields, never a value) and puts them into the
+   `hello` frame of the machine's own window as `pendingSecretRequests`; a paired phone's `hello` has an empty list. The window keeps its
+   cards outside any view (`web/src/secretCards.ts`): one asked while another view is open, or before the page was loaded again, is
+   shown when its conversation is. After a restart of the daemon the list is empty and the window's cards go.
 
 ## 5. Where it is kept
 
@@ -74,7 +78,10 @@ by the tool's name (`AT_THE_MACHINE_ONLY` in the broker), which `shell` could no
    exist or is not of this kind, the text `secret:` in the command, a command as root, a command with hidden characters, and whatever
    `shell` refuses in every mode (reading a credential, KAgent's own API, the keyring).
 5. The output has `[secret:<name>]` in place of the value, put there by the tool itself, and is masked by the redactor as all tool
-   output is. Known limit, stated on the card: the command can send the value out or transform it past the mask.
+   output is. Each stream is masked by itself before the output is put together, and a piece of
+   the value of 4 characters or more at the start or the end of a stream is masked too: a long output is kept from its end, so the cut
+   can go through the value (`run.rs` `masked`). A shorter piece at a cut stays. Known limit, stated on the card: the command can send the
+   value out or transform it past the mask.
 6. Not in the background and not with `sudo`. The command runs at most 120 seconds.
 
 Nothing expands `secret:<name>` inside a command's text, a URL, a header or a file, and `shell` itself takes no reference.

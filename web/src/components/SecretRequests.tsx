@@ -1,25 +1,16 @@
-// The card where the owner types a secret the agent asked for (secret-request.md section 4). It comes from the `secretRequest` event of
-// the conversation open here. The value goes to the daemon in one request as plain bytes and from there into the keyring; the field
+// The card where the owner types a secret the agent asked for (secret-request.md section 4). The cards are kept in `secretCards.ts`
+// (the `secretRequest` event and the daemon's `hello`); shown is the one of the conversation open here. The value goes to the daemon in one request as plain bytes and from there into the keyring; the field
 // is emptied the moment it is sent, and nothing of it is kept in the page's state, storage or the event. The agent's name and reason
 // are shown as its claim.
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { api, ApiError } from "../api";
-import { events } from "../events";
+import { useSecretCards, type SecretCard as Card } from "../secretCards";
 import { useStore } from "../store";
 import "./root.css";
 
-type Card = { id: string; sessionId: string; name: string; reason: string; replace: boolean };
-
 export default function SecretRequests() {
   const active = useStore().activeSession;
-  const [cards, setCards] = useState<Card[]>([]);
-  useEffect(() => {
-    return events.on((ev) => {
-      if (ev.type !== "secretRequest") return;
-      if (ev.state === "asked") setCards((cs) => [...cs.filter((c) => c.id !== ev.id), { id: ev.id, sessionId: ev.sessionId, name: ev.name, reason: ev.reason, replace: ev.replace }]);
-      else setCards((cs) => cs.filter((c) => c.id !== ev.id));
-    });
-  }, []);
+  const cards = useSecretCards();
   const mine = cards.filter((c) => c.sessionId === active);
   if (mine.length === 0) return null;
   return (

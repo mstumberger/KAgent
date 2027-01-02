@@ -102,6 +102,23 @@ async def checks(env, results, theme, w, h):
     results[f"{t}: the list shows the references of the stored secrets"] = "secret:github-token" in text and "secret:db_pass" in text
     results[f"{t}: the list fits the width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
     await page.shot(f"list-{theme}-{w}")
+    # A card asked while another view is open, and one that waited while the page was away, are there in the conversation.
+    await emit(page, card("q3"))
+    results[f"{t}: a card asked while Settings is open is not shown there"] = await page.js(f"!{CARD}")
+    await page.js("history.pushState(null, '', '/'); window.dispatchEvent(new PopStateEvent('popstate'))")
+    await page.until(f"!!{CARD}", "the card asked while another view was open")
+    results[f"{t}: a card asked while another view was open waits in its conversation"] = NAME in await page.js(f"{CARD}.innerText")
+    await emit(page, {"type": "hello", "version": "t", "pendingSecretRequests": []})
+    results[f"{t}: after the daemon started again its cards are gone"] = await page.js(f"!{CARD}")
+    waiting = {k: v for k, v in card("q4").items() if k not in ("type", "state")}
+    await emit(page, {"type": "hello", "version": "t", "pendingSecretRequests": [waiting]})
+    await page.until(f"!!{CARD}", "the card of the hello frame")
+    await type_secret(page, SECRET)
+    await press(page, "Store")
+    results[f"{t}: a card that waited while the page was away is shown again and stores to its id"] = "POST /api/secret-request/q4 text" in calls()
+    await emit(page, card("q4", state="closed"))
+    await page.js("history.pushState(null, '', '/settings/agent-secrets'); window.dispatchEvent(new PopStateEvent('popstate'))")
+    await page.until("!!document.querySelector('[data-testid=agent-secrets]')", "the list again")
     await page.js("document.querySelector('[aria-label=\"Delete db_pass\"]').click()")
     await page.until("!document.querySelector('[data-testid=agent-secrets]').innerText.includes('db_pass')", "the row to go")
     results[f"{t}: Delete sends DELETE for that name and the row goes"] = "DELETE /api/agent-secrets/db_pass" in calls() and "secret:github-token" in await page.js("document.querySelector('[data-testid=agent-secrets]').innerText")
