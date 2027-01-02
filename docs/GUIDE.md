@@ -196,8 +196,10 @@ Each of these is a card on Settings, What's new, with the same steps.
   ![A message with a picture and a PDF](../web/public/whats-new/chat-pictures-pdf-1.png)
 
 - **A goal for a conversation**: type `/goal` and what you want done, for example `/goal get the tests green`. KAgent starts the next
-  turn by itself until it says the goal is done or blocked, or its limit of turns is reached (10; `/goal --turns 20 ...` for another). The
-  strip above the message box shows the goal with **Pause**, **Resume** and **Remove**.
+  turn by itself until it says the goal is done or blocked, or its limit of turns is reached (10; `/goal --turns 20 ...` for another, at
+  most 50). The strip above the message box shows the goal with **Pause**, **Resume** and **Remove**. Nobody is asked during a goal
+  turn: whatever would raise an approval card in Ask mode is refused there, in every permission mode, also in full control. KAgent is
+  told why and goes another way or ends the goal as blocked. Allow the tool for the conversation first, or do that step yourself.
 - **A side question**: type `/btw` and a question about the open conversation, also while KAgent works. The answer shows in a panel above
   the box and never enters the conversation.
 - **Deep research**: type `/research` and a question. Check the depth and the most it may cost, press **Start**, then **Open the report**.

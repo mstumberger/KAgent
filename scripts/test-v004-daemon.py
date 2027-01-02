@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """The v0.0.4 routes against a real debug daemon (api.md sections 38 to 40): a temporary KAGENT_HOME on a spare port, the owner's token,
 plain HTTP as the window sends it. No model, no mail server and no keyring of the owner's: the daemon's Ollama is a closed port, the mail
-server's name does not resolve, and HOME is a temporary folder. Checked: the mailbox watch's routes (create, list, the switch's refusals,
+server's name does not resolve, HOME is a temporary folder, and the session bus of the daemon is a socket of this script that only
+counts who connects (a keyring is reached over that bus): the secret routes must connect to nothing. Checked: the mailbox watch's routes (create, list, the switch's refusals,
 the password, a Check that cannot connect, delete), the goal's routes on a conversation (set, the refusals, pause, resume, remove; the
 goal turn itself fails for want of a model, which pauses the goal), the secret routes (an unknown card, the list, a value that is too
-short) and that the daemon serves what it was built with. Run from the repo root after `cargo build -p kagentd`."""
-import json, os, shutil, subprocess, sys, tempfile, time, urllib.request, urllib.error
+short) and that the daemon serves what it was built with. Run from the repo root after `cargo build -p kagentd`; the gate's suites
+step runs it (gate_suites.py, DAEMON)."""
+import json, os, shutil, socket, subprocess, sys, tempfile, threading, time, traceback, urllib.request, urllib.error
 import daemon_lib
 
 ROOT = os.getcwd()
@@ -14,6 +16,28 @@ BASE = f"http://127.0.0.1:{PORT}"
 home = tempfile.mkdtemp(prefix="kagent-v004-")
 results = {}
 OWNER = {"v": ""}
+# The session bus the daemon is given: a socket that takes a connection, counts it and closes it. Short path: a socket's name is
+# at most 108 bytes, and the temporary folder of a gate run is long.
+bus_dir = tempfile.mkdtemp(prefix="kb-", dir="/tmp")
+BUS = {"path": os.path.join(bus_dir, "bus"), "seen": 0}
+
+
+def fake_bus():
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(BUS["path"])
+    server.listen(16)
+
+    def serve():
+        while True:
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                return
+            BUS["seen"] += 1
+            conn.close()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return server
 SECRET = "mail-pass Zg! 42 made up"
 
 
@@ -117,16 +141,30 @@ def secrets():
     s, _ = api("POST", "/api/secret-request/nocard", raw=b"a made up value 1234")
     results["secret: a value for a card that does not exist is 404 and is not echoed"] = s == 404 and "made up value" not in words(_)
     results["secret: dismissing a card that does not exist is 404"] = api("DELETE", "/api/secret-request/nocard")[0] == 404
+    # A daemon with a home of its own uses no keyring (secret-request.md section 5): the list is empty, a delete is refused before
+    # anything is looked up, and neither opens a connection to the bus a keyring is reached over.
+    before = BUS["seen"]
     s, listed = api("GET", "/api/agent-secrets")
-    results["secret: the list answers, with names only"] = (s == 200 and isinstance(listed.get("secrets"), list)) or s in (409, 503)
-    results["secret: deleting a name that is not stored is 404 or says there is no keyring"] = api("DELETE", "/api/agent-secrets/not-there")[0] in (404, 409, 503)
+    results["secret: the list of a home of its own is empty"] = s == 200 and listed == {"secrets": []}
+    s, said = api("DELETE", "/api/agent-secrets/not-there")
+    results["secret: deleting a name is 503, no keyring is used here"] = s == 503 and "no keyring" in words(said)
+    time.sleep(0.5)
+    results["secret: neither route connected to the bus of a keyring"] = BUS["seen"] == before
     kept = subprocess.run(["grep", "-rl", "a made up value 1234", home], capture_output=True, text=True).stdout.strip()
     results["secret: the refused value is in no file of the daemon"] = kept == ""
 
 
-proc = None
+proc, bus, crashed = None, None, None
 try:
-    env = daemon_lib.test_env(home, PORT)
+    bus = fake_bus()
+    # Both ways a program finds the session bus lead to the counting socket, never to the owner's.
+    env = daemon_lib.test_env(home, PORT, DBUS_SESSION_BUS_ADDRESS=f"unix:path={BUS['path']}", XDG_RUNTIME_DIR=bus_dir)
+    env.pop("KAGENT_KEYRING", None)
+    # The counter itself: one connection of this script's own is seen.
+    with socket.socket(socket.AF_UNIX) as probe:
+        probe.connect(BUS["path"])
+    time.sleep(0.2)
+    results["the counting bus counts a connection"] = BUS["seen"] == 1
     proc = subprocess.Popen([f"{ROOT}/target/debug/kagentd", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=open(f"{home}-daemon.log", "wb"))
     for _ in range(200):
         if os.path.exists(f"{home}/config/token"):
@@ -145,6 +183,10 @@ try:
     log = open(f"{home}-daemon.log", errors="replace").read()
     results["no password and no refused value in the daemon's log"] = SECRET not in log and "a made up value 1234" not in log
     results["the daemon did not panic"] = "panicked" not in log
+except Exception:
+    # What was checked so far can all be true: the home and the log are kept, and the run fails.
+    crashed = traceback.format_exc()
+    results["the suite ran to its end"] = False
 finally:
     if proc:
         proc.terminate()
@@ -152,12 +194,18 @@ finally:
             proc.wait(timeout=20)
         except subprocess.TimeoutExpired:
             proc.kill()
+    if bus:
+        bus.close()
+    shutil.rmtree(bus_dir, ignore_errors=True)
     failed = [k for k, v in results.items() if not v]
     if not failed:
         shutil.rmtree(home, ignore_errors=True)
         if os.path.exists(f"{home}-daemon.log"):
             os.remove(f"{home}-daemon.log")
 
+if crashed:
+    print(crashed)
+print(f"(connections to the counting bus in all, one of them this script's own: {BUS['seen']})")
 for name, ok in results.items():
     print(("PASS " if ok else "FAIL ") + name)
 print(f"{'OK' if not failed else 'FAILED'}: {len(results) - len(failed)}/{len(results)} checks" + ("" if not failed else f"; the daemon's home is kept at {home}"))
