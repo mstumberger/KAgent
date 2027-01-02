@@ -12,3 +12,14 @@ export function reuseMessages(old: Message[] | undefined, next: Message[]): Mess
   const out = next.map((m, i) => (i < old.length && same(old[i], m) ? old[i] : m));
   return out.length === old.length && out.every((m, i) => m === old[i]) ? old : out;
 }
+
+/** The history `answer` with the messages `late` whose events arrived while it was on its way. Messages have no id: the answer ends with none, some or
+ * all of the late ones (the daemon stores a message before it sends the event), so they are looked for at its end, past the first `known` messages. */
+export function withLate(answer: Message[], late: Message[], known?: number): Message[] {
+  if (late.length === 0) return answer;
+  for (let at = known ?? Math.max(0, answer.length - late.length); at < answer.length; at++) {
+    const end = answer.slice(at);
+    if (late.every((m, i) => i >= end.length || same(m, end[i]))) return [...answer, ...late.slice(end.length)];
+  }
+  return [...answer, ...late];
+}

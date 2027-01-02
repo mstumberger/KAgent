@@ -26,6 +26,17 @@ def running(**kw):
     return w
 
 
+# While `__hold` is set the next answer of GET /api/screen-watch stays in the page until `__release()`.
+HOLD = """(() => {
+  const real = window.fetch;
+  window.fetch = async (url, init) => {
+    const hold = window.__hold && new URL(url, location.href).pathname === '/api/screen-watch' && (init?.method ?? 'GET') === 'GET';
+    if (hold) window.__hold = false;
+    const answer = await real(url, init);
+    if (hold) await new Promise((go) => { window.__release = go; });
+    return answer;
+  };
+})()"""
 CHIP = ".watch-chip"
 LABEL = "document.querySelector('.watch-min').textContent"
 POP = ".watch-pop"
@@ -137,6 +148,48 @@ async def main():
         await page.js(f"window.__emit({json.dumps({'type': 'screenWatchChanged', 'watch': running(until=until(5))})})")
         await page.until(f"!document.querySelector('{CHIP}')", "the chip gone after the page read the daemon again", seconds=40)
         results["a missed end: the page reads the daemon again and the chip goes"] = True
+
+        # ---- an older answer never replaces newer state (section 4): a read is held, the watch changes, then the answer arrives
+        event = lambda w: page.js(f"window.__emit({json.dumps({'type': 'screenWatchChanged', 'watch': w})})")
+
+        async def held():
+            """The chip shows; the page's own read (every 30 s, here sooner) is answered and the answer is still on its way."""
+            await show("dark", "order", watch=running())
+            await page.until(f"!!document.querySelector('{CHIP}')", "the chip")
+            await event(running(state="stopped"))
+            await page.until(f"!document.querySelector('{CHIP}')", "no chip")
+            await page.js(HOLD)
+            await page.js("(() => { const real = window.setInterval; window.__hold = true; window.setInterval = (f, ms, ...a) => real(f, ms > 1000 ? 100 : ms, ...a); })()")
+            await event(running())
+            await page.until("!!window.__release", "the held answer", seconds=40)
+
+        async def late():
+            await page.js("window.setInterval = () => 0")
+            await page.js("window.__release()")
+            await asyncio.sleep(0.1)
+
+        await held()
+        await event(running(state="met"))
+        await page.until(f"!document.querySelector('{CHIP}')", "the chip gone at the end of the watch")
+        await late()
+        results["order: a read from before the end of the watch does not bring the chip back"] = not await page.js(f"!!document.querySelector('{CHIP}')")
+
+        await held()
+        await page.click(f"{CHIP} button")
+        await page.js(f"document.querySelector('{POP} .watch-stop').click()")
+        await page.until(f"!document.querySelector('{CHIP}')", "the chip gone after Stop")
+        await late()
+        results["order: a read from before Stop does not bring the chip back"] = not await page.js(f"!!document.querySelector('{CHIP}')")
+
+        await show("dark", "order-start")
+        await page.js(HOLD)
+        await page.js("window.__hold = true; window.__vis = 'hidden'; Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => window.__vis}); document.dispatchEvent(new Event('visibilitychange'))")
+        await page.js("(() => { const real = Date.now; Date.now = () => real() + 60000; window.__vis = 'visible'; document.dispatchEvent(new Event('visibilitychange')); })()")
+        await page.until("!!window.__release", "the held answer: no watch")
+        await event(running())
+        await page.until(f"!!document.querySelector('{CHIP}')", "the chip of the new watch")
+        await late()
+        results["order: a read from before the start of a watch does not hide its chip"] = await page.js(f"!!document.querySelector('{CHIP}')")
 
         # ---- a text watch (O3): the popover says it reads the text and shows the matcher
         for theme in ("dark", "light"):
