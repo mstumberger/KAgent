@@ -54,6 +54,12 @@ fn each_class_by_its_name_its_folder_and_its_size() {
         ("config/anything-new.secret", Some(9), Some(Key)),
         ("config/gateway/tls.crt", Some(9), Some(Key)),
         ("config/settings.json", Some(9), Some(Keep)),
+        // A key record that could not be read is moved aside under this name: still a key.
+        ("config/remote-devices.damaged", Some(9), Some(Key)),
+        ("config/gateway-key.damaged", Some(9), Some(Key)),
+        ("config/capture-keys.damaged", Some(9), Some(Key)),
+        ("config/agent-tokens.damaged", Some(9), Some(Key)),
+        ("config/settings.damaged", Some(9), None),
         ("config/settings.json.tmp", Some(9), Some(Drop)),
         ("config/memory.bak-20260101", None, Some(Keep)),
         ("data/audit.20260101T000000Z.jsonl", Some(9), Some(Keep)),

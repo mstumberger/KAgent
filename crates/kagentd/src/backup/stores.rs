@@ -83,6 +83,13 @@ fn on_the_way(table: &[(Class, &[&str])], rel: &str) -> bool {
     table.iter().flat_map(|(_, names)| names.iter()).any(|p| p.split('/').count() > n && rel.split('/').zip(p.split('/')).all(|(r, p)| name_fits(p, r)))
 }
 
+/// The name a record had before KAgent moved it aside as unreadable: `gateway-key.json` becomes `gateway-key.damaged` (`remote/key.rs`,
+/// `remote/devices.rs`, `capture/keys.rs`, `agent_api/tokens.rs`). The copy still holds what the record held, so it has the record's class
+/// when that is `Key`; any other one stays a name the table does not know, and is named.
+fn set_aside(rel: &str) -> Option<String> {
+    rel.strip_suffix(".damaged").map(|stem| format!("{stem}.json"))
+}
+
 /// The class of `path` (`config/...` or `data/...`), `None` when the table does not know it. `size`: of a file.
 pub fn class(path: &str, size: Option<u64>) -> Option<Class> {
     let (area, rel) = path.split_once('/')?;
@@ -99,7 +106,8 @@ pub fn class(path: &str, size: Option<u64>) -> Option<Class> {
             return Some(Fetch);
         }
     }
-    let found = table.iter().find(|(_, names)| names.iter().any(|p| fits(p, rel))).map(|(c, _)| *c);
+    let listed = |rel: &str| table.iter().find(|(_, names)| names.iter().any(|p| fits(p, rel))).map(|(c, _)| *c);
+    let found = listed(rel).or_else(|| set_aside(rel).filter(|was| listed(was) == Some(Key)).map(|_| Key));
     found.or_else(|| (size.is_none() && on_the_way(table, rel)).then_some(Keep))
 }
 

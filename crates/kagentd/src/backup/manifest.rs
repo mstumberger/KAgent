@@ -67,6 +67,8 @@ pub struct Lists {
     pub links_out: Vec<Left>,
     /// Deleted by KAgent while the backup was made.
     pub vanished: Vec<String>,
+    /// The entries of the desktop keyring by kind and id, in a backup without keys: what is entered again after a restore. Never a value.
+    pub keyring: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

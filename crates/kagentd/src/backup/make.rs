@@ -22,24 +22,30 @@ pub struct Made {
     pub removed: Vec<PathBuf>,
     pub warnings: Vec<String>,
     pub same_disk: bool,
+    /// The models folder as it is set, and the folder of the time files when one is set: both named in the report.
+    pub models: String,
+    pub worklog: Option<PathBuf>,
 }
 
-/// Make one backup in `dir`, check it, and tidy. With `keys` it holds them too and is encrypted. An error leaves nothing behind.
-pub fn make(paths: &Paths, dir: PathBuf, now: DateTime<Utc>, keys: Option<(&Lock, &mut dyn Ring)>, stop: &Stop) -> Result<Made, String> {
+/// Make one backup in `dir`, check it, and tidy. With `lock` it holds the keys too, those of `ring` as well, and is encrypted; without, `ring` is
+/// asked only for the names of its entries. An error leaves nothing behind.
+pub fn make(paths: &Paths, dir: PathBuf, now: DateTime<Utc>, lock: Option<&Lock>, ring: &mut dyn Ring, stop: &Stop) -> Result<Made, String> {
     if !paths.config.is_dir() && !paths.data.is_dir() {
         return Err(format!("KAgent has stored nothing here ({})", paths.data.display()));
     }
     let folder = Folder::open(&dir, paths)?;
-    let mut found = collect::collect(paths, keys.is_some());
-    let mut lock = None;
+    let mut found = collect::collect(paths, lock.is_some());
+    let (models, worklog) = (found.models.clone(), found.worklog.clone());
     let mut ring_text = None;
-    if let Some((l, ring)) = keys {
-        lock = Some(l);
+    if lock.is_some() {
         match ring.all()? {
             Some(all) => ring_text = Some(serde_json::to_vec(&all).map_err(|e| e.to_string())?),
             None if crate::secrets::all::uses_keyring() => found.lists.unreadable.push(Left::new(keys::FILE, "no desktop keyring answered: keys that are kept there are not in this backup")),
             None => {}
         }
+    } else if let Ok(Some(names)) = ring.names() {
+        // What the owner enters again after a restore. A keyring that does not answer is no fault of a backup without keys.
+        found.lists.keyring = names.iter().map(|(kind, id)| keys::named(kind, id)).collect();
     }
     folder::room(&folder.dir, found.items.iter().map(|i| i.size).sum())?;
     // One name a second: a second run in the same one takes the next.
@@ -69,5 +75,5 @@ pub fn make(paths: &Paths, dir: PathBuf, now: DateTime<Utc>, keys: Option<(&Lock
     drop(work);
     let (removed, warnings) = tidy::tidy(&folder.dir, &file);
     let bytes = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
-    Ok(Made { bytes, manifest: written, audit, removed, warnings, same_disk: folder.same_disk(paths), file })
+    Ok(Made { bytes, manifest: written, audit, removed, warnings, same_disk: folder.same_disk(paths), file, models, worklog })
 }

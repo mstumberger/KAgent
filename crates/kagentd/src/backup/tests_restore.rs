@@ -90,23 +90,23 @@ fn a_place_that_is_not_safe_is_refused_and_left_alone() {
 }
 
 /// One entry of an archive made by hand: its raw name, so that names the `tar` crate would refuse to write get in too.
-struct Raw {
+pub(super) struct Raw {
     name: String,
     kind: tar::EntryType,
     bytes: Vec<u8>,
     link: String,
 }
 
-fn file(name: &str, bytes: &str) -> Raw {
+pub(super) fn file(name: &str, bytes: &str) -> Raw {
     Raw { name: name.into(), kind: tar::EntryType::Regular, bytes: bytes.into(), link: String::new() }
 }
 
-fn link(name: &str, to: &str) -> Raw {
+pub(super) fn link(name: &str, to: &str) -> Raw {
     Raw { name: name.into(), kind: tar::EntryType::Symlink, bytes: Vec::new(), link: to.into() }
 }
 
 /// A whole and well-formed backup of `entries`, its list and sums included: only what the entries are is wrong with it.
-fn archive(h: &Home, format: u32, entries: &[Raw]) -> PathBuf {
+pub(super) fn archive(h: &Home, format: u32, entries: &[Raw]) -> PathBuf {
     use sha2::Digest;
     let head = json!({"format": format, "version": "0", "commit": "x", "createdAt": "2026-12-30T00:00:00Z", "withKeys": false});
     let files: Vec<_> = entries

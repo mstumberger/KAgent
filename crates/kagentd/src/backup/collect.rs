@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use kagent_core::platform::open_flags::{O_NOFOLLOW, O_NONBLOCK};
 
 use super::manifest::{Left, Lists};
+use super::outside;
 use super::stores::{class, why, Class};
 use crate::paths::Paths;
 
@@ -39,6 +40,10 @@ pub struct Item {
 pub struct Found {
     pub items: Vec<Item>,
     pub lists: Lists,
+    /// The models folder as it is set: named in the report, not read.
+    pub models: String,
+    /// The folder of the time tracker's day files, when one is set.
+    pub worklog: Option<PathBuf>,
     unknown: BTreeSet<String>,
     with_keys: bool,
 }
@@ -65,6 +70,11 @@ pub fn collect(paths: &Paths, with_keys: bool) -> Found {
             Err(e) => found.lists.unreadable.push(Left::new(area, &e.to_string())),
         }
     }
+    found.models = outside::models_folder(&paths.config);
+    found.worklog = outside::worklog_folder(&paths.config);
+    if let Some(folder) = found.worklog.clone() {
+        outside::day_files(&folder, &roots(paths), &mut found.items, &mut found.lists);
+    }
     found.lists.unknown = std::mem::take(&mut found.unknown).into_iter().collect();
     found
 }
@@ -74,6 +84,10 @@ fn roots(paths: &Paths) -> Vec<PathBuf> {
 }
 
 impl Found {
+    pub fn with_keys(&self) -> bool {
+        self.with_keys
+    }
+
     fn folder(&mut self, at: &str, dir: &Path, roots: &[PathBuf]) {
         let entries = match std::fs::read_dir(dir) {
             Ok(e) => e,
