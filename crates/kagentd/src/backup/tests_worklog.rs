@@ -221,6 +221,15 @@ fn a_folder_in_a_part_a_backup_leaves_out_is_named_as_a_fault() {
     assert!(why.len() == 1 && why[0].contains("leaves out") && why[0].contains("2 of its 2 day files are not in the backup"), "{:?}", made.manifest.lists.unreadable);
     let said = report::made(&made);
     assert!(said.contains("NOT in it, although it should be") && !said.contains("whole"), "{said}");
+    // A linked month folder in a time folder that is in the backup is no such fault: it is named under the links.
+    let h = Home::new();
+    let folder = h.paths.data.join("hours");
+    h.put("config/settings.json", &json!({"tracker": {"worklog": {"folder": folder}}}).to_string());
+    h.put("data/hours/November/2026-11-03.json", DAY);
+    h.put("elsewhere/December/2026-12-01.json", DAY);
+    symlink(h.dir.path().join("elsewhere/December"), folder.join("December")).unwrap();
+    let made = h.make().unwrap();
+    assert!(!made.manifest.lists.unreadable.iter().any(|l| l.why.contains("leaves out")), "{:?}", made.manifest.lists.unreadable);
 }
 
 /// The tracker reads day files through a linked folder of any name: the hours behind one are named. A link that holds no day file is not.

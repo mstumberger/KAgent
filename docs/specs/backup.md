@@ -256,6 +256,10 @@ Temporary folders, made-up keys and a made-up keyring only. A test that finds it
   has, and the check of a backup (`verify`, and the read-back of `make`) runs restore's test of the names: what restore would
   refuse is no good backup (`tests_odd.rs`). A time folder in a left-out part, a linked folder with day files, settings of
   another shape (`tests_worklog.rs`).
+- Known: a linked folder directly under the time folder is read one level deep to see whether it holds day files, so a link to a
+  mount that does not answer can hold the command. Already on master and not changed here: a link whose target holds `//` or
+  `/./` is rewritten by the archive library while the list keeps the original, so the read-back fails and no backup is made
+  (`write.rs`; read in the library's source, not reproduced; `docs/TODO.md`).
 - **Format and settings** (`tests_worklog.rs`): format 2 only with day files; format 1 with a `worklog/` entry, 0 and 3 are refused;
   a folder inside KAgent's own is counted where it is; settings that are not JSON, too large or a link are named; the restore's
   report warns of a trial run that writes into the time folder of now.
