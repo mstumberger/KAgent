@@ -140,6 +140,19 @@ pub(super) async fn rig_in(mode: PermissionMode, steps: Vec<Step>) -> Rig {
     Rig { goals, agent, session, model, ran, dir, _events: keep }
 }
 
+/// Once the goal turn's request is at the model, where `Step::Hold` keeps it: `in_turn` is stored before the turn starts, so a Stop
+/// right after it can end the turn before the model took its step, and that step would then hold the next turn.
+pub(super) async fn held(r: &Rig) {
+    until(r, |g| g.in_turn).await;
+    for _ in 0..2000 {
+        if r.model.1.load(Ordering::SeqCst) > 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("the goal turn never reached the model");
+}
+
 /// The goal once `is` holds for it; the test fails after 10 seconds.
 pub(super) async fn until(r: &Rig, is: impl Fn(&Goal) -> bool) -> Goal {
     for _ in 0..2000 {
@@ -243,7 +256,7 @@ async fn the_owner_pauses_resumes_and_removes() {
 async fn the_owners_stop_pauses_the_goal_and_his_resume_lets_the_work_go_on() {
     let r = rig(vec![Step::Hold]).await;
     r.goals.set(&r.session, "Sort the photos", None).await.unwrap();
-    until(&r, |g| g.in_turn).await;
+    held(&r).await;
     r.agent.stop_by_owner(&r.session).await;
     assert_eq!(until(&r, state(GoalState::Paused)).await.reason.as_deref(), Some(STOPPED));
     // The model's next answer is there before the Resume: the goal turn can start at once.

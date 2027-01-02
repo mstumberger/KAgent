@@ -7,7 +7,7 @@ use kagent_core::permission::PermissionMode;
 use kagent_core::protocol::{Role, Via};
 use serde_json::json;
 
-use super::tests::{rig, rig_in, state, until, Step};
+use super::tests::{held, rig, rig_in, state, until, Step};
 use super::*;
 
 #[tokio::test]
@@ -64,7 +64,7 @@ async fn a_goal_turn_cannot_leave_work_that_runs_later() {
 async fn a_goal_turn_that_ends_after_the_owners_resume_does_not_pause_the_goal_again() {
     let r = rig(vec![Step::Hold]).await;
     r.goals.set(&r.session, "Sort the photos", None).await.unwrap();
-    until(&r, |g| g.in_turn).await;
+    held(&r).await;
     // Pause and Resume at once: the cancelled turn has not unwound when the goal is active again.
     r.model.0.lock().unwrap().push(Step::Call("goal_end", json!({"outcome": "done", "reason": "ok"})));
     assert!(r.goals.pause(&r.session, "paused by the owner").await.unwrap());
