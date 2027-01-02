@@ -94,7 +94,7 @@ fn schema() -> Value {
         "title":{"type":"string","description":"one line, 1-80 characters"},
         "type":{"anyOf":[word(&diagram::TYPES)]},
         "evidence":{"anyOf":[word(&diagram::EVIDENCE)]},
-        "source":{"anyOf":[{"type":"array","items":{"type":"object","properties":{"file":text,"symbol":text,"workflow":text}}},{"type":"string"}],"description":"drawn from: {file, symbol?} (relative path) or {workflow}; at most 12"},
+        "source":{"anyOf":[{"type":"array","items":{"type":"object","properties":{"file":text,"symbol":text,"workflow":text}}},{"type":"string"}],"description":"drawn from: {file, symbol?} (relative to project) or {workflow}; at most 12"},
         "actors":list(&["id","label"], json!({"id":text,"label":text,"sub":text}), "sequence: 2-12; id 1-40 of A-Za-z0-9._-, label 1-60, sub 1-40"),
         "messages":list(&["from","to","label"], json!({"from":text,"to":text,"label":text,"kind":word(&["call","return","async","fail"])}), "sequence: 1-40 in order; from/to are actor ids, may be equal; label 1-60"),
         "unit":{"anyOf":[word(&["us","ms","s"])],"description":"waterfall"},

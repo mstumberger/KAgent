@@ -80,7 +80,7 @@ pub async fn edit(agent: &Arc<Agent>, diagrams: &Diagrams, session: &str, id: &s
     }
     // Only the boxes and wires are taken from the page: the title, the evidence and the source stay the original's.
     let result = Diagram { body: edited.body.clone(), ..original };
-    let text = crate::prompt::diagram_edit::message(&result, &changes);
+    let text = crate::prompt::diagram_edit::message(&result, &changes, meta.project.as_deref());
     let diagram = serde_json::to_value(&result).map_err(internal)?;
     let edit = DiagramEdit { of: format!("{source}/{n}"), changes, diagram };
     // Not `by_owner`: the text carries words of a drawing (section 13.7).
