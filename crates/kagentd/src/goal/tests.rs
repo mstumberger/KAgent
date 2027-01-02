@@ -75,6 +75,10 @@ struct Rig {
 }
 
 async fn rig(steps: Vec<Step>) -> Rig {
+    rig_in(PermissionMode::Ask, steps).await
+}
+
+async fn rig_in(mode: PermissionMode, steps: Vec<Step>) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::new(dir.path().join("sessions")).unwrap();
     let session = store.create("t").await.unwrap().id;
@@ -92,7 +96,7 @@ async fn rig(steps: Vec<Step>) -> Rig {
         audit: None,
         model: model.clone(),
         tools: Arc::new(registry),
-        permissions: Arc::new(PermissionEngine::new(PermissionMode::Ask, vec![])),
+        permissions: Arc::new(PermissionEngine::new(mode, vec![])),
         broker: PermissionBroker::new(events.clone(), Duration::from_secs(30)),
         store,
         events: events.clone(),
@@ -352,4 +356,23 @@ async fn a_fork_of_a_conversation_has_no_goal() {
     let fork = r.agent.store().fork(&r.session, "a fork", 1, false).await.unwrap();
     assert_eq!(fork.goal, None);
     assert_eq!(r.agent.store().meta(&fork.id).await.unwrap().goal, None);
+}
+
+#[tokio::test]
+async fn in_full_control_a_goal_turn_still_runs_nothing_the_owner_would_be_asked_about() {
+    // With nobody there a mode that raises no card would run the call: a goal turn is judged as in `ask`, and the card is denied.
+    for mode in [PermissionMode::Full, PermissionMode::Trusted] {
+        let r = rig_in(mode, vec![Step::Call("danger", json!({})), Step::Call("goal_end", json!({"outcome": "blocked", "reason": "needs approval"}))]).await;
+        r.goals.set(&r.session, "Do the dangerous thing", None).await.unwrap();
+        until(&r, state(GoalState::Blocked)).await;
+        assert_eq!(r.ran.load(Ordering::SeqCst), 0, "{mode:?}");
+        let results: Vec<String> = r.agent.messages(&r.session).await.unwrap().into_iter().filter(|m| m.role == Role::Tool).map(|m| m.content).collect();
+        assert!(results[0].contains(NEEDS_OWNER), "{mode:?} {results:?}");
+        // The turn is over: the owner's own turn in that conversation is judged by the mode again.
+        assert!(!r.agent.permissions().is_unattended(&r.session));
+        r.model.0.lock().unwrap().push(Step::Call("danger", json!({})));
+        r.agent.send(&r.session, "do it now".into(), Via::Text).await.unwrap();
+        r.agent.wait_idle(&r.session).await;
+        assert_eq!(r.ran.load(Ordering::SeqCst), 1, "{mode:?}");
+    }
 }

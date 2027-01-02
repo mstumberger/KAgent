@@ -324,3 +324,32 @@ fn an_allowance_of_a_phone_ends_with_the_phone() {
     e.forget_session_rules_of(|by| by.is_some());
     assert!(allows(&e), "the owner allowed it at the machine too");
 }
+
+#[test]
+fn a_turn_nobody_attends_is_judged_as_in_ask_whatever_the_mode_and_so_is_what_it_started() {
+    let e = PermissionEngine::new(PermissionMode::Full, vec![]);
+    let change = call(false, true, false);
+    let asks = |session: &str| matches!(e.evaluate(session, "write_file", &change), Decision::Ask { .. });
+    assert!(!asks("goal") && !asks("child"));
+    e.set_parent_lookup(std::sync::Arc::new(|s| match s {
+        "child" => Some("goal".to_string()),
+        "grandchild" => Some("child".to_string()),
+        // A table that turns in a circle ends the walk.
+        "loop" => Some("loop".to_string()),
+        _ => None,
+    }));
+    e.set_unattended("goal", true);
+    for mode in [PermissionMode::Full, PermissionMode::Trusted, PermissionMode::Ask] {
+        e.set_mode(mode);
+        assert!(asks("goal") && asks("child") && asks("grandchild"), "{mode:?}");
+    }
+    e.set_mode(PermissionMode::Full);
+    // Another conversation is judged by the mode, and a read stays a read.
+    assert!(!asks("other") && !asks("loop"));
+    assert!(matches!(e.evaluate("goal", "read_file", &call(true, false, false)), Decision::Allow { .. }));
+    e.set_mode(PermissionMode::ReadOnly);
+    assert!(matches!(e.evaluate("goal", "write_file", &change), Decision::Deny { .. }));
+    e.set_mode(PermissionMode::Full);
+    e.set_unattended("goal", false);
+    assert!(!asks("goal") && !asks("child"));
+}

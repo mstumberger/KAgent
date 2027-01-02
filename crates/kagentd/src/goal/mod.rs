@@ -65,6 +65,9 @@ fn turns_ok(max: Option<u32>) -> Result<Option<u32>, Refusal> {
 
 impl Goals {
     pub fn new(agent: Arc<Agent>, events: broadcast::Sender<AgentEvent>, audit: Option<Arc<AuditLog>>) -> Arc<Self> {
+        // A call below a goal turn (a subagent's) is found by the agent's own table of parents.
+        let below = Arc::downgrade(&agent);
+        agent.permissions().set_parent_lookup(Arc::new(move |session| below.upgrade().and_then(|agent| agent.parent_of(session))));
         Arc::new(Self { agent, events, audit, gap: Duration::from_secs(2), restart_gap: Duration::from_secs(30), driving: Mutex::default(), in_turn: Mutex::default() })
     }
 
@@ -272,6 +275,8 @@ impl Goals {
             // Listening before the turn starts, so no card of it is missed.
             let cards = self.events.subscribe();
             self.in_turn.lock().unwrap().insert(session.to_string());
+            // Nobody attends this turn: whatever the permission mode is, its calls are judged as in `ask`, and the card is denied below.
+            self.agent.permissions().set_unattended(session, true);
             let started = self.agent.send_idle(session, kagent_core::goal::turn_text(&goal), Via::Task).await;
             // `None`: the owner's own turn got there first, so this one did not start.
             let status = match started {
@@ -282,6 +287,7 @@ impl Goals {
                     Some(TurnStatus::Failed)
                 }
             };
+            self.agent.permissions().set_unattended(session, false);
             self.in_turn.lock().unwrap().remove(session);
             let after = self.agent.change_goal(session, |at| {
                 let Some(goal) = at else { return false };

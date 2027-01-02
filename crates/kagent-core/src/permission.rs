@@ -94,9 +94,16 @@ pub struct PermissionEngine {
     /// with the session's meta, as it does the session rules; the plan step of `evaluate`
     /// reads it, so no mode, rule or override gets past it.
     planning: RwLock<HashSet<String>>,
+    /// The conversations whose running turn nobody attends (a goal turn, session-goal.md section 6): memory only. A call of such a
+    /// conversation, or of one below it, is judged by the rules of `ask` whatever the mode is, so nothing runs there that the owner
+    /// would have been asked about.
+    unattended: RwLock<HashSet<String>>,
+    /// The conversation a conversation was started from (a subagent's parent): how a call below an unattended turn is found.
+    parent_of: RwLock<Option<ParentOf>>,
     /// The allow list of commands of the shell tool (allow-list.md): set by the daemon from its store.
     allow: crate::allowlist::AllowListState,
 }
+
 
 impl PermissionEngine {
     pub fn new(mode: PermissionMode, rules: Vec<AllowRule>) -> Self {
@@ -106,6 +113,8 @@ impl PermissionEngine {
             rules: RwLock::new(rules),
             session_rules: RwLock::new(HashMap::new()),
             planning: RwLock::new(HashSet::new()),
+            unattended: RwLock::new(HashSet::new()),
+            parent_of: RwLock::new(None),
             allow: Default::default(),
         }
     }
@@ -217,7 +226,11 @@ impl PermissionEngine {
             }
             return Decision::Allow { reason: "read-only call".into() };
         }
-        let mode = self.mode();
+        // A turn nobody attends is judged as in `ask`: `trusted` and `full` let nothing through there that would have asked the owner.
+        let mode = match self.mode() {
+            PermissionMode::Trusted | PermissionMode::Full if self.is_unattended(session_id) => PermissionMode::Ask,
+            mode => mode,
+        };
         if mode == PermissionMode::ReadOnly {
             return Decision::Deny {
                 reason: "KAgent is in read-only mode; switch the permission mode to run this".into(),
@@ -317,6 +330,8 @@ pub use root::{is_guard, root_confirmation, RootConfirm, GUARD_TOOLS, ROOT_VOICE
 mod broker;
 pub use broker::{needs_step_up, AgentAsk, ApprovalDecision, ApprovalKind, ApprovalRequest, ApprovalVia, PermissionBroker};
 
+mod unattended;
+pub use unattended::ParentOf;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
