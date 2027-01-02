@@ -64,12 +64,16 @@ pub fn masked(text: &str, name: &str, value: &str) -> String {
     let mark = format!("[secret:{name}]");
     let mut out = text.replace(value, &mark);
     let ends: Vec<usize> = value.char_indices().map(|(i, _)| i).chain([value.len()]).collect();
+    // A cut inside a character of more than one byte leaves the sign of a broken character at that end: it is part of the piece.
+    const BROKEN: char = '\u{FFFD}';
     // The longest end of the value the text starts with, and the longest start of it the text ends with.
-    if let Some(cut) = ends.iter().copied().find(|&i| value.len() - i >= PIECE && i > 0 && out.starts_with(&value[i..])) {
-        out.replace_range(..value.len() - cut, &mark);
+    let lead = out.len() - out.trim_start_matches(BROKEN).len();
+    if let Some(cut) = ends.iter().copied().find(|&i| value.len() - i >= PIECE && i > 0 && out[lead..].starts_with(&value[i..])) {
+        out.replace_range(..lead + value.len() - cut, &mark);
     }
-    if let Some(cut) = ends.iter().rev().copied().find(|&i| i >= PIECE && i < value.len() && out.ends_with(&value[..i])) {
-        out.replace_range(out.len() - cut.., &mark);
+    let trail = out.len() - out.trim_end_matches(BROKEN).len();
+    if let Some(cut) = ends.iter().rev().copied().find(|&i| i >= PIECE && i < value.len() && out[..out.len() - trail].ends_with(&value[..i])) {
+        out.replace_range(out.len() - trail - cut.., &mark);
     }
     out
 }

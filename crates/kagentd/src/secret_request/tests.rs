@@ -16,12 +16,12 @@ use tokio::sync::broadcast;
 use super::tool::{SecretRequestTool, AT_THE_WINDOW, BAD_INPUT, NOT_GIVEN, NO_KEYRING};
 use super::*;
 
-const VALUE: &str = "hunter2-made-up-7719";
+pub(super) const VALUE: &str = "hunter2-made-up-7719";
 
 #[derive(Default)]
-struct Table {
-    kept: Mutex<BTreeMap<String, String>>,
-    off: bool,
+pub(super) struct Table {
+    pub kept: Mutex<BTreeMap<String, String>>,
+    pub off: bool,
 }
 
 #[async_trait]
@@ -48,19 +48,24 @@ impl Vault for Table {
     }
 }
 
-struct Bench {
-    run: super::run::SecretRun,
-    broker: Arc<kagent_core::permission::PermissionBroker>,
-    requests: Arc<SecretRequests>,
-    tool: SecretRequestTool,
-    vault: Arc<Table>,
-    events: broadcast::Receiver<AgentEvent>,
-    sessions: SessionStore,
-    chat: String,
-    dir: tempfile::TempDir,
+pub(super) struct Bench {
+    pub run: super::run::SecretRun,
+    pub broker: Arc<kagent_core::permission::PermissionBroker>,
+    pub requests: Arc<SecretRequests>,
+    pub tool: SecretRequestTool,
+    pub vault: Arc<Table>,
+    pub events: broadcast::Receiver<AgentEvent>,
+    pub sessions: SessionStore,
+    pub chat: String,
+    pub dir: tempfile::TempDir,
 }
 
-async fn bench(off: bool) -> Bench {
+pub(super) async fn bench(off: bool) -> Bench {
+    bench_waiting(off, Duration::from_millis(300)).await
+}
+
+/// With the wait for the owner that a test wants.
+pub(super) async fn bench_waiting(off: bool, wait: Duration) -> Bench {
     let dir = tempfile::tempdir().unwrap();
     let sessions = SessionStore::new(dir.path().join("sessions")).unwrap();
     let chat = sessions.create("t").await.unwrap().id;
@@ -69,7 +74,7 @@ async fn bench(off: bool) -> Bench {
     let audit = Arc::new(AuditLog::open(&dir.path().join("audit.jsonl")).unwrap());
     let tx2 = tx.clone();
     let mut requests = SecretRequests::new(vault.clone(), tx, Some(audit));
-    requests.wait = Duration::from_millis(300);
+    requests.wait = wait;
     let requests = Arc::new(requests);
     let tool = SecretRequestTool::new(requests.clone(), sessions.clone());
     let broker = kagent_core::permission::PermissionBroker::new(tx2, Duration::from_millis(400));
@@ -84,12 +89,12 @@ pub(crate) async fn run_tool() -> super::run::SecretRun {
     bench(false).await.run
 }
 
-fn ctx(session: &str) -> ToolContext {
+pub(super) fn ctx(session: &str) -> ToolContext {
     ToolContext { session_id: session.into(), ..ToolContext::standalone(Duration::from_secs(5), 10_000) }
 }
 
 /// The id of the card that was asked for.
-async fn card(events: &mut broadcast::Receiver<AgentEvent>) -> (String, String) {
+pub(super) async fn card(events: &mut broadcast::Receiver<AgentEvent>) -> (String, String) {
     loop {
         if let AgentEvent::SecretRequest { id, state, .. } = events.recv().await.unwrap() {
             return (id, state);

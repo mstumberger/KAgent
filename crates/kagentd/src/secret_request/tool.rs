@@ -54,6 +54,11 @@ impl SecretRequestTool {
 
 }
 
+/// The limit of a call: the wait for the owner and half a minute for the keyring.
+pub fn limit_ms(wait: std::time::Duration) -> u64 {
+    u64::try_from(wait.as_millis()).unwrap_or(u64::MAX).saturating_add(30_000)
+}
+
 /// Only a turn the owner started at the window, in a top conversation that began as a chat (enforced in the tools, whatever was declared).
 pub async fn at_the_window(sessions: &SessionStore, session: &str) -> bool {
     let attended = !matches!(current_source(), CallSource::Task | CallSource::Subagent);
@@ -69,7 +74,10 @@ impl Tool for SecretRequestTool {
     }
 
     fn assess(&self, _input: &Value) -> CallAssessment {
-        CallAssessment::from_contract(&self.contract, "ask the owner for a secret".into(), "secret_request".into())
+        let mut a = CallAssessment::from_contract(&self.contract, "ask the owner for a secret".into(), "secret_request".into());
+        // The call outlives the wait for the owner, whatever limit the model names: the card ends it, not the agent's clock.
+        a.timeout_ms = Some(limit_ms(self.requests.wait));
+        a
     }
 
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
