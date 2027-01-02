@@ -468,4 +468,3 @@ read-only (no "Edit" on it), from the message's own data, so it reads the same a
 - Web, `scripts/diagram_edit_web.py` (run by `scripts/test-diagram-web.py`): `diagramDiff` on the shared fixture; Edit, remove a wire, add a
   wire, Done and its list, nothing changed sends nothing, the request body, the owner's message, the same after a reload, no Edit on a
   sequence and on a narrow window, the "from:" line.
-

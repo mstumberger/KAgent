@@ -3005,4 +3005,3 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
    nothing; the message shows the drawing and the list, also after a reload; no Edit on a sequence diagram or a narrow window.
 4. **[local model, the coordinator]** "Draw how X works in this project" gives a flow with `source`; one wire is changed and Done pressed: the
    model says which code it will change, asks as usual, and draws the diagram again.
-
