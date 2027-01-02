@@ -161,6 +161,8 @@ pub struct CoderRequest {
     pub resume: Option<super::history::Resume>,
     /// Whether it works in its own worktree; only for a run that may write and resumes nothing.
     pub isolation: CoderIsolation,
+    /// As `ChildRequest::no_digest`.
+    pub no_digest: bool,
 }
 
 /// What the launcher gets: everything it needs to start the process.

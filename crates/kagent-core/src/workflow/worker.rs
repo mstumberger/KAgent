@@ -116,11 +116,14 @@ impl Engine {
                 this.guard_worker(&run_id, &task, role, id);
             }) as Box<dyn FnOnce(&str) + Send>
         };
+        // The session of a run holds the reports of its workers, as plain words: a step of a flow gets what its prompt names, in a fence, and
+        // nothing else (flows.md section 2.4).
+        let no_digest = run.flow.is_some() || (run.compare.is_some() && role == Role::Reviewer);
         let session = match (resumed, profile) {
             (Some(s), _) => s,
-            (None, None) => self.start_coder_worker(role, worker, model, run.pins.as_ref(), &run.run_session, folder.as_deref().unwrap_or(&run.project), description, prompt.fresh.clone(), created).await?,
+            (None, None) => self.start_coder_worker(role, worker, model, &run, no_digest, folder.as_deref().unwrap_or(&run.project), description, prompt.fresh.clone(), created).await?,
             (None, Some(profile)) => {
-                let req = ChildRequest { parent: run.run_session.clone(), description, prompt: prompt.fresh.clone(), profile, model, worker: true, no_digest: run.compare.is_some() && role == Role::Reviewer, strong: None };
+                let req = ChildRequest { parent: run.run_session.clone(), description, prompt: prompt.fresh.clone(), profile, model, worker: true, no_digest, strong: None };
                 match self.agent.start_child_in(req, folder.clone(), Some(created)).await {
                     Ok(view) => view.id,
                     Err(e) => return Err(Stop::Failed(format!("the {} could not start: {e:#}", role.word()))),

@@ -214,6 +214,8 @@ end of a check's output, the beginning of every other text), at most 32 fields, 
   cut, in the fenced part of the report. In the text of a notice and of a title a value that is a number or true/false stands as it is; a text of a node is
   `(see the run)`. Telegram's end message has the count of the steps in place of a flow's report.
 - A value in a decision is compared and never run.
+- **A worker of a flow gets no digest of the run's session** (`agents.md` section 2: what a child is told of the conversation it was started from). That session holds the reports
+  of the workers before it as plain words, so the last one would stand in the next brief outside a fence, as what a user said. What a step knows of another is what its prompt names.
 
 **Fields of a worker.** When a later node names `nodes.<id>.fields.<name>`, the engine ends that worker's prompt with the names it needs and asks for one
 fenced `json` block with them at the end of the answer. Of the last such block the values that are texts, numbers or true/false are taken, with names

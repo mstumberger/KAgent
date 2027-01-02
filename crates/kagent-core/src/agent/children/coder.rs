@@ -90,7 +90,7 @@ impl Agent {
         let tree = make_tree(&req.project, isolation, launcher.max_worktrees()).await?;
         let folder = tree.as_ref().map_or_else(|| req.project.clone(), |t| std::path::PathBuf::from(&t.path));
         let state = self.state(&req.parent).await?;
-        let digest = if state.messages.lock().await.is_empty() { String::new() } else { self.store.digest(&req.parent, DIGEST_CHARS).await.unwrap_or_default() };
+        let digest = if req.no_digest || state.messages.lock().await.is_empty() { String::new() } else { self.store.digest(&req.parent, DIGEST_CHARS).await.unwrap_or_default() };
         let mut meta = self.store.create_with(description, SessionOrigin::Subagent, Some(req.parent.clone())).await?;
         // The run works in this folder (sidebar.md section 4.2: the card shows it), before anything is written.
         meta.project = (!research).then(|| folder.to_string_lossy().to_string());
