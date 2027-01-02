@@ -171,6 +171,10 @@ impl Engine {
     }
 
     fn question_to_owner(&self, run_id: &str, text: &str) {
+        // Nobody is there: the step stops instead of waiting for an answer (flows.md section 2.7).
+        if self.hold_unattended(run_id, "its worker asks you a question") {
+            return;
+        }
         self.needs_owner(run_id, &format!("a worker asks: {}", crate::agent::children::cut(text, 200)));
         self.agent.emit(AgentEvent::keyed_notice("warn", format!("A worker asks: {}", crate::agent::children::cut(text, 200)), format!("run:{run_id}:question")));
     }

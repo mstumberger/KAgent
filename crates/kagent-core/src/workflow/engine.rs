@@ -163,6 +163,8 @@ pub struct Engine {
     pub(super) pin_key: Mutex<Option<Vec<u8>>>,
     /// What is cut from a worker's first request before it is kept (33.3); none: nothing is kept.
     pub(super) prompt_filter: Mutex<Option<super::prompt_log::PromptFilter>>,
+    /// The graph flows of the owner (flows.md section 2); none: none can be started.
+    pub(super) flows: Mutex<Option<super::flow::FlowLookup>>,
 }
 
 impl Engine {
@@ -191,6 +193,7 @@ impl Engine {
             },
             pin_key: Mutex::new(None),
             prompt_filter: Mutex::new(None),
+            flows: Mutex::new(None),
             agent: agent.clone(),
             store: RunStore::new(dir),
             cells: Mutex::new(HashMap::new()),
@@ -285,6 +288,7 @@ impl Engine {
                 return Ok(None);
             }
             let out = f(&mut run);
+            super::flow::settle(&mut run, self.now());
             super::attempts::sync_attempts(&mut run, self.now());
             run.parked_until = run.earliest_park();
             run.updated_at = Utc::now();
@@ -303,6 +307,10 @@ impl Engine {
         };
         self.announce(&snapshot);
         self.send_warnings(&snapshot, warnings);
+        // The flow that waits for this run looks at it.
+        if let Some(parent) = snapshot.parent_run.as_deref().and_then(|p| self.cell(p).ok()) {
+            parent.wake.notify_one();
+        }
         // A candidate that no longer holds a slot lets the next one of its comparison start (workflows.md section 22.7).
         if snapshot.compare.is_some() && !snapshot.state.is_active() {
             self.kick_comparisons();
@@ -390,3 +398,4 @@ pub fn state_word(state: RunState) -> String {
 mod origin;
 mod scorecard;
 mod start;
+pub(super) use start::Extra;

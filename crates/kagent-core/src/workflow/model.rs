@@ -244,6 +244,14 @@ pub struct Run {
     /// The event the run is about, a closed record: data, never instructions (triggers.md section 6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event: Option<super::event::Event>,
+    /// Set when the run is a graph flow's (flows.md section 2.8): the flow, its nodes and where it stands. Absent in every other run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<super::flow::FlowRun>,
+    /// The flow's run that started this one, and at which node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_run: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_node: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

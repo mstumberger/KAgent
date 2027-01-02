@@ -28,6 +28,8 @@ pub fn state_words(t: &Task) -> String {
     match t.state {
         TaskState::Done if t.accepted => "done (accepted by the owner)".into(),
         TaskState::Done if t.rounds.last().is_some_and(|r| r.verdict == Some(Verdict::Pass)) => "done (reviewed)".into(),
+        // A step of a flow: it ended, nobody reviewed it.
+        TaskState::Done if t.rounds.is_empty() => "done".into(),
         TaskState::Done => "done (reviewed, findings listed)".into(),
         s => s.word().into(),
     }
@@ -76,6 +78,9 @@ pub fn claim_note(run: &Run, t: &Task) -> Option<&'static str> {
 
 /// The run's outcome in one or two sentences, from the ladders (section 27.8).
 pub fn outcome(run: &Run) -> String {
+    if let Some(flow) = &run.flow {
+        return flow.outcome_words();
+    }
     let (done, total) = run.counts();
     let ladders: Vec<(&Task, Ladder)> = run.tasks.iter().map(|t| (t, ladder::of(run, t))).collect();
     let of_done = |f: &dyn Fn(&Ladder) -> bool| ladders.iter().filter(|(t, l)| t.state == TaskState::Done && f(l)).count();
@@ -134,6 +139,9 @@ pub fn needs_you(run: &Run) -> Option<String> {
     let needs: Vec<&str> = run.tasks.iter().filter(|t| t.state == TaskState::NeedsOwner).map(|t| t.id.as_str()).collect();
     if !needs.is_empty() {
         what.push(format!("a decision about {}", needs.join(", ")));
+    }
+    if let Some(n) = run.flow.as_ref().and_then(|f| f.nodes.iter().find(|n| n.ask.is_some())) {
+        what.push(format!("an answer at the step {}", n.id));
     }
     let asked = run.questions.iter().filter(|q| q.answer.is_none()).count();
     if asked > 0 {

@@ -90,6 +90,17 @@ pub fn catalog(dir: &Path, workflows: Vec<Definition>, profile: &dyn Fn(Kind, &s
     (ok, invalid)
 }
 
+/// The flow `name` for a start: the reason when there is none or its file is not valid.
+pub(super) fn read(workflows_dir: &Path, profile: &dyn Fn(Kind, &str) -> bool, name: &str) -> Result<FlowDefinition, String> {
+    let dir = dir_of(workflows_dir);
+    if flow::name_problem(name).is_some() || !dir.join(format!("{name}.yaml")).is_file() {
+        let shown: String = name.chars().take(64).flat_map(char::escape_debug).collect();
+        return Err(format!("no flow '{shown}'"));
+    }
+    let workflows = super::catalog(workflows_dir, profile).0.into_iter().map(|(d, _)| d).collect();
+    World { dir: &dir, workflows, profile }.file(name).map_err(|why| format!("no flow '{name}' (its file is not valid: {why})"))
+}
+
 impl Runs {
     fn flow_path(&self, name: &str) -> Result<PathBuf, HttpError> {
         if let Some(why) = flow::name_problem(name) {

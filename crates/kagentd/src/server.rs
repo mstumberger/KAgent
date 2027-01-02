@@ -199,6 +199,8 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/flows", get(crate::runs::flows::list).post(crate::runs::flows::post))
         .route("/flows/{name}", get(crate::runs::flows::get).put(crate::runs::flows::put).delete(crate::runs::flows::delete))
         .route("/flows/{name}/check", post(crate::runs::flows::check))
+        .route("/flows/{name}/run", post(crate::runs::flow_run::post_start))
+        .route("/runs/{id}/nodes/{node}/answer", post(crate::runs::flow_run::post_answer))
         .route("/runs", get(crate::runs::http::list).post(crate::runs::http::post))
         .route("/runs/{id}", get(crate::runs::http::get))
         .route("/runs/{id}/rerun", post(crate::runs::pins::post_rerun))

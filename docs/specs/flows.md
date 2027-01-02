@@ -286,7 +286,8 @@ forgotten would be a way around a rule. So:
   and older runs are written as before.
 - `parentRun` and `parentNode` on a run a flow started. It is a normal run of its workflow in every other way, with the same `originSession`.
 - `workflow` is the flow's name. `definition` is made from the flow for the code that reads it: one `implementer` step per worker node (its id, worker and model),
-  the commands of the check nodes as `checks` (the same command once), the flow's `budget`. It is never saved as a workflow.
+  the commands of the check nodes as `checks` (the same command once), the flow's `budget`. It has the mark
+  `per_node` (the worker of a task is the step with the task's id), which no workflow file and no form can set. It is never saved as a workflow.
 - `tasks` has one task per `worker`, `check` and `workflow` node (the id of the node), so usage, budgets, parks, the counts of a row and the tickets (one per
   run, one below it per task) work as they do. A node and its task are written together. A check task and a workflow task have no worker. A node the run never
   came to leaves its task `dropped`.

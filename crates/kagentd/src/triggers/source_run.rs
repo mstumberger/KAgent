@@ -13,11 +13,11 @@ use tokio::sync::broadcast;
 use super::fire::Triggers;
 use super::Source;
 
-/// Whether the record of a run is one of a real run: not a candidate of a comparison, and not a replay. `backtest` is read from the JSON
+/// Whether the record of a run is one of a real run: not a candidate of a comparison, not a replay and not a graph flow's. `backtest` is read from the JSON
 /// (triggers.md section 7, workflows.md section 32.4); any value of it but `false` or `null` counts.
 pub(super) fn real(record: &Value) -> bool {
     let set = |field: &str| !matches!(record.get(field), None | Some(Value::Null | Value::Bool(false)));
-    !set("compare") && !set("backtest")
+    !set("compare") && !set("backtest") && !set("flow")
 }
 
 /// The record of a real run that ended. Its title can come from a model: one line, cut.
@@ -38,11 +38,15 @@ pub(super) fn event_of(run: &Run) -> Option<Event> {
 impl Triggers {
     /// A run ended: the event of every trigger with this source, then the events that waited for a run to end.
     pub(super) async fn run_ended(&self, run: &Run) {
-        let Some(event) = event_of(run) else { return };
+        // The end of a graph flow is no event (flows.md section 2.7), but it makes room for what waited for a run to end.
+        let event = event_of(run);
+        if event.is_none() && run.flow.is_none() {
+            return;
+        }
         let depth = run.trigger.as_ref().map_or(0, |t| t.depth);
         for t in self.store.list() {
-            if matches!(t.source, Source::Run { .. }) {
-                self.handle(&t.id, &event, depth).await;
+            if let Some(event) = event.as_ref().filter(|_| matches!(t.source, Source::Run { .. })) {
+                self.handle(&t.id, event, depth).await;
             }
             self.retry_kept(&t.id).await;
         }

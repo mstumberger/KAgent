@@ -190,7 +190,8 @@ fn unknown_of(t: &Task, role: Role) -> Vec<String> {
 }
 
 fn build(run: &Run, backfill: bool) -> Vec<Row> {
-    if !run.state.is_final() {
+    // A flow's steps are no roles of a pipeline: nothing about them is compared (flows.md section 2.7).
+    if !run.state.is_final() || run.flow.is_some() {
         return Vec::new();
     }
     let at_run = run.updated_at.timestamp();

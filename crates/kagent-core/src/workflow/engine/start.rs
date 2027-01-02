@@ -4,16 +4,27 @@ use super::*;
 use crate::agent::children::authority::{within, Authority};
 use crate::audit::remote;
 
+/// What a start carries beside its request.
+pub(in crate::workflow) enum Extra {
+    None,
+    /// The run a backtest replays (workflows.md section 32.4).
+    Replay(Box<super::super::backtest::Replay>),
+    /// A graph flow, checked (flows.md section 2).
+    Flow(Box<super::super::flow::FlowDefinition>),
+    /// The node `node` of the flow's run `run` starts it.
+    Sub { run: String, node: String },
+}
+
 impl Engine {
     /// Start a run (workflows.md section 3).
     pub async fn start_run(self: &Arc<Self>, req: StartRequest) -> Result<Run, EngineError> {
-        self.start_inner_on(req, None, None, None, None, None).await
+        self.start_inner_on(req, None, None, None, None, Extra::None).await
     }
 
     /// `start_run` for a conversation that holds `limit` (`workflow_run`): a definition with a worker that holds more is refused
     /// (agents.md section 2c), tested on the definition the run starts with.
     pub async fn start_run_from(self: &Arc<Self>, req: StartRequest, limit: &Authority) -> Result<Run, EngineError> {
-        self.start_inner_on(req, None, None, None, Some(limit), None).await
+        self.start_inner_on(req, None, None, None, Some(limit), Extra::None).await
     }
 
     /// The first worker of `def` that holds more than `limit`, as the refusal that names it.
@@ -34,24 +45,33 @@ impl Engine {
         if !super::super::worktree::valid_self_branch(self_branch) {
             return Err(EngineError::Invalid(format!("'{self_branch}' is not the branch of a self build")));
         }
-        self.start_inner_on(req, None, Some(self_branch.to_string()), None, None, None).await
+        self.start_inner_on(req, None, Some(self_branch.to_string()), None, None, Extra::None).await
     }
 
     /// Are the most runs active that `workflows.maxRuns` allows?
     pub fn full(&self) -> bool {
-        self.list(None).iter().filter(|r| r.state.is_active()).count() >= self.config().max_runs
+        let active: Vec<Run> = self.list(None).into_iter().filter(|r| r.state.is_active()).collect();
+        let own_place = |r: &&Run| !r.parent_run.as_ref().is_some_and(|p| active.iter().any(|a| a.id == *p));
+        active.iter().filter(own_place).count() >= self.config().max_runs
     }
 
     /// Start a run that is a candidate of a comparison (workflows.md section 22): its own copy of the definition, the comparison's base.
     pub(in crate::workflow) async fn start_inner(self: &Arc<Self>, req: StartRequest, candidate: Option<super::super::compare::CandidateInit>) -> Result<Run, EngineError> {
-        self.start_inner_on(req, candidate, None, None, None, None).await
+        self.start_inner_on(req, candidate, None, None, None, Extra::None).await
     }
 
-    pub(in crate::workflow) async fn start_inner_on(self: &Arc<Self>, req: StartRequest, candidate: Option<super::super::compare::CandidateInit>, self_branch: Option<String>, pinned: Option<super::super::rerun::Pinned>, limit: Option<&Authority>, replay: Option<super::super::backtest::Replay>) -> Result<Run, EngineError> {
-        let mut def = match (&candidate, &pinned) {
-            (_, Some(p)) => p.definition.clone(),
-            (Some(c), _) => c.definition.clone(),
-            (None, None) => (self.definitions)(&req.workflow).map_err(|e| EngineError::Invalid(format!("workflow '{}': {e}", req.workflow)))?,
+    pub(in crate::workflow) async fn start_inner_on(self: &Arc<Self>, req: StartRequest, candidate: Option<super::super::compare::CandidateInit>, self_branch: Option<String>, pinned: Option<super::super::rerun::Pinned>, limit: Option<&Authority>, extra: Extra) -> Result<Run, EngineError> {
+        let (replay, flow, parent) = match extra {
+            Extra::None => (None, None, None),
+            Extra::Replay(r) => (Some(*r), None, None),
+            Extra::Flow(f) => (None, Some(*f), None),
+            Extra::Sub { run, node } => (None, None, Some((run, node))),
+        };
+        let mut def = match (&candidate, &pinned, &flow) {
+            (_, _, Some(f)) => f.as_run_definition(),
+            (_, Some(p), _) => p.definition.clone(),
+            (Some(c), _, _) => c.definition.clone(),
+            (None, None, None) => (self.definitions)(&req.workflow).map_err(|e| EngineError::Invalid(format!("workflow '{}': {e}", req.workflow)))?,
         };
         if let Some(event) = &req.event {
             event.check().map_err(EngineError::Invalid)?;
@@ -71,12 +91,15 @@ impl Engine {
         let agent = self.agent.clone();
         // A replay runs no planner (section 32.4): its worker is not asked for today, here and in the checks below.
         let idle = replay.as_ref().and_then(|_| def.step(Role::Planner)).and_then(|s| s.worker.clone());
-        def.check(&|kind, p| match kind {
+        let known = |kind: Kind, p: &str| match kind {
             _ if idle.as_ref().is_some_and(|w| w.kind == kind && w.profile == p) => true,
             Kind::Subagent => profiles(p).is_some(),
             Kind::Coder => agent.coder_profile(p).is_some(),
-        })
-        .map_err(EngineError::Invalid)?;
+        };
+        // A flow was checked by its own rules (`start_flow`): what is made from it is no workflow.
+        if flow.is_none() {
+            def.check(&known).map_err(EngineError::Invalid)?;
+        }
         if let Some(why) = limit.and_then(|h| self.worker_outside(&def, h)) {
             return Err(EngineError::Invalid(why));
         }
@@ -151,8 +174,12 @@ impl Engine {
             }
             None => None,
         };
+        if flow.is_some() {
+            self.check_starts(&def.name)?;
+        }
         let max = self.config().max_runs;
-        if self.full() {
+        // A run that a flow started uses the flow's place (flows.md section 2.7).
+        if parent.is_none() && self.full() {
             return Err(EngineError::Conflict(format!("{max} runs are active already (workflows.maxRuns): wait for one to end, or stop one")));
         }
         let title = title_of(&goal);
@@ -214,12 +241,21 @@ impl Engine {
             protect_base,
             trigger: req.trigger.map(|t| t.origin),
             event: req.event,
+            flow: None,
+            parent_run: parent.as_ref().map(|(run, _)| run.clone()),
+            parent_node: parent.map(|(_, node)| node),
             created_at: now,
             updated_at: now,
         };
         if let Some(plan) = plan {
             run.plan_summary = plan.summary.clone();
             run.tasks = plan.tasks;
+        }
+        if let Some(f) = flow {
+            let flow = super::super::flow::FlowRun::new(f, attended, now);
+            run.plan_summary = String::new();
+            run.tasks = flow.tasks();
+            run.flow = Some(flow);
         }
         self.store.save(&run).map_err(|e| EngineError::Failed(format!("the run cannot be saved: {e}")))?;
         let out = run.clone();
@@ -231,7 +267,7 @@ impl Engine {
         }
         self.announce(&out);
         if out.state == RunState::AwaitingChecks {
-            self.needs_owner(&out.id, "approve its check commands for this project: they run after each round, as you, without a sandbox");
+            self.needs_owner(&out.id, if out.flow.is_some() { "approve its check commands for this project: they run at the flow's check nodes, as you" } else { "approve its check commands for this project: they run after each round, as you, without a sandbox" });
         } else {
             self.spawn_driver(&out.id);
         }

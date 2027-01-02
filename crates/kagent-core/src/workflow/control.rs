@@ -19,7 +19,17 @@ impl Engine {
         self.stop_run_for(id, "stopped by the owner").await
     }
 
+    /// With it, the run a flow's node started.
     pub(super) async fn stop_run_for(&self, id: &str, why: &str) -> Result<Run, EngineError> {
+        let sub = self.get(id).and_then(|run| self.open_sub(&run));
+        let run = Box::pin(self.stop_one(id, why)).await?;
+        if let Some(sub) = sub {
+            let _ = Box::pin(self.stop_one(&sub.id, "the flow that started it was stopped")).await;
+        }
+        Ok(run)
+    }
+
+    pub(super) async fn stop_one(&self, id: &str, why: &str) -> Result<Run, EngineError> {
         let cell = self.cell(id)?;
         if cell.run.lock().unwrap().state.is_final() {
             return Err(EngineError::Conflict("the run has ended already".into()));
@@ -50,7 +60,21 @@ impl Engine {
     }
 
     /// Pause (workflows.md section 3.4): the workers are cancelled, the tasks keep their states.
+    /// With it, the run a flow's node started; one that is parked cannot be paused, and so neither can its flow.
     pub async fn pause_run(&self, id: &str) -> Result<Run, EngineError> {
+        let sub = self.get(id).and_then(|run| self.open_sub(&run));
+        if let Some(sub) = sub.as_ref().filter(|s| s.state == RunState::Parked) {
+            return Err(EngineError::Conflict(format!("the run {} it waits for is parked and cannot be paused: stop it, or continue it now", sub.id)));
+        }
+        let run = Box::pin(self.pause_one(id)).await?;
+        if let Some(sub) = sub {
+            // One that waits for the owner has nothing to pause.
+            let _ = Box::pin(self.pause_one(&sub.id)).await;
+        }
+        Ok(run)
+    }
+
+    pub(super) async fn pause_one(&self, id: &str) -> Result<Run, EngineError> {
         let cell = self.cell(id)?;
         let state = cell.run.lock().unwrap().state;
         if !matches!(state, RunState::Planning | RunState::Working) {
@@ -87,7 +111,7 @@ impl Engine {
         }
         *cell.cancel.lock().unwrap() = CancellationToken::new();
         self.modify(id, |run| {
-            run.state = if run.tasks.is_empty() { RunState::Planning } else { RunState::Working };
+            run.state = if run.tasks.is_empty() && run.flow.is_none() { RunState::Planning } else { RunState::Working };
             run.reason = String::new();
         })?;
         self.spawn_driver(id);
@@ -170,6 +194,7 @@ impl Engine {
     /// Accept looks at the protected paths first and is refused once for changes the owner was not told of (section 31.3).
     pub async fn decide(&self, id: &str, task: &str, choice: Decision) -> Result<Run, EngineError> {
         let cell = self.cell(id)?;
+        super::flow::not_for_a_flow(&cell.run.lock().unwrap(), "its steps have no rounds to decide about; stop the run to end it")?;
         let before = {
             let run = cell.run.lock().unwrap();
             if !matches!(run.state, RunState::Working | RunState::Parked) {
@@ -224,6 +249,7 @@ impl Engine {
     /// The owner reopens a declined finding (workflows.md section 27.6): open again; a task that needs the owner gets one more round.
     pub fn reopen_finding(&self, id: &str, task: &str, finding: &str) -> Result<Run, EngineError> {
         let cell = self.cell(id)?;
+        super::flow::not_for_a_flow(&cell.run.lock().unwrap(), "its steps have no findings")?;
         {
             let run = cell.run.lock().unwrap();
             if !matches!(run.state, RunState::Working | RunState::Parked) {

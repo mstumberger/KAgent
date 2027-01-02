@@ -7,7 +7,7 @@ use crate::agent::children::brief::{Brief, Returned, Returns};
 use crate::agent::children::cut;
 
 /// What no worker of a run may do, whatever its role: it is the owner's repository.
-const NO_COMMIT: &str = "nothing is committed, pushed or merged: leave the changes in the working tree";
+pub(super) const NO_COMMIT: &str = "nothing is committed, pushed or merged: leave the changes in the working tree";
 
 /// How a worker talks to the orchestrator (workflows.md section 25.2): the prompt explains the check, the engine enforces it.
 pub const MESSAGE_RULE: &str = "ask only when the answer would change what you do: lead with the question, no greeting, no thanks, no restating; an acknowledgement or a repeated question is refused, and after two round trips on your task without progress the question goes to the owner";

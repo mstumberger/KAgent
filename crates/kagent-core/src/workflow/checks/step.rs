@@ -162,6 +162,10 @@ impl Engine {
         })?;
         if moved {
             self.spawn_driver(id);
+            // The walker of a flow that waits at a check node is still there.
+            if let Ok(cell) = self.cell(id) {
+                cell.wake.notify_one();
+            }
         }
         Ok(self.get(id).expect("the run exists"))
     }

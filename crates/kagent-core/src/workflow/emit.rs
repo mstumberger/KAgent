@@ -109,7 +109,7 @@ pub fn from_json(value: &serde_json::Value, known_profile: &dyn Fn(Kind, &str) -
         None | Some(serde_json::Value::Null) => Vec::new(),
         Some(v) => super::team::parse_team(v.as_array().cloned().ok_or("team: a list of members is needed")?)?,
     };
-    let def = Definition { name: text("name")?, description: text("description")?, steps, checks, budget, team };
+    let def = Definition { name: text("name")?, description: text("description")?, steps, checks, budget, team, per_node: false };
     def.check(known_profile)?;
     Ok(def)
 }

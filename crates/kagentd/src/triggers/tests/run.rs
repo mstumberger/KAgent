@@ -270,6 +270,10 @@ async fn a_run_of_a_comparison_or_a_backtest_never_fires() {
         marked["backtest"] = mark.clone();
         assert_eq!(real(&marked), is_real, "{mark}");
     }
+    // A graph flow's run neither (flows.md section 2.7).
+    let mut flow = record.clone();
+    flow["flow"] = serde_json::json!({"attended": true});
+    assert!(!real(&flow));
     t.run_ended(&run).await;
     let made = runs.engine.list(None);
     assert_eq!(made.len(), 1, "a real one does");

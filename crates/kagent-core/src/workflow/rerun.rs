@@ -82,6 +82,7 @@ impl Engine {
 
     /// What a re-run of `old` would need and no longer finds today: the first thing that is missing, named. `None`: nothing is missing.
     pub fn pins_missing(&self, old: &Run) -> Result<(), EngineError> {
+        super::flow::not_for_a_flow(old, "start the flow again instead of re-running it from its pins")?;
         let Some(pins) = &old.pins else {
             return Err(EngineError::Invalid(format!("run {} has no recorded pins (it was made before runs recorded them): it cannot be re-run with the same pins", old.id)));
         };
@@ -146,7 +147,7 @@ impl Engine {
         let mut pins = old.pins.clone().ok_or_else(|| EngineError::Invalid("no pins".into()))?;
         pins.rerun_of = Some(old.id.clone());
         let req = StartRequest { workflow: old.workflow.clone(), project: old.project.clone(), goal: old.goal.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended, desk: false, trigger: None, event: old.event.clone() };
-        self.start_inner_on(req, None, None, Some(Pinned { definition: old.definition.clone(), pins, protected: old.protected.clone() }), None, None).await
+        self.start_inner_on(req, None, None, Some(Pinned { definition: old.definition.clone(), pins, protected: old.protected.clone() }), None, super::engine::Extra::None).await
     }
 
     /// The profile of a run's subagent worker: today's, with the prompt and the model the run recorded (workflows.md section 28). `None`: the

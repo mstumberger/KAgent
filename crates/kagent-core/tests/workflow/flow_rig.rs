@@ -1,0 +1,70 @@
+//! The rig of the graph flows (flows.md section 2): flows as text over the rig of the workflow tests.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use kagent_core::workflow::flow::{FlowDefinition, FlowStart, Known, NodeRun, NodeState};
+use kagent_core::workflow::{EngineError, Run};
+
+use super::checks::chk;
+use super::rig::*;
+
+pub type Flows = Arc<Mutex<HashMap<String, String>>>;
+
+pub struct Fl {
+    pub w: Wf,
+    pub flows: Flows,
+}
+
+/// The rig with no command approved. The pipeline `chk` of it has one check, `sh ok.sh`.
+pub async fn fl() -> Fl {
+    let w = chk("  - name: unit\n    argv: [sh, ok.sh]\n", 3, false).await;
+    let flows = Flows::default();
+    let (texts, lookup) = (flows.clone(), definitions(w.defs.clone()));
+    w.engine.set_flows(Arc::new(move |name: &str| {
+        let text = texts.lock().unwrap().get(name).cloned().ok_or_else(|| format!("no flow '{name}'"))?;
+        let workflow = |n: &str| lookup(n);
+        FlowDefinition::parse(&text, name, &Known { profile: &known_profile, workflow: &workflow })
+    }));
+    Fl { w, flows }
+}
+
+/// `nodes` and `edges` as lines without their dash.
+pub fn text(head: &str, nodes: &[&str], edges: &[&str]) -> String {
+    let lines = |items: &[&str]| items.iter().map(|i| format!("  - {{{i}}}\n")).collect::<String>();
+    format!("name: f\ndescription: d\n{head}nodes:\n{}edges:\n{}", lines(nodes), lines(edges))
+}
+
+pub const WORKER: &str = "worker: {kind: subagent, profile: implementer}";
+
+impl Fl {
+    pub fn put(&self, head: &str, nodes: &[&str], edges: &[&str]) {
+        self.flows.lock().unwrap().insert("f".into(), text(head, nodes, edges));
+    }
+
+    pub async fn try_start(&self, attended: bool, origin: Option<&str>) -> Result<Run, EngineError> {
+        self.w.engine.start_flow(FlowStart { flow: "f".into(), project: self.w.project.to_string_lossy().to_string(), goal: "build it".into(), origin_session: origin.map(str::to_string), attended }).await
+    }
+
+    pub async fn start(&self) -> Run {
+        self.try_start(true, None).await.unwrap()
+    }
+
+    pub fn node(&self, id: &str, node: &str) -> NodeRun {
+        self.w.run(id).flow.unwrap().node(node).unwrap().clone()
+    }
+
+    pub async fn until_node(&self, id: &str, node: &str, state: NodeState) -> NodeRun {
+        until_said(10, || format!("node {node} is {state:?}: {:?}", self.w.run(id)), || self.node(id, node).state == state).await;
+        self.node(id, node)
+    }
+
+    /// What the worker of `node` was asked, at each request.
+    pub fn asked(&self, node: &str) -> Vec<String> {
+        self.w.model.of(&tag(node)).iter().map(|s| s.users.join("\n")).collect()
+    }
+}
+
+pub fn tag(node: &str) -> String {
+    format!("Step {node} of f")
+}

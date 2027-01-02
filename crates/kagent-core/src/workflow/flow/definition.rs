@@ -284,6 +284,6 @@ impl FlowDefinition {
                 checks.push(c);
             }
         }
-        Definition { name: self.name.clone(), description: self.description.clone(), steps: steps.collect(), checks, budget: self.budget, team: Vec::new() }
+        Definition { name: self.name.clone(), description: self.description.clone(), steps: steps.collect(), checks, budget: self.budget, team: Vec::new(), per_node: true }
     }
 }

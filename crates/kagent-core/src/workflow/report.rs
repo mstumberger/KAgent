@@ -57,7 +57,7 @@ pub fn summary(run: &Run) -> String {
 }
 
 /// The run's budget line and the limits an answer or a stream went past (workflows.md section 17.8). Numbers made by the engine.
-fn budget_lines(run: &Run) -> String {
+pub(super) fn budget_lines(run: &Run) -> String {
     let mut out = String::new();
     let limits = budget::run_limits(run);
     if !limits.is_none() {
@@ -117,7 +117,7 @@ fn class_lines(run: &Run, t: &super::model::Task) -> String {
 }
 
 /// The run's total, and the planner's share. Numbers made by the engine; empty when nothing was counted.
-fn usage_lines(run: &Run, title: &str) -> String {
+pub(super) fn usage_lines(run: &Run, title: &str) -> String {
     if run.usage.is_empty() {
         return String::new();
     }

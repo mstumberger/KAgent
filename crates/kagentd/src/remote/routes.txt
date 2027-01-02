@@ -182,6 +182,8 @@
 /flows | GET | POST
 /flows/{name} | GET | PUT DELETE
 /flows/{name}/check | POST |
+/flows/{name}/run |  | POST
+/runs/{id}/nodes/{node}/answer |  | POST
 /runs | GET |
 /runs/{id} | GET |
 /runs/{id}/rerun | POST |
