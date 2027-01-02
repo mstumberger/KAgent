@@ -1054,6 +1054,7 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 9. The owner (not verified by the stage agent: the extension was never loaded in his real browser): load `extension/dist/chrome` unpacked in Brave (Firefox: `extension/dist/firefox` as a temporary add-on) (`extension/README.md`), pair it, select text on a page and use Send to KAgent and Quick ticket; pick a table with the picker; Ask now with a cloud Brain and read the
    provider line; stop the daemon, capture, start it and see the queue empty; revoke the key and see the extension refused.
 
+
 ## S-tracker The time tracker, K1 to K4 (time-tracker.md)
 1. **[auto]** Platform parsers (`kagent-core platform/active.rs`): the active window id of `xprop`, its properties (a title with quotes, a missing `_NET_WM_NAME`, the
    class from `WM_CLASS`), `xprintidle`, Mutter's idle time; which sessions can be read (X11 of any desktop; GNOME on Wayland; no other Wayland).
@@ -1797,6 +1798,7 @@ The owner's:
 3. The same by voice in mode `ask`: no question is asked for `hostname -s`.
 4. Try to add `sudo`, `bash` and `rm`: each is refused with its reason.
 
+
 ## UI1 Settings take over the sidebar, pages fit, warnings stay in their bar, the close button (ui-settings.md section 22)
 
 Automated: `scripts/test-settings-layout-web.py` (97 checks: the swap and Back, 27 pages x 5 sizes x dark and light, the warning cases, the close button).
@@ -1859,6 +1861,7 @@ The owner's:
 3. Let a run finish and another wait for a plan approval, leave a tool card unanswered, then Settings -> Calendar -> Send the report now: a "Work, since the last report" block lists them, names the kind of card
    and shows no command.
 4. Runs -> a task that needs you -> Changes: Comment on two lines, Send to worker: the worker's next reply mentions the comments; Approve asks first when comments wait.
+
 
 ## Network guard (network-guard.md)
 
