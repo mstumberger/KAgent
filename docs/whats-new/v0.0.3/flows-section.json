@@ -1,0 +1,13 @@
+{
+ "area": "Workflows and coding agents",
+ "title": "Flows: your workflows as pictures",
+ "text": "A new Flows entry in the menu draws a map of your workflows, schedules and triggers, and a picture of every workflow in its own tab. It is for reading: editing stays in Settings.",
+ "steps": [
+  "Press Flows in the menu: the Map shows every workflow and what starts it.",
+  "Double-click a workflow, or press Enter on it, to open its picture in a tab.",
+  "Select a step to read its fields, and press Edit in Settings to change the workflow.",
+  "Press the plus sign for another tab, drag tabs to reorder them, and close them when done."
+ ],
+ "pictures": [],
+ "notTried": true
+}
