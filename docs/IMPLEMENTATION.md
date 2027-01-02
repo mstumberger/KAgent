@@ -4687,6 +4687,10 @@ Spec: `specs/voice-audio.md`. Security and privacy work: the daemon opens the ow
 - **Parents** are Models, Projects and About. The page `models` is now titled "Providers"; "Settings -> Models" in older texts still leads there.
 - **The menu has a search** (it had none since 2026-12-05): over titles, descriptions and keywords.
 
+### 2027-01-02 - The Flows section (`specs/flow-canvas.md`)
+
+- @xyflow/react (MIT) is the first runtime dependency of the web UI besides React, chosen by the owner on 2027-01-02 for the Flows canvas only; pinned exactly, loaded as a lazy chunk, its attribution kept; diagrams in answers stay on our own renderer
+
 ## F. Progress
 
 - [x] S0 compile drafts

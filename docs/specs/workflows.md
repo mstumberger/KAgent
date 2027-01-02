@@ -9,6 +9,8 @@ workers, section 19), OH-1 to OH-3 (message discipline, relayed owner text and a
 factory flow part 4b (a roster, an assignee per task, a reviewer of another tool and the joined branch, section 26), and OH-4 and OH-5
 (findings answered one by one, the engine's verdict, and the states a report may claim, section 27).
 
+The Flows section draws these definitions, their schedules and triggers (`flow-canvas.md`).
+
 A **workflow** is a saved recipe: which roles run in which order, with which worker and model, and where the owner must say
 yes. A **run** is one execution of it on one job in one project. A **worker** is one agent doing one step: a
 subagent of KAgent (`agents.md`), with any provider's model, or from W4 a coding agent (`coders.md`). The words are in `GLOSSARY.md`.

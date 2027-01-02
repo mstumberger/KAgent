@@ -2975,3 +2975,10 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
    hostile labels, Full size and Save, both themes at 1280 and 700 px.
 2. **[local model, the coordinator]** Ask for "a mermaid flowchart of a release" and "a mermaid sequence diagram of a login": the fence is drawn, or stays
    code when it holds what is not read; counted over 10 answers.
+
+## S-flows-F1 The Flows section (`flow-canvas.md`)
+
+1. **[auto]** `scripts/test-flows-web.py` (`flows_unit.mjs` without a browser): the pictures of the 7 shipped workflows and of schedules and triggers; in the
+   page the menu entry, the Map, open, close, reorder and reload of tabs, a deep link, a workflow that is gone, the running mark, the side panel and both
+   links, nothing draggable or connectable, the empty and error states, dark and light.
+2. **[owner]** Open Flows, look at the Map, double-click a workflow, click a step and read its fields, reload the window, and check that the tabs are as left.
