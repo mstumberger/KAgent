@@ -40,10 +40,17 @@ in a request, a result, an event, the transcript, a log, the audit log or a comm
   the value, before the keyring has it; when the keyring then refuses, the window gets the event with state `failed` and says so
   (a toast with the name, never the value). The keyring replaces an entry in one step (`secrets/all.rs` `keep`): it never
   deletes first, so an error between two steps cannot lose the old value and the new one. The same `keep` puts keys back at a
-  restore.
-- **One card at a time.** The window shows the oldest card of the conversation and says how many wait after it. The field takes
-  the focus only when the owner is not typing somewhere else, so a card that appears in the middle of a message does not receive
-  the rest of it.
+  restore. **The stored value is read back** and compared: every agent secret has the same label, and whether every keyring
+  (KWallet) replaces by the attributes alone is not known, so an entry that does not hold what was typed ends as `failed`.
+  **Storing has 120 seconds**: a keyring that waits to be unlocked does not hold the typed value for ever; after that the
+  value is dropped and the state is `failed`.
+- **One card a conversation, in the daemon.** `secret_request` is a reading tool, so two calls of one answer of the model run
+  side by side. While a card of a conversation waits, a second request of that conversation is refused with a fixed sentence
+  (also one for the same name, whose card would not say "replace"): what the owner types for one secret can never go under
+  another's name. The cards are listed in the order they were asked (`pending`), so a window that connects again shows the same
+  card. The window shows one card. The field takes the focus only when the owner is not typing somewhere else, and not when
+  the card takes the place of one that went away by itself in the last three seconds (its time ran out, the list was loaded
+  again); after his own Store or Dismiss the next card has it.
 - **Two cards are possible, and stay so.** `secret_request` asks no approval by itself. Where the owner made it ask (a tool override
   `ask`, a hook, a project rule), that approval card comes first and the masked card after it: the owner's rule is not skipped. The
   five minutes count from the masked card.
@@ -54,7 +61,9 @@ Telegram, a mail watch's reader, a turn a paired phone started, an outside agent
 owner can go on in a chat from Telegram, and a captured page, a search from the desktop (KRunner) and a comment on a diff start a
 turn in a chat with text he did not write. So both tools keep, for each call, what the agent says when it assesses it
 (`Tool::assess_for`: where the words came from, and what started the turn) and run only a call of a turn the owner typed at the
-machine (`SecretRequests::owners_own`); a call the agent never assessed is refused.
+machine (`SecretRequests::owners_own`); a call the agent never assessed is refused. Known and accepted: what is queued into
+a running turn the owner typed (a Telegram message, a comment on a diff) is read by that turn, which stays his; and a Retry in
+the window of a turn that Telegram started counts as typed at the machine, because he pressed it there.
 
 ## 4. The card and the value's way
 
@@ -99,7 +108,8 @@ permission engine raises no card of its own for it in the other modes: the tool'
    command's text, a file, or the daemon's own environment. **Nothing the command starts outlives the call**: the command runs in
    a process group of its own, and the whole group is killed when the run is over, at its end, at the limit, at a Stop and when
    the call is dropped (`tools/exec.rs` `ends_its_group`). So `cmd &` leaves nothing behind that holds the value. Not reached: a
-   child that left the group by itself (`setsid`); the card's warning that the command can send the value anywhere covers that.
+   child that left the group by itself (`setsid`, bash job control as in `set -m; cmd &`) or that another program runs
+   (`systemd-run --user`, `at`); the card's warning that the command can send the value anywhere covers that.
 2. `VAR` is `A-Z 0-9 _`. Refused: a name that steers bash, the loader or KAgent (`PATH`, `IFS`, `ENV`, `HOME`, `SHELL`, `PS4`,
    `SHELLOPTS`, `PROMPT_COMMAND`, `USER`, `PWD`, and anything starting `KAGENT`, `LD_`, `BASH`, `DBUS_`, `XDG_`).
 3. **Every call raises the tool's own card**, in every permission mode, and nothing remembers the answer. The card shows the command
@@ -175,5 +185,8 @@ token and a capture key get no socket ticket, and no socket opens without one (`
 - The PDF password route (`/document-password/{id}`) passes for a phone today; whether to close it is a question of `ocr.md`.
 - Only `secret_run` takes a reference: not `shell`, not `web_fetch`, not an MCP server's header.
 - No binding of a secret to one program or host: the per-use card is the check.
-- The daemon's copy of the value is overwritten when dropped; the copy in the HTTP body and the one the keyring library makes are not.
+- The daemon's copy of the value is overwritten when dropped. Four copies are not: the one in the HTTP body, the one the
+  keyring library makes, the one in the record that is handed to the keyring (`Kept`, `mod.rs` `item`), and the one read back
+  after storing.
+- Not tested: the time limit and the Stop of `secret_run` by themselves (the dropped call and the end of the command are).
 - A value that is an ordinary word makes the redactor mask that word in every output.

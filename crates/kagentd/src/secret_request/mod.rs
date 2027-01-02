@@ -10,6 +10,8 @@ pub(crate) mod tests;
 mod tests_cut;
 #[cfg(test)]
 mod tests_door;
+#[cfg(test)]
+mod tests_one;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -114,7 +116,12 @@ pub enum Asked {
     NotGiven,
     NoKeyring,
     Failed,
+    /// Another card of this conversation waits: one at a time.
+    Busy,
 }
+
+/// How long the keyring may take to store a typed value (it can wait to be unlocked): as a backup's keyring calls.
+const STORE_WAIT: Duration = Duration::from_secs(120);
 
 /// A card that waits. Dropped, it is no longer waited for and the window is told to close it.
 struct Card<'a> {
@@ -137,7 +144,9 @@ impl Drop for Card<'_> {
 pub struct SecretRequests {
     waiting: Mutex<HashMap<String, oneshot::Sender<Value>>>,
     /// The cards that wait, as their event says them: for a window that opens or loads again while one waits. Never a value.
-    asked: Mutex<HashMap<String, serde_json::Value>>,
+    asked: Mutex<HashMap<String, (u64, serde_json::Value)>>,
+    /// Counts the cards, so they are listed in the order they were asked.
+    order: std::sync::atomic::AtomicU64,
     vault: Arc<dyn Vault>,
     events: broadcast::Sender<AgentEvent>,
     audit: Option<Arc<AuditLog>>,
@@ -151,7 +160,7 @@ type Turn = (Origin, Option<&'static str>);
 
 impl SecretRequests {
     pub fn new(vault: Arc<dyn Vault>, events: broadcast::Sender<AgentEvent>, audit: Option<Arc<AuditLog>>) -> Self {
-        Self { waiting: Mutex::default(), asked: Mutex::default(), vault, events, audit, wait: WAIT, seen: Mutex::default() }
+        Self { waiting: Mutex::default(), asked: Mutex::default(), order: Default::default(), vault, events, audit, wait: WAIT, seen: Mutex::default() }
     }
 
     /// The agent assessed a call of one of the two tools: what its turn is, is kept for the call (`Tool::assess_for`).
@@ -200,8 +209,17 @@ impl SecretRequests {
         let Ok(replace) = self.vault.has(name).await else { return Asked::Failed };
         let id = uuid::Uuid::new_v4().simple().to_string();
         let (tx, rx) = oneshot::channel();
+        {
+            // One card a conversation: a second one (two calls of one answer of the model run side by side) could take the rest of
+            // what the owner types for the first, under another name. Checked and put in one step.
+            let mut asked = self.asked.lock().unwrap();
+            if asked.values().any(|(_, card)| card["sessionId"] == session) {
+                return Asked::Busy;
+            }
+            let order = self.order.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            asked.insert(id.clone(), (order, serde_json::json!({"sessionId": session, "id": id, "name": name, "reason": reason, "replace": replace})));
+        }
         self.waiting.lock().unwrap().insert(id.clone(), tx);
-        self.asked.lock().unwrap().insert(id.clone(), serde_json::json!({"sessionId": session, "id": id, "name": name, "reason": reason, "replace": replace}));
         self.send(session, &id, name, reason, replace, "asked");
         // From here the card is taken down however this ends: also when the call is dropped (a stopped turn, the call's time limit).
         let _card = Card { of: self, session, id: &id, name, reason, replace };
@@ -223,7 +241,17 @@ impl SecretRequests {
                 let (vault, audit, events) = (self.vault.clone(), self.audit.clone(), self.events.clone());
                 let (session, id, name, reason) = (session.to_string(), id.clone(), name.to_string(), reason.to_string());
                 let stored = tokio::spawn(async move {
-                    match vault.set(&name, &value.0).await {
+                    // A keyring that waits to be unlocked does not hold the value for ever, and what it says it stored is read back:
+                        // an entry that another item's label or attributes took would be found here, not at the first use.
+                    let kept = async {
+                        vault.set(&name, &value.0).await?;
+                        match vault.get(&name).await? {
+                            Some(now) if now == value.0 => Ok(()),
+                            _ => anyhow::bail!("the keyring does not give back what was stored"),
+                        }
+                    };
+                    let kept = tokio::time::timeout(STORE_WAIT, kept).await.unwrap_or_else(|_| Err(anyhow::anyhow!("the keyring gave no answer in {} seconds", STORE_WAIT.as_secs())));
+                    match kept {
                         Ok(()) => {
                             Self::write_note(audit.as_deref(), &session, if replace { "replaced" } else { "stored" }, &name);
                             true
@@ -246,9 +274,10 @@ impl SecretRequests {
     /// The cards that wait for the owner now, each as its `secretRequest` event says it, without `state`. For the machine's own window
     /// only (`ws.rs`): a paired phone never gets a card.
     pub fn pending(&self) -> Vec<serde_json::Value> {
-        let mut cards: Vec<serde_json::Value> = self.asked.lock().unwrap().values().cloned().collect();
-        cards.sort_by_key(|c| c["id"].as_str().map(str::to_string));
-        cards
+        let mut cards: Vec<(u64, serde_json::Value)> = self.asked.lock().unwrap().values().cloned().collect();
+        // In the order they were asked, so a window that loads again shows the same card first.
+        cards.sort_by_key(|(order, _)| *order);
+        cards.into_iter().map(|(_, card)| card).collect()
     }
 
     /// `POST /api/secret-request/:id`: the body is the value itself, as bytes.

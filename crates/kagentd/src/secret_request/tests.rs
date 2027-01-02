@@ -25,6 +25,8 @@ pub(super) struct Table {
     /// How long the keyring takes to store, in ms, and whether it then refuses.
     pub slow_ms: std::sync::atomic::AtomicU64,
     pub refuses: std::sync::atomic::AtomicBool,
+    /// It says "stored" and keeps something else.
+    pub garbles: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait]
@@ -41,7 +43,8 @@ impl Vault for Table {
     async fn set(&self, name: &str, value: &str) -> anyhow::Result<()> {
         tokio::time::sleep(Duration::from_millis(self.slow_ms.load(std::sync::atomic::Ordering::SeqCst))).await;
         anyhow::ensure!(!self.refuses.load(std::sync::atomic::Ordering::SeqCst), "the keyring is locked");
-        self.kept.lock().unwrap().insert(name.into(), value.into());
+        let kept = if self.garbles.load(std::sync::atomic::Ordering::SeqCst) { "another item's value".to_string() } else { value.to_string() };
+        self.kept.lock().unwrap().insert(name.into(), kept);
         Ok(())
     }
     async fn delete(&self, name: &str) -> anyhow::Result<()> {
