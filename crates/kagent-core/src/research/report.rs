@@ -226,6 +226,11 @@ fn odd_line(odd: usize) -> String {
     format!("{odd} {} {ODD}", if odd == 1 { "statement has" } else { "statements have" })
 }
 
+/// Whether `line` is the daemon's own count line and not a sentence of the model's that ends in the same words.
+fn is_odd_line(line: &str) -> bool {
+    line.split_once(' ').and_then(|(n, _)| n.parse::<usize>().ok()).is_some_and(|n| line == odd_line(n))
+}
+
 /// Text for a Markdown file: its marks are plain characters.
 fn md(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -243,7 +248,7 @@ pub const CHECKED: &str = "KAgent checked that each quote stands on its page. It
 
 impl Report {
     /// Every text of the report through the daemon's redactor (section 5 rule 7): the question, the statements, the titles of the sections,
-    /// "Not verified", the claims with their quotes and the titles of the pages. The addresses stay: they are what was read.
+    /// "Not verified", the claims with their quotes, the titles of the pages and their addresses (an address can hold a token).
     ///
     /// The numbers "not in the source" were taken from the sentence before it was redacted, so a secret with digits stood there in
     /// pieces: they are kept only when the redacted sentence still has them, and the line that counts such statements is made anew.
@@ -262,7 +267,7 @@ impl Report {
             s.points.iter_mut().for_each(point);
         }
         let odd = self.answer.iter().chain(self.findings.iter().flat_map(|s| &s.points)).chain(&self.disagree).filter(|p| !p.not_in_source.is_empty()).count();
-        match self.open.iter().position(|o| o.ends_with(ODD)) {
+        match self.open.iter().position(|o| is_odd_line(o)) {
             Some(at) if odd == 0 => drop(self.open.remove(at)),
             Some(at) => self.open[at] = odd_line(odd),
             None => {}
