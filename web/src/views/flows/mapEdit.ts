@@ -13,10 +13,11 @@ export interface MapData {
 
 const workflowOf = (data: MapData, node: string) => data.rows.find((r) => `w:${r.name}` === node);
 
-/** The loop a run trigger "a run of `from` ended, start `to`" would close, whatever folder it is given; null when none is certain.
+/** The loop through two or more workflows that a run trigger "a run of `from` ended, start `to`" would close, whatever folder it is
+ * given; null when none is certain. A workflow that starts itself again is a retry, bounded by the chain limit.
  * The daemon's rule (triggers.md section 2, rule 10) knows the folders and has the last word. */
 export function loopOf(triggers: Trigger[], from: string, to: string): string[] | null {
-  if (from === to) return [from, from];
+  if (from === to) return null;
   const runs = triggers.flatMap((t) => (t.source.type === "run" ? [{ ...t, source: t.source }] : []));
   const seen = new Set<string>();
   const walk = (ended: string, folder: string | null, path: string[]): string[] | null => {
@@ -25,7 +26,7 @@ export function loopOf(triggers: Trigger[], from: string, to: string): string[] 
       if (seen.has(t.id) || !t.source.workflows.includes(ended) || (t.source.project !== null && t.source.project !== folder)) continue;
       seen.add(t.id);
       const next = [...path, t.workflow];
-      if (t.workflow === from) return next;
+      if (t.workflow === from) return next.filter((w, i) => w !== next[i - 1]);
       const found = walk(t.workflow, t.project, next);
       if (found) return found;
     }

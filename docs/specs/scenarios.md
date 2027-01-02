@@ -2986,7 +2986,7 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 ## S-flows-F2 Editing by drawing (`flow-canvas.md` sections 9 to 12)
 
 1. **[auto]** Daemon tests: a layout with a bad name, an unknown field or too many nodes is refused; delete and duplicate take the
-   layout with them; no file answers an empty layout; a trigger loop by name is refused; `ui show flows` is accepted.
+   layout with them; no file answers an empty layout; a trigger loop by name through two or more workflows is refused while a workflow may retry itself up to the chain limit; `ui show flows` is accepted.
 2. **[auto]** `scripts/test-flows-web.py`: drag and a reload keeps the place; Tidy, undo, redo; the keyboard wire; a shipped workflow is
    not wired or deleted and has Duplicate; an own one: draw and delete the back wire, add and remove a step, Save sends the definition,
    a refused Save shows on the node; on the Map a wire makes exactly one trigger, deleting it removes that one, undo calls the opposite

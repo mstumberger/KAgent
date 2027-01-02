@@ -11,5 +11,6 @@ export function commandOf(e: Pressed, typing: boolean): Command | null {
   return e.key.toLowerCase() === "w" ? "wire" : null;
 }
 
-/** The choices of "Wire from <node> to": every other node. */
-export const wireTargets = <N extends { id: string }>(nodes: N[], from: string): N[] => nodes.filter((n) => n.id !== from);
+/** The choices of "Wire from <node> to": every other node, and the node itself where the caller's rule allows a wire to itself. */
+export const wireTargets = <N extends { id: string }>(nodes: N[], from: string, rule?: (source: string, target: string) => string | null): N[] =>
+  nodes.filter((n) => n.id !== from || rule?.(from, from) === null);

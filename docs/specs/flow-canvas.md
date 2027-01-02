@@ -201,7 +201,10 @@ each drops a node that is not saved yet, to be wired to one workflow.
 | deleting a schedule's wire or node, after a confirm | `DELETE /api/workflows/:name/schedule` |
 
 - A workflow node cannot be deleted here (Settings does that). "Any run" is not drawn from.
-- A loop of run triggers that name their sources is refused by the daemon (`triggers.md` section 2, rule 10) and, before the form, by the
-  canvas's rule for the loops that hold whatever the folder is.
+- A wire from a workflow to itself is allowed (a retry, for example "on failed") and is drawn as a loop at its node; the keyboard's list
+  of targets offers the node itself then. The chain limit of `triggers.md` section 5 bounds it.
+- A loop of run triggers through two or more workflows that name their sources is refused by the daemon (`triggers.md` section 2, rule 10)
+  and, before the form, by the canvas's rule for the loops that hold whatever the folder is: "This makes a loop of runs that start each
+  other (a -> b -> a)."
 - Undo of a deleted trigger makes it again with the hash of the workflow as it was when it was deleted (the daemon refuses another one,
   409); it is switched on again only when it was on, nothing had changed since its approval, and the permission mode is the same.

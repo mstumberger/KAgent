@@ -218,7 +218,7 @@ export default function FlowCanvas({ canvasMode, nodes, edges, label, edit, note
         {source && (
           <WirePicker
             from={nameOf(source)}
-            targets={wireTargets(shown, source.id).map((n) => ({ id: n.id, name: nameOf(n) }))}
+            targets={wireTargets(shown, source.id, can.rule).map((n) => ({ id: n.id, name: nameOf(n) }))}
             onPick={(to) => {
               endWire();
               wire(source.id, to);

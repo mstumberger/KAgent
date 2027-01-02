@@ -87,11 +87,12 @@ or `"source": {"type": "run", "workflows": ["plan-implement-review"], "outcomes"
    `maxPerDay` (1 to 200, default 20; local day). There is no `missed`.
 
 10. **No loop by name.** Creating a trigger, or changing its workflow or source, is refused (400) when it would close a loop of run
-    triggers that name their source workflows (`a -> b -> a`, a trigger that starts the workflow it watches included). A trigger that
-    watches any workflow is not part of this: the chain limit of section 5 ends what it starts. A `source.project` that no run of the
-    trigger before can have (its `project` is another) breaks the chain. The sentence names the loop:
-    `source.workflows: this makes a loop of runs that start each other (a -> b -> a)`. Switching a trigger on or off checks nothing: one
-    that was saved before this rule stays, and the chain limit holds for it.
+    triggers that name their source workflows and that goes through two or more different workflows (`a -> b -> a`, and longer). A
+    workflow may retry itself: a trigger that starts the workflow it watches (`a` on `failed` starts `a`) is accepted, and the chain
+    limit of section 5 bounds it to 3 runs in a row. A trigger that watches any workflow is not part of this rule either: the same limit
+    ends what it starts. A `source.project` that no run of the trigger before can have (its `project` is another) breaks the chain. The
+    sentence names the loop: `source.workflows: this makes a loop of runs that start each other (a -> b -> a)`. Switching a trigger on or
+    off checks nothing: one that was saved before this rule stays, and the chain limit holds for it.
 
 ## 3. The event is a closed record
 

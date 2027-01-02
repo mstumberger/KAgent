@@ -19,7 +19,9 @@ fn says(r: Result<Trigger, TriggerError>) -> String {
 fn a_loop_by_name_is_refused_when_it_is_made_or_changed() {
     let rig = Rig::new();
     let store = TriggerStore::load(rig.file(), key());
-    assert!(says(store.create(link("self", &["a"], "a"))).contains("(a -> a)"));
+    // A retry of a workflow by itself is no loop, made or changed.
+    let retry = store.create(link("self", &["a"], "a")).unwrap();
+    store.update(&retry.id, |t| Ok(Trigger { goal: "Once more.".into(), ..t.clone() })).unwrap();
     let ab = store.create(link("ab", &["a"], "b")).unwrap();
     let why = says(store.create(link("ba", &["x", "b"], "a")));
     assert!(why.starts_with("source.workflows: this makes a loop") && why.contains("(a -> b -> a)"), "{why}");
