@@ -242,7 +242,7 @@ fn a_folder_of_time_files_that_cannot_be_read_is_named_as_a_fault() {
     h.put("data/research/hours/November/2026-11-03.json", DAY);
     std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o000)).unwrap();
     let made = h.make();
-    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap(); // not a program: a folder is opened again
     let made = made.unwrap();
     let why: Vec<&str> = made.manifest.lists.unreadable.iter().filter(|l| l.path == "worklog").map(|l| l.why.as_str()).collect();
     assert!(why.len() == 1 && why[0].contains("the folder of the time files") && !why[0].contains("leaves out"), "{:?}", made.manifest.lists.unreadable);
