@@ -17,6 +17,8 @@ const LONG: Duration = Duration::from_secs(20);
 mod alerts;
 /// The routes of the ticket desk that start work by itself.
 mod desk;
+/// Graph flows: what a phone signs for, and the boot that answers for nobody.
+mod flows;
 /// Security checks: what a phone reads, what it signs for, and what is left of it.
 mod seccheck;
 /// The tool calls that do what a route with a Step-up does.

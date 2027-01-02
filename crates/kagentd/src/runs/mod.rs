@@ -9,6 +9,8 @@ pub mod compare;
 pub mod evalsets;
 pub mod defs;
 pub mod export;
+pub mod flow_run;
+pub mod flows;
 pub mod http;
 pub mod key;
 pub mod layout;
@@ -38,6 +40,10 @@ mod class_tests;
 mod backtests_tests;
 #[cfg(test)]
 mod compare_tests;
+#[cfg(test)]
+mod flow_run_tests;
+#[cfg(test)]
+mod flows_tests;
 #[cfg(test)]
 mod gated;
 #[cfg(test)]
@@ -140,6 +146,11 @@ impl Runs {
                 defs.into_iter().map(|(d, _)| d).find(|d| d.name == name).ok_or_else(|| format!("no workflow '{name}': call GET /api/workflows for the list"))
             }),
         );
+        // The owner's graph flows, read and checked again at each start (flows.md section 2.3).
+        {
+            let (hub, coders, dir) = (profiles.clone(), coders.clone(), dir.clone());
+            engine.set_flows(Arc::new(move |name: &str| flows::read(&dir, &|kind, p| known_profile(&hub, &coders, kind, p), name)));
+        }
         // What is cut from a worker's first request before it is kept (workflows.md section 33.3).
         engine.set_prompt_filter(Arc::new(export::left_out::prompt));
         // The pins of a run are signed with a key of the daemon that no tool can read (workflows.md section 28.5); without it no run is re-run.

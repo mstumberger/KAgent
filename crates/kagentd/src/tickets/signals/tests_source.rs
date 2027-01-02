@@ -44,6 +44,7 @@ fn run(state: RunState, tasks: Vec<Task>) -> Run {
         planner_usage: Default::default(),
         pending_checks: Vec::new(),
         raised: Default::default(),
+        cap: Default::default(),
         over: Vec::new(),
         warned: Vec::new(),
         compare: None,
@@ -53,7 +54,7 @@ fn run(state: RunState, tasks: Vec<Task>) -> Run {
         worker_sandbox: None,
         pushes: vec![],
         push_address: None,
-        desk: false, backtest: None, started_by: None, words: vec![], protected: vec![], protect_base: None, trigger: None, event: None,
+        desk: false, backtest: None, started_by: None, words: vec![], protected: vec![], protect_base: None, trigger: None, event: None, flow: None, parent_run: None, parent_node: None,
         created_at: t0(),
         updated_at: t0(),
     }

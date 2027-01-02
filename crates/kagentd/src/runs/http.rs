@@ -35,14 +35,11 @@ fn shape(what: &str, e: serde_json::Error) -> HttpError {
 /// The list row of a run.
 pub fn summary(run: &Run) -> Value {
     let (done, total) = run.counts();
-    let needs_owner = matches!(run.state, kagent_core::workflow::RunState::AwaitingApproval | kagent_core::workflow::RunState::AwaitingChecks)
-        || run.tasks.iter().any(|t| t.state == kagent_core::workflow::TaskState::NeedsOwner)
-        || run.questions.iter().any(|q| q.state == kagent_core::workflow::model::QuestionState::Escalated);
     // A task that waits at a budget or a stall is the owner's to decide (workflows.md section 17.5).
     let waiting = run.tasks.iter().any(|t| Engine::hold_of(t).is_some());
-    let needs_owner = needs_owner || waiting;
+    let kind = if run.flow.is_some() { "flow" } else { "workflow" };
     json!({"id": run.id, "title": run.title, "workflow": run.workflow, "project": run.project, "state": run.state, "reason": run.reason,
-        "done": done, "total": total, "needsOwner": needs_owner, "waiting": waiting, "ticket": run.ticket, "originSession": run.origin_session, "comparison": run.compare.as_ref().map(|c| json!({"id": c.comparison, "label": c.label})), "createdAt": run.created_at, "updatedAt": run.updated_at})
+        "done": done, "total": total, "needsOwner": run.waits_for_owner(), "kind": kind, "parentRun": run.parent_run, "parentNode": run.parent_node, "waiting": waiting, "ticket": run.ticket, "originSession": run.origin_session, "comparison": run.compare.as_ref().map(|c| json!({"id": c.comparison, "label": c.label})), "createdAt": run.created_at, "updatedAt": run.updated_at})
 }
 
 pub fn workflows_json(runs: &Runs, tasks: &crate::tasks::TaskStore) -> Value {

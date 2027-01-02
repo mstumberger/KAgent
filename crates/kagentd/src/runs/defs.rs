@@ -99,6 +99,9 @@ impl Runs {
         if self.path(name)?.exists() {
             return Err(conflict(format!("a workflow named '{name}' exists already: choose another name, or edit it")));
         }
+        if self.is_flow_name(name) {
+            return Err(conflict(format!("a flow has the name '{name}': choose another name")));
+        }
         Ok(())
     }
 
@@ -158,7 +161,7 @@ impl Runs {
             let suffix = if n == 1 { "-copy".to_string() } else { format!("-copy-{n}") };
             let base: String = name.chars().take(64 - suffix.len()).collect();
             let candidate = format!("{}{suffix}", base.trim_end_matches('-'));
-            if !shipped::is_shipped(&candidate) && !self.path(&candidate)?.exists() {
+            if !shipped::is_shipped(&candidate) && !self.path(&candidate)?.exists() && !self.is_flow_name(&candidate) {
                 return Ok(candidate);
             }
         }

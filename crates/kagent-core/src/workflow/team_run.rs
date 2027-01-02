@@ -169,6 +169,7 @@ impl Engine {
     pub async fn reassign(self: &Arc<Self>, id: &str, task: &str, member: &str) -> Result<Run, EngineError> {
         let cell = self.cell(id)?;
         let run = cell.run.lock().unwrap().clone();
+        super::flow::not_for_a_flow(&run, "the worker of a step is the one its node names")?;
         if !run.definition.has_team() {
             return Err(EngineError::Invalid("this workflow has no team: a task has no member to change".into()));
         }

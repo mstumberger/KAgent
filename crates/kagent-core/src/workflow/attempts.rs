@@ -225,6 +225,7 @@ impl Engine {
         let cell = self.cell(id)?;
         let run = cell.run.lock().unwrap().clone();
         no_retry_of_a_replay(&run)?;
+        super::flow::not_for_a_flow(&run, "a step is not retried; draw an edge for `failed` with max_rounds, or start the flow again")?;
         match run.state {
             RunState::Working | RunState::Parked | RunState::Failed => {}
             RunState::Paused => return Err(EngineError::Conflict("the run is paused: continue it first".into())),

@@ -34,6 +34,7 @@ mod visible;
 pub mod stall;
 pub mod engine;
 pub mod findings;
+pub mod flow;
 mod git;
 mod gitrun;
 mod isolate;

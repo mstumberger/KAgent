@@ -126,6 +126,6 @@ impl Engine {
         let req = StartRequest { workflow: source.workflow.clone(), project: source.project.clone(), goal: source.goal.clone(), origin_session: None, ticket: None, models: Default::default(), schedule: None, attended, desk: false, trigger: None, event: source.event.clone() };
         let pinned = Pinned { definition, pins, protected: source.protected.clone() };
         let replay = Replay { base, plan, tag: BacktestTag { id: id.to_string(), source: source.id.clone() } };
-        self.start_inner_on(req, None, None, Some(pinned), None, Some(replay)).await
+        self.start_inner_on(req, None, None, Some(pinned), None, super::super::engine::Extra::Replay(Box::new(replay))).await
     }
 }

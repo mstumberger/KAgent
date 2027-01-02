@@ -149,6 +149,10 @@ pub struct Definition {
     /// The roster (workflows.md section 26.1): the members the planner assigns tasks to. Empty: one worker per role, as before.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub team: Vec<super::team::Member>,
+    /// Made from a graph flow (flows.md section 2.8): an implementer step per worker node, and the worker of a task is the step with its id.
+    /// No file and no form can set it: `parse` and `from_json` do not know the field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub per_node: bool,
 }
 
 #[derive(Deserialize)]
@@ -204,7 +208,7 @@ impl Definition {
         let checks = parse_checks(raw.checks.unwrap_or_default())?;
         let budget = parse_budget(raw.budget)?;
         let team = super::team::parse_team(raw.team.unwrap_or_default())?;
-        let def = Self { name: raw.name, description: raw.description, steps, checks, budget, team };
+        let def = Self { name: raw.name, description: raw.description, steps, checks, budget, team, per_node: false };
         if def.name != stem {
             return Err(format!("name: `{}` must equal the file name `{stem}`", def.name));
         }

@@ -41,6 +41,16 @@ impl Engine {
 
     fn refused_at_start_pinned(&self, def: &Definition, project: &str, pins: Option<&Pins>) -> Vec<Refused> {
         let mut out = Vec::new();
+        // Every worker node of a flow runs, each as it is drawn.
+        if def.per_node {
+            for s in &def.steps {
+                let Some(worker) = &s.worker else { continue };
+                if let Some(why) = self.worker_refusal(project, worker, s.model.as_deref(), pins) {
+                    out.push(Refused { task: s.id.clone(), role: s.role, worker: worker.profile.clone(), why });
+                }
+            }
+            return out;
+        }
         for role in [Role::Planner, Role::Reviewer, Role::Implementer] {
             let picked = match role {
                 Role::Implementer => def.implementer_for(TaskClass::Routine).map(|(w, m)| (w.clone(), m.map(str::to_string))),

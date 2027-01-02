@@ -121,10 +121,11 @@ mod tests {
             planner_usage: Default::default(),
             pending_checks: Vec::new(),
             raised: Default::default(),
+            cap: Default::default(),
             over: Vec::new(),
             warned: Vec::new(),
             compare: None,
-            joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![], push_address: None, desk: false, backtest: None, started_by: None, words: vec![], protected: vec![], protect_base: None, trigger: None, event: None,
+            joined: None, self_branch: None, pins: None, worker_sandbox: None, pushes: vec![], push_address: None, desk: false, backtest: None, started_by: None, words: vec![], protected: vec![], protect_base: None, trigger: None, event: None, flow: None, parent_run: None, parent_node: None,
             created_at: now,
             updated_at: now,
         }

@@ -43,3 +43,31 @@ fn a_hold_says_it_in_the_words_of_the_spec() {
     let s = Hold { kind: HoldKind::Stall, unit: "minutes".into(), used: 15, limit: 15, ..h };
     assert_eq!(s.reason(), "stalled: no progress for 15 minutes");
 }
+
+#[test]
+fn a_started_run_has_the_smaller_of_its_budget_and_what_the_flow_has_left() {
+    let limits = |requests, tokens, minutes| Limits { requests, tokens, minutes };
+    let of = |l: Limits| -> Run {
+        let now = chrono::Utc::now();
+        let mut run: Run = serde_json::from_value(serde_json::json!({
+            "id": "r", "workflow": "w", "definition": crate::workflow::shipped::all(&|_, _| true).remove(0), "project": "/p", "goal": "g", "title": "g", "state": "working", "runSession": "s", "createdAt": now, "updatedAt": now
+        }))
+        .unwrap();
+        run.definition.budget.run = l;
+        run
+    };
+    let mut flow = of(limits(Some(40), Some(1_000), Some(3)));
+    (flow.usage.requests, flow.usage.input_tokens, flow.usage.seconds) = (Some(12), Some(1_500), 90);
+    assert_eq!(left_of(&flow), limits(Some(28), Some(0), Some(1)), "minutes are rounded down");
+    flow.usage.seconds = 170;
+    assert_eq!(left_of(&flow).minutes, Some(1), "ten seconds are left");
+    flow.usage.seconds = 180;
+    assert_eq!(left_of(&flow).minutes, Some(0));
+    assert_eq!(left_of(&of(Limits::default())), Limits::default());
+
+    let mut sub = of(limits(Some(30), None, Some(5)));
+    sub.cap = limits(Some(28), Some(7), None);
+    assert_eq!(run_limits(&sub), limits(Some(28), Some(7), Some(5)));
+    sub.raised.run = limits(Some(35), None, None);
+    assert_eq!(run_limits(&sub), limits(Some(35), Some(7), Some(5)), "the owner's raise is the owner's word");
+}

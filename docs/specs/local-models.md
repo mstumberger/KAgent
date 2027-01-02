@@ -1021,8 +1021,8 @@ Reads only; changes nothing. For each model of the store:
   - Settings: every string of the settings (walked as `provider_migration.rs` walks them), `at` a path such as `chatModel` or
     `routing.routes.main.entries[1].model`. **`memory.embeddingModel` is never rewritten** ("embeddings stay on Ollama in this version",
     section 13D.6). `imageModel`, `videoModel`, `musicModel` and speech places are kept ("not a chat or vision place").
-  - `<config>/agents/<name>.md` and `<config>/workflows/<name>.yaml`: only a line that is exactly `<indent>model: <ref>` (the ref may be
-    quoted); `at` is `agents/<name>.md:<line>` or `workflows/<name>.yaml:<line>`.
+  - `<config>/agents/<name>.md`, `<config>/workflows/<name>.yaml` and `<config>/flows/<name>.yaml`: only a line that is exactly `<indent>model: <ref>` (the ref may be
+    quoted); `at` is `agents/<name>.md:<line>` or `workflows/<name>.yaml:<line>` (`flows/` the same).
   - Matching is exact: the provider id equal, and the model equal to the store's name or equal through `:latest` (`ollama::same_id`).
     `qwen2.5:7b` never matches `qwen2.5:7b-instruct`, and a ref inside free text is not one.
   - A route entry (`routing.routes.<name>.entries[i].model`) is a place of the strongest kind among the places that name the route
@@ -1109,7 +1109,7 @@ attempt (apply, continue, undo) starts with a `begin` line and ends with an `end
   by hand (every path quoted for `sh`: a `'` in a file name is written `'\''`). Undo of a run older than the newest is a 409 ("undo the newer run first").
 - **The journal is data when it is read back.** Before undo removes a `target` it must lie inside `<models.dir>/from-ollama` (the `inside`
   check of the files step: no `..`, no link on the way, not the folder itself) and end in `.gguf`; before it rewrites a journal-named
-  `file` that file must be one of the profile or workflow files KAgent lists (`<config>/agents/*.md`, `<config>/workflows/*.y(a)ml`).
+  `file` that file must be one of the profile or workflow files KAgent lists (`<config>/agents/*.md`, `<config>/workflows/*.y(a)ml`, `<config>/flows/*.y(a)ml`).
   Anything else is refused, reported ("the journal names ... : refused") and never touched.
 - **A stop between a step and its line.** Before an undo or a continue the journal is settled: a `file` intent with no outcome whose
   target is inside `from-ollama` and is the placed file (the same inode as the blob, for a link; the same SHA-256, for a copy) gets its

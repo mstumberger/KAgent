@@ -108,16 +108,20 @@ async fn every_ref_place_is_named_with_at_and_only_exact_refs_count() {
     let wf = r.lm.dirs.config.join("workflows");
     std::fs::create_dir_all(&wf).unwrap();
     std::fs::write(wf.join("y.yaml"), "members:\n  - name: a\n    model: \"ollama::qwen2.5:7b-instruct\"\n  - model: ollama::qwen2.5:7b-instruct\n").unwrap();
+    let flows = r.lm.dirs.config.join("flows");
+    std::fs::create_dir_all(&flows).unwrap();
+    std::fs::write(flows.join("z.yaml"), "nodes:\n  - id: a\n    model: \"ollama::qwen2.5:7b-instruct\"\n").unwrap();
     let v = preview(r).await;
     let refs = v["refs"].as_array().unwrap();
     let ats: Vec<&str> = refs.iter().map(|x| x["at"].as_str().unwrap()).collect();
-    for want in ["chatModel", "fastModel", "visionModel", "imageModel", "memory.embeddingModel", "routing.routes.main.entries[1].model", "agents/x.md:3", "workflows/y.yaml:3"] {
+    for want in ["chatModel", "fastModel", "visionModel", "imageModel", "memory.embeddingModel", "routing.routes.main.entries[1].model", "agents/x.md:3", "workflows/y.yaml:3", "flows/z.yaml:3"] {
         assert!(ats.contains(&want), "{want} in {ats:?}");
     }
-    assert_eq!(refs.len(), 8, "free text and a list item are not refs: {ats:?}");
+    assert_eq!(refs.len(), 9, "free text and a list item are not refs: {ats:?}");
     assert_eq!(reference(&v, "chatModel")["new"], "local::qwen2.5-7b-instruct");
     assert_eq!(reference(&v, "agents/x.md:3")["new"], "local::qwen2.5-7b-instruct");
     assert_eq!(reference(&v, "workflows/y.yaml:3")["new"], "local::qwen2.5-7b-instruct");
+    assert_eq!(reference(&v, "flows/z.yaml:3")["new"], "local::qwen2.5-7b-instruct");
     assert_eq!(reference(&v, "routing.routes.main.entries[1].model")["new"], "local::qwen4-35b");
     assert_eq!(reference(&v, "visionModel")["new"], "local::qwen2.5vl-7b");
     let fast = reference(&v, "fastModel");

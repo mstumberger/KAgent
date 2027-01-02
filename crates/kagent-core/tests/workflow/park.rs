@@ -286,5 +286,6 @@ fn restarted(w: &Wf, clock: &Arc<Mutex<chrono::DateTime<chrono::Utc>>>) -> Arc<E
     engine
 }
 
+mod flow;
 mod no_reset;
 mod restart;

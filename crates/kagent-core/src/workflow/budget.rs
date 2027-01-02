@@ -100,6 +100,12 @@ impl Limits {
         Limits { requests: self.requests.or(other.requests), tokens: self.tokens.or(other.tokens), minutes: self.minutes.or(other.minutes) }
     }
 
+    /// Unit by unit: the smaller of the two, where both have a number.
+    pub fn least(self, other: Limits) -> Limits {
+        let least = |a: Option<u64>, b: Option<u64>| a.into_iter().chain(b).min();
+        Limits { requests: least(self.requests, other.requests), tokens: least(self.tokens, other.tokens), minutes: least(self.minutes, other.minutes) }
+    }
+
     pub fn get(&self, unit: Unit) -> Option<u64> {
         match unit {
             Unit::Requests => self.requests,
@@ -263,9 +269,23 @@ pub fn first_reached(limits: &Limits, used: &Used, flying: u64) -> Option<(Unit,
     })
 }
 
-/// The limits of the run: the owner's raise, else the definition's.
+/// The limits of the run: the owner's raise, else the smaller of the definition's and of what the flow that started it had left.
 pub fn run_limits(run: &Run) -> Limits {
-    run.raised.run.or(run.definition.budget.run)
+    run.raised.run.or(run.definition.budget.run.least(run.cap))
+}
+
+/// What the run has left of its limits: the cap of a run it starts (flows.md section 2.7). Minutes are rounded down, and are never less than one
+/// while seconds are left.
+pub fn left_of(run: &Run) -> Limits {
+    let (limits, used) = (run_limits(run), Used::of(&run.usage, 0));
+    Limits {
+        requests: limits.requests.map(|n| n.saturating_sub(used.requests)),
+        tokens: limits.tokens.map(|n| n.saturating_sub(used.tokens)),
+        minutes: limits.minutes.map(|n| {
+            let seconds = n.saturating_mul(60).saturating_sub(used.seconds);
+            if seconds == 0 { 0 } else { (seconds / 60).max(1) }
+        }),
+    }
 }
 
 /// The limits for a request of a worker of `role` in `task` (empty: the planner): the owner's raise for the task, else the step's own,

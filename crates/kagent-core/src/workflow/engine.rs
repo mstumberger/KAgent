@@ -163,6 +163,8 @@ pub struct Engine {
     pub(super) pin_key: Mutex<Option<Vec<u8>>>,
     /// What is cut from a worker's first request before it is kept (33.3); none: nothing is kept.
     pub(super) prompt_filter: Mutex<Option<super::prompt_log::PromptFilter>>,
+    /// The graph flows of the owner (flows.md section 2); none: none can be started.
+    pub(super) flows: Mutex<Option<super::flow::FlowLookup>>,
 }
 
 impl Engine {
@@ -191,6 +193,7 @@ impl Engine {
             },
             pin_key: Mutex::new(None),
             prompt_filter: Mutex::new(None),
+            flows: Mutex::new(None),
             agent: agent.clone(),
             store: RunStore::new(dir),
             cells: Mutex::new(HashMap::new()),
@@ -285,6 +288,7 @@ impl Engine {
                 return Ok(None);
             }
             let out = f(&mut run);
+            super::flow::settle(&mut run, self.now());
             super::attempts::sync_attempts(&mut run, self.now());
             run.parked_until = run.earliest_park();
             run.updated_at = Utc::now();
@@ -303,6 +307,10 @@ impl Engine {
         };
         self.announce(&snapshot);
         self.send_warnings(&snapshot, warnings);
+        // The flow that waits for this run looks at it.
+        if let Some(parent) = snapshot.parent_run.as_deref().and_then(|p| self.cell(p).ok()) {
+            parent.wake.notify_one();
+        }
         // A candidate that no longer holds a slot lets the next one of its comparison start (workflows.md section 22.7).
         if snapshot.compare.is_some() && !snapshot.state.is_active() {
             self.kick_comparisons();
@@ -331,8 +339,14 @@ impl Engine {
         let n = runs.len();
         self.recover_comparisons();
         self.recover_backtests();
+        // The flows that are not over: each comes back paused, and with it what it started, also when that was parked (flows.md section 2.5).
+        let flows: std::collections::HashSet<String> = runs.iter().filter(|r| r.flow.is_some() && !r.state.is_final()).map(|r| r.id.clone()).collect();
         for mut run in runs {
-            if matches!(run.state, RunState::Planning | RunState::Working) {
+            let of_a_flow = run.state == RunState::Parked && run.parent_run.as_ref().is_some_and(|p| flows.contains(p));
+            if of_a_flow {
+                run.planner_park = None;
+            }
+            if of_a_flow || matches!(run.state, RunState::Planning | RunState::Working) {
                 run.state = RunState::Paused;
                 run.reason = "the daemon restarted".into();
                 run.updated_at = Utc::now();
@@ -390,3 +404,4 @@ pub fn state_word(state: RunState) -> String {
 mod origin;
 mod scorecard;
 mod start;
+pub(super) use start::{Extra, Parent};

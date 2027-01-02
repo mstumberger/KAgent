@@ -175,7 +175,10 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     triggers.follow_runs(runs.engine.clone(), events.subscribe());
     triggers.follow_github(readiness.runner());
     let cards = crate::tasks::runner::AgentRunner { agent: agent.clone(), runs: Some(runs.engine.clone()), keeper: None, events: events.clone() };
-    triggers.follow_cards(Arc::new(cards), runs.engine.clone());
+    let cards = Arc::new(cards);
+    triggers.follow_cards(cards.clone(), runs.engine.clone());
+    // A graph flow with nobody there: a card below it is denied and its node held (flows.md section 2.7).
+    crate::runs::flow_run::follow_cards(cards, runs.engine.clone());
     // The mailbox watches (mail-watch.md): off until the owner makes one, checks it and switches it on; with none on nothing connects.
     let mail_watches = {
         use crate::mailwatch::{claim::Receipts, log::Log, look::Shelf, reader, reader_live, reading::Reading, run::KeptPasswords, service::MailWatches, state::States, store::WatchStore, wire::Dial};

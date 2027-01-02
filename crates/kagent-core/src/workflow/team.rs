@@ -120,12 +120,15 @@ impl Definition {
         if self.has_team() {
             return self.member_of(task).map(|m| (&m.worker, m.model.as_deref()));
         }
+        if self.per_node {
+            return self.steps.iter().find(|s| s.id == task.id).and_then(|s| s.worker.as_ref().map(|w| (w, s.model.as_deref())));
+        }
         self.implementer_for(task.class)
     }
 
     /// What a task will get, for the page and the report.
     pub fn assigned_to(&self, task: &Task) -> Option<Assigned> {
-        if !self.has_team() {
+        if !self.has_team() && !self.per_node {
             return self.assigned(task.class);
         }
         let (w, model) = self.worker_for(task)?;

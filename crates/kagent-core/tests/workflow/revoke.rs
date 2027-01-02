@@ -5,6 +5,7 @@ use kagent_core::audit::remote::{scope, RemoteOrigin, Stay, REVOKED};
 use kagent_core::workflow::{CompareState, EngineError, RunState, TaskState};
 
 use super::compare::{repo, req, script_for, sub, until_comparison, ALPHA, BETA};
+use super::flow_rig::{fl, tag, BUDGET, WORKER};
 use super::restart::restarted;
 use super::rig::*;
 
@@ -94,4 +95,46 @@ async fn after_a_restart_a_run_still_knows_the_phone_that_wrote_into_it_and_whet
     let run = out.get(&id).unwrap();
     assert_eq!((run.state, run.words.len()), (RunState::AwaitingApproval, 1));
     assert!(of_the_phone(run.words.first()) && run.words[0].stay.is_over());
+}
+
+#[tokio::test]
+async fn a_revoke_reaches_the_run_a_flow_of_the_phone_started() {
+    let f = fl().await;
+    f.put(BUDGET, &["id: start, kind: start", "id: sub, kind: workflow, workflow: implement-review, goal: \"{{input.goal}}\"", "id: done, kind: end, result: ok"], &["from: start, to: sub", "from: sub, to: done"]);
+    f.w.model.script("Implement T1: build it", vec![Step::Hold]);
+    let a = phone();
+    let id = scope(Some(a.clone()), f.start()).await.id;
+    let sub = || f.w.engine.list(None).into_iter().find(|r| r.parent_run.as_deref() == Some(&id));
+    until(10, "the run of the node", || sub().is_some()).await;
+    let sub = sub().unwrap();
+    assert!(of_the_phone(sub.started_by.as_ref()), "the phone is behind it");
+    f.w.until_asked(&sub.id, "Implement T1: build it", 1, 1).await;
+    a.stay.end();
+    f.w.engine.stop_started_by(&of_the_phone).await;
+    for run in [&id, &sub.id] {
+        let run = f.w.run(run);
+        assert_eq!((run.state, run.reason.as_str()), (RunState::Stopped, REVOKED));
+    }
+    until(10, "its worker is gone", || f.w.running_workers(&sub.id) == 0).await;
+}
+
+#[tokio::test]
+async fn a_run_a_flow_started_has_the_devices_that_wrote_into_the_flow() {
+    let f = fl().await;
+    f.put(BUDGET, &["id: start, kind: start", &format!("id: a, kind: worker, {WORKER}, prompt: one"), "id: sub, kind: workflow, workflow: implement-review, goal: \"{{nodes.a.text}}\"", "id: done, kind: end, result: ok"], &["from: start, to: a", "from: a, to: sub", "from: sub, to: done"]);
+    let release = std::sync::Arc::new(tokio::sync::Notify::new());
+    f.w.model.script(&tag("a"), vec![Step::Gate(release.clone(), kagent_core::model::ModelResponse { text: "what the phone said".into(), ..Default::default() }), say("what the phone said")]);
+    f.w.model.script("Implement T1: (see the run)", vec![Step::Hold]);
+    let id = f.start().await.id;
+    f.w.until_asked(&id, &tag("a"), 1, 1).await;
+    let a = phone();
+    scope(Some(a.clone()), async { f.w.engine.send_message(&id, "a", None, "do this instead") }).await.unwrap();
+    release.notify_one();
+    let sub = || f.w.engine.list(None).into_iter().find(|r| r.parent_run.as_deref() == Some(&id));
+    until(10, "the run of the node", || sub().is_some()).await;
+    let sub = sub().unwrap();
+    assert!(sub.started_by.is_none() && of_the_phone(sub.words.first()), "{:?}", sub.words);
+    a.stay.end();
+    assert!(sub.words[0].stay.is_over(), "it holds the phone's own stay, so what its workers ask for the phone is refused from now on");
+    f.w.engine.stop_run(&id).await.unwrap();
 }

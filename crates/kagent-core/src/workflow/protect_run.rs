@@ -36,6 +36,9 @@ impl Engine {
     /// The owner protects more paths of a run that has not ended (section 31.1). They are added with their base, in one step, to the run
     /// and to every task that has one; a folder that cannot be read adds nothing. There is no way to take one away.
     pub async fn protect_add(&self, id: &str, patterns: &[String]) -> Result<Run, EngineError> {
+        if let Some(run) = self.get(id) {
+            super::flow::not_for_a_flow(&run, "a flow has no protected paths")?;
+        }
         if patterns.is_empty() {
             return Err(EngineError::Invalid(format!("protect: 1 to {} patterns", protect::MAX_STEP)));
         }

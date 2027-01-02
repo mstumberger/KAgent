@@ -57,7 +57,7 @@ the folder: `*.secret` is a `key`, and `*.tmp`, `*-wal`, `*-shm`, `*.partial` ar
 
 | Class | Entries |
 |---|---|
-| `keep` | `settings.json`, `providers.json` (section 5), `projects.json`, `allow-list.json`, `allow-list-rules-backup.json`, `check-approvals.json`, `mcp.json`, `triggers.json`, `mail-watch.json`, `markets.json`, `market-rules.json`, `skill-projects.json`, `skill-sources.json`, `telegram.json`, `telegram-strangers.json`, `telegram-pins.json`, `telegram-unanswered.json`, `agents/`, `coders/`, `workflows/`, `flows/` (where the boxes of the canvas stand), `memory/`, `memory.bak-*/`, `models/`, `skills/`, `skills-imported/` |
+| `keep` | `settings.json`, `providers.json` (section 5), `projects.json`, `allow-list.json`, `allow-list-rules-backup.json`, `check-approvals.json`, `mcp.json`, `triggers.json`, `mail-watch.json`, `markets.json`, `market-rules.json`, `skill-projects.json`, `skill-sources.json`, `telegram.json`, `telegram-strangers.json`, `telegram-pins.json`, `telegram-unanswered.json`, `agents/`, `coders/`, `workflows/`, `flows/` (the flow definitions, and in `layouts/` where the boxes of the canvas stand), `memory/`, `memory.bak-*/`, `models/`, `skills/`, `skills-imported/` |
 | `key` | `token`, every `*.secret`, `calendar.json` (the fallback of the Google sign-in), `providers.json.v2.bak` (can hold provider keys), `agent-tokens.json`, `capture-keys.json`, `gateway/`, `gateway-key.json`, `remote-devices.json` |
 | `drop` | `skills-imported.staging/` |
 

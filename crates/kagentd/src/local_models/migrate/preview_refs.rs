@@ -10,18 +10,22 @@ use super::refs::{self, Found, Place};
 use super::super::{pull, LocalModels};
 use super::targets::Action;
 
-/// The profile and workflow files looked at.
+/// The profile files, and the files of workflows and flows, looked at.
 pub fn ref_files(lm: &LocalModels) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    (refs::files_of(&lm.dirs.config.join("agents"), &["md"]), refs::files_of(&lm.dirs.config.join("workflows"), &["yaml", "yml"]))
+    let mut definitions = refs::files_of(&lm.dirs.config.join("workflows"), &["yaml", "yml"]);
+    definitions.extend(refs::files_of(&lm.dirs.config.join("flows"), &["yaml", "yml"]));
+    (refs::files_of(&lm.dirs.config.join("agents"), &["md"]), definitions)
 }
 
-/// Every reference to one of `ids`: the settings, then the profiles, then the workflows.
+/// Every reference to one of `ids`: the settings, then the profiles, then the workflows and the flows.
 pub fn find_all(lm: &LocalModels, ids: &[String]) -> Vec<Found> {
     let settings = serde_json::to_value(&*lm.settings.read().unwrap()).unwrap_or(Value::Null);
     let (agents, workflows) = ref_files(lm);
     let mut found = refs::in_settings(&settings, ids);
     found.extend(refs::in_files(&agents, "agents", ids));
+    let (flows, workflows): (Vec<PathBuf>, Vec<PathBuf>) = workflows.into_iter().partition(|f| f.parent().is_some_and(|d| d.ends_with("flows")));
     found.extend(refs::in_files(&workflows, "workflows", ids));
+    found.extend(refs::in_files(&flows, "flows", ids));
     found
 }
 
