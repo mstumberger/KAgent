@@ -44,6 +44,7 @@ function Card({ session, job }: { session: string; job: ResearchJob }) {
       </div>
       <div className="research-status" role="status">
         <span className="research-step">{progressText(job)}</span>
+        <span className="research-depth">{job.depth}</span>
         <span>
           {job.pages} of {job.maxPages} pages
         </span>

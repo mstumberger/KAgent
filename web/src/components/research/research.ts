@@ -12,6 +12,7 @@ export type ResearchStep = "plan" | "search" | "read" | "write";
 export interface ResearchJob {
   id: string;
   question: string;
+  depth: Depth;
   state: ResearchState;
   step: ResearchStep;
   pages: number;

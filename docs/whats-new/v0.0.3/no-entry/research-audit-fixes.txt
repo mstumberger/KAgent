@@ -1,0 +1,1 @@
+Fixed in deep research: a secret is now taken out of every part of a report, a citation mark the model wrote itself is removed, and the card names the depth.
