@@ -82,6 +82,16 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return data as T;
 }
 
+/** `POST` of a text as it is, not as JSON: a secret, which no parser on the way may echo (secret-request.md section 4). */
+async function postText(path: string, text: string): Promise<void> {
+  const res = await fetch(`${BASE}${path}`, { method: "POST", headers: { "Content-Type": "text/plain; charset=utf-8", Authorization: `Bearer ${localStorage.getItem(TOKEN_KEY) ?? ""}` }, body: text });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    const err = data?.error ?? {};
+    throw new ApiError(res.status, err.code ?? "unknown", err.message ?? res.statusText, data);
+  }
+}
+
 /** A request that outlives the page (`keepalive`): what a window that is closing still has to send. No answer is read. */
 export function sendOnExit(method: string, path: string) {
   try {
@@ -95,6 +105,7 @@ export const api = {
   get: <T>(path: string) => request<T>("GET", path),
   put: <T>(path: string, body: unknown) => request<T>("PUT", path, body),
   post: <T>(path: string, body?: unknown) => request<T>("POST", path, body),
+  postText,
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
   /** `DELETE`, with a body where a route reads one (`{removeSkills}` of a source). */
   del: <T>(path: string, body?: unknown) => request<T>("DELETE", path, body),

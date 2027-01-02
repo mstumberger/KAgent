@@ -394,7 +394,8 @@ class Mock(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0) or 0)
         raw = self.rfile.read(n) if n else b""
         ctype = self.headers.get("Content-Type", "")
-        body = json.loads(raw) if raw and not ctype.startswith("multipart/") else None
+        # A text sent as it is (the secret of secret-request.md) stays a string.
+        body = raw.decode() if ctype.startswith("text/plain") else json.loads(raw) if raw and not ctype.startswith("multipart/") else None
         PATHQ["v"] = self.path
         if path == "/__cfg":
             reset(**(body or {}))

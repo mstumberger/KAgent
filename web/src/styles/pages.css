@@ -36,6 +36,18 @@
   box-sizing: border-box;
   margin: 6px 0 8px;
 }
+.agent-secrets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.agent-secrets li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+}
 .password-card .password-wrong {
   color: var(--danger);
   font-size: 12px;

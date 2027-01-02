@@ -122,7 +122,10 @@ keyring: refused, no file written; a short value is refused; replace needs the o
 - **S2** (built): `secret_run` with its card (`secret_request/run.rs`); the guard that refuses direct keyring reads
   (`kagent-core/src/agent/hooks/protect/keyring.rs`). Not tested: the card answered from a phone or by voice (the broker's own tests
   cover the machine-only list by name), a real keyring.
-- **S3**: the window: the card, the list in Settings.
+- **S3** (built): the window. The card (`web/src/components/SecretRequests.tsx`) sends the value as plain text (`api.postText`), empties
+  the field at once and keeps the value in no state; Settings -> Secrets (`web/src/settings/sections/AgentSecrets.tsx`) lists the
+  references and deletes one. Suite: `scripts/test-secret-request-web.py`. Not tested: the card against the real daemon, the approval
+  card of `secret_run` in the window (it is the ordinary approval card with the tool's input).
 - **S4** (later): KeePassXC as a second place a reference can point into.
 
 ## 13. Open
