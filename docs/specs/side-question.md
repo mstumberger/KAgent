@@ -67,6 +67,8 @@ out of memory: refused while a turn runs, with "The running turn uses another lo
   side question that runs already, a subagent's, a run's or a coder's session, an empty conversation, a request that is too large (section 2) or one the
   spend guard stops (section 5).
 - `DELETE /api/sessions/:id/side/:sideId`: stops it. 404 when it is over.
+- `POST /api/sessions/:id/side/decline` (no body): the owner's no to the price of section 5. 204; 404 when no price of this conversation waits for an
+  answer.
 - Event `sideAnswer {sessionId, sideId, state, text, error?, cost?}`, `state` one of `writing`, `done`, `stopped`, `failed`. `text` is the whole answer so
   far, sent at most every 100 ms, so a window that missed one is right again at the next. Every open window receives the event; the panel
   opens only in the window that asked, which knows the `sideId`.
@@ -76,17 +78,30 @@ out of memory: refused while a turn runs, with "The running turn uses another lo
   **Stop all**. **Stop** of the turn does not stop it, nor the other
   way round. Deleting the conversation stops it.
 - No retry on another model: a failure is shown with its reason. The provider layer's own retries before the first byte stay.
-- A phone (`remote/routes.txt`): both routes pass, like `/messages`.
+- A phone (`remote/routes.txt`): the three routes pass, like `/messages`.
 
 ## 5. Money and the rules of a project
 
 - **The project's provider rule** holds: the request is made inside `CALL_PROJECT` with the folder read now, so the provider layer refuses it as it
-  refuses a turn (`routes.md` section 12.5). Its row joins the table there.
+  refuses a turn (`routes.md` section 12.5). Its row joins the table there. The route has answered 202 by then: the panel gets the reason as
+  the failure of the answer (`state: failed`), and the provider gets no connection.
 - **The caps** of the spend guard hold (`spend.md` section 3, rule 1): a request that would pass one is not sent, and the panel says which.
+- **What is counted**: an answer that ended is counted against the caps with what the provider reported. An answer that was stopped or
+  that failed is **not counted**, because the provider reports no use for a request that was cut off. A turn of the conversation has the same
+  rule (`agent/mod.rs`: the cost is recorded after the answer). Known and accepted by the owner (2027-01-02): what a provider charged for
+  the part it had written before the Stop is in no cap.
 - **The ask line** (rule 2): no approval card, because its "Summarize first" would change the conversation and a waiting card would stand among the
   turn's. Instead the route answers 409 `cost` with `{estimateMicro, currency, tokens}`; the panel shows "This question costs about X" with
   **Ask** and **Cancel**, and **Ask** sends `accept: <estimateMicro>`. The daemon counts again and sends only when the new estimate is at most
-  1.2 x `accept`. The answer to that question is in the audit log like the card's. Nothing is remembered.
+  1.2 x `accept`. The answer to that question is in the audit log like the card's, the no as well as the yes: an `approval` record with
+  `{tool: "spend", summary: "Side question", model, tokens, estimateMicro, currency, decision}`, `decision` being `allowOnce` or `deny`, and the
+  device when a phone answered. **Cancel**, closing the panel while the price stands, and whatever else takes a shown price off the panel without a yes (the empty box opened
+  anew, another question in its place) send `POST .../side/decline`; before another question it is sent first and waited for, so the no is
+  not taken for a no to the new one's price. The record of a no holds the
+  figures the daemon answered with, which it keeps in memory per conversation until the yes, the no, the next side question of that conversation that reaches the cost check (whatever comes of it there: a newer
+  price, a model without a price, a cap that stops it; a question refused before that check, as in an empty conversation or one
+  that is too long, leaves the price standing) or the end of the conversation: the
+  window sends none. A window that is closed or reloaded on the price leaves no record: nothing was answered. No yes is remembered for a later question.
 - The owner is there by definition: the route is the window's. No tool, task, bot or workflow can ask a side question.
 - What it used is counted like every request (`usage.sqlite`, source `chat`) and against the conversation's day (`Spend::answered`). It does not
   join the totals of the context view, which describe the conversation's own requests.
@@ -108,11 +123,15 @@ out of memory: refused while a turn runs, with "The running turn uses another lo
   continuation of its own last one.
 - A turn that waits in a tool call goes on and ends as without the side question; the call reads "still running" in the side request only.
 - A tool call in the answer runs nothing; with no text the sentence of section 2 comes.
-- Too large, a cap, the ask line with a fitting and a too small `accept`, a project's rule, a second one at the same time, a subagent's session:
-  refused, and the model was not called.
+- Too large, a cap, the ask line with a fitting and a too small `accept`, a project's rule (against fake providers: the refused one gets no
+  connection), a second one at the same time, the session of a subagent, of a run and of a coding agent: refused, and the model was not called.
+- `waits`: false with no turn, true for a local model whose turn runs, false for a provider's model beside it; another local model is refused.
+- The owner's answer to the price: Cancel writes one `deny` record with the daemon's figures, Ask one `allowOnce`; with no price there is nothing
+  to decline, and a deleted conversation takes its price with it.
+- An answer that has not begun after 300 s fails at 300 s (a paused clock); one that began is waited for.
 - Stop, a deleted conversation, a failing provider: one last event with the right state.
 - No event of a turn is sent. The voice pipeline says nothing.
-- The answer holds neither a stored key nor the mark.
+- The answer holds neither a stored key nor the mark: not while it is written, not when it is done, not in the reason of a failure.
 - The window (`scripts/test-side-web.py`): `/btw` during a turn sends no message, the panel in each state, the price, Stop, a small window, both themes.
 
 ## 8. Not built, not verified
