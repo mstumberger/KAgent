@@ -1399,7 +1399,7 @@ address of a sender that was refused.
 |---|---|---|
 | GET `/api/mail-watches` | | `{watches: [WatchView], problem: string \| null}`; `problem`: why the file cannot be used |
 | POST `/api/mail-watches` | `{name, account {host, user, port?, mailbox?, pollSeconds?}, senders [{address, tools?}], auth {server}, what, model?, deliver?, maxBytes?, policy?}` | `201` the view, `enabled: false` always; 400 naming the rule or an unknown field; 409 a taken name |
-| PUT `/api/mail-watches/:id` | the whole form and `enabled` | the view; 409 when `enabled` and the watch has no password, no model or no Check that passed for this account and this `auth.server` |
+| PUT `/api/mail-watches/:id` | the whole form and `enabled` | the view; 409 when `enabled` and the watch has no password, no model or no Check that passed for this account and this `auth.server`. Another `host`, `port` or `user` clears the stored password (`hasPassword: false`); 500 and nothing saved when it cannot be cleared |
 | DELETE `/api/mail-watches/:id` | | 204: the watch and its password |
 | PUT `/api/mail-watches/:id/password` | `{password}` (1 to 1024 characters, no control character) | 204; the count of refused logins starts again |
 | POST `/api/mail-watches/:id/check` | | `{passed, connected, reason?, idle, headers, dmarc?}` |

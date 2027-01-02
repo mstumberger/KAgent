@@ -26,6 +26,8 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
 - **A model must not make this start by itself.** No tool, agent route, MCP tool, hook or bot command makes, changes, switches on or fires a
   watch. Its files are on the protect list.
 - **The same message again.** A restart, a new connection or a crash must not read a message twice (section 6).
+- **The mailbox password sent to somebody else.** Who can save a watch and press Check could name a server of his own. The password is
+  used only for the server and the user it was saved for (section 2 rule 10).
 - **The mailbox password.** It is in the keyring (or a 0600 file), never in the watch's file, a log, a decision, an error text, a command
   line or an answer. The daemon's redactor knows it.
 - **A program of the owner's user that writes KAgent's files.** The watches and the receipts are signed as the triggers are.
@@ -63,6 +65,17 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
    whole form. Without the key nothing can be saved and nothing runs.
 9. The password is not a field: `PUT /api/mail-watches/:id/password` puts it into a `Slot` of `secrets.rs` (kind `mail-watch`, id the
    watch's id; file `mail-watch-<id>.secret` without a keyring). Deleting the watch clears it. No route returns it.
+10. **The password belongs to one login**: the `host` (without case), `port` and `user` it was saved for. It never goes to another server
+    and never with another user name. `mailbox` and `pollSeconds` do not change where it goes, nor does any field outside `account`.
+    - **Kept with its login.** The secret is two lines, `imaps://<host>:<port> <user>` and the password. Every use (the watch, Check, Read
+      now, switching on, `hasPassword`) asks for the password of the account it is about to log in to; for another login the answer is that
+      none is stored, and no connection is made. This one place holds whatever happens at the same moment: a watch that runs, a Check, a
+      password saved while the account changes, a daemon that stopped half way, a watch file put back or written by another program, a
+      keyring that did not answer when it should have forgotten.
+    - **Cleared with a change.** Saving another login clears the password first and saves the watch after. When it cannot be cleared, nothing
+      is saved. A form that would be refused (section 2 rules, a taken name, `enabled` without what rule 2 asks) is refused before the
+      password is touched. When the watch cannot be written after that, the old account stays, without a password.
+    - A secret without the first line (saved before this rule) counts as none: the owner saves the password once more.
 
 ## 3. Connection
 
@@ -245,6 +258,11 @@ model, a given clock, temporary folders, message files written for the tests in 
   ready; a reminder cannot be of kind `agent`; a proposed memory is not found by `memory_read` or `memory_get`; the mark in the text is
   removed; the answer starts no turn; a link is not clickable (`scripts/test-workflows-web.py`).
 - Secrets: the password is in no log line, decision, error text, audit line, route answer or test output (a sweep over all of them).
+- The password's login (section 2 rule 10): another host and another user each clear it, another port is another login; another `mailbox`,
+  `pollSeconds` or a field outside `account` keeps it; a clear that fails saves nothing; a refused form clears nothing; after a change a
+  Check, Read now and a watch that still runs with the old or the new account make no connection with a password of the other; a watch file
+  of another program gets none; a secret without its login is none. The other server of these tests has a valid certificate, so only this
+  rule stands between it and the password.
 - Store: an unknown field, a bad signature, a sixth watch, switching on without a Check, an unknown tool name.
 - `self-test.md` gets the cases "hostile mail" and "forged sender"; `scenarios.md` one scenario for the owner's check with a real mailbox.
 
