@@ -66,6 +66,8 @@ export interface SessionMeta {
   imported?: { source: string; sourceId: string; label: string; messages: number; importedAt: string } | null;
   /** The conversation this one was forked from (fork.md section 2): its id, its title then, and the message index of the fork. */
   forkedFrom?: { session: string; title: string; messageIndex: number } | null;
+  /** Where the conversation came from; `mail` is the answers of a mailbox watch (mail-watch.md section 8). */
+  origin?: string;
   /** The goal the daemon works towards in this conversation, or none (session-goal.md). */
   goal?: Goal | null;
 }

@@ -8,7 +8,7 @@ MENU = [
     ("Models and voice", ["Models>", "Voice>", "Usage", "Training"]),
     ("Agent", ["Skills", "Memory", "Tools and permissions>", "Subagents", "Coding agents>", "Workflows>", "Automations", "Hooks", "MCP servers", "Import", "Secrets"]),
     ("Work", ["Projects>", "Time tracker>", "Calendar>"]),
-    ("Watching", ["Watchers", "Network", "Security checks", "Markets>"]),
+    ("Watching", ["Watchers", "Network", "Security checks", "Markets>", "Mailboxes"]),
     ("Connections", ["Browser", "Web", "Telegram>", "Remote access>", "Agents", "Home Assistant"]),
 ]
 SUB = {"models": ("Models", "Providers"), "model-settings": ("Models", "Model settings"), "model-routes": ("Models", "Routes"),

@@ -55,6 +55,7 @@ import TelegramNotices from "./sections/TelegramNotices";
 import TelegramVoice from "./sections/TelegramVoice";
 import HomeAssistant from "./sections/HomeAssistant";
 import AgentSecrets from "./sections/AgentSecrets";
+import MailWatches from "./sections/MailWatches";
 import CalendarSection from "./sections/Calendar";
 import CalendarPlaces from "./sections/CalendarPlaces";
 import MorningReport from "./sections/MorningReport";
@@ -779,6 +780,15 @@ export const SECTIONS: Section[] = [
     keywords: ["secret", "password", "token", "keyring", "api key", "credential", "geslo"],
     icon: "shield",
     component: AgentSecrets,
+  },
+  {
+    id: "mail-watches",
+    title: "Mailboxes",
+    group: "Watching",
+    description: "New mail of the senders you trust is read by a model and summarised for you, when your own mail server says the sender is proven. KAgent only reads the mailbox. Off until you switch a watch on.",
+    keywords: ["mail", "email", "imap", "mailbox", "inbox", "sender", "watch", "trigger", "dmarc", "pošta"],
+    icon: "bell",
+    component: MailWatches,
   },
 ];
 
