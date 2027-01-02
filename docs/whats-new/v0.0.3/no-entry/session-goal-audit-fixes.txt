@@ -1,1 +1,1 @@
-
+Fixes of an audit of the session goal, which is already in the list: a new goal after a Stop runs, and Stop all after a restart pauses a waiting goal.
