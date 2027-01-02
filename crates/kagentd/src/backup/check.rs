@@ -25,8 +25,8 @@ pub fn head(from: &mut Source) -> Result<Head, String> {
         return Err("it is not a backup of KAgent".into());
     }
     let head: Head = serde_json::from_reader(first.take(HEAD_BYTES)).map_err(|_| "it is not a backup of KAgent".to_string())?;
-    if head.format != FORMAT {
-        return Err(format!("it has format {}, this KAgent reads format {FORMAT}: use the KAgent that made it, or a newer one", head.format));
+    if head.format == 0 || head.format > FORMAT {
+        return Err(format!("it has format {}, this KAgent reads formats 1 to {FORMAT}: use the KAgent that made it, or a newer one", head.format));
     }
     Ok(head)
 }

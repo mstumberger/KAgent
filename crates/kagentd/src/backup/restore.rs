@@ -92,7 +92,7 @@ fn names(manifest: &Manifest) -> Result<(), String> {
         let path = Path::new(&f.path);
         let plain = path.components().all(|c| matches!(c, Component::Normal(_))) && path.components().collect::<PathBuf>().as_os_str() == path.as_os_str() && !f.path.contains(char::is_control);
         // The two folders, and beside them the day files of the time tracker, which have one shape (section 3.3).
-        let place = (path.components().count() > 1 && (path.starts_with("config") || path.starts_with("data"))) || (f.kind == EntryKind::File && outside::is_day_path(&f.path));
+        let place = (path.components().count() > 1 && (path.starts_with("config") || path.starts_with("data"))) || (manifest.head.format >= 2 && f.kind == EntryKind::File && outside::is_day_path(&f.path));
         if !plain || !place {
             return Err(format!("it has a name that no backup of KAgent has: {:?}", f.path));
         }

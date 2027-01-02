@@ -18,10 +18,30 @@ const SETTINGS_BYTES: u64 = 16 << 20;
 /// The names the tracker gives a month's folder (time-tracker.md section 12.4).
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-fn settings(config: &Path) -> Option<Value> {
+/// The settings; none when there is no such file. An error: the file is there and cannot be read as settings.
+fn read_settings(config: &Path) -> Result<Option<Value>, String> {
+    let file = match open(&config.join("settings.json")) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        // `open` follows no link: a linked file is not read, as nothing below the two folders is.
+        Err(e) => return Err(format!("it cannot be opened as a plain file ({e})")),
+    };
     let mut text = Vec::new();
-    open(&config.join("settings.json")).ok()?.take(SETTINGS_BYTES).read_to_end(&mut text).ok()?;
-    serde_json::from_slice(&text).ok()
+    file.take(SETTINGS_BYTES + 1).read_to_end(&mut text).map_err(|e| e.to_string())?;
+    if text.len() as u64 > SETTINGS_BYTES {
+        return Err(format!("it is larger than {} MB", SETTINGS_BYTES >> 20));
+    }
+    serde_json::from_slice(&text).map(Some).map_err(|e| format!("it is not valid JSON ({e})"))
+}
+
+fn settings(config: &Path) -> Option<Value> {
+    read_settings(config).ok().flatten()
+}
+
+/// Why the settings cannot say where the time files are, when they are there and cannot be read: then no time file is in the backup,
+/// and the backup says so instead of looking like one of a KAgent that has no such folder.
+pub fn settings_problem(config: &Path) -> Option<String> {
+    read_settings(config).err().map(|why| format!("the settings could not be read, so the folder of the time files is not known and no time file is in the backup: {why}"))
 }
 
 /// `~/x` under the home folder.
@@ -69,18 +89,27 @@ fn names_in(dir: &Path) -> std::io::Result<Vec<OsString>> {
 
 /// The day files of `folder`: `DATE.json` in a folder directly under it, which is where the tracker reads them. The folder is the owner's and
 /// can hold anything else (it can be a whole home folder), so nothing but that shape is taken, and no link is followed below the folder itself.
-pub fn day_files(folder: &Path, roots: &[PathBuf], items: &mut Vec<Item>, lists: &mut Lists) {
+///
+/// `Some(n)`: the folder lies inside `<config>` or `<data>`, is in the backup with them, and `n` of the files taken there are day files.
+pub fn day_files(folder: &Path, roots: &[PathBuf], items: &mut Vec<Item>, lists: &mut Lists) -> Option<usize> {
     let real = match std::fs::canonicalize(folder) {
         Ok(r) => r,
-        Err(e) => return lists.unreadable.push(Left::new(AREA, &format!("the folder of the time files, {}: {e}", folder.display()))),
+        Err(e) => {
+            lists.unreadable.push(Left::new(AREA, &format!("the folder of the time files, {}: {e}", folder.display())));
+            return None;
+        }
     };
     // Inside the two folders it is walked with them.
     if roots.iter().any(|r| real.starts_with(r)) {
-        return;
+        let day = |i: &&Item| i.from.strip_prefix(&real).ok().and_then(Path::to_str).is_some_and(|rel| is_day_path(&format!("{AREA}/{rel}")));
+        return Some(items.iter().filter(day).count());
     }
     let months = match names_in(&real) {
         Ok(m) => m,
-        Err(e) => return lists.unreadable.push(Left::new(AREA, &format!("the folder of the time files, {}: {e}", folder.display()))),
+        Err(e) => {
+            lists.unreadable.push(Left::new(AREA, &format!("the folder of the time files, {}: {e}", folder.display())));
+            return None;
+        }
     };
     for month in months {
         let dir = real.join(&month);
@@ -122,4 +151,5 @@ pub fn day_files(folder: &Path, roots: &[PathBuf], items: &mut Vec<Item>, lists:
             }
         }
     }
+    None
 }

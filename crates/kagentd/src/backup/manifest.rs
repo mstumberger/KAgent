@@ -2,8 +2,15 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The format this version writes and reads.
-pub const FORMAT: u32 = 1;
+/// The newest format this version writes and reads. 1: the two folders. 2: day files of the time tracker beside them, under
+/// `worklog/`, which a KAgent that knows only format 1 refuses as a name no backup has: so a backup gets 2 only when it holds such
+/// files, and that KAgent says "use a newer one" instead.
+pub const FORMAT: u32 = 2;
+
+/// The format of a backup with these paths: the lowest that can say them.
+pub fn format_of<'a>(mut paths: impl Iterator<Item = &'a str>) -> u32 {
+    if paths.any(|p| p.starts_with("worklog/")) { 2 } else { 1 }
+}
 pub const HEAD: &str = "kagent-backup.json";
 pub const MANIFEST: &str = "manifest.json";
 /// The most of either that is read.

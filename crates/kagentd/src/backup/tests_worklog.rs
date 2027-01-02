@@ -109,7 +109,11 @@ fn a_folder_inside_kagents_own_is_walked_once() {
 #[test]
 fn restore_takes_only_day_files_under_worklog() {
     let h = Home::new();
-    let to = |entries: &[super::tests_restore::Raw]| restore(&h.paths, &archive(&h, 1, entries), &h.dir.path().join("back"), None, &Stop(&GO));
+    let as_format = |format: u32, entries: &[super::tests_restore::Raw]| restore(&h.paths, &archive(&h, format, entries), &h.dir.path().join("back"), None, &Stop(&GO));
+    let to = |entries: &[super::tests_restore::Raw]| as_format(2, entries);
+    // Format 1 has no time files: a backup that says 1 and holds one was made by no KAgent.
+    assert!(as_format(1, &[file("worklog/November/2026-11-03.json", DAY)]).is_err());
+    assert!(!h.dir.path().join("back").exists());
     let cases = [
         ("another file", vec![file("worklog/November/notes.txt", "x")]),
         ("no folder", vec![file("worklog/2026-11-03.json", "x")]),
@@ -125,4 +129,81 @@ fn restore_takes_only_day_files_under_worklog() {
     }
     let r = to(&[file("worklog/November/2026-11-03.json", DAY)]).unwrap();
     assert_eq!(std::fs::read_to_string(r.into.join("worklog/November/2026-11-03.json")).unwrap(), DAY);
+}
+
+/// A KAgent that reads format 1 only refuses the name `worklog/...`; told format 2 it says "use a newer one" (`check::head`).
+#[test]
+fn a_backup_says_format_2_only_when_it_holds_day_files() {
+    let (h, _) = home();
+    h.put("data/alerts.json", "[]");
+    h.put("hours/November/2026-11-03.json", DAY);
+    let with = h.make().unwrap();
+    assert_eq!(with.manifest.head.format, 2);
+    std::fs::remove_dir_all(h.dir.path().join("hours/November")).unwrap();
+    assert_eq!(h.make().unwrap().manifest.head.format, 1, "no day file: every KAgent that reads backups reads it");
+    h.put("config/settings.json", "{}");
+    assert_eq!(h.make().unwrap().manifest.head.format, 1);
+    assert_eq!((manifest::format_of(["config/a", "data/worklog/x"].into_iter()), manifest::format_of(["config/a", "worklog/November/2026-11-03.json"].into_iter())), (1, 2));
+}
+
+#[test]
+fn a_folder_inside_kagents_own_is_counted_where_it_is() {
+    let h = Home::new();
+    let folder = h.paths.data.join("hours");
+    h.put("config/settings.json", &json!({"tracker": {"worklog": {"folder": folder}}}).to_string());
+    h.put("data/hours/November/2026-11-03.json", DAY);
+    h.put("data/hours/November/2026-11-04.json", DAY);
+    h.put("data/hours/November/notes.txt", OTHER);
+    let made = h.make().unwrap();
+    assert_eq!((made.worklog_inside, made.manifest.head.format), (Some(2), 1));
+    let said = report::made(&made);
+    assert!(said.contains("2 day files") && said.contains("inside KAgent's own folders") && !said.contains("0 day files"), "{said}");
+    let dry = report::would(&collect::collect(&h.paths, false), &h.to());
+    assert!(dry.contains("2 day files") && !dry.contains("0 day files"), "{dry}");
+}
+
+#[test]
+fn settings_that_cannot_be_read_are_named_and_not_taken_for_no_folder() {
+    let (h, _) = home();
+    h.put("hours/November/2026-11-03.json", DAY);
+    let named = |h: &Home| {
+        let made = h.make().unwrap();
+        let why: Vec<String> = made.manifest.lists.unreadable.iter().filter(|l| l.path == "config/settings.json").map(|l| l.why.clone()).collect();
+        (why, worklog(made.manifest.files.iter().map(|f| f.path.clone())).len())
+    };
+    assert_eq!(named(&h), (vec![], 1), "readable: nothing is said");
+    // Not JSON.
+    h.put("config/settings.json", "{\"tracker\": ");
+    let (why, files) = named(&h);
+    assert!(why.len() == 1 && why[0].contains("no time file is in the backup") && why[0].contains("not valid JSON") && files == 0, "{why:?}");
+    // Larger than what is read.
+    std::fs::write(h.paths.config.join("settings.json"), vec![b' '; (16 << 20) + 1]).unwrap();
+    let (why, _) = named(&h);
+    assert!(why.len() == 1 && why[0].contains("larger than 16 MB"), "{why:?}");
+    // A link: not followed.
+    let real = h.put("elsewhere/settings.json", &json!({"tracker": {"worklog": {"folder": h.dir.path().join("hours")}}}).to_string());
+    std::fs::remove_file(h.paths.config.join("settings.json")).unwrap();
+    symlink(&real, h.paths.config.join("settings.json")).unwrap();
+    let (why, files) = named(&h);
+    // (The walk of the folder names the link too.)
+    assert!(why.iter().any(|w| w.contains("no time file is in the backup") && w.contains("cannot be opened as a plain file")) && files == 0, "{why:?}");
+    // No settings at all is no fault.
+    std::fs::remove_file(h.paths.config.join("settings.json")).unwrap();
+    assert_eq!(named(&h), (vec![], 0));
+}
+
+#[test]
+fn the_report_of_a_restore_says_that_a_trial_run_writes_into_the_folder_of_now() {
+    let (h, folder) = home();
+    h.put("hours/November/2026-11-03.json", DAY);
+    let made = h.make().unwrap();
+    let r = restore(&h.paths, &made.file, &h.dir.path().join("back"), None, &Stop(&GO)).unwrap();
+    let said = report::restored(&r, &h.paths);
+    let (run, warned) = (said.find("kagentd serve").unwrap(), said.find("a KAgent started on the copy writes there").unwrap());
+    assert!(run < warned && said[warned - 200..warned].contains(&folder.display().to_string()), "{said}");
+    // A backup whose settings name no folder says nothing of it.
+    h.put("config/settings.json", "{}");
+    let made = h.make().unwrap();
+    let r = restore(&h.paths, &made.file, &h.dir.path().join("back2"), None, &Stop(&GO)).unwrap();
+    assert!(!report::restored(&r, &h.paths).contains("writes there"));
 }

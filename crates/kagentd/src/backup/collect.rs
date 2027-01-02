@@ -44,6 +44,8 @@ pub struct Found {
     pub models: String,
     /// The folder of the time tracker's day files, when one is set.
     pub worklog: Option<PathBuf>,
+    /// That folder lies inside KAgent's own two: how many day files of it went in with them.
+    pub worklog_inside: Option<usize>,
     unknown: BTreeSet<String>,
     with_keys: bool,
 }
@@ -72,8 +74,11 @@ pub fn collect(paths: &Paths, with_keys: bool) -> Found {
     }
     found.models = outside::models_folder(&paths.config);
     found.worklog = outside::worklog_folder(&paths.config);
+    if let Some(why) = outside::settings_problem(&paths.config) {
+        found.lists.unreadable.push(Left::new("config/settings.json", &why));
+    }
     if let Some(folder) = found.worklog.clone() {
-        outside::day_files(&folder, &roots(paths), &mut found.items, &mut found.lists);
+        found.worklog_inside = outside::day_files(&folder, &roots(paths), &mut found.items, &mut found.lists);
     }
     found.lists.unknown = std::mem::take(&mut found.unknown).into_iter().collect();
     found
