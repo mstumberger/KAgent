@@ -2,9 +2,9 @@
 // cannot inject markup. Supports fenced code, headings, lists, quotes, tables, inline
 // code, bold, italic and http(s) links, and two directives:
 // `::widget{...}` (widgets.md section 2) becomes a panel in a sandboxed frame,
-// `::diagram{...}` (diagrams.md section 3) a drawing of checked data.
+// `::diagram{...}` (diagrams.md section 3) a drawing of checked data; a closed ```mermaid fence may be one too (section 12).
 import type { ReactNode } from "react";
-import DiagramBlock from "./diagram/DiagramBlock";
+import DiagramBlock, { MermaidBlock } from "./diagram/DiagramBlock";
 import Widget from "./Widget";
 
 /** A directive line (widgets.md section 2): `::name{...}` alone on the line. */
@@ -106,12 +106,16 @@ export function parseBlocks(text: string): ReactNode[] {
       const body: string[] = [];
       i++;
       while (i < lines.length && !lines[i].startsWith("```")) body.push(lines[i++]);
+      const closed = i < lines.length;
       i++;
-      blocks.push(
+      const source = body.join("\n");
+      const code = (
         <pre key={key()} className="md-code" data-lang={fence[1] || undefined}>
-          <code>{body.join("\n")}</code>
-        </pre>,
+          <code>{source}</code>
+        </pre>
       );
+      // A Mermaid fence that is closed may be drawn (diagrams.md section 12); an open one is still being written.
+      blocks.push(closed && fence[1].toLowerCase() === "mermaid" ? <MermaidBlock key={code.key} source={source} code={code} /> : code);
       continue;
     }
     const directive = DIRECTIVE.exec(line);

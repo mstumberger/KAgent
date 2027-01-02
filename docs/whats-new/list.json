@@ -245,6 +245,19 @@
      "notTried": true
     },
     {
+     "id": "diagrams-mermaid",
+     "area": "Chat and conversations",
+     "title": "Mermaid diagrams are drawn",
+     "text": "When an answer holds a Mermaid flowchart or sequence diagram, KAgent now draws it instead of showing its code. If it holds something KAgent cannot draw in full, you see the code as before.",
+     "steps": [
+      "Ask in a chat, for example: write a mermaid sequence diagram of a login.",
+      "Use Show code above the drawing to see and copy the source, and Show drawing to go back.",
+      "Use Full size, Save as SVG or Save as PNG as with any other diagram."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "fork-edit",
      "area": "Chat and conversations",
      "title": "Fork a conversation, edit a message",
@@ -833,6 +846,20 @@
      "pictures": [
       "coders-diff-1"
      ],
+     "notTried": true
+    },
+    {
+     "id": "diagrams-runs",
+     "area": "Workflows and coding agents",
+     "title": "A run drawn: its plan as a graph, its time as bars",
+     "text": "In Runs you can see a run's plan as boxes and arrows that change while the run works, and in its Overview how long each task and each try took.",
+     "steps": [
+      "Open Runs, pick a run and open its Plan tab.",
+      "Press Graph, then click a task to see what is before and after it and to open its worker or its changes.",
+      "Open the Overview tab and look under Time.",
+      "Use Full size or Save above either drawing."
+     ],
+     "pictures": [],
      "notTried": true
     },
     {

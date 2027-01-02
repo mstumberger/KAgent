@@ -15,14 +15,14 @@ const clamp = (s: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
 /** A point of the drawing (in its own units) that has to stay at a point of the window. */
 interface Anchor { x: number; y: number; clientX: number; clientY: number }
 
-/** `start`: where the flow begins, from the left; a picture wider than the box opens there. */
-export function useZoom(size: { width: number; height: number }, start: number, full: boolean) {
+/** `start`: where the flow begins, from the left; a picture wider than the box opens there. `least`: the smallest size it opens at. */
+export function useZoom(size: { width: number; height: number }, start: number, full: boolean, least = OPEN_MIN) {
   /** The box that scrolls. */
   const box = useRef<HTMLDivElement>(null);
   const [boxWidth, setBoxWidth] = useState(0);
   /** `null`: the opening size, which follows the box. */
   const [chosen, setChosen] = useState<number | null>(null);
-  const opening = boxWidth > 0 ? Math.min(1, Math.max(OPEN_MIN, boxWidth / size.width)) : 1;
+  const opening = boxWidth > 0 ? Math.min(1, Math.max(least, boxWidth / size.width)) : 1;
   const scale = chosen ?? opening;
   const anchor = useRef<Anchor | null>(null);
   const latest = useRef(scale);

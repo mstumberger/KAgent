@@ -1,0 +1,12 @@
+{
+ "area": "Chat and conversations",
+ "title": "Mermaid diagrams are drawn",
+ "text": "When an answer holds a Mermaid flowchart or sequence diagram, KAgent now draws it instead of showing its code. If it holds something KAgent cannot draw in full, you see the code as before.",
+ "steps": [
+  "Ask in a chat, for example: write a mermaid sequence diagram of a login.",
+  "Use Show code above the drawing to see and copy the source, and Show drawing to go back.",
+  "Use Full size, Save as SVG or Save as PNG as with any other diagram."
+ ],
+ "pictures": [],
+ "notTried": true
+}

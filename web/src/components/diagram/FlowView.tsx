@@ -1,10 +1,10 @@
 // A flow in the page (diagrams.md sections 9.3 to 9.5): the zoom buttons, the box that scrolls, the drawing and the line that
 // says what is lit. The layout is made once for the data; choosing a node does not make it again.
-import { useImperativeHandle, useMemo, useState, type KeyboardEvent, type Ref } from "react";
+import { useEffect, useImperativeHandle, useMemo, useState, type KeyboardEvent, type Ref } from "react";
 import FlowDrawing from "./flow/FlowDrawing";
 import { goTo } from "./flow/keys";
 import { layoutFlow } from "./flow/layout";
-import { choose, litBy, type Choice } from "./flow/paths";
+import { choose, litBy, shortest, type Choice } from "./flow/paths";
 import type { Flow } from "./flow/types";
 import { useZoom } from "./flow/useZoom";
 
@@ -16,16 +16,29 @@ export interface Clearable {
 
 const HINT = "Choose a node to see what is before and after it.";
 
-export default function FlowView({ d, full, handle }: { d: Flow; full: boolean; handle?: Ref<Clearable> }) {
+/** False when a later version of the flow no longer has what was chosen. */
+function stands(d: Flow, choice: Choice): boolean {
+  const has = (id: string) => d.nodes.some((n) => n.id === id);
+  return "node" in choice ? has(choice.node) : has(choice.from) && has(choice.to) && shortest(d, choice.from, choice.to) !== null;
+}
+
+/** `onChosen` hears which one node is chosen: `null` for none or for a path. `least`: the smallest size it opens at. */
+export default function FlowView({ d, full, handle, onChosen, least }: { d: Flow; full: boolean; handle?: Ref<Clearable>; onChosen?: (id: string | null) => void; least?: number }) {
   const layout = useMemo(() => {
     performance.mark("dg-flow-layout");
     return layoutFlow(d);
   }, [d]);
   /** The first node of the reading order: the drawing opens there, and it holds the Tab stop until the keys or a click move it. */
   const first = useMemo(() => [...layout.nodes].sort((a, b) => a.y - b.y || a.x - b.x)[0], [layout]);
-  const { box, scale, pan, zoomIn, zoomOut, fit } = useZoom(layout, first.x + first.w / 2, full);
+  const { box, scale, pan, zoomIn, zoomOut, fit } = useZoom(layout, first.x + first.w / 2, full, least);
   const [state, setState] = useState<{ choice: Choice | null; note: string }>({ choice: null, note: "" });
-  const { choice, note } = state;
+  const choice = state.choice && stands(d, state.choice) ? state.choice : null;
+  const note = choice ? state.note : "";
+  if (state.choice && !choice) setState({ choice: null, note: "" });
+  const one = choice && "node" in choice ? choice.node : null;
+  useEffect(() => {
+    onChosen?.(one);
+  }, [one, onChosen]);
   const lit = useMemo(() => (choice ? litBy(d, choice) : null), [d, choice]);
   const chosen = useMemo(() => (!choice ? [] : "node" in choice ? [choice.node] : [choice.from, choice.to]), [choice]);
   const [stop, setStop] = useState<string | null>(null);
@@ -79,7 +92,7 @@ export default function FlowView({ d, full, handle }: { d: Flow; full: boolean; 
         tabIndex={-1}
       >
         <FlowDrawing
-          flow={d} layout={layout} scale={scale} lit={lit} chosen={chosen} stop={stop ?? first.id}
+          flow={d} layout={layout} scale={scale} lit={lit} chosen={chosen} stop={stop !== null && d.nodes.some((n) => n.id === stop) ? stop : first.id}
           onChoose={(id, e) => {
             e.stopPropagation();
             setStop(id);

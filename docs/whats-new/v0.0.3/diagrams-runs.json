@@ -1,0 +1,13 @@
+{
+ "area": "Workflows and coding agents",
+ "title": "A run drawn: its plan as a graph, its time as bars",
+ "text": "In Runs you can see a run's plan as boxes and arrows that change while the run works, and in its Overview how long each task and each try took.",
+ "steps": [
+  "Open Runs, pick a run and open its Plan tab.",
+  "Press Graph, then click a task to see what is before and after it and to open its worker or its changes.",
+  "Open the Overview tab and look under Time.",
+  "Use Full size or Save above either drawing."
+ ],
+ "pictures": [],
+ "notTried": true
+}

@@ -282,6 +282,24 @@
 .dg-node-mark {
   stroke-width: 2;
 }
+/* A run's plan (section 10.1): the border says who is at work, who waits for the owner and who was left; the word says it too. */
+.dg-t-active .dg-shape {
+  stroke: var(--ice);
+  stroke-width: 2.6;
+  stroke-dasharray: 10 3;
+}
+.dg-t-attention .dg-shape {
+  stroke: var(--signal);
+  stroke-width: 3;
+  stroke-dasharray: 4 2;
+}
+.dg-t-off .dg-shape {
+  stroke: var(--dim);
+  stroke-dasharray: 2 4;
+}
+.dg-svg.dg-flow .dg-t-off .dg-node-name {
+  fill: var(--dim);
+}
 .dg-node:focus {
   outline: none;
 }
@@ -305,4 +323,35 @@
 }
 .dg-flow .dg-edge-label[data-dim] text {
   opacity: 0.3;
+}
+
+/* Notes and blocks of a sequence (section 12.6): opaque rows of their own, so no lifeline runs through their words. */
+.dg-svg [data-mark] rect {
+  fill: var(--glass);
+  stroke: none;
+}
+.dg-svg .dg-mk-note rect {
+  stroke: var(--rim-strong);
+}
+.dg-svg [data-mark] path {
+  fill: none;
+  stroke: var(--rim-strong);
+  stroke-width: 1.4;
+}
+.dg-svg .dg-mk-part path {
+  stroke-dasharray: 5 4;
+}
+.dg-svg .dg-mk-open text,
+.dg-svg .dg-mk-part text {
+  font-weight: 600;
+}
+.dg-svg .dg-mk-close text {
+  fill: var(--dim);
+}
+/* The source of a Mermaid drawing, in its frame. */
+.dg > .md-code {
+  margin: 0;
+  max-height: 600px;
+  overflow: auto;
+  border-radius: 0;
 }
