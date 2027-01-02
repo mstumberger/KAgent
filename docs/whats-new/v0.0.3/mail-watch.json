@@ -4,9 +4,11 @@
  "text": "Name a mailbox and the senders you trust. When your own mail server says such a sender is proven, a model reads the message and tells you what it says. KAgent only reads the mailbox. A message can make it do only what you ticked for that sender. The text goes to the model's provider.",
  "steps": [
   "Open Settings, then Mailboxes, and press Watch a mailbox.",
-  "Fill in the mail server, the user, your server's name in the proof line, a sender and a model. Choose where answers go (the desktop, Telegram), then add the watch.",
+  "Fill in the mail server, the user, your server's name in the proof line, a sender and a model.",
+  "Choose where answers go (the desktop, Telegram), then add the watch.",
   "Open the watch, store the password and press Check: it shows what your server adds to a message.",
-  "Press Switch on. Answers arrive in a conversation named Mail with the watch's name; addresses in them cannot be clicked. Under an answer, what the reading made (a ticket, a reminder) has Open and Delete."
+  "Press Switch on. Answers arrive in a conversation named Mail; addresses in them cannot be clicked.",
+  "Under an answer, a ticket or a reminder the reading made has Open and Delete."
  ],
  "pictures": [],
  "notTried": true
