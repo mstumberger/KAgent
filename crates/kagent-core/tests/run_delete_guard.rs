@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-const REMOVALS: [(&str, usize); 7] = [
+const REMOVALS: [(&str, usize); 8] = [
     // The temporary file of a saved approval.
     ("kagent-core/src/workflow/checks/approvals.rs", 1),
     // The scratch folder of a check's sandbox.
