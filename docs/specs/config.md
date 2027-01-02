@@ -388,6 +388,8 @@ CREATE TABLE dns_queries(device TEXT, name TEXT, qtype INTEGER, ts INTEGER);    
 | MCP sign-in (C2d) | Secret Service (`app=kagent, kind=mcp-oauth, id=tokens`), file fallback `<config>/mcp-oauth.secret` (0600) when `KAGENT_HOME` is set or no keyring answers: one JSON text `{<server>: {mcpOrigin, approved, authLocal, meta, client, tokens}}`. `mcp-client.md` section 9.8 |
 | calendar state (S45) | `<data>/calendar-state.json`: where `calendar.home` was resolved to (`homeFor`, `homeLatLng`), the language last used (`lastLanguage`), the last morning report (`lastReport: {at, text, sent}`), the day it was delivered or given up (`reportDay`), the one-time "no report" notice (`toldSkip`) and the report that waits for a voice session (`spoken: {day, text}`) |
 
+A token is replaced in one step and read back; it is never deleted first.
+
 ### Settings sections added
 
 New keys are typed sections read with `Settings::section::<T>()` (`foundations.md`
