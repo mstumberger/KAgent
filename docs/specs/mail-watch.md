@@ -76,6 +76,19 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
       is saved. A form that would be refused (section 2 rules, a taken name, `enabled` without what rule 2 asks) is refused before the
       password is touched. When the watch cannot be written after that, the old account stays, without a password.
     - A secret without the first line (saved before this rule) counts as none: the owner saves the password once more.
+11. **On and off by itself** (`switch.rs`): `PUT /api/mail-watches/:id/enabled`. It changes `enabled` and the signature, nothing else, so a
+    phone never sends the whole form back. The body is exactly `{"enabled": false}` or `{"enabled": true, "revision": "<64 hex>"}`.
+    - **Revision.** Every view of a watch carries `revision`: SHA-256 over all that is stored about the watch and over `problem`, made from
+      the same copy as the fields beside it. The signature is not in it. The password and a Check are not part of the watch.
+    - **On** names the revision the owner saw. Another one is refused (409 `revision_changed`), also when the watch is on already. It wants what
+      rule 2 asks and a signature that holds. The revision is compared again under the lock the file is written under: a form
+      that was saved while the keyring was asked wins.
+    - **Off** needs nothing. The connection ends first and the file is written after. When it cannot be written the answer is 500 and the
+      watch stays stopped until KAgent starts again, the owner switches it on or he saves its form; a saved password does not start it.
+    - **A watch whose signature does not hold** is off already. Off answers 200 and neither signs nor writes it: that would put KAgent's
+      signature on what another program wrote.
+    - In the asked state already: 200, no write, and the connection (with a reading in the middle) goes on.
+    - Every change and the connection that follows from it are made under one lock, so what runs is what the last save says.
 
 ## 3. Connection
 
@@ -138,6 +151,12 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
 5. **Nothing is read twice by itself.** A model that failed, a timeout, a restart between claim and answer: the page shows "claimed, never
    read" or "failed" with the button **Read now**. That is the owner's act: it fetches the message again by its number, and refuses (409)
    when `UIDVALIDITY` is another, the message is gone, its header hash is another, or sections 4 and 5 do not pass today.
+   - **One reading at a time** (`reading.rs`). Whoever reads a message, the watch or Read now, holds its mark, in memory. A Read now
+     meanwhile is refused (409). The watch takes the mark before it writes the claim; Read now takes it before it looks at the receipt's
+     state, so one that comes just after a reading sees `read`. The mark goes with its holder: an abort, an error or a panic leaves none.
+   - **To the end.** The reading of Read now is a task of its own: a request that goes away does not end it and the receipt is written. Two things
+     end it: KAgent stops, or the phone that asked is revoked (`remote.md` 10.1). The receipt then stays as it was.
+   - A receipt in the view has `reading: true | false`. It is not stored and not signed. When a mark goes, `mailWatchChanged` is sent after it.
 6. Receipts are kept 90 days.
 
 ## 7. The reader (`reader.rs`, `reader_live.rs`; its tools, part M3: `reader_tools.rs`)
@@ -213,9 +232,11 @@ What a stranger can cause at will (`filtered`, `invalid_message`, `too_large`, `
 ## 10. Routes (the owner's token only) and the page
 
 `GET`, `POST /api/mail-watches`; `PUT`, `DELETE /api/mail-watches/:id`; `PUT /api/mail-watches/:id/password`;
-`POST /api/mail-watches/:id/check`; `GET /api/mail-watches/:id/decisions`; `POST /api/mail-watches/:id/receipts/:hash/read`;
+`PUT /api/mail-watches/:id/enabled`; `POST /api/mail-watches/:id/check`; `GET /api/mail-watches/:id/decisions`;
+`POST /api/mail-watches/:id/receipts/:hash/read`;
 `POST /api/mail-watches/:id/mismatch/dismiss`. An agent token, a capture key and the Gateway key are refused. From a paired phone the two
-reads pass and every write needs a Step-up (`remote.md` 9.2). The owner's writes are change lines in the audit log with ids and fixed words.
+reads and the exact body `{"enabled": false}` of `/enabled` pass, and every other write needs a Step-up (`remote.md` 9.2).
+The owner's writes are change lines in the audit log with ids and fixed words.
 
 **Check** connects, logs in, opens the mailbox and reads the headers of the newest message only. It answers: connected or the fixed
 reason; `IDLE` or not; and whether that message carries a header of `auth.server`, its `dmarc` result and how many headers of that name
@@ -235,7 +256,8 @@ password goes in only with `--with-keys`, the state and receipts are owner's dat
 ## 12. What cannot happen, and what still can
 
 - Cannot: a mail runs a program, reads or writes a file, opens an address, starts a workflow or an agent task, changes a setting, answers
-  by mail, or uses a tool its sender was not given. A model, an outside agent or a phone without a Step-up makes or changes a watch.
+  by mail, or uses a tool its sender was not given. A model, an outside agent or a phone without a Step-up makes or
+  changes a watch; such a phone can only switch one off.
 - Still can: a proven sender (or whoever holds his account) gets a false summary in front of the owner; up to 3 tickets, reminders or
   memory proposals a message with false or rude text, each marked and deletable, none of which starts work; and, with a read tool, what
   the calendar, the tickets or the memories hold into the summary, which goes only where `deliver` says.
@@ -253,6 +275,12 @@ model, a given clock, temporary folders, message files written for the tests in 
   `PEEK` fails the test); a 2 MiB message has no fetch at all; a stranger's message has no body fetch; a changed `UIDVALIDITY`; the
   baseline; 21 new messages; three refused logins; a line over 8 KiB.
 - Claim: a restart between claim and answer reads nothing twice; Read now reads once; a receipt with a bad signature counts as there.
+- One reading at a time (a reader that waits for the test, no sleeps): two Read now at once are one reading and one 409; Read now during the
+  watch's own first reading is 409 and the list says `reading: true`; a dropped request still ends in `read`; an aborted, a failed
+  and a broken reading leave no mark; a revoked phone ends its reading; a look passes over a message that Read now reads.
+- The switch: no other field changes; a stale revision; a form saved while the keyring is asked; each missing, extra or wrong field of the
+  body; off on a damaged watch leaves the file byte for byte; off that cannot be written stops the connection; no write and the same
+  connection in the asked state; a save and a switch at once; the page's whole form still switches; the class of each body for a phone.
 - Reader: a body that says "run this command" gives a summary and no call; a scripted model that calls a tool its sender does not have,
   and one outside the table, is refused at execution; the ninth call and the fourth write end it; a ticket made is in the Inbox and not
   ready; a reminder cannot be of kind `agent`; a proposed memory is not found by `memory_read` or `memory_get`; the mark in the text is
@@ -280,6 +308,8 @@ Code: `crates/kagentd/src/mailwatch/`, each file under 400 lines. Built (M1): `m
 the limits of a line and a block), `imap.rs` (the commands and the answers), `gate.rs` and `authres.rs` (section 5, pure), `look.rs` (sections 4
 and 6), `claim.rs`, `log.rs`, `state.rs`, `run.rs` (the connection's life, the waits), `tests/` with the tests' mail server `rig.rs`. To come:
 the page.
+
+Built (after M3): `reading.rs` (one reading of a message at a time), `switch.rs` (on and off by itself, the revision).
 
 Built (M3): `reader_tools.rs` (the table and the six tools on the stores), the loop in `reader.rs`.
 

@@ -1406,15 +1406,17 @@ address of a sender that was refused.
 | GET `/api/mail-watches` | | `{watches: [WatchView], problem: string \| null}`; `problem`: why the file cannot be used |
 | POST `/api/mail-watches` | `{name, account {host, user, port?, mailbox?, pollSeconds?}, senders [{address, tools?}], auth {server}, what, model?, deliver?, maxBytes?, policy?}` | `201` the view, `enabled: false` always; 400 naming the rule or an unknown field; 409 a taken name |
 | PUT `/api/mail-watches/:id` | the whole form and `enabled` | the view; 409 when `enabled` and the watch has no password, no model or no Check that passed for this account and this `auth.server`. Another `host`, `port` or `user` clears the stored password (`hasPassword: false`); 500 and nothing saved when it cannot be cleared |
+| PUT `/api/mail-watches/:id/enabled` | exactly `{enabled: false}`, or `{enabled: true, revision}` with the `revision` of the view | the view; only `enabled` changes, and nothing is written in the asked state. 400 for any other body (on without `revision`, off with one, another field); 404; 409 `revision_changed` when the watch is not as it was seen, nothing saved; 409 `conflict` when a password, a model or a passed Check is missing, or the watch has a `problem`. Off on a watch with a `problem` is 200 and writes nothing. 500 when off could not be saved: the watch is stopped now and starts again with KAgent |
 | DELETE `/api/mail-watches/:id` | | 204: the watch and its password |
 | PUT `/api/mail-watches/:id/password` | `{password}` (1 to 1024 characters, no control character) | 204; the count of refused logins starts again |
 | POST `/api/mail-watches/:id/check` | | `{passed, connected, reason?, idle, headers, dmarc?}` |
 | GET `/api/mail-watches/:id/decisions` | | `{decisions: [{at, slot, decision, reason, count?, key?}]}`, oldest first |
-| POST `/api/mail-watches/:id/receipts/:hash/read` | | `{hash, at, state, reason, session}`: Read now of a receipt that is `claimed` or `failed`; 404; 409 when it was read, the mailbox was numbered anew, the message is gone or is another, or it does not pass today's tests |
+| POST `/api/mail-watches/:id/receipts/:hash/read` | | `{hash, at, state, reason, session}`: Read now of a receipt that is `claimed` or `failed`; 404; 409 when it was read, it is being read right now, the mailbox was numbered anew, the message is gone or is another, or it does not pass today's tests. A request that goes away does not end the reading; 500 when it broke |
 | POST `/api/mail-watches/:id/mismatch/dismiss` | | 204 |
 
-`WatchView`: the watch of `mail-watch.md` section 2 without `mac`, and `problem`, `hasPassword`, `checked`, `passwordRefused`,
-`mismatch`, `receipts: [{hash, at, state, reason, session}]` (the newest 50). Events: `mailWatchChanged` after a change of the owner's,
+`WatchView`: the watch of `mail-watch.md` section 2 without `mac`, and `revision` (64 hex digits), `problem`, `hasPassword`, `checked`, `passwordRefused`,
+`mismatch`, `receipts: [{hash, at, state, reason, session, reading}]` (the newest 50; `reading`: it is being read at this moment).
+Events: `mailWatchChanged` after a change of the owner's and when a reading ended, whatever became of it;
 `mailRead {watch, session}` after an answer was stored.
 
 ## 39. The goal of a conversation (v0.0.4, `session-goal.md` section 10)
