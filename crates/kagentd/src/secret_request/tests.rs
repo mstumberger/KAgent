@@ -302,3 +302,23 @@ fn a_piece_of_the_value_at_a_cut_of_the_output_is_masked_too() {
     assert_eq!(masked(&format!("x{head}y"), "shop-api", VALUE), format!("x{head}y"));
     assert_eq!(masked("", "shop-api", VALUE), "");
 }
+
+#[tokio::test]
+async fn secret_run_is_a_changing_tool_refused_in_read_only_mode_and_while_a_plan_is_made() {
+    use kagent_core::permission::{Decision, PermissionEngine, PermissionMode};
+    let b = bench(false).await;
+    let contract = b.run.contract();
+    assert!(!contract.read_only && !contract.concurrency_safe);
+    let call = b.run.assess(&json!({"command": "curl -H \"Authorization: $T\" https://example.com", "secret_env": {"T": "secret:shop-api"}}));
+    assert!(!call.read_only && !call.concurrency_safe && !call.research);
+    let engine = PermissionEngine::new(PermissionMode::ReadOnly, vec![]);
+    assert!(matches!(engine.evaluate(&b.chat, "secret_run", &call), Decision::Deny { .. }));
+    // The engine raises no card beside the tool's own, in no mode that runs changes.
+    for mode in [PermissionMode::Ask, PermissionMode::Trusted, PermissionMode::Full] {
+        engine.set_mode(mode);
+        assert!(matches!(engine.evaluate(&b.chat, "secret_run", &call), Decision::Allow { .. }), "{mode:?}");
+        engine.set_planning(&b.chat, true);
+        assert!(matches!(engine.evaluate(&b.chat, "secret_run", &call), Decision::Deny { .. }), "{mode:?}");
+        engine.set_planning(&b.chat, false);
+    }
+}
