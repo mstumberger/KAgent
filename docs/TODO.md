@@ -385,6 +385,9 @@ first three are done first.
 - [ ] Attack signs, what is left: rotated logs, client address headers of a proxy, the rules
   `srv-egress-large`, `srv-origin-direct`, `srv-replay-with-control`, the rules on this PC (`host-proxy-ca`, `host-attack-tool`,
   `tool-artex-marker`, `host-destructive-cmd`), decoy logins and keys, tickets from alerts. Blocking and active scans are not planned in this item.
+  Built: the rules on this PC (`host-proxy-ca`, `host-attack-tool`, `tool-artex-marker`; #464), and a first pass over a server's
+  nginx log works on ext4 (#479). Not built: `host-destructive-cmd`, rotated logs, proxy client address headers, the three `srv-*`
+  rules, decoy logins and keys, tickets from alerts. Not verified: a real `/proc`, a real interception proxy, a real server.
 - [x] Security checks S2b: deep audit of a repository by a model (`specs/security-checks.md` section 21), by the owner's click only. Built: three
   read-only tools confined to the tracked files, secrets left out before any request, five areas with a second look that tries to disprove each
   point, 200 requests and 30 minutes at most, a local model only unless the owner allows a cloud model for that repository, a retest without a model.
@@ -815,7 +818,10 @@ A ticket you move to todo starts work by itself and reports on Telegram. One par
 
 - [x] 1 The desk leaves `building`.
   Built: on `tickets/desk-leaves-building` (`factory.md` section 5.4; phase `built`, `tickets/desk/built.rs`, `Run.desk`). Not verified: a real build with the real `claude` in the running program.
-- [ ] 2 A model per coding-agent step; the desk's plan and build models.
+- [x] 2 A model per coding-agent step; the desk's plan and build models.
+  Built: a coder step of a workflow names its model, and `desk.planModel`, `desk.buildModel` and `desk.securityBuildModel`, with the
+  plan's recommendation shown before Go (`factory.md` section 5; #378). Not verified: the real `claude` (model names and output
+  format are from documentation).
 - [x] 3 The trigger: who moved it, a persisted queue, limits (security work).
   Built: on `tickets/todo-starts-plan` (`factory.md` section 12; `tickets/mover.rs`, `tickets/desk/auto.rs`, `queue.rs`, `pump.rs`, `limit.rs`; `desk.auto`, off by default). Not verified: a real move with the real `claude`; the switch, Pause, Resume and Start came with part 8 (below).
 - [ ] 4 A workflow per ticket, project and default. 5 The five shipped ticket workflows. 6 The plan check before the owner.
@@ -872,11 +878,14 @@ Small security fixes found by reviews of the work above, each with its own spec 
 - [x] Open flags from libc (`kagent_core::platform::open_flags`): the no-follow and other open flags are the platform's own values, not Linux x86_64 numbers written by hand, and a test fails for a new hand-written number. Not verified: an aarch64 machine.
 - [x] The window host's end (`specs/shell.md`): a host gone before its address was read counts as an end, so the daemon opens a new one; the order of the recording loop in replay is the order the model made the calls. Not verified: a real window host (fakes only).
 - [x] Page suites that read before the answer had arrived: four suites (time, health, training datasets, instruction import) failed under load because they read the page before its answer was there; they now wait for the condition. One real page bug came out of it: the instruction import showed its result before the list was refreshed (`web/src/settings/import/InstructionOffers.tsx`). `scripts/gate.sh --keep-going` now shows the output of every failed suite. Not verified: the suites on a loaded machine other than this one.
+- [ ] The known gaps of the self test (`specs/self-test.md` section 3): no fence around `read_file` and `shell` output, no end marker
+  on other wrapped text, programs not known as writers in Full control (#447).
 
 ## Free GPU and memory (`specs/resources.md`)
 
 - [x] A model whose known window cannot take the request is not loaded: the walk goes on with a notice; a full window is no provider failure; the waiting line says when a summary is being made. `GET /api/resources`, `POST /api/resources/free` (owner only), the card in System, Overview and the button in Local models; a sleeping model KAgent used is unloaded by the daemon (section 3a).
   Not verified (fakes only): a real llama.cpp router, real nvidia-smi and `/proc` numbers, a real Ollama. The window of an unloaded router model is read from the router's model list (`--ctx-size`); not verified on the real router for unloaded models in KAgent (the facts file says `/models` lists the full args).
+- [ ] With no fast model and a chat model whose window is too small for the turn, the title request still loads that model (#441).
 
 ## Plasma widget, the file split and the owner's checks (v0.0.3, open)
 
@@ -890,6 +899,12 @@ Small security fixes found by reviews of the work above, each with its own spec 
 - [x] `scripts/gate.sh --fast` follows imports two levels when picking suites (`scripts/gate_suites.py`, a library of a library), so a suite that reaches a library only through a longer chain is not selected when that library changes.
 - [x] `scripts/take-screenshots.py` has no help option and starts for real when called with `--help`.
 - [ ] The owner's real-world checks of v0.0.3 (everything above that says "Not verified" against a real service, machine or account; the lists are in `docs/milestones/v0.0.3.md` section 6): a real Home Assistant, the microphone and speakers (`voice-audio.md` section 9), a real GitHub repository for the push step and the readiness watch, the window and the widget on a real KWin and Wayland, the extension in his browsers, Jira, Telegram, Gemini, Deepgram, ElevenLabs, OpenRouter and OpenCode, the llama.cpp setup and migration checklists (`local-models.md` 13F.11, 13D.10), the models folder before the first Move, the first dataset download, a real coder run each, and the what's-new pictures by eye.
+- [ ] Tests that fail now and then under load: `remote_door` "the window hears of the change", the pairing listener "address in use"
+  in `remote_pairing`, `shutdown_kills_what_runs_and_waits_for_nothing` (#431), `a_file_that_vanishes_or_changes_is_left_out_with_a_note`
+  (#449), and `coders::tests::notice::a_long_run_that_ends_sends_one_toast_and_one_notification_...` ("the failure toast" is
+  missing; failed once in the whole gate on master 30f873ad9 on 2027-01-02 beside other builds, passed 5 of 5 alone).
+- [ ] Found by the live walk of What's new and not fixed there: the compare entry promises a cost the table does not show, and an
+  import refuses a whole file for one placeholder line (#380).
 
 ## Diagrams in an answer (`specs/diagrams.md`)
 
@@ -967,6 +982,10 @@ first. Not verified: only the head of each of those pages was read, no source co
   Built (KB1): `settings.kube`, the `kube` tool with its fixed table of reads, the redaction, the shell guard for raw cluster commands (class L), the
   kubeconfig files on the token guard's list. Not built: `diagnose`, changes with undo, the Settings page, the Clusters view, the reads for the
   live voice, cloud sign-in helpers (EKS, GKE, AKS). Not verified: any real cluster and any real kubectl (`specs/kubernetes.md` sections 14 and 15).
+- [ ] Session goal: the owner confirms the defaults it was built with (restart behaviour, denied cards, the turn limit and others;
+  `specs/session-goal.md` section 15; #488).
+- [ ] Mailbox watch: a watch file that another program edited still takes a new password before its form is saved again (#498).
+- [ ] The PDF password route `/document-password/{id}` passes for a paired phone; decide whether to close it (#490).
 
 ## v0.0.5
 
