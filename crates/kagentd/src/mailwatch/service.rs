@@ -25,6 +25,8 @@ use super::{Account, Auth, Deliver, Sender, Watch, WatchPolicy};
 use crate::tasks::store::policy::{Decision, Word};
 
 pub const NOT_THERE: &str = "there is no such watch";
+/// What a plain delete says when the password stays where it is; the page offers the way out by these words.
+pub const NOT_CLEARED: &str = "the password could not be cleared, so the watch was not deleted";
 pub const UNSIGNED_OFF: &str = "the watch does not carry KAgent's signature: look at it and save it switched off first, then switch it on";
 pub const NEEDS: &str = "a watch can be switched on when it has a password, a model and a Check that passed for this account and this server name";
 const MAX_PASSWORD: usize = 1024;
@@ -61,6 +63,11 @@ struct Passed {
 }
 
 pub type Running = HashMap<String, JoinHandle<()>>;
+
+/// Whether a connection of this watch is there and has not ended by itself.
+pub fn follows(running: &Running, id: &str) -> bool {
+    running.get(id).is_some_and(|task| !task.is_finished())
+}
 
 pub struct MailWatches {
     pub store: WatchStore,
@@ -164,6 +171,17 @@ impl MailWatches {
         self.shelf.states.start_anew(id).map_err(|e| Refusal::Failed(format!("where the watch starts could not be stored, so it was not switched on: {e}")))
     }
 
+    /// A watch that is on and whose connection has ended by itself (three refused logins, run.rs) follows its mailbox again. Whether it
+    /// was started. One that still follows is left alone.
+    pub fn revive(&self, id: &str) -> bool {
+        let mut running = self.running.lock().unwrap();
+        if follows(&running, id) {
+            return false;
+        }
+        self.run_again(&mut running, id);
+        running.contains_key(id)
+    }
+
     /// The connection that was there and is being stopped.
     fn run_again(&self, running: &mut Running, id: &str) -> Option<JoinHandle<()>> {
         let old = running.remove(id);
@@ -228,13 +246,22 @@ impl MailWatches {
     }
 
     /// The password goes first (section 2 rule 9): when it cannot be cleared the watch stays, so no password is left without its watch.
-    pub async fn delete(&self, id: &str) -> Result<(), Refusal> {
+    /// `leave_password`: the owner's way out when the keyring is gone for good. The watch is deleted although its password could not be
+    /// cleared, and the audit log says that it may still be in the keyring.
+    pub async fn delete(&self, id: &str, leave_password: bool) -> Result<(), Refusal> {
         self.store.get(id).ok_or_else(|| Refusal::NotFound(NOT_THERE.into()))?;
-        self.passwords.clear(id).await.map_err(|e| Refusal::Failed(format!("the password could not be cleared, so the watch was not deleted: {e:#}")))?;
+        let left = match self.passwords.clear(id).await {
+            Ok(()) => false,
+            Err(e) if leave_password => {
+                tracing::warn!(watch = id, "a mailbox watch is deleted and its password could not be cleared: {e:#}");
+                true
+            }
+            Err(e) => return Err(Refusal::Failed(format!("{NOT_CLEARED}: {e:#}"))),
+        };
         self.store.remove(id)?;
         self.restart(id);
         let _ = std::fs::remove_file(self.passed_path(id));
-        self.change_line(id, "deleted");
+        self.change_line(id, if left { "deleted; its password could not be cleared and may still be in the keyring" } else { "deleted" });
         Ok(())
     }
 
@@ -261,6 +288,10 @@ impl MailWatches {
         if result.passed {
             let text = serde_json::to_vec_pretty(&Passed { mark: checked_mark(&watch), at: (self.shelf.now)() }).unwrap_or_default();
             std::fs::create_dir_all(self.dir.join("checks")).and_then(|()| write_with(&path, &text, Options::PRIVATE_SYNCED)).map_err(|e| Refusal::Failed(format!("the result could not be stored: {e}")))?;
+        }
+        // The login worked: a watch that had stopped after refused logins (its count was set back by this login) goes on.
+        if result.connected && self.revive(id) {
+            self.change_line(id, "follows its mailbox again");
         }
         self.change_line(id, if result.passed { "checked, passed" } else { "checked, not passed" });
         Ok(result)

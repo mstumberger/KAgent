@@ -213,9 +213,8 @@ pub fn greet(greeting: &Greeting, persona: &Persona) {
     let title = persona.name.clone();
     tracing::info!("greeting: {text}");
     // Fire and forget: a missing notification daemon must never block startup.
-    let _ = kagent_core::footprint::std_command("notify-send")
-        .args(["-a", "KAgent", "-i", "kagent", "-u", "normal", &title, &text])
-        .spawn();
+    let argv = kagent_core::desktop_note::argv(Some("kagent"), "normal", &title, &text);
+    let _ = kagent_core::footprint::std_command(&argv[0]).args(&argv[1..]).spawn();
 }
 
 #[cfg(test)]

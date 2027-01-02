@@ -20,6 +20,8 @@ export default function MailWatches({ title, description }: SectionProps) {
   const [models, setModels] = useState<PickerModel[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState("");
+  /** The watch whose Delete was pressed last: the one "Delete the watch anyway" is about. */
+  const [stuck, setStuck] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     try {
@@ -65,11 +67,20 @@ export default function MailWatches({ title, description }: SectionProps) {
       {error && (
         <div className="password-wrong" role="alert" data-testid="mw-error">
           {error}
+          {/* The daemon's words when the keyring did not let the password go: the owner's way out when it is gone for good. */}
+          {stuck && error.includes("the password could not be cleared") && (
+            <div className="row">
+              <button type="button" className="danger" disabled={busy} data-testid="mw-delete-anyway" onClick={() => void run(() => api.del(`/api/mail-watches/${encodeURIComponent(stuck)}?leavePassword=true`), "The watch could not be deleted.")}>
+                Delete the watch anyway
+              </button>
+              <span className="hint">Its password may stay in the keyring: remove the entry "mail-watch" there yourself.</span>
+            </div>
+          )}
         </div>
       )}
       {watches !== null && watches.length === 0 && open !== "new" && <EmptyState title="No mailbox is watched" hint="A watch reads new mail of the senders you name, when your own mail server says the sender is proven, and tells you what it says. It only reads." />}
       {(watches ?? []).map((w) => (
-        <Watch key={w.id} watch={w} models={models} busy={busy} open={open === w.id} onOpen={(on) => setOpen(on ? w.id : null)} run={run} />
+        <Watch key={w.id} watch={w} models={models} busy={busy} open={open === w.id} onOpen={(on) => setOpen(on ? w.id : null)} onDelete={() => setStuck(w.id)} run={run} />
       ))}
       {open === "new" ? (
         <WatchForm initial={emptyForm()} models={models} busy={busy} isNew onSave={(f) => void create(f)} onCancel={() => setOpen(null)} />
@@ -86,7 +97,7 @@ export default function MailWatches({ title, description }: SectionProps) {
 
 type Run = (call: () => Promise<unknown>, fallback: string) => Promise<boolean>;
 
-function Watch({ watch: w, models, busy, open, onOpen, run }: { watch: WatchView; models: PickerModel[]; busy: boolean; open: boolean; onOpen: (on: boolean) => void; run: Run }) {
+function Watch({ watch: w, models, busy, open, onOpen, onDelete, run }: { watch: WatchView; models: PickerModel[]; busy: boolean; open: boolean; onOpen: (on: boolean) => void; onDelete: () => void; run: Run }) {
   const [checked, setChecked] = useState<Checked | null>(null);
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const path = `/api/mail-watches/${encodeURIComponent(w.id)}`;
@@ -177,7 +188,7 @@ function Watch({ watch: w, models, busy, open, onOpen, run }: { watch: WatchView
             ))}
           </ul>
           <div className="row">
-            <button type="button" className="danger" disabled={busy} onClick={() => void run(() => api.del(path), "The watch could not be deleted.")}>
+            <button type="button" className="danger" disabled={busy} onClick={() => (onDelete(), void run(() => api.del(path), "The watch could not be deleted."))}>
               Delete the watch and its password
             </button>
           </div>

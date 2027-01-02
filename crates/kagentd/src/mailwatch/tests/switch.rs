@@ -259,3 +259,44 @@ async fn no_answer_holds_the_password_or_the_signature() {
     let masked = kagent_core::redact::Masker::new(Vec::new).mask(&text);
     assert!(masked.contains(&revision(&on)));
 }
+
+/// Until the listed connection of the watch has ended by itself.
+async fn gone(o: &Office, id: &str) {
+    soon(async {
+        while !o.watches.running.lock().unwrap().get(id).is_some_and(|t| t.is_finished()) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_watch_that_stopped_by_itself_follows_again_at_on_and_after_a_check_that_logs_in() {
+    let o = office().await;
+    let id = ready(&o).await;
+    o.watches.switch(&id, Switch::On(seen(&o, &id).await)).await.unwrap();
+    // As after three refused logins: the connection's task has returned and is still listed.
+    let ended = |o: &Office| {
+        let done = tokio::spawn(async {});
+        let old = o.watches.running.lock().unwrap().insert(id.clone(), done);
+        old.unwrap().abort();
+    };
+    ended(&o);
+    gone(&o, &id).await;
+    let stopped = task(&o, &id);
+    // On, with the watch on already: nothing is written, and it follows again.
+    let as_it_was = written(&o);
+    o.watches.switch(&id, Switch::On(seen(&o, &id).await)).await.unwrap();
+    assert!(task(&o, &id) != stopped && crate::mailwatch::service::follows(&o.watches.running.lock().unwrap(), &id));
+    assert_eq!(written(&o), as_it_was);
+    // A Check whose login works does the same; one that still follows keeps its connection.
+    ended(&o);
+    gone(&o, &id).await;
+    deliver(&o.rig, friend);
+    assert!(o.watches.check(&id).await.unwrap().connected);
+    let again = task(&o, &id);
+    assert!(crate::mailwatch::service::follows(&o.watches.running.lock().unwrap(), &id));
+    deliver(&o.rig, friend);
+    o.watches.check(&id).await.unwrap();
+    assert_eq!(task(&o, &id), again);
+}

@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -64,8 +64,9 @@ pub async fn put_enabled(State(st): State<Arc<AppState>>, Path(id): Path<String>
 }
 
 /// `DELETE /api/mail-watches/{id}`: the watch and its password.
-pub async fn delete(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
-    st.mail_watches.delete(&id).await?;
+/// `?leavePassword=true`: also when the password cannot be cleared (a keyring that is gone), which the refusal of a plain delete names.
+pub async fn delete(State(st): State<Arc<AppState>>, Path(id): Path<String>, Query(query): Query<std::collections::HashMap<String, String>>) -> ApiResult<Response> {
+    st.mail_watches.delete(&id, query.get("leavePassword").is_some_and(|v| v == "true")).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

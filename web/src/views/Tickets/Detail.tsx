@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import Icon from "../../components/Icon";
 import Markdown from "../../components/Markdown";
+import { OutsideText } from "../../components/outsideText";
 import { openSession } from "../../store";
 import { ApiError } from "../../api";
 import { errorMessage, ticketsApi, type Change, type Kind, type Link, type LinkKind, type Missing, type Ticket, type TState, type Priority } from "./api";
@@ -248,7 +249,10 @@ export default function Detail({ ticket: t, siblings, projectName, isSelf, proje
       <Text id="tk-description" label="Description (markdown)" value={t.description} multiline rows={5} onSave={(description) => void save({ description })} />
       {t.description.trim() && (
         <div className="tk-preview" aria-label="Description preview">
-          <Markdown text={t.description} />
+          {/* A stranger's words (tickets.md section 14): an address is text, and no widget or diagram is drawn. */}
+          <OutsideText value={t.outsideText === true}>
+            <Markdown text={t.description} />
+          </OutsideText>
         </div>
       )}
       <Text id="tk-done" label="Done when (one line each)" value={t.doneWhen.join("\n")} multiline rows={3} onSave={(v) => void save({ doneWhen: v.split("\n").map((l) => l.trim()).filter(Boolean) })} />

@@ -288,14 +288,30 @@ impl TokenStore {
 
     /// Forget the token; forgetting none is not an error. The fallback file goes too.
     pub async fn clear(&self) -> anyhow::Result<()> {
+        self.clear_in(Self::keyring, false).await
+    }
+
+    /// As `clear`, but a keyring that does not answer is an error and nothing is removed: the secret may still be in it, so whoever
+    /// deletes what the secret belongs to is told (a mailbox watch, mail-watch.md section 2 rule 9).
+    pub async fn clear_surely(&self) -> anyhow::Result<()> {
+        self.clear_in(Self::keyring, true).await
+    }
+
+    async fn keyring() -> Option<SecretService<'static>> {
+        connect().await
+    }
+
+    /// `clear` with the keyring `reach` gives; a test gives none.
+    async fn clear_in<F: std::future::Future<Output = Option<SecretService<'static>>>>(&self, reach: fn() -> F, surely: bool) -> anyhow::Result<()> {
         let item = match self {
             Self::None => return Ok(()),
             Self::File(path) => return remove_secret(path),
             Self::Keyring(_) | Self::KeyringOf { .. } => self.item(),
         };
         let Some(item) = item else { return Ok(()) };
-        match connect().await {
+        match reach().await {
             Some(ss) => delete(&ss, item.attrs()).await?,
+            None if surely => anyhow::bail!("the keyring does not answer: the {} secret may still be in it", item.kind),
             None => tracing::warn!("no Secret Service: the {} secret may still be in the keyring", item.kind),
         }
         remove_secret(&item.file)
@@ -402,5 +418,22 @@ mod tests {
         assert!(!path.exists());
         assert_eq!(store.get().await.unwrap(), None);
         store.clear().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_keyring_that_does_not_answer_clears_nothing_when_the_caller_must_know() {
+        async fn gone() -> Option<SecretService<'static>> {
+            None
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("mail-watch-w1.secret");
+        std::fs::write(&file, "me\npw").unwrap();
+        let store = TokenStore::KeyringOf { kind: "mail-watch", label: "l", id: "w1".into(), file: file.clone() };
+        let why = store.clear_in(gone, true).await.unwrap_err().to_string();
+        assert!(why.contains("does not answer") && !why.contains("pw"), "{why}");
+        assert!(file.exists(), "nothing is removed: the caller keeps what the secret belongs to");
+        // The plain clear goes on as before: a token of a feature that is switched off must not block on a keyring that is gone.
+        store.clear_in(gone, false).await.unwrap();
+        assert!(!file.exists());
     }
 }

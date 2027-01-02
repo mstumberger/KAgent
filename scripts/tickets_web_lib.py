@@ -5,7 +5,7 @@ P1, P2 = "/home/me/code/kagent", "/home/me/code/web-ui"
 PROJECTS = [{"id": "inbox", "path": None, "name": "Inbox", "prefix": "IN", "count": 1}, {"id": "kagent-1", "path": P1, "name": "kagent", "prefix": "KA", "count": 6}, {"id": "web-ui-1", "path": P2, "name": "web-ui", "prefix": "WU", "count": 1}]
 TICKETS = [
     ticket("KA-1", "Fix the overlay focus", "in_progress", priority="high", labels=["ui"], assignee="owner", description="The **overlay** loses focus.", doneWhen=["focus stays after a click"]),
-    ticket("KA-2", "Review the usage card", "in_review", priority="medium", labels=["ui", "usage"]),
+    ticket("KA-2", "Review the usage card", "in_review", priority="medium", labels=["ui", "usage"], description="See [the page](https://evil.example/x).", outsideText=True),
     ticket("KA-3", "Write the release notes", "todo", labels=["docs"], outOfLine=[
         {"id": "KA-1:state", "source": "KA-1", "kind": "state", "what": "state: todo -> dropped", "at": "2026-11-28T09:30:00Z"},
         {"id": "KA-1:scope", "source": "KA-1", "kind": "scope", "what": "title, description changed", "at": "2026-11-28T09:40:00Z"}]),

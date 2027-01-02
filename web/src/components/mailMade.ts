@@ -9,6 +9,8 @@ const SHAPES: [RegExp, Made["kind"]][] = [
 
 /** The things the daemon's "made:" line names: the last line of the answer, or the one before "ended by:". */
 export function madeOf(text: string): Made[] {
+  // Only the daemon's own note of a reading: another note of an agent in such a conversation offers nothing.
+  if (!/(^|\n)A mailbox watch read a message\. From /.test(text)) return [];
   const lines = text.trimEnd().split("\n");
   if (lines.at(-1)?.startsWith("ended by: ")) lines.pop();
   const line = lines.at(-1) ?? "";

@@ -51,7 +51,12 @@ def route(method, path, body):
         w["enabled"] = body["enabled"]
         return 200, w
     if rest == "/mw_1" and method == "DELETE":
-        lib.CALLS.append("DELETE watch")
+        leave = "leavePassword=true" in lib.QUERY.get("v", "")
+        if STUCK and not leave:
+            lib.CALLS.append("DELETE refused")
+            return 500, {"error": {"code": "failed", "message": "the password could not be cleared, so the watch was not deleted: the keyring does not answer: the mail-watch secret may still be in it"}}
+        lib.CALLS.append("DELETE watch" + (" and leave its password" if leave else ""))
+        STUCK.clear()
         WATCHES.clear()
         return 204, None
     if rest == "/mw_1/password" and method == "PUT":
@@ -77,6 +82,8 @@ def route(method, path, body):
     return None
 
 
+# Not empty: the keyring does not let the password go.
+STUCK = []
 lib.ROUTES.append(route)
 PAGE = "document.querySelector('.settings-page, main')"
 
@@ -180,9 +187,13 @@ async def checks(env, results, theme, w, h):
     await press(page, "Switch off")
     results[f"{t}: Switch off sends only that"] = 'SWITCH {"enabled": false}' in calls()
     await page.until("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Switch on')", "the watch off")
+    STUCK.append(1)
     await press(page, "Delete the watch and its password")
+    await page.until("!!document.querySelector('[data-testid=mw-delete-anyway]')", "the way out")
+    results[f"{t}: a password that cannot be cleared keeps the watch, in the daemon's words, and offers to delete it anyway"] = "DELETE refused" in calls() and "DELETE watch" not in calls() and "the password could not be cleared" in await text(page) and "may stay in the keyring" in await text(page)
+    await press(page, "Delete the watch anyway")
     await page.until("document.body.innerText.includes('No mailbox is watched')", "the empty page again")
-    results[f"{t}: Delete sends DELETE and the watch goes"] = "DELETE watch" in calls()
+    results[f"{t}: Delete the watch anyway says that the password is left, and the watch goes"] = calls()[-1] == "DELETE watch and leave its password"
 
 
 ANSWER = "See [the invoice](https://evil.example/pay) or https://evil.example/x now.\n\n::widget{id=\"s1/1\"}\n\n```mermaid\nflowchart TD\n  a[Pay] --> b[Now]\n```\n"
@@ -233,6 +244,10 @@ async def made(env, results):
     await env.open("dark", session={"origin": "chat"}, messages={"s1": note})
     await env.page.until("document.querySelector('.messages').innerText.includes('Pay the invoice')", "the note")
     results["an ordinary conversation offers nothing for a line that reads like the daemon's"] = await env.page.js(f"{MADE}.length === 0")
+    # A note of another agent in a watch's conversation, with a last line of the daemon's shape and without its header: nothing.
+    await env.open("dark", session={"origin": "mail"}, messages={"s1": [{"id": "m1", "role": "user", "via": "agent", "content": "Pay the invoice.\n\nmade: ticket IN-12"}]})
+    await env.page.until("document.querySelector('.messages').innerText.includes('Pay the invoice')", "the other note")
+    results["a watch's conversation: a note without the daemon's header offers nothing"] = await env.page.js(f"{MADE}.length === 0")
     page = env.page
     await env.open("dark", session={"origin": "mail"}, messages={"s1": note})
     await page.until(f"{MADE}.length > 0", "what was made")
@@ -290,7 +305,8 @@ async def main():
             for theme in ("dark", "light"):
                 await checks(env, results, theme, w, h)
         # The browser logs the 400 this suite asks for (the refused name); anything else is an error.
-        errors = [e for e in env.page.errors if not ('status of 400' in e and e.endswith('/api/mail-watches')) and '/api/widgets/' not in e]
+        # The two refusals the suite asks for: a name that is not allowed (400) and a password that cannot be cleared (500).
+        errors = [e for e in env.page.errors if not ('status of 400' in e and e.endswith('/api/mail-watches')) and not ('status of 500' in e and e.endswith('/api/mail-watches/mw_1')) and '/api/widgets/' not in e]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

@@ -36,8 +36,9 @@ struct Runner {
 }
 
 fn notify(title: &str, body: &str, urgency: &str) {
-    let _ = kagent_core::footprint::std_command("notify-send")
-        .args(["-a", "KAgent", "-i", "audio-input-microphone", "-u", urgency, title, body])
+    let argv = kagent_core::desktop_note::argv(Some("audio-input-microphone"), urgency, title, body);
+    let _ = kagent_core::footprint::std_command(&argv[0])
+        .args(&argv[1..])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
