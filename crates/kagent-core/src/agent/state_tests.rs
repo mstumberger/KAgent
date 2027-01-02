@@ -42,7 +42,7 @@ fn state() -> SessionState {
 /// A text is written into an idle conversation: a turn the owner starts just then waits for the end of that, and is not lost.
 #[tokio::test]
 async fn no_turn_starts_while_a_session_is_claimed() {
-    let input = |text: &str| TurnInput { text: text.into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false, after_limit: false, by_owner: true, remote: None, words: None };
+    let input = |text: &str| TurnInput { text: text.into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false, after_limit: false, by_owner: true, remote: None, words: None, diagram_edit: None };
     let s = state();
     assert!(s.claim() && !s.is_idle() && !s.claim(), "one at a time");
     assert!(matches!(s.take(&input("of the owner")), Taken::Queued) && s.take_idle(&input("x")).is_none());
