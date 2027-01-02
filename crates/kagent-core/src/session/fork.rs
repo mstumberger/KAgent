@@ -47,9 +47,11 @@ pub fn copied(messages: &[Message], index: usize, edit: bool) -> Result<usize, F
 }
 
 /// The meta of the fork of `src`: what is carried (folder, model, effort, a summary that fits) and nothing of the state of the
-/// original (todo list, plan, pin, task, counters). `title` is already checked by the caller.
+/// original (todo list, plan, pin, task, counters). `title` is already checked by the caller. A fork is a chat, but the copy of a
+/// mailbox watch's conversation stays `Mail`: it holds the same text from outside, and what guards against it hangs on the origin.
 pub fn fork_meta(src: &SessionMeta, id: String, title: &str, index: usize, copied: usize) -> SessionMeta {
-    let mut meta = SessionMeta::new(id, title, SessionOrigin::Chat, None, Utc::now());
+    let origin = if src.origin == SessionOrigin::Mail { SessionOrigin::Mail } else { SessionOrigin::Chat };
+    let mut meta = SessionMeta::new(id, title, origin, None, Utc::now());
     meta.message_count = copied;
     meta.renamed = true;
     meta.model = src.model.clone();

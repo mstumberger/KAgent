@@ -22,11 +22,13 @@ No voice trigger in this version: the actions are in the chat window only.
 
 ## 2. What a fork is
 
-A normal chat conversation (`origin: chat`) with these differences from the original:
+A normal chat conversation (`origin: chat`), or a conversation of origin `mail` when the original is one (see "Text from outside"
+below), with these differences from the original:
 
 | Field of the meta | In the fork |
 |---|---|
 | messages | the copy of the stored messages `0..=n` (fork) or `0..n` (edit), see 3 |
+| `origin` | `mail` when the original's is `mail`; `chat` for every other original that can be forked |
 | `title` | the name from the dialog; `renamed: true` (the automatic titles never replace it) |
 | `forkedFrom` | `{session, title, messageIndex}`: the original, its title when the fork was made, and the index of the message (the first not copied, for an edit) |
 | `project`, `model`, `reasoningLevel` | copied: the fork is under the same project provider rule as the original (`project-rules`: the rule is found by the folder and the model, so copying both keeps it) |
@@ -40,6 +42,12 @@ A normal chat conversation (`origin: chat`) with these differences from the orig
 The images and the artifacts of the original (`<id>.images/`, `<id>.artifacts/`) are copied as files, so the references in the
 copied messages still open. Nothing else is copied.
 
+- **Text from outside stays marked.** The answers in a mailbox watch's conversation (origin `mail`, `mail-watch.md` section 8) hold a
+  stranger's words, and what guards against them hangs on the origin: addresses are text that cannot be clicked, a root action is
+  refused (`priv-ops.md` section 8), and the spending and media rules of unattended work hold. The copy has the same words, so a fork
+  and an edit keep the origin `mail`, and so does a fork of that fork. It is kept whatever the cut is: no rule looks at which messages
+  were copied. The fork is not the watch's own conversation: the watch finds that one by its id (`mail-watch.md` section 8), so new
+  mail never lands in a fork.
 - **Tool results are history.** Nothing in the copied messages is run again, and what the original changed on the machine is not
   undone by a fork or an edit. The fork's first turn is told nothing about it beyond the messages; the owner knows.
 - **The cut keeps a step whole.** When the message at `n` is an assistant message with tool calls, or a tool result, the cut moves
@@ -95,8 +103,11 @@ other windows list it.
 
 - `crates/kagentd/src/fork_api/tests.rs`: history copied up to and including the message; the original unchanged; the allowances,
   the todo list, the plan and the pin not copied; folder and model carried, so the project rule applies; the step kept whole; a
-  summary dropped when it covers more; images copied; refusal while a turn runs, while an approval waits, in a subagent's and a
+  summary dropped when it covers more; images copied; the fork, the edit and the fork of a fork of a `mail` conversation stay `mail`; refusal while a turn runs, while an approval waits, in a subagent's and a
   coder session; edit keeps the original as "(before edit)", needs an owner's message; the audit line.
+- `crates/kagent-core`: the origin for each kind of original (`session/fork/tests.rs`); a root action is refused in the fork of a `mail`
+  conversation (`tools/root_tests.rs`). `crates/kagentd/src/mailwatch/tests/live.rs`: new mail does not land in a fork.
+- `scripts/test-mail-watch-web.py`: a `mail` conversation forked by the real test daemon is drawn without a link, a frame or a diagram.
 - `scripts/test-fork-web.py` (against a fresh `web/dist`): the buttons, the dialog (prefill, Enter, Escape), the linked title and
   the indented row.
 - Not verified here: a fork of a conversation with a live voice session.

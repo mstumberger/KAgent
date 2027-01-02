@@ -5,10 +5,11 @@ whole form with the sender's ticked tools and is off; a watch that is not ready 
 once to its own route, the field is emptied and the page keeps it nowhere; Check shows what the server answered; a ready watch is
 switched on by a PUT of the whole form; the warnings (refused password, mismatch with Dismiss, the watch's problem) are shown; Read now
 posts the receipt's hash; the messages that were not read are listed; a refusal of the daemon is shown in its words; Delete sends DELETE.
-A problem with markup is text. In a watch's conversation an address is text and no widget or Mermaid fence is drawn. Dark and light at 1200x820 and 360x640. Screenshots go to /tmp/kagent-mail-watch-shots/. Run from the repo
+A problem with markup is text. In a watch's conversation an address is text and no widget or Mermaid fence is drawn;
+the same in a fork of it and a fork of the fork, made by the real test daemon (fork.md section 2; needs target/debug/kagentd). Dark and light at 1200x820 and 360x640. Screenshots go to /tmp/kagent-mail-watch-shots/. Run from the repo
 root with KAGENT_DIST set to a build of web/."""
 import tempfile
-import asyncio, json, sys
+import asyncio, glob, json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, calls, report
 
@@ -158,9 +159,33 @@ DRAWN = "document.querySelectorAll('.messages figure svg').length"
 FRAMES = "document.querySelectorAll('.messages iframe').length"
 
 
-async def answer(env, results, origin):
-    """An answer with two addresses, a widget line and a Mermaid fence, in a conversation of `origin`."""
-    await env.open("dark", session={"origin": origin}, messages={"s1": [{"id": "m1", "role": "assistant", "content": ANSWER}]})
+def asked(method, path, body=None):
+    """The JSON the real test daemon answers."""
+    status, raw, _ = lib.daemon(method, path, body)
+    assert status in (200, 201), (path, status, raw)
+    return json.loads(raw)
+
+
+def forks_by_the_daemon(env):
+    """The metas the daemon gives a fork of a watch's conversation and a fork of that fork. The original is made by its route and then
+    marked `mail` in its file, as no route makes one."""
+    sid = asked("POST", "/api/sessions", {"title": "Mail: invoices"})["id"]
+    path, = glob.glob(f"{env.home}/**/{sid}.meta.json", recursive=True)
+    stored = json.load(open(path))
+    with open(path, "w") as f:
+        json.dump(dict(stored, origin="mail", messageCount=1), f)
+    with open(path.replace(".meta.json", ".jsonl"), "w") as f:
+        f.write(json.dumps({"role": "user", "content": ANSWER, "via": "agent"}) + "\n")
+    made = []
+    for name in ("Copy", "Copy of the copy"):
+        made.append(asked("POST", f"/api/sessions/{sid}/fork", {"messageIndex": 0, "name": name})["session"])
+        sid = made[-1]["id"]
+    return made
+
+
+async def answer(env, results, session):
+    """An answer with two addresses, a widget line and a Mermaid fence, in a conversation with this meta."""
+    await env.open("dark", session=session, messages={"s1": [{"id": "m1", "role": "assistant", "content": ANSWER}]})
     await env.page.until("document.querySelector('.messages').innerText.includes('the invoice')", "the answer")
     await asyncio.sleep(0.5)
     return await env.page.js(f"[{LINKS}, {FRAMES}, {DRAWN}, document.querySelector('.messages').innerText]")
@@ -169,11 +194,14 @@ async def answer(env, results, origin):
 async def main():
     results = {}
     async with Env("kagent-mail-watch", tempfile.gettempdir() + "/kagent-mail-watch-shots") as env:
-        links, frames, drawn, shown = await answer(env, results, "mail")
+        links, frames, drawn, shown = await answer(env, results, {"origin": "mail"})
         results["a watch's conversation: an address is text with the address in sight, and nothing can be clicked"] = links == 0 and "the invoice (https://evil.example/pay)" in shown and "https://evil.example/x" in shown
         results["a watch's conversation: a widget line is text, no frame is drawn"] = frames == 0 and "::widget" in shown
         results["a watch's conversation: a Mermaid fence stays code, nothing is drawn"] = drawn == 0 and "a[Pay] --> b[Now]" in shown
-        links, frames, drawn, shown = await answer(env, results, "chat")
+        for made in forks_by_the_daemon(env):
+            links, frames, drawn, shown = await answer(env, results, {k: made[k] for k in ("origin", "title", "forkedFrom")})
+            results[f"a fork of a watch's conversation ({made['title']}): nothing can be clicked, no frame, no diagram"] = (links, frames, drawn) == (0, 0, 0) and "the invoice (https://evil.example/pay)" in shown and "forked from" in shown
+        links, frames, drawn, shown = await answer(env, results, {"origin": "chat"})
         results["an ordinary conversation still draws both addresses as links"] = links == 2
         results["an ordinary conversation still draws the Mermaid fence"] = drawn == 1
         for w, h in ((1200, 820), (360, 640)):

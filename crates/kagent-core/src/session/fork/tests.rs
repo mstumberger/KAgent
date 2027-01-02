@@ -103,3 +103,30 @@ async fn a_refused_cut_makes_no_session() {
     assert_eq!(store.list().await.unwrap().len(), 1);
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2, "only the original's two files");
 }
+
+/// fork.md section 2, "Text from outside stays marked": the copy holds the same words of a stranger as the original.
+#[tokio::test]
+async fn a_fork_an_edit_and_a_fork_of_a_fork_of_a_mail_conversation_stay_mail() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = SessionStore::new(dir.path()).unwrap();
+    let src = store.create_with("Mail: invoices", SessionOrigin::Mail, None).await.unwrap();
+    store.append(&src.id, &[user("from outside").with_via(Via::Agent), user("what is it?"), assistant("an invoice")]).await.unwrap();
+    let fork = store.fork(&src.id, "Copy", 2, false).await.unwrap();
+    let edit = store.fork(&src.id, "Edit", 1, true).await.unwrap();
+    let again = store.fork(&fork.id, "Copy of the copy", 0, false).await.unwrap();
+    for made in [&fork, &edit, &again] {
+        assert_eq!(made.origin, SessionOrigin::Mail, "{}", made.title);
+        assert_eq!(store.meta(&made.id).await.unwrap().origin, SessionOrigin::Mail, "{}, as stored", made.title);
+    }
+}
+
+#[tokio::test]
+async fn a_fork_of_any_other_conversation_is_a_chat() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = SessionStore::new(dir.path()).unwrap();
+    for origin in [SessionOrigin::Chat, SessionOrigin::Voice, SessionOrigin::Task, SessionOrigin::Alert, SessionOrigin::Telegram] {
+        let src = store.create_with("x", origin, None).await.unwrap();
+        store.append(&src.id, &[user("a")]).await.unwrap();
+        assert_eq!(store.fork(&src.id, "f", 0, false).await.unwrap().origin, SessionOrigin::Chat, "{origin:?}");
+    }
+}

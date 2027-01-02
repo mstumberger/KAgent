@@ -324,3 +324,20 @@ async fn who_confirms_a_root_action() {
     let (card, status, _) = run_from(&agent, &events, &chat, probe(false), Origin::Chat, yes_click).await;
     assert!(card.is_none() && status == ToolCallStatus::Denied);
 }
+
+/// fork.md section 2: a fork of a mailbox watch's conversation holds the stranger's text, so root is refused there as in the original.
+#[tokio::test]
+async fn a_root_action_is_refused_in_a_fork_of_a_mail_conversation() {
+    use crate::permission::Origin;
+    let dir = tempfile::tempdir().unwrap();
+    let (agent, events) = agent_with(dir.path(), PermissionMode::Full, vec![Arc::new(RootProbe)], None);
+    let mail = agent.store().create_with("Mail: invoices", SessionOrigin::Mail, None).await.unwrap().id;
+    agent.store().append(&mail, &[crate::protocol::Message::user("from outside")]).await.unwrap();
+    let fork = agent.store().fork(&mail, "Copy", 0, false).await.unwrap().id;
+    let again = agent.store().fork(&fork, "Copy of the copy", 0, false).await.unwrap().id;
+    for id in [&mail, &fork, &again] {
+        let call = ToolCall { id: "c1".into(), name: "root_probe".into(), input: json!({"unsayable": false}) };
+        let (card, status, text) = run_from(&agent, &events, id, call, Origin::Chat, Some((ApprovalDecision::AllowOnce, ApprovalVia::Click))).await;
+        assert!(card.is_none() && status == ToolCallStatus::Denied && text.contains("a mailbox watch"), "{text}");
+    }
+}
