@@ -143,7 +143,7 @@ async fn the_turn_that_a_background_command_of_unattended_work_wakes_asks_in_ful
     let mut opened = None;
     for _ in 0..200 {
         use std::os::unix::fs::OpenOptionsExt;
-        match std::fs::OpenOptions::new().write(true).custom_flags(0o4000).open(&pipe) {
+        match std::fs::OpenOptions::new().write(true).custom_flags(kagent_core::platform::open_flags::O_NONBLOCK).open(&pipe) {
             Ok(file) => {
                 opened = Some(file);
                 break;
