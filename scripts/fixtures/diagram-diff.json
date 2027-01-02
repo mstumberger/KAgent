@@ -1,0 +1,845 @@
+[
+ {
+  "name": "nothing changed, boxes and wires in another order",
+  "before": {
+   "nodes": [
+    {
+     "id": "in",
+     "label": "Input",
+     "kind": "start"
+    },
+    {
+     "id": "eq",
+     "label": "Master HP/LP",
+     "kind": "step"
+    },
+    {
+     "id": "mb",
+     "label": "Multiband comp",
+     "kind": "step"
+    },
+    {
+     "id": "clip",
+     "label": "Clipper",
+     "kind": "step"
+    },
+    {
+     "id": "lim",
+     "label": "Limiter",
+     "kind": "step"
+    },
+    {
+     "id": "out",
+     "label": "Output",
+     "kind": "ok"
+    }
+   ],
+   "edges": [
+    {
+     "from": "in",
+     "to": "eq",
+     "kind": "normal"
+    },
+    {
+     "from": "eq",
+     "to": "mb",
+     "kind": "normal"
+    },
+    {
+     "from": "mb",
+     "to": "clip",
+     "kind": "normal"
+    },
+    {
+     "from": "clip",
+     "to": "out",
+     "kind": "normal",
+     "label": "audio"
+    },
+    {
+     "from": "lim",
+     "to": "out",
+     "kind": "normal"
+    }
+   ]
+  },
+  "after": {
+   "nodes": [
+    {
+     "id": "out",
+     "label": "Output",
+     "kind": "ok"
+    },
+    {
+     "id": "lim",
+     "label": "Limiter",
+     "kind": "step"
+    },
+    {
+     "id": "clip",
+     "label": "Clipper",
+     "kind": "step"
+    },
+    {
+     "id": "mb",
+     "label": "Multiband comp",
+     "kind": "step"
+    },
+    {
+     "id": "eq",
+     "label": "Master HP/LP",
+     "kind": "step"
+    },
+    {
+     "id": "in",
+     "label": "Input",
+     "kind": "start"
+    }
+   ],
+   "edges": [
+    {
+     "from": "lim",
+     "to": "out",
+     "kind": "normal"
+    },
+    {
+     "from": "clip",
+     "to": "out",
+     "kind": "normal",
+     "label": "audio"
+    },
+    {
+     "from": "mb",
+     "to": "clip",
+     "kind": "normal"
+    },
+    {
+     "from": "eq",
+     "to": "mb",
+     "kind": "normal"
+    },
+    {
+     "from": "in",
+     "to": "eq",
+     "kind": "normal"
+    }
+   ]
+  },
+  "changes": []
+ },
+ {
+  "name": "a wire removed and one added",
+  "before": {
+   "nodes": [
+    {
+     "id": "in",
+     "label": "Input",
+     "kind": "start"
+    },
+    {
+     "id": "eq",
+     "label": "Master HP/LP",
+     "kind": "step"
+    },
+    {
+     "id": "mb",
+     "label": "Multiband comp",
+     "kind": "step"
+    },
+    {
+     "id": "clip",
+     "label": "Clipper",
+     "kind": "step"
+    },
+    {
+     "id": "lim",
+     "label": "Limiter",
+     "kind": "step"
+    },
+    {
+     "id": "out",
+     "label": "Output",
+     "kind": "ok"
+    }
+   ],
+   "edges": [
+    {
+     "from": "in",
+     "to": "eq",
+     "kind": "normal"
+    },
+    {
+     "from": "eq",
+     "to": "mb",
+     "kind": "normal"
+    },
+    {
+     "from": "mb",
+     "to": "clip",
+     "kind": "normal"
+    },
+    {
+     "from": "clip",
+     "to": "out",
+     "kind": "normal",
+     "label": "audio"
+    },
+    {
+     "from": "lim",
+     "to": "out",
+     "kind": "normal"
+    }
+   ]
+  },
+  "after": {
+   "nodes": [
+    {
+     "id": "in",
+     "label": "Input",
+     "kind": "start"
+    },
+    {
+     "id": "eq",
+     "label": "Master HP/LP",
+     "kind": "step"
+    },
+    {
+     "id": "mb",
+     "label": "Multiband comp",
+     "kind": "step"
+    },
+    {
+     "id": "clip",
+     "label": "Clipper",
+     "kind": "step"
+    },
+    {
+     "id": "lim",
+     "label": "Limiter",
+     "kind": "step"
+    },
+    {
+     "id": "out",
+     "label": "Output",
+     "kind": "ok"
+    }
+   ],
+   "edges": [
+    {
+     "from": "in",
+     "to": "eq",
+     "kind": "normal"
+    },
+    {
+     "from": "mb",
+     "to": "clip",
+     "kind": "normal"
+    },
+    {
+     "from": "clip",
+     "to": "out",
+     "kind": "normal",
+     "label": "audio"
+    },
+    {
+     "from": "lim",
+     "to": "out",
+     "kind": "normal"
+    },
+    {
+     "from": "clip",
+     "to": "lim",
+     "kind": "normal"
+    }
+   ]
+  },
+  "changes": [
+   {
+    "text": "removed wire \"Master HP/LP\" -> \"Multiband comp\"",
+    "under": []
+   },
+   {
+    "text": "added wire \"Clipper\" -> \"Limiter\"",
+    "under": []
+   }
+  ]
+ },
+ {
+  "name": "a box removed takes its wires, listed under it once",
+  "before": {
+   "nodes": [
+    {
+     "id": "in",
+     "label": "Input",
+     "kind": "start"
+    },
+    {
+     "id": "eq",
+     "label": "Master HP/LP",
+     "kind": "step"
+    },
+    {
+     "id": "mb",
+     "label": "Multiband comp",
+     "kind": "step"
+    },
+    {
+     "id": "clip",
+     "label": "Clipper",
+     "kind": "step"
+    },
+    {
+     "id": "lim",
+     "label": "Limiter",
+     "kind": "step"
+    },
+    {
+     "id": "out",
+     "label": "Output",
+     "kind": "ok"
+    }
+   ],
+   "edges": [
+    {
+     "from": "in",
+     "to": "eq",
+     "kind": "normal"
+    },
+    {
+     "from": "eq",
+     "to": "mb",
+     "kind": "normal"
+    },
+    {
+     "from": "mb",
+     "to": "clip",
+     "kind": "normal"
+    },
+    {
+     "from": "clip",
+     "to": "out",
+     "kind": "normal",
+     "label": "audio"
+    },
+    {
+     "from": "lim",
+     "to": "out",
+     "kind": "normal"
+    }
+   ]
+  },
+  "after": {
+   "nodes": [
+    {
+     "id": "in",
+     "label": "Input",
+     "kind": "start"
+    },
+    {
+     "id": "eq",
+     "label": "Master HP/LP",
+     "kind": "step"
+    },
+    {
+     "id": "lim",
+     "label": "Limiter",
+     "kind": "step"
+    },
+    {
+     "id": "out",
+     "label": "Output",
+     "kind": "ok"
+    }
+   ],
+   "edges": [
+    {
+     "from": "in",
+     "to": "eq",
+     "kind": "normal"
+    },
+    {
+     "from": "lim",
+     "to": "out",
+     "kind": "normal"
+    }
+   ]
+  },
+  "changes": [
+   {
+    "text": "removed node \"Multiband comp\" (and its 2 wires)",
+    "under": [
+     "wire \"Master HP/LP\" -> \"Multiband comp\"",
+     "wire \"Multiband comp\" -> \"Clipper\""
+    ]
+   },
+   {
+    "text": "removed node \"Clipper\" (and its 1 wire)",
+    "under": [
+     "wire \"Clipper\" -> \"Output\" labelled \"audio\""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a box renamed and changed, boxes added",
+  "before": {
+   "nodes": [
+    {
+     "id": "in",
+     "label": "Input",
+     "kind": "start"
+    },
+    {
+     "id": "eq",
+     "label": "Master HP/LP",
+     "kind": "step"
+    },
+    {
+     "id": "mb",
+     "label": "Multiband comp",
+     "kind": "step"
+    },
+    {
+     "id": "clip",
+     "label": "Clipper",
+     "kind": "step"
+    },
+    {
+     "id": "lim",
+     "label": "Limiter",
+     "kind": "step"
+    },
+    {
+     "id": "out",
+     "label": "Output",
+     "kind": "ok"
+    }
+   ],
+   "edges": [
+    {
+     "from": "in",
+     "to": "eq",
+     "kind": "normal"
+    },
+    {
+     "from": "eq",
+     "to": "mb",
+     "kind": "normal"
+    },
+    {
+     "from": "mb",
+     "to": "clip",
+     "kind": "normal"
+    },
+    {
+     "from": "clip",
+     "to": "out",
+     "kind": "normal",
+     "label": "audio"
+    },
+    {
+     "from": "lim",
+     "to": "out",
+     "kind": "normal"
+    }
+   ]
+  },
+  "after": {
+   "nodes": [
+    {
+     "id": "in",
+     "label": "Input",
+     "kind": "start"
+    },
+    {
+     "id": "eq",
+     "label": "Filter",
+     "kind": "service",
+     "group": "Tone"
+    },
+    {
+     "id": "mb",
+     "label": "Multiband comp",
+     "kind": "step"
+    },
+    {
+     "id": "clip",
+     "label": "Clipper",
+     "kind": "step"
+    },
+    {
+     "id": "lim",
+     "label": "Limiter",
+     "kind": "step"
+    },
+    {
+     "id": "out",
+     "label": "Output",
+     "kind": "ok"
+    },
+    {
+     "id": "n1",
+     "label": "Meter",
+     "kind": "external",
+     "group": "Tone",
+     "sub": "LUFS"
+    },
+    {
+     "id": "n2",
+     "label": "Dither",
+     "kind": "step"
+    }
+   ],
+   "edges": [
+    {
+     "from": "in",
+     "to": "eq",
+     "kind": "normal"
+    },
+    {
+     "from": "eq",
+     "to": "mb",
+     "kind": "normal"
+    },
+    {
+     "from": "mb",
+     "to": "clip",
+     "kind": "normal"
+    },
+    {
+     "from": "clip",
+     "to": "out",
+     "kind": "normal",
+     "label": "audio"
+    },
+    {
+     "from": "lim",
+     "to": "out",
+     "kind": "normal"
+    }
+   ]
+  },
+  "changes": [
+   {
+    "text": "renamed node \"Master HP/LP\" to \"Filter\"",
+    "under": []
+   },
+   {
+    "text": "changed node \"Filter\": kind step -> service, group none -> \"Tone\"",
+    "under": []
+   },
+   {
+    "text": "added node \"Meter\" (kind external, group \"Tone\", sub \"LUFS\")",
+    "under": []
+   },
+   {
+    "text": "added node \"Dither\"",
+    "under": []
+   }
+  ]
+ },
+ {
+  "name": "a wire's label and kind",
+  "before": {
+   "nodes": [
+    {
+     "id": "in",
+     "label": "Input",
+     "kind": "start"
+    },
+    {
+     "id": "eq",
+     "label": "Master HP/LP",
+     "kind": "step"
+    },
+    {
+     "id": "mb",
+     "label": "Multiband comp",
+     "kind": "step"
+    },
+    {
+     "id": "clip",
+     "label": "Clipper",
+     "kind": "step"
+    },
+    {
+     "id": "lim",
+     "label": "Limiter",
+     "kind": "step"
+    },
+    {
+     "id": "out",
+     "label": "Output",
+     "kind": "ok"
+    }
+   ],
+   "edges": [
+    {
+     "from": "in",
+     "to": "eq",
+     "kind": "normal"
+    },
+    {
+     "from": "eq",
+     "to": "mb",
+     "kind": "normal"
+    },
+    {
+     "from": "mb",
+     "to": "clip",
+     "kind": "normal"
+    },
+    {
+     "from": "clip",
+     "to": "out",
+     "kind": "normal",
+     "label": "audio"
+    },
+    {
+     "from": "lim",
+     "to": "out",
+     "kind": "normal"
+    }
+   ]
+  },
+  "after": {
+   "nodes": [
+    {
+     "id": "in",
+     "label": "Input",
+     "kind": "start"
+    },
+    {
+     "id": "eq",
+     "label": "Master HP/LP",
+     "kind": "step"
+    },
+    {
+     "id": "mb",
+     "label": "Multiband comp",
+     "kind": "step"
+    },
+    {
+     "id": "clip",
+     "label": "Clipper",
+     "kind": "step"
+    },
+    {
+     "id": "lim",
+     "label": "Limiter",
+     "kind": "step"
+    },
+    {
+     "id": "out",
+     "label": "Output",
+     "kind": "ok"
+    }
+   ],
+   "edges": [
+    {
+     "from": "in",
+     "to": "eq",
+     "kind": "normal",
+     "label": "stereo"
+    },
+    {
+     "from": "eq",
+     "to": "mb",
+     "kind": "async"
+    },
+    {
+     "from": "mb",
+     "to": "clip",
+     "kind": "normal"
+    },
+    {
+     "from": "clip",
+     "to": "out",
+     "kind": "normal"
+    },
+    {
+     "from": "lim",
+     "to": "out",
+     "kind": "normal"
+    }
+   ]
+  },
+  "changes": [
+   {
+    "text": "removed wire \"Master HP/LP\" -> \"Multiband comp\"",
+    "under": []
+   },
+   {
+    "text": "changed wire \"Input\" -> \"Master HP/LP\": label none -> \"stereo\"",
+    "under": []
+   },
+   {
+    "text": "changed wire \"Clipper\" -> \"Output\": label \"audio\" -> none",
+    "under": []
+   },
+   {
+    "text": "added wire \"Master HP/LP\" -> \"Multiband comp\" (async)",
+    "under": []
+   }
+  ]
+ },
+ {
+  "name": "several wires between the same two boxes",
+  "before": {
+   "nodes": [
+    {
+     "id": "a",
+     "label": "A",
+     "kind": "step"
+    },
+    {
+     "id": "b",
+     "label": "B",
+     "kind": "step"
+    }
+   ],
+   "edges": [
+    {
+     "from": "a",
+     "to": "b",
+     "kind": "normal",
+     "label": "x"
+    },
+    {
+     "from": "a",
+     "to": "b",
+     "kind": "normal",
+     "label": "y"
+    },
+    {
+     "from": "a",
+     "to": "b",
+     "kind": "fail",
+     "label": "z"
+    }
+   ]
+  },
+  "after": {
+   "nodes": [
+    {
+     "id": "a",
+     "label": "A",
+     "kind": "step"
+    },
+    {
+     "id": "b",
+     "label": "B",
+     "kind": "step"
+    }
+   ],
+   "edges": [
+    {
+     "from": "a",
+     "to": "b",
+     "kind": "normal",
+     "label": "y"
+    },
+    {
+     "from": "a",
+     "to": "b",
+     "kind": "normal",
+     "label": "w"
+    },
+    {
+     "from": "a",
+     "to": "b",
+     "kind": "normal",
+     "label": "v"
+    }
+   ]
+  },
+  "changes": [
+   {
+    "text": "removed wire \"A\" -> \"B\" (fail) labelled \"z\"",
+    "under": []
+   },
+   {
+    "text": "changed wire \"A\" -> \"B\": label \"x\" -> \"w\"",
+    "under": []
+   },
+   {
+    "text": "added wire \"A\" -> \"B\" labelled \"v\"",
+    "under": []
+   }
+  ]
+ },
+ {
+  "name": "two boxes of one label are told apart by id, quotes are escaped",
+  "before": {
+   "nodes": [
+    {
+     "id": "a",
+     "label": "Same",
+     "kind": "step"
+    },
+    {
+     "id": "b",
+     "label": "Same",
+     "kind": "step"
+    },
+    {
+     "id": "q",
+     "label": "say \"hi\"",
+     "kind": "step"
+    }
+   ],
+   "edges": [
+    {
+     "from": "a",
+     "to": "b",
+     "kind": "normal"
+    },
+    {
+     "from": "q",
+     "to": "q",
+     "kind": "back"
+    }
+   ]
+  },
+  "after": {
+   "nodes": [
+    {
+     "id": "a",
+     "label": "Same",
+     "kind": "step"
+    },
+    {
+     "id": "b",
+     "label": "Same",
+     "kind": "step"
+    },
+    {
+     "id": "q",
+     "label": "say \"hi\"",
+     "kind": "step"
+    }
+   ],
+   "edges": [
+    {
+     "from": "b",
+     "to": "a",
+     "kind": "normal"
+    }
+   ]
+  },
+  "changes": [
+   {
+    "text": "removed wire \"Same\" [a] -> \"Same\" [b]",
+    "under": []
+   },
+   {
+    "text": "removed wire \"say \\\"hi\\\"\" -> \"say \\\"hi\\\"\" (back)",
+    "under": []
+   },
+   {
+    "text": "added wire \"Same\" [b] -> \"Same\" [a]",
+    "under": []
+   }
+  ]
+ }
+]

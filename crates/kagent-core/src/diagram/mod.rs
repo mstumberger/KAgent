@@ -5,13 +5,17 @@
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+mod diff;
 mod fields;
 mod flow;
 mod sequence;
+mod source;
 mod waterfall;
 
+pub use diff::{diff, Change};
 pub use flow::{Edge, EdgeKind, Node, NodeKind};
 pub use sequence::{Actor, Message, MessageKind};
+pub use source::Source;
 pub use waterfall::{Span, SpanStatus, Unit};
 
 use fields::{Checker, quoted};
@@ -35,6 +39,10 @@ pub const MAX_EDGES: usize = 60;
 /// Different groups of one flow.
 pub const MAX_GROUPS: usize = 8;
 pub const MAX_GROUP_CHARS: usize = 40;
+/// Entries of `source` (section 13.1), and the characters of a file's path and of a symbol or a workflow's name.
+pub const MAX_SOURCES: usize = 12;
+pub const MAX_FILE_CHARS: usize = 200;
+pub const MAX_NAME_CHARS: usize = 80;
 /// The largest `start` or `end`, in the diagram's unit. The page draws an axis over these: a time without a limit made it build ticks
 /// without end. It also refuses a clock time in ms or smaller, which is not counted from a common zero.
 pub const MAX_TIME: f64 = 1e12;
@@ -57,6 +65,8 @@ pub struct Diagram {
     pub version: u32,
     pub title: String,
     pub evidence: Evidence,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub source: Vec<Source>,
     #[serde(flatten)]
     pub body: Body,
 }
@@ -70,7 +80,7 @@ pub enum Body {
 }
 
 /// The fields every type has, then those of one type each.
-const COMMON: [&str; 3] = ["title", "type", "evidence"];
+const COMMON: [&str; 4] = ["title", "type", "evidence", "source"];
 const OWN: [(&str, [&str; 2]); 3] = [("sequence", ["actors", "messages"]), ("waterfall", ["unit", "spans"]), ("flow", ["nodes", "edges"])];
 
 /// The call's input, checked. `Err` is the whole refusal: every problem at once (at most [`MAX_PROBLEMS`]), each with its place and
@@ -93,6 +103,7 @@ pub fn check(input: &Value) -> Result<Diagram, String> {
         _ => None,
     };
     fields_of_the_type(&mut c, obj, kind);
+    let source = source::check(&mut c, obj);
     let body = match kind {
         Some("sequence") => sequence::check(&mut c, obj),
         Some("waterfall") => waterfall::check(&mut c, obj),
@@ -100,7 +111,7 @@ pub fn check(input: &Value) -> Result<Diagram, String> {
         _ => None,
     };
     match (title, evidence, body) {
-        (Some(title), Some(evidence), Some(body)) if c.problems.is_empty() => Ok(Diagram { version: 1, title, evidence, body }),
+        (Some(title), Some(evidence), Some(body)) if c.problems.is_empty() => Ok(Diagram { version: 1, title, evidence, source, body }),
         _ => Err(refusal(&c.problems)),
     }
 }
@@ -119,7 +130,7 @@ fn fields_of_the_type(c: &mut Checker, obj: &Map<String, Value>, kind: Option<&s
                 c.problem(format!("{key}: belongs to a {of}; this is a {kind} ({own})"));
             }
             (Some(_), _) => {}
-            (None, _) => c.problem(format!("{}: unknown field; a diagram has title, type, evidence and the fields of its type", quoted(key))),
+            (None, _) => c.problem(format!("{}: unknown field; a diagram has title, type, evidence, source and the fields of its type", quoted(key))),
         }
     }
 }

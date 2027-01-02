@@ -355,3 +355,21 @@
   overflow: auto;
   border-radius: 0;
 }
+
+/* What a diagram was drawn from, and an edited one with its changes in the owner's message (section 13). */
+.dg-from {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--dim);
+  overflow-wrap: anywhere;
+}
+.dg-changes {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+.bubble.dg-edited {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+}

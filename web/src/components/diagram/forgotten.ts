@@ -6,7 +6,7 @@ import type { Message } from "../../api";
 const MARKER = /^::diagram\{\s*id\s*=\s*"([A-Za-z0-9_-]{1,64}\/[1-9][0-9]{0,2})"\s*\}$/;
 
 /** The diagrams `text` places: markers on their own line, outside a code block. */
-function placed(text: string): string[] {
+export function placed(text: string): string[] {
   const ids: string[] = [];
   let code = false;
   for (const line of text.split("\n")) {

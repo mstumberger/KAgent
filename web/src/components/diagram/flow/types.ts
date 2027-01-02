@@ -1,5 +1,5 @@
 // The data of a flow (diagrams.md section 9.1) with its defaults filled in, and the result of its layout.
-import type { Evidence } from "../data";
+import type { Evidence, Source } from "../data";
 
 export type NodeKind = "start" | "step" | "decision" | "service" | "store" | "external" | "wait" | "ok" | "fail";
 export type EdgeKind = "normal" | "async" | "back" | "fail";
@@ -9,7 +9,7 @@ export type NodeTone = "active" | "attention" | "off";
 
 export interface FlowNode { id: string; label: string; sub?: string; kind: NodeKind; group?: string; tone?: NodeTone }
 export interface FlowEdge { from: string; to: string; label?: string; kind: EdgeKind }
-export type Flow = { title: string; evidence: Evidence; type: "flow"; nodes: FlowNode[]; edges: FlowEdge[] };
+export type Flow = { title: string; evidence: Evidence; source?: Source[]; type: "flow"; nodes: FlowNode[]; edges: FlowEdge[] };
 
 export interface Point { x: number; y: number }
 /** `x` and `y` are the top left corner. */

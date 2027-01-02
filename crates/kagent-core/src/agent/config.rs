@@ -28,6 +28,8 @@ pub struct TurnOpts {
     /// The text is the owner's own message: typed or said to KAgent, or written in their Telegram chat. Set only where such a message comes
     /// in; everything else that starts a turn (a report, an alert, a page) leaves it false, and what only the owner may ask is refused there.
     pub by_owner: bool,
+    /// The message is an edited diagram (diagrams.md section 13.7): stored with it.
+    pub diagram_edit: Option<Box<crate::protocol::DiagramEdit>>,
 }
 
 #[derive(Debug, Clone)]

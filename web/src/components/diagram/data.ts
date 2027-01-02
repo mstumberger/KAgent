@@ -10,6 +10,8 @@ export type MessageKind = "call" | "return" | "async" | "fail";
 export type SpanStatus = "ok" | "error" | "cancelled" | "running";
 export type Unit = "us" | "ms" | "s";
 
+/** What a diagram was drawn from (section 13.1): a file of the project or a workflow. */
+export interface Source { file?: string; symbol?: string; workflow?: string }
 export interface Actor { id: string; label: string; sub?: string }
 export interface Message { from: string; to: string; label: string; kind: MessageKind }
 /** A note or an edge of a block, drawn as a row of its own before the message `before` (section 12.6). Only the page makes
@@ -24,10 +26,10 @@ export interface Mark {
 }
 export interface Span { id: string; name: string; start: number; end?: number; parent?: string; status: SpanStatus }
 
-export type Sequence = { title: string; evidence: Evidence; type: "sequence"; actors: Actor[]; messages: Message[]; marks?: Mark[] };
+export type Sequence = { title: string; evidence: Evidence; source?: Source[]; type: "sequence"; actors: Actor[]; messages: Message[]; marks?: Mark[] };
 /** `clock` and `now` are set by the page for what it draws itself (section 10.2), never by `parseDiagram`: times in seconds written
  *  as hours, minutes and seconds, and how far an open bar reaches. */
-export type Waterfall = { title: string; evidence: Evidence; type: "waterfall"; unit: Unit; spans: Span[]; clock?: boolean; now?: number };
+export type Waterfall = { title: string; evidence: Evidence; source?: Source[]; type: "waterfall"; unit: Unit; spans: Span[]; clock?: boolean; now?: number };
 export type DiagramData = Sequence | Waterfall | Flow;
 
 /** The evidence as the badge says it. */
@@ -89,10 +91,25 @@ function spans(v: unknown): Span[] | null {
   return out;
 }
 
+/** The `source` of a stored diagram: left out is none, `null` for anything else. */
+function sources(v: unknown): Source[] | undefined | null {
+  if (v === undefined) return undefined;
+  if (!list(v, 0, 12)) return null;
+  const out: Source[] = [];
+  for (const s of v) {
+    const opt = (x: unknown, max: number): x is string | undefined => x === undefined || text(x, max);
+    if (!isObj(s) || !opt(s.file, 200) || !opt(s.symbol, 80) || !opt(s.workflow, 80) || (s.file === undefined) === (s.workflow === undefined)) return null;
+    out.push({ file: s.file, symbol: s.symbol, workflow: s.workflow });
+  }
+  return out;
+}
+
 /** The diagram in `raw`, or `null` when it is not one. */
 export function parseDiagram(raw: unknown): DiagramData | null {
   if (!isObj(raw) || raw.version !== 1 || !text(raw.title, 80) || !(typeof raw.evidence === "string" && Object.hasOwn(EVIDENCE, raw.evidence))) return null;
-  const head = { title: raw.title, evidence: raw.evidence as Evidence };
+  const source = sources(raw.source);
+  if (source === null) return null;
+  const head = { title: raw.title, evidence: raw.evidence as Evidence, ...(source?.length ? { source } : {}) };
   if (raw.type === "sequence") {
     const a = actors(raw.actors);
     const m = a && messages(raw.messages, new Set(a.map((x) => x.id)));

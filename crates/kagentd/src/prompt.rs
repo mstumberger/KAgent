@@ -7,6 +7,7 @@
 use kagent_core::agent::SystemText;
 use serde_json::Value;
 
+pub mod diagram_edit;
 pub mod rules;
 
 pub struct PromptInput<'a> {

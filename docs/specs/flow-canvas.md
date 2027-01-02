@@ -8,6 +8,8 @@ Code: `web/src/views/flows/` (the view, the tabs, the two pure functions), `web/
 `workflows.md` (definitions and schedules), `triggers.md` (event triggers), `diagrams.md` section 9 (the layout and the look) and
 `brand.md` (tokens).
 
+The canvas is also the editor of a flow diagram of an answer (`diagrams.md` section 13), in `edit` mode, without stored positions.
+
 ## 1. The menu entry and the address
 
 - A main view `flows` ("Flows"), under Runs in the sidebar, with an icon of its own. It is registered like the other views

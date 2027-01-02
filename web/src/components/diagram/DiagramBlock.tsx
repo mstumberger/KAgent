@@ -3,6 +3,7 @@
 import { Component, lazy, Suspense, type ReactNode } from "react";
 
 const Diagram = lazy(() => import("./Diagram"));
+const Edited = lazy(() => import("./Diagram").then((m) => ({ default: m.Edited })));
 const Mermaid = lazy(() => import("./Diagram").then((m) => ({ default: m.MermaidDiagram })));
 
 export class Guard extends Component<{ children: ReactNode; instead?: ReactNode }, { failed: boolean }> {
@@ -23,6 +24,17 @@ export default function DiagramBlock({ id }: { id: string }) {
     <Guard key={id}>
       <Suspense fallback={<div role="status" aria-label="diagram is loading" />}>
         <Diagram id={id} />
+      </Suspense>
+    </Guard>
+  );
+}
+
+/** The diagram of a message the owner made by editing one (section 13.8). */
+export function EditedDiagram({ raw }: { raw: unknown }) {
+  return (
+    <Guard>
+      <Suspense fallback={<div role="status" aria-label="diagram is loading" />}>
+        <Edited raw={raw} />
       </Suspense>
     </Guard>
   );

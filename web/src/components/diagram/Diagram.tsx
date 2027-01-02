@@ -1,6 +1,6 @@
 // A diagram in an answer (docs/specs/diagrams.md section 5): the marker's data is fetched once, checked again and drawn as SVG in
 // the page. It is its own chunk, loaded at the first diagram. All text is set as text, so no frame is needed.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { parseDiagram, type DiagramData } from "./data";
 import DiagramFigure from "./DiagramFigure";
 import MermaidDiagram from "./MermaidDiagram";
@@ -31,6 +31,12 @@ function diagramOf(id: string): Promise<Got> {
     });
   fetched.set(id, pending);
   return pending;
+}
+
+/** The owner's edited diagram in their message (section 13.8): from the message's own data, read-only. */
+export function Edited({ raw }: { raw: unknown }) {
+  const d = useMemo(() => parseDiagram(raw), [raw]);
+  return d ? <DiagramFigure d={d} badge="edited" /> : <div className="dg-note" role="note">diagram could not be drawn</div>;
 }
 
 export default function Diagram({ id }: { id: string }) {

@@ -14,6 +14,7 @@ import PaneHandle from "../components/panes/PaneHandle";
 import AgentsCard from "../components/AgentsCard";
 import DiagramBlock from "../components/diagram/DiagramBlock";
 import { forgottenDiagrams } from "../components/diagram/forgotten";
+import { DiagramChat, useEditableChat } from "../components/diagram/editing";
 import OpenTerminal from "../settings/coders/OpenTerminal";
 import RunReview from "../settings/coders/RunReview";
 import { agentCards, placeAgents } from "../components/agents";
@@ -136,6 +137,8 @@ export default function Chat() {
   const info = s.activeSession ? s.metas[s.activeSession] : undefined;
   const subagent = info?.origin === "subagent";
   const parentId = s.activeSession ?? "";
+  // The flows this conversation drew offer "Edit" (diagrams.md section 13.2).
+  const editable = useEditableChat(s.activeSession, subagent, messages);
   // A message being edited (fork.md section 4): Send asks for the name of the new conversation instead of sending here.
   const editing = useEditing();
   const armed = !planning && planNext.on && planNext.session === s.activeSession;
@@ -221,6 +224,7 @@ export default function Chat() {
         <RootProgress sessionId={s.activeSession} />
 
         <OutsideText value={info?.origin === "mail"}>
+        <DiagramChat.Provider value={editable}>
         <div
           className={`messages${win.active ? " windowed" : ""}`}
           ref={listRef}
@@ -267,6 +271,7 @@ export default function Chat() {
               </div>
             ))}
         </div>
+        </DiagramChat.Provider>
         </OutsideText>
 
         <WorkPanel sessionId={s.activeSession} slot={wide ? workSlot : null} />

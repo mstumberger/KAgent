@@ -14,6 +14,9 @@ use kagent_core::session::SessionStore;
 use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 use serde_json::{json, Value};
 
+mod edit;
+pub use edit::post_edit;
+
 use crate::panels::{plain_id, Panel, Panels};
 use crate::server::ApiResult;
 use crate::AppState;
@@ -45,6 +48,11 @@ impl Diagrams {
         self.panels.save(session, &[], &serde_json::to_vec(diagram)?).await
     }
 
+    /// The stored form of diagram `n` of a session, as the route serves it.
+    async fn bytes(&self, session: &str, n: usize) -> ApiResult<Vec<u8>> {
+        Ok(self.panels.read(session, &n.to_string(), "diagram").await?.bytes)
+    }
+
     /// The diagrams of a session go with it (diagrams.md section 4).
     pub async fn remove_all(&self, sessions: &[String]) {
         self.panels.remove_all(sessions).await;
@@ -71,7 +79,7 @@ pub async fn get_diagram(State(st): State<Arc<AppState>>, WebPath((session, id))
     }
 }
 
-const DESCRIPTION: &str = "Draw a diagram inside your answer, for order, connection or time: `sequence` (who calls whom, in order), `waterfall` (spans on one time axis) or `flow` (boxes and arrows: parts, a process, states). For a number or a table use widget_show instead. You write typed data, KAgent checks and draws it. It returns one marker line: put it alone on its own line where the diagram belongs, and do not repeat the data in the text. evidence: measured = read on this machine in this conversation; from_source = read from code or a document; illustrative = an explanation, not a record. Every problem is named at once: repair all, call again.";
+const DESCRIPTION: &str = "Draw a diagram inside your answer, for order, connection or time: `sequence` (who calls whom, in order), `waterfall` (spans on one time axis) or `flow` (boxes and arrows: parts, a process, states). For a number or a table use widget_show instead. You write typed data, KAgent checks and draws it. It returns one marker line: put it alone on its own line where the diagram belongs, and do not repeat the data in the text. evidence: measured = read on this machine in this conversation; from_source = read from code or a document; illustrative = an explanation, not a record. Drawn from real code or a workflow: name it in source. Every problem is named at once: repair all, call again.";
 
 /// The input schema. The lists and the enums sit under `anyOf`: the shared schema check does not look into it, so one refusal of
 /// this tool names every problem, and a list may come as a JSON text (the S20 trap).
@@ -86,6 +94,7 @@ fn schema() -> Value {
         "title":{"type":"string","description":"one line, 1-80 characters"},
         "type":{"anyOf":[word(&diagram::TYPES)]},
         "evidence":{"anyOf":[word(&diagram::EVIDENCE)]},
+        "source":{"anyOf":[{"type":"array","items":{"type":"object","properties":{"file":text,"symbol":text,"workflow":text}}},{"type":"string"}],"description":"drawn from: {file, symbol?} (relative to project) or {workflow}; at most 12"},
         "actors":list(&["id","label"], json!({"id":text,"label":text,"sub":text}), "sequence: 2-12; id 1-40 of A-Za-z0-9._-, label 1-60, sub 1-40"),
         "messages":list(&["from","to","label"], json!({"from":text,"to":text,"label":text,"kind":word(&["call","return","async","fail"])}), "sequence: 1-40 in order; from/to are actor ids, may be equal; label 1-60"),
         "unit":{"anyOf":[word(&["us","ms","s"])],"description":"waterfall"},

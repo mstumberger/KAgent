@@ -43,7 +43,7 @@ impl Agent {
     }
 
     /// The choice of the session answers the turn (picker.md section 4.2). `updated_at` is left alone.
-    pub(super) async fn apply_choice(&self, session_id: &str, state: &SessionState, config: &mut AgentConfig) {
+    pub(super) async fn apply_choice(&self, session_id: &str, state: &SessionState, config: &mut AgentConfig, quiet: bool) {
         let (origin, model, level) = {
             let meta = state.meta.lock().await;
             (meta.origin, meta.model.clone(), meta.reasoning_level.clone())
@@ -52,7 +52,11 @@ impl Agent {
             return;
         }
         let source = self.children.usable_models();
+        // `quiet`: nothing starts (`turn_refusal`), so nothing is said.
         let notice = |text: String| {
+            if quiet {
+                return;
+            }
             let _ = self.events.send(AgentEvent::notice("warn", text).in_session(session_id));
         };
         let default = config.model_ref.clone();

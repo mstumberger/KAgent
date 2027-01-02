@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use super::state::{SessionState, Taken, TurnInput};
-use super::{last_turn, notes, Agent, SendOutcome, TurnOpts};
+use super::routes::WalkAsk;
+use super::{last_turn, notes, Agent, SendOutcome, TurnOpts, NO_CHAT_MODEL};
 use crate::protocol::{Message, Via};
 
 impl Agent {
@@ -28,7 +29,7 @@ impl Agent {
         let this = self.clone();
         let sid = session_id.to_string();
         let plan = opts.plan;
-        let input = TurnInput { text: input, via, system_suffix: opts.system_suffix, images: opts.images, resume: false, after_limit: false, by_owner: opts.by_owner, remote: crate::audit::remote::current(), words: crate::audit::remote::words() };
+        let input = TurnInput { text: input, via, system_suffix: opts.system_suffix, images: opts.images, resume: false, after_limit: false, by_owner: opts.by_owner, diagram_edit: opts.diagram_edit, remote: crate::audit::remote::current(), words: crate::audit::remote::words() };
         Box::pin(async move {
             // Before the turn starts (plan-todo.md section 2), so its first call is restricted too.
             if plan {
@@ -36,6 +37,24 @@ impl Agent {
             }
             this.start(&sid, input).await
         })
+    }
+
+    /// Why a turn of `session_id` would end before it stores its message: the checks of the loop, with nothing written or said.
+    /// For a sender that must not lose what it sends (diagrams.md section 13.6); `None`: the turn can start.
+    pub async fn turn_refusal(&self, session_id: &str) -> anyhow::Result<Option<String>> {
+        let state = self.state(session_id).await?;
+        let mut turn = self.turn_context(session_id, &state, "").await;
+        turn.estimate = true;
+        let project = turn.project.clone();
+        let mut config = (self.config)(turn);
+        self.apply_job(session_id, &mut config);
+        self.apply_choice(session_id, &state, &mut config, true).await;
+        if config.model_ref.trim().is_empty() {
+            return Ok(Some(NO_CHAT_MODEL.into()));
+        }
+        // A route with nothing usable (routes.md section 3).
+        let walk = self.routes().map(|r| r.peek(&WalkAsk { session_id, turn_id: "", model_ref: &config.model_ref, fallback_ref: &config.fallback_model_ref, unattended: false, project: project.as_deref() }));
+        Ok(walk.filter(|w| w.steps.is_empty()).and_then(|w| w.refuse))
     }
 
     pub(super) async fn start(self: Arc<Self>, session_id: &str, input: TurnInput) -> anyhow::Result<SendOutcome> {

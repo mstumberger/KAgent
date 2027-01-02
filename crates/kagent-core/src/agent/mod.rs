@@ -94,6 +94,9 @@ pub type GroupGate = Arc<dyn Fn() -> bool + Send + Sync>;
 /// The sessions in memory, by id; shared with the background title task (`title.rs`).
 pub(crate) type Sessions = Arc<Mutex<std::collections::HashMap<String, Arc<SessionState>>>>;
 
+/// How a turn ends before it stores anything when no model answers.
+pub const NO_CHAT_MODEL: &str = "no chat model selected - pick one in Settings -> Models -> Model settings";
+
 /// Error of a turn whose loop panicked; the panic itself goes to the log.
 const INTERNAL_ERROR: &str = "internal error (see log)";
 /// How a turn ends when the model answered with neither text nor a tool call twice
@@ -120,7 +123,7 @@ impl Agent {
         // A subagent's turn: the model, the iteration limit and the block of its job.
         self.apply_job(session_id, &mut config);
         // A conversation's own model and effort (picker.md section 4.2).
-        self.apply_choice(session_id, state, &mut config).await;
+        self.apply_choice(session_id, state, &mut config, false).await;
         // The folder attached to the conversation, and its AGENTS.md (sidebar.md section 4.3).
         // The session's part of the system text (context.md section 6.2): block 2, after the static prompt.
         config.session_prompt.push_folder(&self.project_block(state).await);
@@ -129,7 +132,7 @@ impl Agent {
         }
         let (mut recompacted, mut asked_again) = (false, false);
         if config.model_ref.trim().is_empty() {
-            anyhow::bail!("no chat model selected - pick one in Settings -> Models -> Model settings");
+            anyhow::bail!(NO_CHAT_MODEL);
         }
         // The models this turn may walk over (routes.md section 3): the first is the model of the first request.
         let mut walk = self.start_walk(session_id, turn_id, &mut config)?;
@@ -149,7 +152,7 @@ impl Agent {
             if let Some(recorder) = self.recording_on(state).await {
                 recorder.turn(session_id, &input.text, input.via);
             }
-            self.push_messages(session_id, state, vec![Message::user(input.text).with_via(input.via).with_images(images)]).await?;
+            self.push_messages(session_id, state, vec![Message::user(input.text).with_via(input.via).with_images(images).with_diagram_edit(input.diagram_edit)]).await?;
         }
         // The memories recalled for this message, as a stored note after it (memory.md section 2): not in the system text.
         self.recall_note(session_id, state).await?;
@@ -179,7 +182,7 @@ impl Agent {
                 // A queued message that names a skill adds its block from this request on.
                 late.push_str(queued.system_suffix.as_deref().unwrap_or_default());
                 let images = self.describe_for_brain(session_id, &config.model_ref, queued.images, cancel).await?;
-                steering.push(Message::user(queued.text).with_via(queued.via).with_images(images));
+                steering.push(Message::user(queued.text).with_via(queued.via).with_images(images).with_diagram_edit(queued.diagram_edit));
             }
             self.push_messages(session_id, state, steering).await?;
             config.session_prompt.push("suffix", &late);

@@ -20,6 +20,7 @@
 /sessions | GET |
 /sessions/{id} | GET DELETE |
 /sessions/{id}/messages | POST |
+/sessions/{id}/diagrams/{diagram}/edit | POST |
 /sessions/{id}/images | POST |
 /sessions/{id}/images/{image_id} | GET |
 /sessions/{id}/artifacts | POST |

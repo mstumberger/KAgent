@@ -58,6 +58,8 @@ pub(crate) struct TurnInput {
     pub after_limit: bool,
     /// `TurnOpts::by_owner`; of a turn tried again: the stored turn's (`LastTurn::by_owner`).
     pub by_owner: bool,
+    /// `TurnOpts::diagram_edit`.
+    pub diagram_edit: Option<Box<crate::protocol::DiagramEdit>>,
     /// The Paired device that sent it (remote.md section 13): behind the turn it starts, `None` for the machine itself.
     pub remote: Option<crate::audit::remote::RemoteOrigin>,
     /// The Paired device whose words are in it, when the machine itself sends it (the report of a subagent a phone wrote to).

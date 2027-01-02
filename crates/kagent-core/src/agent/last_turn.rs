@@ -116,7 +116,7 @@ impl Agent {
         // The turn stays what it was: a report's is not the owner's because they pressed the button. The owner's own goes on in the window.
         let owners = matches!(via, Via::Text | Via::Voice | Via::Telegram);
         let via = if owners { Via::Text } else { via };
-        let input = TurnInput { text, via, system_suffix: None, images: Vec::new(), resume: true, after_limit: at_limit, by_owner: by_owner && owners, remote: crate::audit::remote::current(), words: None };
+        let input = TurnInput { text, via, system_suffix: None, images: Vec::new(), resume: true, after_limit: at_limit, by_owner: by_owner && owners, diagram_edit: None, remote: crate::audit::remote::current(), words: None };
         self.clone().start(session_id, input).await.map_err(|e| match e.downcast_ref::<RetryRefused>() {
             Some(RetryRefused::Running) => RetryRefused::Running,
             _ => RetryRefused::Other(e),

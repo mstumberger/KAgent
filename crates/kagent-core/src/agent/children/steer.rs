@@ -80,7 +80,7 @@ impl Agent {
         if parent.is_none() {
             self.relayed_to(id, &relayed); // sent with the worker's note mark (agent-loop.md I.6)
         }
-        state.pending.lock().unwrap().push_back(TurnInput { text: relayed, via: Via::Agent, system_suffix: None, images: Vec::new(), resume: false, after_limit: false, by_owner: false, remote: self.children.behind(id), words: None });
+        state.pending.lock().unwrap().push_back(TurnInput { text: relayed, via: Via::Agent, system_suffix: None, images: Vec::new(), resume: false, after_limit: false, by_owner: false, diagram_edit: None, remote: self.children.behind(id), words: None });
         if !self.cancel(id).await {
             // It ended between the check and the cancel.
             self.children.mark_interrupt(id, false);
