@@ -157,3 +157,23 @@ async fn a_card_of_work_the_owner_attends_is_not_denied_by_the_driver() {
     r.agent.wait_idle(&r.session).await;
     assert_eq!(r.ran.load(Ordering::SeqCst), 0);
 }
+
+/// A root action in a goal turn is refused before any card (section 6.3): no card goes up for the driver to deny.
+#[tokio::test]
+async fn a_root_action_in_a_goal_turn_raises_no_card() {
+    let r = rig_in(PermissionMode::Full, vec![Step::Call("as_root", json!({})), Step::Call("goal_end", json!({"outcome": "blocked", "reason": "needs the owner"}))]).await;
+    r.goals.set(&r.session, "Update the system", None).await.unwrap();
+    until(&r, state(GoalState::Blocked)).await;
+    assert_eq!(r.ran.load(Ordering::SeqCst), 0);
+    let results: Vec<String> = r.agent.messages(&r.session).await.unwrap().into_iter().filter(|m| m.role == Role::Tool).map(|m| m.content).collect();
+    assert!(results[0].starts_with("not executed:") && results[0].contains("a turn nobody attends"), "{results:?}");
+    assert!(r.agent.broker().pending().is_empty());
+}
+
+/// The driver's loop cancels a turn that started for a goal the owner changed meanwhile: the call stands right after the start.
+#[test]
+fn the_driver_checks_the_goal_again_right_after_a_turn_started() {
+    let code = include_str!("mod.rs");
+    let started = code.split("Ok(Some((_, handle))) => {").nth(1).unwrap();
+    assert!(started.trim_start().starts_with("self.cancel_unwanted(session, acts).await;"), "{}", &started[..120]);
+}

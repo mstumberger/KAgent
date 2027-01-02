@@ -57,6 +57,7 @@ enum Like {
     Later,
     OwnerOnly,
     AttendedOnly,
+    Root,
 }
 
 /// A tool that changes something, so a card is asked for it; it counts its runs.
@@ -74,6 +75,7 @@ impl Tool for Danger {
             Like::Plain => a,
             Like::Later => a.widening(),
             Like::OwnerOnly => kagent_core::tool::CallAssessment { owner_only: true, ..a },
+            Like::Root => kagent_core::tool::CallAssessment { root_action: true, ..a },
             Like::AttendedOnly => kagent_core::tool::CallAssessment { attended_only: true, ..a },
         }
     }
@@ -107,7 +109,7 @@ pub(super) async fn rig_in(mode: PermissionMode, steps: Vec<Step>) -> Rig {
     let mut registry = ToolRegistry::new();
     registry.register(Arc::new(GoalEnd::new(access.clone())));
     registry.register(Arc::new(Danger(ToolContract::read_only("danger", "changes something", json!({"type": "object"})).mutating(SideEffect::System, Risk::High), ran.clone(), Like::Plain)));
-    for (name, like) in [("owner_only", Like::OwnerOnly), ("paid_job", Like::AttendedOnly)] {
+    for (name, like) in [("owner_only", Like::OwnerOnly), ("paid_job", Like::AttendedOnly), ("as_root", Like::Root)] {
         registry.register(Arc::new(Danger(ToolContract::read_only(name, "only with the owner there", json!({"type": "object"})).mutating(SideEffect::System, Risk::High), ran.clone(), like)));
     }
     // As the file tool: destructive, and confined to a project folder when its path is inside.

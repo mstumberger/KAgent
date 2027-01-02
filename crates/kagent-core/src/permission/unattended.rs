@@ -7,8 +7,11 @@
 //!   (a child, a background command, a media job) wakes it, or the owner's Retry goes on with a goal turn that failed. Until the
 //!   owner's next own turn in that conversation, every such turn is unattended too.
 //!
-//! A child's mark is never taken off while the daemon runs (its conversation is not reused); the marks are lost at a restart, where
-//! no goal turn runs and no child is alive.
+//! A child's mark is never taken off while the daemon runs (its conversation is not reused). The first and the third mark are the
+//! running turn's: the driver takes off only its own, and a turn takes off its own when it ends, so neither takes the mark of a
+//! turn that started meanwhile. That unattended work ran since the owner's last own turn is also kept in the conversation's stored
+//! meta (`after_unattended`), because something can outlive a restart: a local media job that ends and wakes a turn, a goal turn
+//! the restart cut that the owner tries again. No child is alive after a restart.
 //!
 //! Every reader of the permission mode that decides about a call asks `mode_for`, never `mode`.
 
@@ -48,10 +51,27 @@ impl PermissionEngine {
             marks.turns.insert(session_id.to_string());
             marks.since.insert(session_id.to_string());
         } else {
-            // The turn ended: between turns nothing runs, and the next turn is marked anew when it starts.
+            // Only the driver's own mark: another turn can run by now (a report that came in the goal turn's last request, a turn
+            // that got there before the goal turn could start), and its mark is its own.
             marks.turns.remove(session_id);
-            marks.reports.remove(session_id);
         }
+    }
+
+    /// The running turn of `session_id` ended: its own mark goes. Called by the turn's task before the conversation is free for the
+    /// next turn, which is marked anew when it starts.
+    pub fn turn_ends(&self, session_id: &str) {
+        self.unattended.write().unwrap().reports.remove(session_id);
+    }
+
+    /// Whether unattended work ran in `session_id` since the owner's last own turn.
+    pub fn after_unattended(&self, session_id: &str) -> bool {
+        self.unattended.read().unwrap().since.contains(session_id)
+    }
+
+    /// The stored conversation says that unattended work ran there since the owner's last own turn (read at a turn's start, so it
+    /// holds after a restart).
+    pub fn remember_unattended(&self, session_id: &str) {
+        self.unattended.write().unwrap().since.insert(session_id.to_string());
     }
 
     /// `child` is being started by `parent`: when the parent's work is unattended now, so is the child, to its end. Called before the

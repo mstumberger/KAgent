@@ -99,7 +99,19 @@ The owner's words are in the history, so the next goal turn reads them.
      goal again once the turn has started and cancels it when the goal is not the active one it started for.
    - **Work for later**: a call that starts or changes work that runs later without this turn (`tasks` add, update, run, resume; a
      skill written; a conversation moved) asks in a goal turn in every mode, so it is denied: a task has a conversation of its own
-     that nothing marks. The marks are in memory only: after a restart no goal turn runs (section 9) and no child is alive.
+     that nothing marks.
+   - **Whose mark it is.** The driver takes off only its own mark when the goal turn ended; a turn takes off its own when it ends.
+     So a turn that a report started before the driver heard of the goal turn's end, or one that got there before a goal turn
+     could start, keeps its mark.
+   - **A restart.** That a goal turn ran since the owner's last own turn is kept in the conversation's stored meta
+     (`afterUnattended`), because something outlives a restart: a local media job that ends and wakes a turn, a goal turn the
+     restart cut that the owner tries again. Both are judged as in `ask`. The other marks are in memory only: after a restart no
+     goal turn runs (section 9) and no child is alive.
+   - **A root action** in any of this work is refused before any card ("a turn nobody attends"), also in a turn a report woke.
+   - A turn tried again that was not the owner's own stays so when a message of his was steered into it and stands last.
+   - Known and accepted: one own message of the owner takes the conversation's mark off while a background command or a media job
+     of a goal turn still runs; its report then wakes a turn judged by the mode. Known: a plain Stop in the two seconds between
+     two goal turns finds no turn, and the next goal turn starts (Pause and Stop all hold there).
 4. It has the turn's usual limit of model requests. No other time limit.
 5. Known and accepted: a message the owner sends while a goal turn runs is steered into that turn, which stays unattended to its end.
 
@@ -182,7 +194,9 @@ the mode; a turn that ends after the owner's Resume does not pause the goal agai
 runs only where he is (as a paid media job) are refused before any card, in `full` and `ask`; at the spend line where the owner
 would be asked the turn ends with no card and no request, and the goal is paused; the turn that a background command of a goal turn
 wakes asks in `full` (`crates/kagent-core/tests/background.rs`, a real command); a turn started for a goal paused meanwhile is
-cancelled; a card of the owner's own turn is not denied by the driver. Not tested: that `set` and `resume` take their change back
+cancelled (the function; that the driver calls it right after the start is read from the code by a test); a card of the owner's own
+turn is not denied by the driver; the driver takes off only its own mark; after a restart the turn a report wakes is unattended
+(the stored mark); a root action in a goal turn raises no card; a turn tried again is the owner's only when it was. Not tested: that `set` and `resume` take their change back
 when the Stop mark cannot be cleared (no store that fails is at hand); the `widens` flag of the real `tasks` tool is tested in
 `remote/tests_tools.rs`, not through a goal turn; a local media job as what wakes the turn (the same path as a background command); the request limit as the cause of a
 failed goal turn (any failed turn pauses), the route reserve, a real paid media job (the refusal is tested on a tool of its kind), a

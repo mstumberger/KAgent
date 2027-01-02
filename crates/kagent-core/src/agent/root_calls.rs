@@ -54,6 +54,10 @@ impl Agent {
                 crate::permission::root::attended_only(place, a.ask_reason.as_deref())
             }
         };
+        // Work nobody attends (a goal turn, what it started, a turn its report woke): no card of a root action goes up.
+        if a.root_action && self.permissions.is_unattended(session_id) {
+            return Some(sentence("a turn nobody attends"));
+        }
         // Telegram is the owner writing: only a root or an owner-only call is refused there (an `attended_only` one is asked as usual).
         let strict = a.root_action || a.owner_only;
         if a.root_action {

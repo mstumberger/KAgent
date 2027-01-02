@@ -42,6 +42,19 @@ fn started_by(input: &super::state::TurnInput) -> Option<&'static str> {
     }
 }
 
+/// What starts a turn with this input, for the marks of unattended work (permission/unattended.rs).
+fn turn_by(input: &super::state::TurnInput) -> crate::permission::TurnBy {
+    use crate::permission::TurnBy;
+    match input.via {
+        Via::Agent => TurnBy::Report,
+        // A turn that is tried again is what it was: one that was not the owner's own stays so, whatever message stands last in it
+        // (a message steered into a goal turn is typed text).
+        Via::Text | Via::Voice | Via::Telegram if input.resume && !input.by_owner => TurnBy::Other,
+        Via::Text | Via::Voice | Via::Telegram => TurnBy::Owner,
+        Via::Task | Via::Watch | Via::Note => TurnBy::Other,
+    }
+}
+
 /// `spec` without `action`: out of the `action` enum, and out of the description (`voice_start / voice_stop` reads `voice_stop`).
 pub fn without_action(mut spec: ToolSpec, action: &str) -> ToolSpec {
     if let Some(values) = spec.input_schema.pointer_mut("/properties/action/enum").and_then(|v| v.as_array_mut()) {
@@ -66,12 +79,22 @@ impl Agent {
     pub(crate) async fn turn_opening(&self, session_id: &str, state: &super::state::SessionState, input: &super::state::TurnInput) -> anyhow::Result<bool> {
         self.mark_place(session_id, input.via);
         // What unattended work left running does not bring the owner back when it reports (permission/unattended.rs).
-        let by = match input.via {
-            Via::Agent => crate::permission::TurnBy::Report,
-            Via::Text | Via::Voice | Via::Telegram => crate::permission::TurnBy::Owner,
-            Via::Task | Via::Watch | Via::Note => crate::permission::TurnBy::Other,
-        };
-        self.permissions.turn_starts(session_id, by);
+        let by = turn_by(input);
+        {
+            let mut meta = state.meta.lock().await;
+            if meta.after_unattended {
+                self.permissions.remember_unattended(session_id);
+            }
+            self.permissions.turn_starts(session_id, by);
+            let after = self.permissions.after_unattended(session_id);
+            if meta.after_unattended != after {
+                meta.after_unattended = after;
+                // Not stored: the mark in memory holds until the daemon stops, and a turn does not fail for it.
+                if let Err(e) = self.store.save_meta(&meta).await {
+                    tracing::warn!(session_id, "the mark of unattended work could not be stored: {e:#}");
+                }
+            }
+        }
         self.conduct.places.1.lock().unwrap().insert(session_id.to_string(), started_by(input));
         Ok(!input.resume && self.task_note_before(session_id, state, &input.text, input.via).await?)
     }
@@ -122,5 +145,17 @@ mod tests {
         let got = without_action(spec, "voice_start");
         assert_eq!(got.description, "show: switch the view; voice_stop; theme: dark");
         assert_eq!(got.input_schema["properties"]["action"]["enum"], json!(["show", "voice_stop"]));
+    }
+
+    /// A turn tried again that was not the owner's own is not his because a typed message stands last in it.
+    #[test]
+    fn a_turn_tried_again_is_the_owners_only_when_it_was() {
+        use crate::permission::TurnBy;
+        let input = |via, resume, by_owner| crate::agent::state::TurnInput { text: "x".into(), via, system_suffix: None, images: Vec::new(), resume, after_limit: false, by_owner, remote: None, words: None };
+        assert_eq!(turn_by(&input(Via::Text, true, false)), TurnBy::Other);
+        assert_eq!(turn_by(&input(Via::Text, true, true)), TurnBy::Owner);
+        assert_eq!(turn_by(&input(Via::Text, false, false)), TurnBy::Owner);
+        assert_eq!(turn_by(&input(Via::Agent, true, true)), TurnBy::Report);
+        assert_eq!(turn_by(&input(Via::Task, false, false)), TurnBy::Other);
     }
 }

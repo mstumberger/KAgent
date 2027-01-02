@@ -35,6 +35,8 @@ impl Agent {
             // Hooks (hooks.md section 4): `Stop` after `TurnFinished`, not awaited: the turn
             // ends now; what the hooks add waits for a later turn.
             this.spawn_stop_hooks(&sid, &turn_id, via, result.status, result.error.clone());
+            // The turn's own mark of unattended work goes before the conversation is free for the next turn.
+            this.permissions.turn_ends(&sid);
             // Settle the session before the handle resolves: a caller that awaited the
             // turn finds it no longer running.
             if let Some((input, cancel)) = state.settle(result.clone()) {
