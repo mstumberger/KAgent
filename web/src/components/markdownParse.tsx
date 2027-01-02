@@ -48,6 +48,11 @@ function Directive({ name, body, line }: { name: string; body: string; line: str
   return <p>{inline(line, "directive")}</p>;
 }
 
+/** A closed Mermaid fence: drawn (diagrams.md section 12), but in an answer written from a stranger's words it stays the code it is. */
+function MermaidFence({ source, code }: { source: string; code: ReactNode }) {
+  return use(OutsideText) ? code : <MermaidBlock source={source} code={code} />;
+}
+
 function inline(text: string, key: string): ReactNode[] {
   const out: ReactNode[] = [];
   const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\(https?:\/\/[^)\s]+\))|(https?:\/\/[^\s)]+)/g;
@@ -123,7 +128,7 @@ export function parseBlocks(text: string): ReactNode[] {
         </pre>
       );
       // A Mermaid fence that is closed may be drawn (diagrams.md section 12); an open one is still being written.
-      blocks.push(closed && fence[1].toLowerCase() === "mermaid" ? <MermaidBlock key={code.key} source={source} code={code} /> : code);
+      blocks.push(closed && fence[1].toLowerCase() === "mermaid" ? <MermaidFence key={code.key} source={source} code={code} /> : code);
       continue;
     }
     const directive = DIRECTIVE.exec(line);

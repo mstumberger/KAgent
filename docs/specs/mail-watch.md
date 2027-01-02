@@ -198,8 +198,8 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
   buttons Open and Delete come with the page, part M4). What was made is told also when the model then fails or answers NOTHING.
 - Shown as Markdown without HTML, images or widgets, and **links as plain text that cannot be clicked**: an address written from the mail's
   words is the one way left by which the owner's click could carry something out. Built in part M4: in a
-  conversation of origin `mail` an address is drawn as text with the address in sight, and a widget or diagram line stays text
-  (`components/outsideText.ts`). Not built: the buttons Open and Delete under "made:", and images are drawn as in any conversation.
+  conversation of origin `mail` an address is drawn as text with the address in sight, and a widget or diagram line stays text,
+  a Mermaid fence (`diagrams.md` section 12) code (`components/outsideText.ts`). Not built: the buttons Open and Delete under "made:", and images are drawn as in any conversation.
 - `desktop`: a notification with the watch's name and the first 200 characters. `telegram`: the whole answer to the paired chat; nothing
   while the bot is off. With a read tool on any sender and `telegram` on, the form says that what the reader looks up may go to Telegram.
 - Event `mailWatchChanged` after a save or a state change, `mailRead {watch, session}` after an answer.

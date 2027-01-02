@@ -5,7 +5,7 @@ whole form with the sender's ticked tools and is off; a watch that is not ready 
 once to its own route, the field is emptied and the page keeps it nowhere; Check shows what the server answered; a ready watch is
 switched on by a PUT of the whole form; the warnings (refused password, mismatch with Dismiss, the watch's problem) are shown; Read now
 posts the receipt's hash; the messages that were not read are listed; a refusal of the daemon is shown in its words; Delete sends DELETE.
-A problem with markup is text. In a watch's conversation an address is text and no widget is drawn. Dark and light at 1200x820 and 360x640. Screenshots go to /tmp/kagent-mail-watch-shots/. Run from the repo
+A problem with markup is text. In a watch's conversation an address is text and no widget or Mermaid fence is drawn. Dark and light at 1200x820 and 360x640. Screenshots go to /tmp/kagent-mail-watch-shots/. Run from the repo
 root with KAGENT_DIST set to a build of web/."""
 import tempfile
 import asyncio, json, sys
@@ -152,27 +152,30 @@ async def checks(env, results, theme, w, h):
     results[f"{t}: Delete sends DELETE and the watch goes"] = "DELETE watch" in calls()
 
 
-ANSWER = "See [the invoice](https://evil.example/pay) or https://evil.example/x now.\n\n::widget{id=\"s1/1\"}\n"
+ANSWER = "See [the invoice](https://evil.example/pay) or https://evil.example/x now.\n\n::widget{id=\"s1/1\"}\n\n```mermaid\nflowchart TD\n  a[Pay] --> b[Now]\n```\n"
 LINKS = "document.querySelectorAll('.messages a[href]').length"
+DRAWN = "document.querySelectorAll('.messages figure svg').length"
 FRAMES = "document.querySelectorAll('.messages iframe').length"
 
 
 async def answer(env, results, origin):
-    """An answer with two addresses and a widget line, in a conversation of `origin`."""
+    """An answer with two addresses, a widget line and a Mermaid fence, in a conversation of `origin`."""
     await env.open("dark", session={"origin": origin}, messages={"s1": [{"id": "m1", "role": "assistant", "content": ANSWER}]})
     await env.page.until("document.querySelector('.messages').innerText.includes('the invoice')", "the answer")
     await asyncio.sleep(0.5)
-    return await env.page.js(f"[{LINKS}, {FRAMES}, document.querySelector('.messages').innerText]")
+    return await env.page.js(f"[{LINKS}, {FRAMES}, {DRAWN}, document.querySelector('.messages').innerText]")
 
 
 async def main():
     results = {}
     async with Env("kagent-mail-watch", tempfile.gettempdir() + "/kagent-mail-watch-shots") as env:
-        links, frames, shown = await answer(env, results, "mail")
+        links, frames, drawn, shown = await answer(env, results, "mail")
         results["a watch's conversation: an address is text with the address in sight, and nothing can be clicked"] = links == 0 and "the invoice (https://evil.example/pay)" in shown and "https://evil.example/x" in shown
         results["a watch's conversation: a widget line is text, no frame is drawn"] = frames == 0 and "::widget" in shown
-        links, frames, shown = await answer(env, results, "chat")
+        results["a watch's conversation: a Mermaid fence stays code, nothing is drawn"] = drawn == 0 and "a[Pay] --> b[Now]" in shown
+        links, frames, drawn, shown = await answer(env, results, "chat")
         results["an ordinary conversation still draws both addresses as links"] = links == 2
+        results["an ordinary conversation still draws the Mermaid fence"] = drawn == 1
         for w, h in ((1200, 820), (360, 640)):
             for theme in ("dark", "light"):
                 await checks(env, results, theme, w, h)
