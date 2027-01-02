@@ -332,3 +332,5 @@ pub use unattended::{TurnBy, STARTS_LATER};
 mod tests;
 #[cfg(test)]
 mod tests_listed;
+#[cfg(test)]
+mod tests_unattended;

@@ -187,7 +187,7 @@ never queued into a running turn; the owner's Stop and Stop all pause, and his R
 is not a chat is refused; after a restart an interrupted goal is paused and an idle one goes on; `goal_end` cannot set or resume a goal
 (`crates/kagentd/src/goal/tests.rs`). Also tested: a new goal after the owner's Stop runs its turns; Stop all in the wait after a restart; the audit records of pause, resume
 and remove, without the goal's text; a fork has no goal. Unattended work (`goal/tests_unattended.rs`,
-`crates/kagent-core/src/permission/tests.rs`, `crates/kagent-core/tests/subagents/unattended.rs` with a real subagent): in `full` and
+`crates/kagent-core/src/permission/tests.rs` and `tests_unattended.rs`, `crates/kagent-core/tests/subagents/unattended.rs` with a real subagent): in `full` and
 `trusted` a call that `ask` would ask about is denied; a destructive call inside the project folder is not run unasked; work for later
 is denied; a child of such a turn asks after the turn, and so does the turn its report starts; a child the owner started is judged by
 the mode; a turn that ends after the owner's Resume does not pause the goal again; a call only the owner may confirm and one that
