@@ -275,7 +275,9 @@ impl TokenStore {
                 match connect().await {
                     Some(ss) => {
                         delete(&ss, item.attrs()).await?;
-                        put(&ss, item.label, item.attrs(), token).await
+                        put(&ss, item.label, item.attrs(), token).await?;
+                        // An older copy in the file that stood in for the keyring is not left beside it, in plain text.
+                        remove_secret(&item.file)
                     }
                     None => {
                         tracing::warn!("no Secret Service for the {} secret; it is kept in {} (0600) instead", item.kind, item.file.display());

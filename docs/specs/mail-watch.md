@@ -67,6 +67,12 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
 9. The password is not a field: `PUT /api/mail-watches/:id/password` puts it into a `Slot` of `secrets.rs` (kind `mail-watch`, id the
    watch's id; file `mail-watch-<id>.secret` without a keyring). Deleting the watch clears it first: when it cannot be
    cleared the watch is not deleted (500), so no password is left without its watch. No route returns it.
+   A store that cannot say whether the secret is gone (no keyring answers and no password file is there) is such a failure only
+   for a watch that ever kept a password: a mark beside the config (`mail-watch-<id>-kept.secret`, empty, written before the
+   password is kept and removed when it is cleared; a backup takes it with the keys) says so. A watch that never had one is
+   corrected and deleted on such a machine. A password kept in the keyring removes an older password file. Known: a password
+   kept in the file while no keyring answers does not remove an older item in the keyring; the keyring is read first when it
+   answers again. A watch whose password was kept before this mark existed has none (the feature was not released before).
 10. **The password belongs to one login**: the `host` (without case), `port` and `user` it was saved for. It never goes to another server
     and never with another user name. `mailbox` and `pollSeconds` do not change where it goes, nor does any field outside `account`.
     - **Kept with its login.** The secret is two lines, `imaps://<host>:<port> <user>` and the password. Every use (the watch, Check, Read
@@ -110,6 +116,10 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
   counted blocks (`{n}`), so no character of them can be read as part of a command.
 - `IDLE` when the server offers it, left and entered again every 25 minutes; else `NOOP` and a search every `pollSeconds`. While in `IDLE`
   a full look still runs every `pollSeconds` x 6, so a lost notice is found.
+- New messages are asked for in ranges of 500 numbers (`UID SEARCH UID a:b`, after `UID SEARCH UID *` for the newest), at most
+  64 ranges a look: the answer of a search is one line, and after a long time off a mailbox has more new messages than a line
+  holds. More than 20 found is one flood and is passed over to the newest; ranges that hold no message are behind the watch
+  after the look.
 - A line of the server is at most 8 KiB and a literal at most what was asked for (section 4); more ends the connection. The answers
   to one command are at most 4096, and 4 MiB in all beside the blocks the command allows (`imap.rs` `MAX_ANSWERS`,
   `MAX_ANSWER_BYTES`): a server that answers without end is an error at that count.
@@ -380,6 +390,10 @@ conversation in the list. A `calendar_read` against a connected calendar has no 
   brings hashify and encodify; memchr and simdutf8 were there). It asks for Rust 1.98, so the owner raised the workspace from 1.95.0 on
   2027-01-01 (`IMPLEMENTATION.md` A.9). Its source has 113 lines with `unsafe` (counted, not read). Not verified: a build on 1.98.0
   itself; the machine this was built on has 1.101.0 only.
+
+**Not tested.** The Plan tab and the helper pane of a watch's conversation draw their text through the same wrapper as the plan's
+card; only the card is opened by the suite. The byte limit of one command's answers over several answers (the limit of one
+answer and the count of answers are tested).
 
 **Not verified.** A real model as the reader (the tests give the model's answer). Any real mail server: that a provider adds the header of section 5 in this form and removes a forged one (written from
 RFC 8601 as remembered, not read again). Whether the owner's provider accepts a password (some want an app password, some only OAuth).

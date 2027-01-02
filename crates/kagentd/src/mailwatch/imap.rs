@@ -17,6 +17,9 @@ pub const GONE: &str = "the message is not there any more";
 pub const ANSWER: Duration = Duration::from_secs(60);
 /// The most answers one command is given before its own, and the most bytes of them in all beside the blocks the command allows.
 pub const MAX_ANSWERS: usize = 4096;
+/// How many numbers one search asks about (its answer is one line of at most 8 KiB), and how many such searches one look makes.
+pub const SEARCH_STEP: u32 = 500;
+pub const SEARCH_RANGES: usize = 64;
 pub const MAX_ANSWER_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +47,16 @@ impl From<&str> for Error {
 pub struct Mailbox {
     pub uidvalidity: u32,
     pub uidnext: u32,
+}
+
+/// What a search in ranges found (`Client::new_from`).
+#[derive(Debug, PartialEq, Eq)]
+pub struct New {
+    pub uids: Vec<u32>,
+    /// The first number that was not looked at.
+    pub next: u32,
+    /// The newest message of the mailbox.
+    pub top: u32,
 }
 
 /// What is known of a message before anything of it is fetched.
@@ -138,7 +151,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
 
     /// One whole answer: a line, with every block it announces read up to what the command allows.
     async fn answer(&mut self) -> Result<Answer, Error> {
-        let (mut text, mut blocks) = (String::new(), Vec::new());
+        let (mut text, mut blocks, mut held) = (String::new(), Vec::new(), 0usize);
         loop {
             let line = self.wire.line().await?;
             let Some((open, n)) = announced(&line) else {
@@ -147,7 +160,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
             };
             text.push_str(&String::from_utf8_lossy(&line[..open]));
             text.push_str("{}");
-            if n > self.block_max || text.len() > super::wire::MAX_LINE {
+            // Counted before it is read: one answer with block after block fills no memory either.
+            held += n;
+            if n > self.block_max || text.len() > super::wire::MAX_LINE || held > MAX_ANSWER_BYTES + 2 * self.block_max {
                 return Err("the server sent more than was asked for".into());
             }
             blocks.push(self.wire.block(n).await?);
@@ -232,13 +247,35 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
         }
     }
 
-    /// The numbers of the messages from `from` on, lowest first.
-    pub async fn search_from(&mut self, from: u32) -> Result<Vec<u32>, Error> {
-        let all = self.run(&format!("UID SEARCH UID {from}:*"), 0).await?;
-        let mut found: Vec<u32> = all.iter().filter_map(|a| a.text.strip_prefix("* SEARCH")).flat_map(|rest| rest.split_whitespace().filter_map(|n| n.parse().ok()).collect::<Vec<u32>>()).filter(|n| *n >= from).collect();
+    /// The numbers of the messages in `set`, lowest first. The answer is one line with a limit, so a set names few numbers.
+    async fn search(&mut self, set: &str) -> Result<Vec<u32>, Error> {
+        let all = self.run(&format!("UID SEARCH UID {set}"), 0).await?;
+        let mut found: Vec<u32> = all.iter().filter_map(|a| a.text.strip_prefix("* SEARCH")).flat_map(|rest| rest.split_whitespace().filter_map(|n| n.parse().ok()).collect::<Vec<u32>>()).collect();
         found.sort_unstable();
         found.dedup();
         Ok(found)
+    }
+
+    /// The newest message at or after `from`; for a `from` just below the next number, which is how Check asks.
+    pub async fn search_from(&mut self, from: u32) -> Result<Vec<u32>, Error> {
+        Ok(self.search(&format!("{from}:*")).await?.into_iter().filter(|n| *n >= from).collect())
+    }
+
+    /// The new messages from `from` on, lowest first, asked in ranges of `SEARCH_STEP` numbers: after a long time off a mailbox
+    /// has more new messages than one answer line holds, and the watch must still go on. It stops once more than `most` were
+    /// found or after `SEARCH_RANGES` ranges; `next` is the first number that was not looked at, `top` the newest message.
+    pub async fn new_from(&mut self, from: u32, most: usize) -> Result<New, Error> {
+        let Some(top) = self.search("*").await?.into_iter().max().filter(|top| *top >= from) else { return Ok(New { uids: Vec::new(), next: from, top: from.saturating_sub(1) }) };
+        let (mut uids, mut next) = (Vec::new(), from);
+        for _ in 0..SEARCH_RANGES {
+            let last = next.saturating_add(SEARCH_STEP - 1).min(top);
+            uids.extend(self.search(&format!("{next}:{last}")).await?.into_iter().filter(|n| (next..=last).contains(n)));
+            next = last.saturating_add(1);
+            if last >= top || uids.len() > most {
+                break;
+            }
+        }
+        Ok(New { uids, next, top })
     }
 
     /// The `FETCH` answer about message `uid`; answers about other messages (a flag someone else changed) are passed over.
