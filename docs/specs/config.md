@@ -686,6 +686,8 @@ Spec: `workflows.md`.
 - `<config>/flows/<name>.yaml` (F3a, `flows.md` section 2): a graph flow, read when flows are listed or one is started; a file that is not valid is listed with
   its reason by `GET /api/flows`. Only files directly in the folder count: `layouts/` below it is the canvas's. Protected and backed up as `workflows/` is; no
   tool writes here. A flow and a workflow never share a name.
+- `tasks.json`: the schedule of a flow is the task `task_fl_<name>` of kind `workflow` whose `workflow` has `flow: true`. `triggers.json`: a trigger for a flow has `flow` and an
+  empty `workflow` (`flows.md` sections 3.2 and 3.3); both fields are absent otherwise.
 - `run.json` of a flow run has `flow`, and a run a flow started `parentRun` and `parentNode` (`flows.md` section 2.8); absent in every other run.
 
 ## 18. MCP servers, imported conversations (v0.0.3)
