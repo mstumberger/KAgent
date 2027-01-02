@@ -45,6 +45,8 @@ export interface SessionMeta {
   /** Plan mode (plan-todo.md section 2): on while the session plans; `approvedPlan` is the plan the owner approved last. */
   planning?: boolean;
   approvedPlan?: { path: string; text: string; approvedAt?: string } | null;
+  /** The workflow chosen for this conversation (flows.md section 1): while set, the next message starts a run of it. */
+  workflow?: string | null;
   /** The model and the effort this conversation chose (picker.md section 2); `null`: the default. */
   model?: string | null;
   reasoningLevel?: string | null;
@@ -87,6 +89,11 @@ export function putTodo(id: string, items: TodoItem[]): Promise<{ items: TodoIte
 /** Put a session in or out of plan mode ("Cancel plan" sends `{active: false}`); the answer is its flag. */
 export function postPlan(id: string, active: boolean): Promise<{ planning: boolean }> {
   return api.post(`/api/sessions/${id}/plan`, { active });
+}
+
+/** Choose (`name`) or clear (`null`) the workflow of a conversation (flows.md section 1). */
+export function postWorkflow(id: string, name: string | null): Promise<{ workflow: string | null }> {
+  return api.post(`/api/sessions/${id}/workflow`, { name });
 }
 
 /** The answer of `POST /api/sessions/:id/compact`: `keptMessages` stored messages follow the summary unchanged. */

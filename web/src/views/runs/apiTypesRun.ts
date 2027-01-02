@@ -123,4 +123,6 @@ export interface NewRun {
   goal: string;
   ticket?: string;
   models?: Record<string, string>;
+  /** The conversation the run is started from (flows.md section 1). */
+  session?: string;
 }

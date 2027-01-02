@@ -53,6 +53,9 @@ import { researchArg, sideArg } from "../commands";
 import EditBanner from "../components/fork/EditBanner";
 import ForkedLine from "../components/fork/ForkedLine";
 import { askEditName, useEditing } from "../components/fork/edit";
+import RunCards from "../components/flows/RunCards";
+import WorkflowMenu from "../components/flows/WorkflowMenu";
+import { useFlow } from "../components/flows/useFlow";
 
 const EMPTY: never[] = [];
 const NO_MESSAGES: Message[] = [];
@@ -101,6 +104,8 @@ export default function Chat() {
   const choice = useChoice(s.activeSession);
   // Something can answer: the default model, or the conversation's own choice (picker.md section 5.1).
   const canAnswer = !choice.none;
+  // A chosen workflow or `/run` makes a line start a run (flows.md section 1).
+  const flow = useFlow(s.activeSession, setText);
   const { ref: listRef, follow } = useStick<HTMLDivElement>();
   // Images of the message being written (vision.md section 1): pasted, dropped on the conversation, or attached.
   const pics = useComposerImages(s.activeSession, choice.answering, s.models, (s.state?.settings.visionModel as string | undefined) ?? "");
@@ -260,6 +265,7 @@ export default function Chat() {
           {/* The answer being written is a bubble of its own, after everything stored. It was once also handed to the
               last stored message: the owner's question went blank and the answer filled into it. */}
           {!subagent && <ResearchCards session={s.activeSession} onGrow={follow} />}
+          {!subagent && <RunCards session={s.activeSession} onGrow={follow} />}
           {running && <StreamBubble sessionId={s.activeSession} onGrow={follow} />}
           {running && <WaitingLine sessionId={s.activeSession} onGrow={follow} />}
           {s.activeSession && <TurnEnd sessionId={s.activeSession} last={subagent ? null : info?.lastTurn} running={running} answered={endsWithAnswer(messages)} />}
@@ -332,6 +338,7 @@ export default function Chat() {
               else askEditName(editing.session, editing.index, text);
               return;
             }
+            if (flow.take(text, pics.items.length > 0 || docs.items.length > 0)) return;
             const sentText = text;
             const sentImages = pics.items;
             const sentDocs = docs.items;
@@ -364,7 +371,7 @@ export default function Chat() {
             suspend={menuOpen}
             onChange={setText}
             onPick={setText}
-            placeholder={talking ? "Listening... you can also type" : canAnswer ? "Ask about this machine... ( / for skills )" : "Pick a model in the menu below first"}
+            placeholder={talking ? "Listening... you can also type" : !canAnswer ? "Pick a model in the menu below first" : flow.chosen ? `This message will start a run of ${flow.chosen}` : "Ask about this machine... ( / for skills )"}
           />
           <div className="composer-bar">
             <ModelMenu sessionId={s.activeSession} onOpenChange={setMenuOpen} />
@@ -402,6 +409,7 @@ export default function Chat() {
               >
                 Plan
               </button>
+              <WorkflowMenu sessionId={s.activeSession} />
               {running ? (
                 <button type="button" className="danger" onClick={() => void cancelSession()}>
                   Stop
@@ -414,6 +422,7 @@ export default function Chat() {
             </div>
           </div>
         </form>
+        {flow.refusal && <div className="wf-refusal wf-under" role="alert">{flow.refusal}</div>}
         </>
         )}
       </section>
