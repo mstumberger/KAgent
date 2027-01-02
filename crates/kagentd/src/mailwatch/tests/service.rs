@@ -13,27 +13,32 @@ use super::{all_text, bench, seal, FakeReader, FRIEND, HOST, PASSWORD, SERVER};
 use crate::mailwatch::again::{CHANGED, NO_RECEIPT, RESET, WAS_READ};
 use crate::mailwatch::check::{EMPTY, NO_HEADER, REFUSED};
 use crate::mailwatch::claim::ReceiptState;
-use crate::mailwatch::run::KeptPasswords;
+use crate::mailwatch::run::{KeptPasswords, Passwords};
 use crate::mailwatch::service::{Form, MailWatches, NEEDS};
 use crate::mailwatch::store::{Refusal, WatchStore};
 use crate::mailwatch::wire::Dial;
 
-struct Office {
-    dir: tempfile::TempDir,
-    watches: Arc<MailWatches>,
-    reader: Arc<FakeReader>,
-    rig: Shared,
+pub struct Office {
+    pub dir: tempfile::TempDir,
+    pub watches: Arc<MailWatches>,
+    pub reader: Arc<FakeReader>,
+    pub rig: Shared,
 }
 
-async fn office() -> Office {
+pub async fn office() -> Office {
+    office_of(HOST, |kept| Arc::new(kept)).await
+}
+
+/// An office whose mail server has a valid certificate for `name`, with the passwords as `keep` gives them.
+pub async fn office_of(name: &str, keep: impl FnOnce(KeptPasswords) -> Arc<dyn Passwords>) -> Office {
     let rig = rig();
-    let (root, at) = server(HOST, &rig).await;
+    let (root, at) = server(name, &rig).await;
     let b = bench();
     let (config, data) = (b.dir.path().join("config"), b.dir.path().join("mail-watch"));
     let watches = MailWatches {
         store: WatchStore::load(config.join("mail-watch.json"), seal()),
         shelf: Arc::new(b.shelf),
-        passwords: Arc::new(KeptPasswords { config, files_only: true }),
+        passwords: keep(KeptPasswords { config, files_only: true }),
         dial: Dial::test(root, at),
         dir: data,
         events: tokio::sync::broadcast::channel(16).0,
@@ -43,7 +48,7 @@ async fn office() -> Office {
     Office { dir: b.dir, watches: Arc::new(watches), reader: b.reader, rig }
 }
 
-fn form(change: serde_json::Value) -> Form {
+pub fn form(change: serde_json::Value) -> Form {
     let mut v = json!({"name": "invoices", "account": {"host": HOST, "user": "me@example.com"}, "senders": [{"address": "Billing@Example.org"}],
         "auth": {"server": "MX.example.com"}, "what": "Say who wants what.", "model": "local::small"});
     for (key, value) in change.as_object().unwrap() {
@@ -137,7 +142,7 @@ async fn the_password_is_a_private_file_that_no_answer_holds_and_goes_with_the_w
 }
 
 /// A watch with a password and one message that was claimed and never read.
-async fn claimed(o: &Office) -> (String, String, u32) {
+pub async fn claimed(o: &Office) -> (String, String, u32) {
     let id = o.watches.create(on()).unwrap().id;
     o.watches.set_password(&id, PASSWORD).await.unwrap();
     let uid = deliver(&o.rig, friend);

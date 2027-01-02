@@ -16,6 +16,7 @@ use crate::triggers::seal::Seal;
 
 mod gate;
 mod live;
+mod login;
 mod look;
 mod open;
 mod reader;

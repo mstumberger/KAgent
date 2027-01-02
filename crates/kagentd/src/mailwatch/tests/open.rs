@@ -21,7 +21,7 @@ pub struct Given(pub Option<&'static str>);
 
 #[async_trait]
 impl Passwords for Given {
-    async fn get(&self, _watch: &str) -> Option<String> {
+    async fn get(&self, _watch: &crate::mailwatch::Watch) -> Option<String> {
         self.0.map(str::to_string)
     }
 }

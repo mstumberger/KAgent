@@ -76,6 +76,13 @@ fn read(path: &Path, seal: &Seal) -> Result<Vec<Watch>, String> {
     Ok(file.watches)
 }
 
+fn free_name(all: &[Watch], watch: &Watch) -> Result<(), Refusal> {
+    match all.iter().any(|o| o.id != watch.id && o.name == watch.name) {
+        true => Err(Refusal::Conflict(format!("there is a watch called {} already", watch.name))),
+        false => Ok(()),
+    }
+}
+
 impl WatchStore {
     pub fn load(path: PathBuf, seal: Seal) -> Self {
         let inner = read(&path, &seal).map_err(|why| {
@@ -108,6 +115,13 @@ impl WatchStore {
         Ok(out)
     }
 
+    /// Whether `put` would take this change of a watch, without making it; only the writing itself can still fail.
+    pub fn takes(&self, watch: &Watch) -> Result<(), Refusal> {
+        watch.check().map_err(Refusal::Invalid)?;
+        self.seal.of(KIND, &watch.id, &bare(watch)).ok_or_else(|| Refusal::Failed(NO_KEY.into()))?;
+        free_name(self.inner.lock().unwrap().as_ref().map_err(|why| Refusal::Failed(why.clone()))?, watch)
+    }
+
     /// Add the watch, or replace the one with its id. It is checked and signed here: what is stored is what the owner's route saw.
     pub fn put(&self, watch: Watch) -> Result<Watch, Refusal> {
         if !id_ok(&watch.id) {
@@ -117,9 +131,7 @@ impl WatchStore {
         let mut signed = bare(&watch);
         signed.mac = self.seal.of(KIND, &signed.id, &bare(&signed)).ok_or_else(|| Refusal::Failed(NO_KEY.into()))?;
         self.change(|all| {
-            if all.iter().any(|o| o.id != signed.id && o.name == signed.name) {
-                return Err(Refusal::Conflict(format!("there is a watch called {} already", signed.name)));
-            }
+            free_name(all, &signed)?;
             match all.iter().position(|o| o.id == signed.id) {
                 Some(at) => all[at] = signed.clone(),
                 None if all.len() >= MAX_WATCHES => return Err(Refusal::Invalid(format!("there are {MAX_WATCHES} watches at most"))),
