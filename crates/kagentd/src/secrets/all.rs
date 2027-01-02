@@ -132,6 +132,7 @@ mod tests {
         // Each of the two chooses the file under a home of its own, at every place it makes a store.
         let own_home = r#"std::env::var_os("KAGENT_HOME").is_some() && std::env::var_os("KAGENT_KEYRING").is_none()"#;
         assert_eq!(include_str!("../secrets.rs").matches(own_home).count(), 3);
-        assert_eq!(include_str!("../web/settings.rs").matches(own_home).count(), 1);
+        let settings = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("web").join("settings.rs");
+        assert_eq!(std::fs::read_to_string(settings).unwrap().matches(own_home).count(), 1);
     }
 }
