@@ -13,6 +13,8 @@ import "../../settings/workflows/workflows.css";
 import Chooser from "./Chooser";
 import { smallest } from "./draft";
 import { dropDraft, useDirty } from "./drafts";
+import { flowsApi } from "./flowApi";
+import { smallestFlow } from "./flowEdit";
 import FlowTab from "./FlowTab";
 import MapTab from "./MapTab";
 import Undrawn from "./Undrawn";
@@ -93,6 +95,10 @@ export default function Flows() {
     await workflowsApi.create(smallest(name));
     showNew(name);
   };
+  const createFlow = async (name: string) => {
+    await flowsApi.create(smallestFlow(name));
+    showNew(name);
+  };
   /** A workflow or flow just made: the list that names it is not read yet, and its tab is kept until it is. */
   const showNew = (name: string) => {
     setMade(name);
@@ -103,7 +109,7 @@ export default function Flows() {
     <div className="flows">
       <div className="fl-top">
         <TabBar open={open} active={active} running={data.running} flows={flowNames} dirty={dirty} onPick={pick} onClose={(n) => (dirty.has(n) ? setClosing(n) : close(n))} onMove={(a, b) => setOpen((o) => moveTab(o, a, b))} onAdd={() => setChoosing(true)} />
-        {choosing && <Chooser rows={rows ?? []} flows={data.flows?.flows ?? []} onPick={show} onClose={() => setChoosing(false)} onNew={create} />}
+        {choosing && <Chooser rows={rows ?? []} flows={data.flows?.flows ?? []} onPick={show} onClose={() => setChoosing(false)} onNew={create} onNewFlow={createFlow} />}
       </div>
       {note && (
         <div className="fl-line" role="status">
@@ -137,7 +143,7 @@ export default function Flows() {
         ) : brokenFlow ? (
           <Undrawn reason={brokenFlow.reason} what="flow" />
         ) : flow ? (
-          <FlowTab key={flow.name} name={flow.name} listed={JSON.stringify(flow)} />
+          <FlowTab key={flow.name} name={flow.name} listed={JSON.stringify(flow)} workflows={data.list.workflows.map((w) => w.name)} workers={data.list.workers} />
         ) : null}
       </div>
       {closing && <Confirm title={`Close ${closing}?`} body="The changes you did not save are lost." confirmLabel="Close" danger onCancel={() => setClosing("")} onConfirm={() => close(closing)} />}

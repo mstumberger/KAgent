@@ -15,6 +15,9 @@ const P = await load("components/canvas/positions.ts");
 const K = await load("components/canvas/keys.ts");
 const D = await load("views/flows/draft.ts");
 const M = await load("views/flows/mapEdit.ts");
+const G = await load("views/flows/flowGraph.ts");
+const E = await load("views/flows/flowEdit.ts");
+const C = await load("views/flows/flowCheck.ts");
 
 // `GET /api/workflows` of a fresh daemon, the shipped definitions; the suite checks that it is what the daemon answers today.
 const shipped = JSON.parse(readFileSync(new URL("fixtures/flows-shipped-workflows.json", import.meta.url), "utf8"));
@@ -168,5 +171,57 @@ const two = { rows: mdata.rows, triggers: [full_("t9", "both", ["a", "b"], "c")]
 check("a wire of a trigger with several sources takes only that one out", M.removals(two, [], [{ type: "trigger", ids: ["t9"], from: "a" }]).list, [{ kind: "source", id: "t9", from: "a" }]);
 check("boxes and wires that are deleted", M.removals(mdata, ["sch:a", "trg:t1", "w:b"], [{ type: "trigger", ids: ["t1"], from: "a" }, { type: "schedule", workflow: "a" }]), { list: [{ kind: "schedule", workflow: "a" }, { kind: "trigger", id: "t1" }], refused: "A workflow is deleted in Settings, not here." });
 check("a new trigger's name is free and fits", [M.triggerName([{ name: "a-then-b" }], "a", "b"), M.triggerName([], "a".repeat(64), "b").length], ["a-then-b-2", 60]);
+
+// Graph flows (flow-canvas.md section 13). The kinds are what `GET /api/flows/node-kinds` answers; the suite checks that.
+const kinds = JSON.parse(readFileSync(new URL("fixtures/flows-node-kinds.json", import.meta.url), "utf8"));
+const info = (kind) => kinds.find((k) => k.kind === kind);
+// A value for every field of every kind: nothing of a node may be lost on the way.
+const WORKER = { kind: "subagent", profile: "implementer" };
+const SAMPLE = { by: ["hand", "schedule"], workflow: "plan-only", goal: "Do {{input.goal}}", worker: WORKER, model: "ollama::qwen3:14b", prompt: "Read {{nodes.other.text}}", skill: "notes", tool: "read_file",
+  args: { path: "/tmp/a" }, list: "nodes.other.fields.items", node: "other", parallel: 2, to: "new", title: "Report", text: "See {{nodes.other.fields.risk}}", argv: ["./t.sh", "a b"], cwd: "sub", timeout: 60, env: ["CI"],
+  field: "nodes.other.fields.risk", op: "gt", value: 4, buttons: ["Yes please", "No"], result: "failed" };
+const filled = (k) => Object.fromEntries([["id", "one"], ["kind", k.kind], ...k.fields.filter((f) => f.name !== "id").map((f) => [f.name, SAMPLE[f.name]])]);
+check("there is a value for every field the route lists", kinds.flatMap((k) => k.fields.map((f) => f.name)).filter((n) => n !== "id" && SAMPLE[n] === undefined), []);
+const byKey = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
+const around = (n) => ({ name: "f", description: "d", budget: { run: { requests: 9 } }, nodes: [n, { id: "other", kind: "worker", worker: WORKER, prompt: "p" }], edges: [] });
+for (const k of kinds) {
+  const def = around(filled(k));
+  const picture = G.flowPicture(def, kinds);
+  const built = k.fields.filter((f) => f.name !== "id").reduce((d, f) => E.setField(d, "one", f.name, SAMPLE[f.name], kinds), around({ ...E.newNode(around({ id: "x", kind: "end" }), k), id: "one" }));
+  const made = built.nodes[0];
+  const moved = E.setField(E.renameNode(E.renameNode(def, "one", "two", kinds), "two", "one", kinds), "one", "id", "one", kinds);
+  check(`${k.kind}: drawn with an end per outcome, filled field by field and renamed there and back, nothing is lost`,
+    [picture.flow.nodes[0].id, picture.ports.one, byKey({ ...made, id: "one" }), moved],
+    ["one", k.kind === "wait_owner" ? SAMPLE.buttons : k.outcomes, byKey(filled(k)), def]);
+}
+const smallest = E.smallestFlow("f");
+check("a new flow is a start and an end", [smallest.nodes.map((n) => n.kind), smallest.edges], [["start", "end"], [{ from: "start", to: "end" }]]);
+check("a second start cannot be added, and a full flow takes nothing", [E.addable(smallest, kinds, 40).filter((a) => a.why).map((a) => a.id), E.addable(smallest, kinds, 2).every((a) => a.why)], [["start"], true]);
+const added = E.addNode(E.addNode(smallest, info("worker")).def, info("worker"));
+check("a new node has the id of its kind", [added.id, E.addNode(smallest, info("for_each")).id, E.addNode(smallest, info("wait_owner")).def.nodes.at(-1).buttons], ["worker-2", "for-each", ["Continue"]]);
+let flow = E.wire(added.def, "start", "worker", "ok");
+check("one outcome has one edge: a new wire takes the place of the old one", flow.edges, [{ from: "start", to: "worker" }]);
+flow = E.wire(E.wire(flow, "worker", "worker-2", "ok"), "worker-2", "worker", "failed");
+check("a wire that closes a loop gets a limit", flow.edges.at(-1), { from: "worker-2", to: "worker", on: "failed", max_rounds: 3 });
+check("why a wire is refused", [E.wireRule(flow, "end", "worker", undefined), E.wireRule(flow, "worker", "start", "ok"), E.wireRule(flow, "worker", "worker-2", "ok")],
+  ["An end has no next node.", "Nothing leads back to the start.", "worker goes to worker-2 on ok already."]);
+const drawnFlow = G.flowPicture(flow, kinds);
+check("edges carry their outcome, a back edge its rounds", drawnFlow.flow.edges.map((e) => [e.label, e.kind]), [["ok", "normal"], ["ok", "normal"], ["failed, at most 3 rounds", "back"]]);
+check("rounds are set and taken away", [E.setRounds(flow, 2, 5).edges[2].max_rounds, "max_rounds" in E.setRounds(flow, 2, undefined).edges[2]], [5, false]);
+const selfish = { ...added.def, edges: [{ from: "worker", to: "worker", max_rounds: 2 }, { from: "worker", to: "worker", on: "failed", max_rounds: 1 }] };
+check("two loops of one node are one line", [G.flowPicture(selfish, kinds).flow.edges.map((e) => e.label), G.flowPicture(selfish, kinds).refs], [["ok, at most 2 rounds; failed, at most 1 round"], [{ edges: [0, 1] }]]);
+check("a for each has a line to the node it runs", G.flowPicture(around({ id: "one", kind: "for_each", node: "other", list: "" }), kinds).refs, [{ each: "one" }]);
+check("a node takes its edges with it, the start stays", E.removeFlow(flow, ["worker", "start"], []), { def: { ...flow, nodes: flow.nodes.filter((n) => n.id !== "worker"), edges: [] }, refused: "A flow has exactly one start node: it cannot be deleted." });
+check("an edge is deleted alone", E.removeFlow(flow, [], [2]).def.edges.length, 2);
+const ask = { ...E.smallestFlow("f"), nodes: [{ id: "ask", kind: "wait_owner", text: "t", buttons: ["A", "B"] }, { id: "end", kind: "end", result: "ok" }], edges: [{ from: "ask", to: "end", on: "A" }, { from: "ask", to: "end", on: "B" }] };
+check("edges follow a button that is renamed and go with one that is gone", [E.setField(ask, "ask", "buttons", ["A", "C"], kinds).edges.map((e) => e.on), E.setField(ask, "ask", "buttons", ["B"], kinds).edges.map((e) => e.on)], [["A", "C"], ["B"]]);
+const refs = around({ id: "one", kind: "notify", text: "{{nodes.other.text}} and {{nodes.other.fields.x}}" });
+check("a renamed node is followed by the references to it", E.renameNode(refs, "other", "that", kinds).nodes[0].text, "{{nodes.that.text}} and {{nodes.that.fields.x}}");
+check("an id that is taken or not one is refused", [E.idProblem(refs, "one", "other"), E.idProblem(refs, "one", "No"), E.renameNode(refs, "one", "other", kinds) === refs], ["This id is used already.", "An id is lower case letters, digits and hyphens, at most 64.", true]);
+check("the node a finding names", ["node `other`: `prompt` is 1 to 8000 characters", "edge `one` -> `x`: there is no node `x`", "the loop `other` -> `one` -> `other` has no edge with max_rounds", "node 2 (`other`): unknown field `colour`", "node 1: missing field `id`", "a flow has exactly one start node, not 0", "node `ghost`: x"].map((s) => C.nodeOfFinding(s, refs)),
+  ["other", "one", "other", "other", "one", "", ""]);
+const f = (type, extra) => ({ name: "v", type, required: true, ...extra });
+check("what a field says about itself", [C.fieldProblem(f("text"), {}), C.fieldProblem(f("template", { min: 1, max: 3 }), { v: "abcd" }), C.fieldProblem(f("number", { min: 1, max: 4 }), { v: 9 }), C.fieldProblem(f("words", { min: 1, max: 4 }), { v: ["a"] }), C.fieldRule(f("text", { min: 1, max: 5 }))],
+  ["Required.", "At most 3 characters.", "At most 4.", "", "Required, 1 to 5"]);
 
 process.exit(failed ? 1 : 0);

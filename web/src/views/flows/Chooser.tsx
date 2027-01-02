@@ -11,16 +11,19 @@ interface Props {
   onClose: () => void;
   /** Make an empty own workflow of this name and open it. */
   onNew: (name: string) => Promise<void>;
+  /** The same for a flow. */
+  onNewFlow: (name: string) => Promise<void>;
 }
 
-export default function Chooser({ rows, flows, onPick, onClose, onNew }: Props) {
+export default function Chooser({ rows, flows, onPick, onClose, onNew, onNewFlow }: Props) {
   const [filter, setFilter] = useState("");
   const [naming, setNaming] = useState<string | null>(null);
+  const [kind, setKind] = useState<"workflow" | "flow">("workflow");
   const [error, setError] = useState("");
   const create = (name: string) => {
     if (!NAME_RULE.test(name)) return setError("Lower case letters, digits and hyphens, at most 64, starting with a letter or a digit.");
     setError("");
-    onNew(name).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    (kind === "flow" ? onNewFlow : onNew)(name).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   };
   const input = useRef<HTMLInputElement>(null);
   useOverlay(true, onClose);
@@ -33,7 +36,11 @@ export default function Chooser({ rows, flows, onPick, onClose, onNew }: Props) 
     ...[...flows].sort((a, b) => a.name.localeCompare(b.name)).map((r) => ({ name: r.name, description: r.description, kind: "Flow" })),
   ];
   const shown = all.filter((r) => `${r.name} ${r.description}`.toLowerCase().includes(q));
-
+  const start = (what: "workflow" | "flow") => {
+    setKind(what);
+    setError("");
+    setNaming("");
+  };
   return (
     <>
       <div className="fl-scrim" onClick={onClose} />
@@ -49,10 +56,13 @@ export default function Chooser({ rows, flows, onPick, onClose, onNew }: Props) 
         }}
       >
         {naming === null ? (
-          <button type="button" className="fl-new" onClick={() => setNaming("")}>New workflow</button>
+          <span className="fl-pick-new">
+            <button type="button" className="fl-new" onClick={() => start("workflow")}>New workflow</button>
+            <button type="button" className="fl-new" onClick={() => start("flow")}>New flow</button>
+          </span>
         ) : (
-          <form className="row" aria-label="New workflow" onSubmit={(e) => { e.preventDefault(); create(naming.trim()); }}>
-            <input autoFocus aria-label="Name of the new workflow" placeholder="my-workflow" value={naming} onChange={(e) => setNaming(e.target.value)} />
+          <form className="row" aria-label={`New ${kind}`} onSubmit={(e) => { e.preventDefault(); create(naming.trim()); }}>
+            <input autoFocus aria-label={`Name of the new ${kind}`} placeholder={`my-${kind}`} value={naming} onChange={(e) => setNaming(e.target.value)} />
             <button type="submit" className="primary">Create</button>
           </form>
         )}
