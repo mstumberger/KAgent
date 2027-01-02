@@ -63,12 +63,16 @@ async fn a_keyring_that_does_not_answer_clears_nothing_when_the_caller_must_know
     let file = dir.path().join("mail-watch-w1.secret");
     std::fs::write(&file, "me\npw").unwrap();
     let store = TokenStore::KeyringOf { kind: "mail-watch", label: "l", id: "w1".into(), file: file.clone() };
-    // A machine without a keyring keeps the secret in the file: it is removed, and that is the whole secret.
-    store.clear_in(gone, true).await.unwrap();
+    // The file is removed whatever the keyring says, and the caller is told that the keyring may still hold the secret: an older
+    // one can be there beside the file. Who knows where it was kept decides (the mailbox watch's mark).
+    let why = store.clear_in(gone, true).await.unwrap_err();
     assert!(!file.exists(), "no plain copy stays");
-    // No file: the secret was in the keyring, which does not answer. The caller keeps what the secret belongs to.
-    let why = store.clear_in(gone, true).await.unwrap_err().to_string();
-    assert!(why.contains("does not answer") && why.contains("mail-watch-w1.secret") && !why.contains("pw"), "{why}");
+    assert_eq!(why.downcast_ref::<super::KeyringSilent>().map(|k| k.had_file), Some(true));
+    // No file: the same answer, and it says so.
+    let why = store.clear_in(gone, true).await.unwrap_err();
+    assert_eq!(why.downcast_ref::<super::KeyringSilent>().map(|k| k.had_file), Some(false));
+    let why = why.to_string();
+    assert!(why.contains("does not answer") && why.contains("no password file was there") && !why.contains("pw"), "{why}");
     // The plain clear goes on as before: a token of a feature that is switched off must not block on a keyring that is gone.
     std::fs::write(&file, "me\npw").unwrap();
     store.clear_in(gone, false).await.unwrap();

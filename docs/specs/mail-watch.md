@@ -67,12 +67,14 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
 9. The password is not a field: `PUT /api/mail-watches/:id/password` puts it into a `Slot` of `secrets.rs` (kind `mail-watch`, id the
    watch's id; file `mail-watch-<id>.secret` without a keyring). Deleting the watch clears it first: when it cannot be
    cleared the watch is not deleted (500), so no password is left without its watch. No route returns it.
-   A store that cannot say whether the secret is gone (no keyring answers and no password file is there) is such a failure only
-   for a watch that ever kept a password: a mark beside the config (`mail-watch-<id>-kept.secret`, empty, written before the
-   password is kept and removed when it is cleared; a backup takes it with the keys) says so. A watch that never had one is
-   corrected and deleted on such a machine. A password kept in the keyring removes an older password file. Known: a password
-   kept in the file while no keyring answers does not remove an older item in the keyring; the keyring is read first when it
-   answers again. A watch whose password was kept before this mark existed has none (the feature was not released before).
+   Forgiven at a clear is one case only: no keyring answers, and the password of this watch was never kept anywhere but in the
+   file, which is removed first. A mark beside the config says where it was kept (`mail-watch-<id>-kept.secret`: `file`,
+   `keyring` or `both`; written when a password is kept and when one is found by a read, removed at a clear; a backup takes it
+   with the keys). A delete the keyring refused, a file that could not be removed, and a silent keyring that may hold the
+   password are failures: the watch stays, and the page offers to delete it and leave the password. A watch that never had a
+   password is corrected and deleted on a machine without a keyring. A password kept in the keyring removes an older password
+   file (not tested: it needs a keyring). Known: after a restore without keys the mark is missing until the password is read
+   once; a delete before that, while no keyring answers, leaves the item in the keyring.
 10. **The password belongs to one login**: the `host` (without case), `port` and `user` it was saved for. It never goes to another server
     and never with another user name. `mailbox` and `pollSeconds` do not change where it goes, nor does any field outside `account`.
     - **Kept with its login.** The secret is two lines, `imaps://<host>:<port> <user>` and the password. Every use (the watch, Check, Read
@@ -119,7 +121,8 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
 - New messages are asked for in ranges of 500 numbers (`UID SEARCH UID a:b`, after `UID SEARCH UID *` for the newest), at most
   64 ranges a look: the answer of a search is one line, and after a long time off a mailbox has more new messages than a line
   holds. More than 20 found is one flood and is passed over to the newest; ranges that hold no message are behind the watch
-  after the look.
+  after the look. A look that ends at its 64 ranges below the newest (32,000 numbers without 20 messages) goes on at the next
+  look, which with `IDLE` can be `pollSeconds` x 6 later.
 - A line of the server is at most 8 KiB and a literal at most what was asked for (section 4); more ends the connection. The answers
   to one command are at most 4096, and 4 MiB in all beside the blocks the command allows (`imap.rs` `MAX_ANSWERS`,
   `MAX_ANSWER_BYTES`): a server that answers without end is an error at that count.

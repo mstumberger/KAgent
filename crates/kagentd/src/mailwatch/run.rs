@@ -51,24 +51,43 @@ pub struct KeptPasswords {
 }
 
 impl KeptPasswords {
-    /// Beside the config: it is there from the moment a password of this watch was kept until it is cleared. Without it nothing
-    /// was ever kept, so a keyring that does not answer holds nothing of this watch.
+    /// Beside the config: where a password of this watch was kept, from the moment one is kept (or found) until it is cleared:
+    /// `file`, `keyring`, or `both` (one in the keyring, a later one in the file while no keyring answered). Named as a secret's
+    /// file, so a backup takes it with the keys and only with them.
     fn kept_mark(&self, watch: &str) -> PathBuf {
-        // Named as a secret's file, so a backup takes it with the keys and only with them.
         self.config.join(format!("mail-watch-{watch}-kept.secret"))
     }
 
-    /// The end of a clear. A store that could not say whether the secret is gone is an error only when a password was ever kept:
-    /// a watch that never had one can be corrected and deleted on a machine with neither a keyring nor a password file.
+    fn file(&self, watch: &str) -> PathBuf {
+        self.config.join(format!("mail-watch-{watch}.secret"))
+    }
+
+    /// Write where the password is now, after it was kept or found.
+    fn mark(&self, watch: &str, before: Option<&str>) -> std::io::Result<()> {
+        let now = match (before, self.file(watch).exists()) {
+            (Some("keyring" | "both"), true) => "both",
+            (_, true) => "file",
+            (_, false) => "keyring",
+        };
+        std::fs::write(self.kept_mark(watch), now)
+    }
+
+    /// The end of a clear. Forgiven is one thing only: no keyring answers, and a password of this watch was never kept anywhere
+    /// but in the file (which the store has removed), so the keyring holds nothing of it. A keyring that refused the delete, a
+    /// file that could not be removed, and a silent keyring that may hold the password are failures: the watch is not deleted
+    /// over them.
     pub(super) fn cleared(&self, watch: &str, store: anyhow::Result<()>) -> anyhow::Result<()> {
         let mark = self.kept_mark(watch);
+        let gone = |r: std::io::Result<()>| match r {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(anyhow::Error::from(e)),
+            _ => Ok(()),
+        };
         match store {
-            Ok(()) => match std::fs::remove_file(&mark) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-                _ => Ok(()),
+            Ok(()) => gone(std::fs::remove_file(&mark)),
+            Err(e) => match (e.downcast_ref::<crate::secrets::KeyringSilent>(), std::fs::read_to_string(&mark).ok().as_deref()) {
+                (Some(_), None | Some("file")) => gone(std::fs::remove_file(&mark)),
+                _ => Err(e),
             },
-            Err(_) if !mark.exists() => Ok(()),
-            Err(e) => Err(e),
         }
     }
 
@@ -85,6 +104,12 @@ impl KeptPasswords {
 impl Passwords for KeptPasswords {
     async fn get(&self, watch: &Watch) -> Option<String> {
         let kept = self.store(&watch.id).get().await.ok().flatten()?;
+        // A password from before the mark existed, or one whose mark a restore without keys left out: found, so marked.
+        if !self.kept_mark(&watch.id).exists() {
+            if let Err(e) = self.mark(&watch.id, None) {
+                tracing::warn!("the mark of a mailbox watch's password could not be written: {e}");
+            }
+        }
         let (login, password) = kept.split_once('\n')?;
         kagent_core::redact::note_raw(LABEL, password);
         (login == watch.account.login()).then(|| password.to_string())
@@ -93,9 +118,13 @@ impl Passwords for KeptPasswords {
     async fn set(&self, watch: &Watch, password: &str) -> anyhow::Result<()> {
         // The store tells the redactor of the record; the password is told apart, whatever characters it has.
         kagent_core::redact::note_raw(LABEL, password);
-        // The mark first: a password that is kept without its mark could be left behind by a clear.
-        std::fs::write(self.kept_mark(&watch.id), "")?;
-        self.store(&watch.id).set(&format!("{}\n{password}", watch.account.login())).await
+        // The mark first, as the strict one: a password that is kept without its mark could be left behind by a clear.
+        let before = std::fs::read_to_string(self.kept_mark(&watch.id)).ok();
+        if before.is_none() {
+            std::fs::write(self.kept_mark(&watch.id), "keyring")?;
+        }
+        self.store(&watch.id).set(&format!("{}\n{password}", watch.account.login())).await?;
+        Ok(self.mark(&watch.id, before.as_deref())?)
     }
 
     /// A keyring that does not answer is an error: the password may still be in it, and the watch is not deleted over it.

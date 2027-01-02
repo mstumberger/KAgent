@@ -300,6 +300,15 @@ impl TokenStore {
         self.clear_in(Self::keyring, true).await
     }
 
+    /// `clear_surely` on a machine where no keyring answers.
+    #[cfg(test)]
+    pub(crate) async fn clear_surely_without_keyring(&self) -> anyhow::Result<()> {
+        async fn none() -> Option<SecretService<'static>> {
+            None
+        }
+        self.clear_in(none, true).await
+    }
+
     async fn keyring() -> Option<SecretService<'static>> {
         connect().await
     }
@@ -317,14 +326,31 @@ impl TokenStore {
         remove_secret(&item.file)?;
         match reach().await {
             Some(ss) => delete(&ss, item.attrs()).await?,
-            // The secret was in the file, which is where it is kept when no keyring answers: it is gone.
-            None if surely && had_file => {}
-            None if surely => anyhow::bail!("the keyring does not answer: the {} secret may still be in it (no file {} was there)", item.kind, item.file.file_name().unwrap_or_default().to_string_lossy()),
+            // Nobody can say whether the keyring holds it: the caller, who knows where it was kept, decides (`KeyringSilent`).
+            None if surely => return Err(KeyringSilent { kind: item.kind.to_string(), had_file }.into()),
             None => tracing::warn!("no Secret Service: the {} secret may still be in the keyring", item.kind),
         }
         Ok(())
     }
 }
+
+/// `clear_surely` when no keyring answers: the file that stands in for the keyring is gone (`had_file`: one was there), and the
+/// secret may still be in the keyring. Every other error of a clear is a failure (a delete the keyring refused, a file that could
+/// not be removed).
+#[derive(Debug)]
+pub struct KeyringSilent {
+    pub kind: String,
+    pub had_file: bool,
+}
+
+impl std::fmt::Display for KeyringSilent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let file = if self.had_file { "its password file was removed" } else { "no password file was there" };
+        write!(f, "the keyring does not answer: the {} secret may still be in it ({file})", self.kind)
+    }
+}
+
+impl std::error::Error for KeyringSilent {}
 
 /// One item of the Secret Service and the file that stands in for it.
 struct Item<'a> {

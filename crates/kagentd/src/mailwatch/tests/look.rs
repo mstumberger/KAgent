@@ -257,14 +257,21 @@ async fn the_server_may_not_send_more_than_was_asked_for() {
 #[tokio::test]
 async fn far_more_new_messages_than_one_answer_line_holds_do_not_stop_the_watch() {
     let b = bench();
+    // Numbers of seven digits, as an old mailbox has: 1500 of them are 12 KB in one line, over the 8 KiB a line may have.
     let rig = started(&b).await;
+    rig.lock().unwrap().uidnext = 1_000_000;
+    let w = signed(Watch { policy: WatchPolicy { cooldown_sec: 0, max_per_day: 200 }, ..watch() });
+    let mut seen = b.shelf.states.get(ID).unwrap();
+    seen.next = 1_000_000;
+    b.shelf.states.save(ID, &seen).unwrap();
     let mut last = 0;
     for _ in 0..1500 {
         last = deliver(&rig, friend);
     }
-    let w = signed(Watch { policy: WatchPolicy { cooldown_sec: 0, max_per_day: 200 }, ..watch() });
     once(&rig, &b, &w).await.unwrap();
     assert_eq!(b.shelf.states.get(ID).unwrap().next, last + 1);
+    let searches: Vec<String> = commands(&rig).into_iter().filter(|c| c.starts_with("UID SEARCH UID 1")).collect();
+    assert!(!searches.is_empty() && searches.iter().all(|c| !c.ends_with(":*")), "asked in ranges: {searches:?}");
     assert_eq!(decisions(&b).iter().filter(|d| d.0 == Word::TooMany).count(), 1);
 }
 
