@@ -114,7 +114,11 @@ export default function Flows() {
           <div className="fl-page">
             {data.triggersError && <div className="fl-line" role="alert">The triggers could not be read: {data.triggersError}</div>}
             {!data.list.workflows.some((w) => !w.shipped) && <div className="fl-line">You have no workflows of your own yet. Duplicate a shipped one, or press + for a new one.</div>}
-            <MapTab list={data.list} triggers={data.triggers} hashes={data.hashes} mode={data.mode} onChanged={data.retry} onOpen={show} />
+            {data.triggersRead ? (
+              <MapTab list={data.list} triggers={data.triggers} hashes={data.hashes} mode={data.mode} onChanged={data.retry} onOpen={show} />
+            ) : (
+              <div className="fl-state" role="status">Loading the Map.</div>
+            )}
           </div>
         ) : broken ? (
           <Undrawn reason={broken.reason} />

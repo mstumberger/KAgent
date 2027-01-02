@@ -51,7 +51,8 @@ interface Props {
   onChosen?: (node: string | null, edge: string | null) => void;
 }
 
-const FIT = { padding: 0.12, maxZoom: 1 };
+// The first view and the Fit button (flow-canvas.md section 3). A plain number here is pixels to the library, so the share is a "%".
+const FIT = { padding: "5%", maxZoom: 1 } as const;
 const MANY = ["Shift", "Meta", "Control"];
 const WHY_ENDS = "A wire goes from the lower end of a box to the upper end of another.";
 
@@ -67,6 +68,13 @@ export default function FlowCanvas({ canvasMode, nodes, edges, label, edit, note
   const [wiring, setWiring] = useState("");
   const flow = useRef<ReactFlowInstance<CanvasNode, CanvasEdge> | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  // Tidy makes another picture, so it is fitted again; a frame later, when the new places are in the library.
+  const [tidies, setTidies] = useState(0);
+  useEffect(() => {
+    if (!tidies) return;
+    const frame = requestAnimationFrame(() => void flow.current?.fitView(FIT));
+    return () => cancelAnimationFrame(frame);
+  }, [tidies]);
 
   // What the caller gives is what is drawn; the selection and the measured sizes stay.
   useEffect(() => {
@@ -131,6 +139,10 @@ export default function FlowCanvas({ canvasMode, nodes, edges, label, edit, note
     // What was focused may be gone: the canvas keeps the keys (Ctrl+Z).
     box.current?.focus();
   };
+  const tidy = () => {
+    can.onTidy?.();
+    setTidies((n) => n + 1);
+  };
   const startWire = () => {
     if (can.onWire && picked.nodes.length === 1) setWiring(picked.nodes[0]);
   };
@@ -169,7 +181,7 @@ export default function FlowCanvas({ canvasMode, nodes, edges, label, edit, note
         {canvasMode === "edit" && (
           <Toolbar
             {...can.history}
-            onTidy={can.onTidy}
+            onTidy={can.onTidy && tidy}
             onWire={can.onWire && startWire}
             onRemove={can.onRemove && remove}
             canWire={picked.nodes.length === 1}

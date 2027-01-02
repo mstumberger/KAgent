@@ -7,7 +7,7 @@ The mock and the page driver are picker_web_lib.py; this suite answers the workf
 hook). The shipped definitions are scripts/fixtures/flows-shipped-workflows.json; the suite first checks that the test daemon answers
 exactly them. Screenshots go to /tmp/kagent-flows-shots/. Run from the repo root with KAGENT_DIST set to a build of web/. Nothing
 real is touched."""
-import asyncio, json, os, re, subprocess, sys, tempfile
+import asyncio, json, os, re, subprocess, sys, tempfile, time
 import picker_web_lib as lib
 from picker_web_lib import Env, report
 
@@ -34,7 +34,7 @@ S = {}
 def fresh(**kw):
     S.clear()
     S.update(workflows=SHIPPED + [MINE, BROKEN], invalid=[{"file": "typo.yaml", "reason": "steps[0].worker.profile: no profile 'ghost'"}], triggers=TRIGGERS, runs=[], fail=False, triggers_fail=False,
-             layouts={}, calls=[], refuse="", layout_fail=False, permission="ask")
+             layouts={}, calls=[], refuse="", layout_fail=False, permission="ask", slow_triggers=0)
     S.update(kw)
 
 
@@ -121,6 +121,7 @@ def route(method, path, body):
     if path == "/api/workflows" and method == "GET":
         return (503, down) if S["fail"] else (200, {"workflows": S["workflows"], "invalid": S["invalid"], "workers": {"subagent": ["planner", "implementer", "reviewer"], "coder": []}})
     if path == "/api/triggers" or path.startswith("/api/triggers/"):
+        time.sleep(S["slow_triggers"] if path == "/api/triggers" else 0)
         return triggers(method, path, body)
     if path == "/api/runs" and method == "GET":
         return 200, {"runs": S["runs"]}
@@ -152,6 +153,33 @@ async def drag(page, x, y, dx, dy):
         await page.send("Input.dispatchMouseEvent", type="mouseMoved", x=x + dx * i / 5, y=y + dy * i / 5, button="left", buttons=1)
     await page.send("Input.dispatchMouseEvent", type="mouseReleased", x=x + dx, y=y + dy, button="left", clickCount=1)
     await page.settle(0.5)
+
+
+# Every box of the canvas lies inside it, clear of the edges.
+INSIDE = """(() => { const c = document.querySelector('.fl-flow').getBoundingClientRect(); const all = [...document.querySelectorAll('.fl-flow .react-flow__node')];
+  return all.length > 0 && all.every((n) => { const r = n.getBoundingClientRect(); return r.left >= c.left + 8 && r.right <= c.right - 8 && r.top >= c.top + 8 && r.bottom <= c.bottom - 8; }); })()"""
+VIEW = "document.querySelector('.react-flow__viewport').style.transform"
+
+
+async def first_view(env, results):
+    page = env.page
+    await env.size(1024, 768)
+    await flows(env, workflows=SHIPPED, triggers=[])
+    results["1024x768: the first view of the Map holds every box"] = await page.js(INSIDE)
+    await flows(env, slow_triggers=1.5)
+    results["triggers that answer late: their boxes are in the first view too"] = await page.js(INSIDE) and await page.js(NODES) == MAP_NODES
+    was = await page.js(VIEW)
+    await page.click(".fl-palette [data-add='new:schedule']")
+    await page.until(f"!!{NODE('new:schedule')}", "the new box")
+    await page.settle(0.6)
+    results["a change of the graph leaves the view alone"] = await page.js(VIEW) == was
+    await env.size(760, 700)
+    await page.settle(0.6)
+    results["a change of the canvas's size leaves the view alone"] = await page.js(VIEW) == was
+    await page.click("[data-tool=tidy]")
+    await page.settle(0.8)
+    results["Tidy fits the view again"] = await page.js(VIEW) != was and await page.js(INSIDE)
+    await env.size(1280, 800)
 
 
 async def menu_and_map(env, results):
@@ -615,6 +643,7 @@ async def main():
             status, data, _ = lib.daemon("GET", "/api/workflows")
             results["the fixture is what the daemon answers for the shipped workflows"] = status == 200 and json.loads(data)["workflows"] == SHIPPED
         await menu_and_map(env, results)
+        await first_view(env, results)
         await shipped(env, results)
         await own(env, results)
         await map_edit(env, results)

@@ -53,6 +53,12 @@ Code: `web/src/views/flows/` (the view, the tabs, the two pure functions), `web/
   panning, Fit, the minimap and keyboard focus work. In `edit` (section 9) the caller says what may be done by what it gives: a way to
   delete, to wire, to move, to add. `view` is what a tab shows while its stored positions cannot be read (section 10).
 - `nodeTypes` and `edgeTypes` are constants outside the components.
+- **First view.** The canvas fits its whole graph into itself, with a margin of 5% on each side and never larger than 1:1, once: when it is
+  made and its boxes are measured. A canvas is made for each tab, and the Map's is made only when the workflows, the stored places and the
+  triggers (or their refusal) are there, so the first view holds every box. After that the view is the owner's: it is fitted again only by
+  the Fit button and by Tidy. A change of the graph (a move, a wire, a new box, a Save) does not fit, and neither does a change of the
+  canvas's size (a side panel that opens, a resized window): the canvas is then narrower beside the panel, not under it, and panning reaches
+  the rest.
 - Positions come from our layered layout (`diagrams.md` section 9.2, `layoutFlow`), not from the library and not from a new
   dependency: a node is sized as the layout says and placed there unless the daemon keeps another place for it (section 10), and an edge follows the layout's line and label box while both its ends
   stand where the layout put them (else it is drawn as a plain step line).
