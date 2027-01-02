@@ -25,7 +25,7 @@ pub fn measure(ticker: &str, quotes: &[(i64, f64)], now: i64) -> Tape {
     let latest = quotes.last().copied();
     let hour_pct = latest.and_then(|(ts, p)| {
         let reference = quotes.iter().find(|(t, _)| *t >= ts - HOUR - 300 && *t <= ts - 40 * 60)?.1;
-        (reference > 0.0).then(|| (p - reference) / reference * 100.0)
+        (reference > 0.0).then_some((p - reference) / reference * 100.0)
     });
     // The last price of each hour, then the change from one hour to the next.
     let mut buckets: Vec<(i64, f64)> = Vec::new();

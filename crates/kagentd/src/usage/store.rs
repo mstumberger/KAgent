@@ -54,7 +54,7 @@ pub struct Totals {
 
 /// The dollars of `micro` millionths when `costed` requests had a cost, else none.
 fn dollars(micro: i64, costed: i64) -> Option<f64> {
-    (costed > 0).then(|| micro as f64 / 1_000_000.0)
+    (costed > 0).then_some(micro as f64 / 1_000_000.0)
 }
 
 /// A request's cost as the columns keep it: `(cost_micro, costed, currency, estimated, unpriced)`. A local model's is 0 with no currency.

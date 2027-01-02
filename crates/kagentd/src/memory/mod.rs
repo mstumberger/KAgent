@@ -140,43 +140,6 @@ impl MemorySection {
     }
 }
 
-/// A hub over a temporary folder, for the tests of the module.
-#[cfg(test)]
-pub(super) mod testing {
-    use super::*;
-
-    pub fn hub_with(settings: Arc<OnceLock<Arc<RwLock<Settings>>>>) -> (Arc<MemoryHub>, tempfile::TempDir, broadcast::Sender<AgentEvent>) {
-        let dir = tempfile::tempdir().unwrap();
-        let (events, _) = broadcast::channel(64);
-        let hub = Arc::new(MemoryHub::new(MemoryStore::new(dir.path().join("memory")), dir.path().join("sessions"), settings, events.clone()));
-        (hub, dir, events)
-    }
-
-    /// With the default settings.
-    pub fn hub() -> (Arc<MemoryHub>, tempfile::TempDir, broadcast::Sender<AgentEvent>) {
-        hub_with(Arc::new(OnceLock::new()))
-    }
-
-    /// A hub whose settings say memory is off.
-    pub fn hub_off() -> (Arc<MemoryHub>, tempfile::TempDir) {
-        let settings = Arc::new(RwLock::new(Settings::defaults()));
-        settings.write().unwrap().patch(serde_json::json!({"memory": {"enabled": false}})).unwrap();
-        let (hub, dir, _) = hub_with(Arc::new(OnceLock::from(settings)));
-        (hub, dir)
-    }
-
-    /// A memory the agent writes.
-    pub fn new(name: &str, r#type: MemoryType, body: &str) -> NewMemory {
-        NewMemory { name: name.into(), description: String::new(), r#type, body: body.into(), source: MemorySource::Agent, project: None, origin: None }
-    }
-
-    /// What a tool answers: whether it is an error, and the text.
-    pub async fn call(tool: &dyn kagent_core::tool::Tool, input: serde_json::Value) -> (bool, String) {
-        let out = tool.call(input, kagent_core::tool::ToolContext::standalone(std::time::Duration::from_secs(5), 200_000)).await.expect("the tool runs");
-        (out.is_error, out.content)
-    }
-}
-
 /// What a new `user.md` says (memory.md section 1): the address and the language of the persona.
 fn seed_text(address: &str, language: &str) -> String {
     let address = address.trim();
@@ -384,4 +347,41 @@ impl Settings {
 fn core_parts(all: &[Memory], cap: usize) -> (String, String) {
     let body = |name: &str| all.iter().find(|m| m.name == name).map_or_else(String::new, |m| recall::strip_comments(&m.body));
     recall::core_texts(&body(USER), &body(MACHINE), cap)
+}
+
+/// A hub over a temporary folder, for the tests of the module.
+#[cfg(test)]
+pub(super) mod testing {
+    use super::*;
+
+    pub fn hub_with(settings: Arc<OnceLock<Arc<RwLock<Settings>>>>) -> (Arc<MemoryHub>, tempfile::TempDir, broadcast::Sender<AgentEvent>) {
+        let dir = tempfile::tempdir().unwrap();
+        let (events, _) = broadcast::channel(64);
+        let hub = Arc::new(MemoryHub::new(MemoryStore::new(dir.path().join("memory")), dir.path().join("sessions"), settings, events.clone()));
+        (hub, dir, events)
+    }
+
+    /// With the default settings.
+    pub fn hub() -> (Arc<MemoryHub>, tempfile::TempDir, broadcast::Sender<AgentEvent>) {
+        hub_with(Arc::new(OnceLock::new()))
+    }
+
+    /// A hub whose settings say memory is off.
+    pub fn hub_off() -> (Arc<MemoryHub>, tempfile::TempDir) {
+        let settings = Arc::new(RwLock::new(Settings::defaults()));
+        settings.write().unwrap().patch(serde_json::json!({"memory": {"enabled": false}})).unwrap();
+        let (hub, dir, _) = hub_with(Arc::new(OnceLock::from(settings)));
+        (hub, dir)
+    }
+
+    /// A memory the agent writes.
+    pub fn new(name: &str, r#type: MemoryType, body: &str) -> NewMemory {
+        NewMemory { name: name.into(), description: String::new(), r#type, body: body.into(), source: MemorySource::Agent, project: None, origin: None }
+    }
+
+    /// What a tool answers: whether it is an error, and the text.
+    pub async fn call(tool: &dyn kagent_core::tool::Tool, input: serde_json::Value) -> (bool, String) {
+        let out = tool.call(input, kagent_core::tool::ToolContext::standalone(std::time::Duration::from_secs(5), 200_000)).await.expect("the tool runs");
+        (out.is_error, out.content)
+    }
 }

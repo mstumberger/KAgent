@@ -55,6 +55,9 @@ fn var_ok(var: &str) -> Result<(), &'static str> {
     if steers { Err(BAD_VAR) } else { Ok(()) }
 }
 
+/// `(variable, secret name)` of one call.
+type Pairs = Vec<(String, String)>;
+
 impl SecretRun {
     pub fn new(requests: Arc<SecretRequests>, sessions: SessionStore, broker: BrokerCell) -> Self {
         // No approval by the engine: the card of this tool is raised by the tool itself in every mode, `full` too.
@@ -74,7 +77,7 @@ impl SecretRun {
     }
 
     /// The input as the command and `(variable, secret name)`, refused with fixed words.
-    fn parse(input: Value) -> Result<(Args, Vec<(String, String)>), &'static str> {
+    fn parse(input: Value) -> Result<(Args, Pairs), &'static str> {
         let args: Args = serde_json::from_value(input).map_err(|_| BAD_INPUT)?;
         if args.command.trim().is_empty() || !(1..=4).contains(&args.secret_env.len()) {
             return Err(BAD_INPUT);
