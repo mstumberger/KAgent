@@ -5,7 +5,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use kagent_core::model::{current_source, CallSource};
 use kagent_core::session::{SessionOrigin, SessionStore};
-use kagent_core::tool::{CallAssessment, Tool, ToolContext, ToolContract, ToolOutput};
+use kagent_core::tool::{CallAssessment, CallSite, Tool, ToolContext, ToolContract, ToolOutput};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -60,11 +60,13 @@ pub fn limit_ms(wait: std::time::Duration) -> u64 {
 }
 
 /// Only a turn the owner started at the window, in a top conversation that began as a chat (enforced in the tools, whatever was declared).
-pub async fn at_the_window(sessions: &SessionStore, session: &str) -> bool {
+/// The conversation's origin is not enough: Telegram can go on in a conversation that began as a chat, and a captured page, a search
+/// from the desktop and a review comment start turns in such a conversation with text the owner did not write.
+pub async fn at_the_window(requests: &SecretRequests, sessions: &SessionStore, ctx: &ToolContext) -> bool {
     let attended = !matches!(current_source(), CallSource::Task | CallSource::Subagent);
     let local = kagent_core::audit::remote::words().is_none();
-    let chat = matches!(sessions.meta(session).await, Ok(m) if m.origin == SessionOrigin::Chat && m.parent.is_none());
-    attended && local && chat && !kagent_core::content_rule::unscoped()
+    let chat = matches!(sessions.meta(&ctx.session_id).await, Ok(m) if m.origin == SessionOrigin::Chat && m.parent.is_none());
+    attended && local && chat && requests.owners_own(&ctx.session_id, &ctx.call_id) && !kagent_core::content_rule::unscoped()
 }
 
 #[async_trait]
@@ -80,10 +82,15 @@ impl Tool for SecretRequestTool {
         a
     }
 
+    fn assess_for(&self, input: &Value, site: &CallSite<'_>) -> CallAssessment {
+        self.requests.saw(site);
+        self.assess(input)
+    }
+
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let Ok(args) = serde_json::from_value::<Args>(input) else { return Ok(ToolOutput::error(BAD_INPUT)) };
         let Some(reason) = one_line(&args.reason, 200).filter(|_| name_ok(&args.name)) else { return Ok(ToolOutput::error(BAD_INPUT)) };
-        if !at_the_window(&self.sessions, &ctx.session_id).await {
+        if !at_the_window(&self.requests, &self.sessions, &ctx).await {
             return Ok(ToolOutput::error(AT_THE_WINDOW));
         }
         Ok(match self.requests.ask(&ctx.session_id, &args.name, &reason, &ctx.cancel).await {

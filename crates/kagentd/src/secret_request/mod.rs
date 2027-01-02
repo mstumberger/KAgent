@@ -17,7 +17,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use kagent_core::audit::{AuditKind, AuditLog};
+use kagent_core::permission::Origin;
 use kagent_core::protocol::AgentEvent;
+use kagent_core::tool::CallSite;
 use serde_json::json;
 use tokio::sync::{broadcast, oneshot};
 use tokio_util::sync::CancellationToken;
@@ -140,11 +142,29 @@ pub struct SecretRequests {
     events: broadcast::Sender<AgentEvent>,
     audit: Option<Arc<AuditLog>>,
     pub wait: Duration,
+    /// Where the words of a call came from and what started its turn, as the agent said it when the call was assessed (`saw`).
+    seen: Mutex<HashMap<(String, String), (Origin, Option<&'static str>)>>,
 }
 
 impl SecretRequests {
     pub fn new(vault: Arc<dyn Vault>, events: broadcast::Sender<AgentEvent>, audit: Option<Arc<AuditLog>>) -> Self {
-        Self { waiting: Mutex::default(), asked: Mutex::default(), vault, events, audit, wait: WAIT }
+        Self { waiting: Mutex::default(), asked: Mutex::default(), vault, events, audit, wait: WAIT, seen: Mutex::default() }
+    }
+
+    /// The agent assessed a call of one of the two tools: what its turn is, is kept for the call (`Tool::assess_for`).
+    pub fn saw(&self, site: &CallSite<'_>) {
+        let mut seen = self.seen.lock().unwrap();
+        if seen.len() > 256 {
+            seen.clear();
+        }
+        seen.insert((site.session_id.to_string(), site.call_id.to_string()), (site.origin, site.started_by));
+    }
+
+    /// Whether the call is of a turn the owner himself started by typing at the machine: not Telegram, not voice, not an outside
+    /// agent, not a turn that a report, an alert, a captured page, a search from the desktop or a review comment started. A call
+    /// the agent never assessed is none of his.
+    pub fn owners_own(&self, session: &str, call: &str) -> bool {
+        matches!(self.seen.lock().unwrap().get(&(session.to_string(), call.to_string())), Some((Origin::Chat, None)))
     }
 
     fn send(&self, session: &str, id: &str, name: &str, reason: &str, replace: bool, state: &str) {
@@ -152,7 +172,11 @@ impl SecretRequests {
     }
 
     fn note(&self, session: &str, what: &str, name: &str) {
-        if let Some(e) = self.audit.as_ref().and_then(|a| a.append(AuditKind::Change, session, json!({"agentSecret": what, "name": name})).err()) {
+        Self::write_note(self.audit.as_deref(), session, what, name);
+    }
+
+    fn write_note(audit: Option<&AuditLog>, session: &str, what: &str, name: &str) {
+        if let Some(e) = audit.and_then(|a| a.append(AuditKind::Change, session, json!({"agentSecret": what, "name": name})).err()) {
             tracing::warn!("a change of an agent's secret could not be written to the audit log: {e}");
         }
     }
@@ -190,15 +214,27 @@ impl SecretRequests {
             Some(value) => {
                 // Known to the redactor before anything else can happen with it, and before the call returns.
                 kagent_core::redact::note_raw(&format!("secret:{name}"), &value.0);
-                match self.vault.set(name, &value.0).await {
-                    Ok(()) => {
-                        self.note(session, if replace { "replaced" } else { "stored" }, name);
-                        Asked::Stored
+                // The owner typed it and the page was told "taken": it is stored in a task of its own, so a Stop of the turn or the
+                // call's limit between his click and the keyring's answer does not lose it. The record and, when the keyring
+                // refused, the word to the window are written there too.
+                let (vault, audit, events) = (self.vault.clone(), self.audit.clone(), self.events.clone());
+                let (session, id, name, reason) = (session.to_string(), id.clone(), name.to_string(), reason.to_string());
+                let stored = tokio::spawn(async move {
+                    match vault.set(&name, &value.0).await {
+                        Ok(()) => {
+                            Self::write_note(audit.as_deref(), &session, if replace { "replaced" } else { "stored" }, &name);
+                            true
+                        }
+                        Err(e) => {
+                            tracing::warn!("a secret could not be stored in the keyring: {e:#}");
+                            let _ = events.send(AgentEvent::SecretRequest { session_id: session, id, name, reason, replace, state: "failed".into() });
+                            false
+                        }
                     }
-                    Err(e) => {
-                        tracing::warn!("a secret could not be stored in the keyring: {e:#}");
-                        Asked::Failed
-                    }
+                });
+                match stored.await {
+                    Ok(true) => Asked::Stored,
+                    _ => Asked::Failed,
                 }
             }
         }
