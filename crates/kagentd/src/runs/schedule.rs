@@ -209,6 +209,8 @@ pub async fn get_flow(State(st): State<Arc<AppState>>, Path(name): Path<String>)
 }
 
 pub async fn put_flow(State(st): State<Arc<AppState>>, Path(name): Path<String>, Json(body): Json<Value>) -> ApiResult<Response> {
+    // As the start of one: a phone's request in a folder that is none of the owner's projects needs a Step-up (remote.md section 9.2 B).
+    crate::project_api::phone::may_run_in(&st, &body).await?;
     save(&st, Target::Flow(&name), &body).await
 }
 

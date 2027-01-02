@@ -40,6 +40,7 @@ mod goal;
 mod listed;
 pub mod hooks;
 pub mod last_turn;
+mod leave;
 pub mod left_out;
 mod limit;
 pub use limit::{is_limit_account, short_ending};

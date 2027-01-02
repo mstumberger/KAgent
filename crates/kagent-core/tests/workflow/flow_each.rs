@@ -210,6 +210,50 @@ async fn the_budget_of_the_run_counts_every_item_and_a_park_keeps_what_ended() {
     assert_eq!((f.w.model.requests(), f.w.model.of(&item(1)).len()), (4, 1));
 }
 
+#[tokio::test]
+async fn items_that_were_stopped_by_the_hold_of_another_did_not_fail() {
+    let f = fl().await;
+    per_item(&f, "", 2);
+    parts(&f, json!(["a", "b"]));
+    for n in [1, 2] {
+        f.w.model.script(&item(n), vec![Step::Hold, say("did it")]);
+    }
+    let id = f.try_start(false, None).await.unwrap().id;
+    until(10, "both work", || [1, 2].iter().all(|n| f.w.model.of(&item(*n)).len() == 1) && f.w.run(&id).task("each").unwrap().workers.len() == 2).await;
+    let (engine, worker) = (f.w.engine.clone(), f.w.session_of(&id, "each", "implementer"));
+    let asked = tokio::spawn(async move { engine.ask(&worker, "May I?", vec![], true, &CancellationToken::new()).await });
+    f.until_node(&id, "each", NodeState::NeedsOwner).await;
+    until(10, "both are stopped", || f.w.running_workers(&id) == 0).await;
+    asked.abort();
+    f.press(&id, "each", CONTINUE).unwrap();
+    // A stopped one that was kept as failed would not run again, and the node would fail with it.
+    f.w.until_state(&id, RunState::Done).await;
+    assert_eq!([field(&f, &id, "done"), field(&f, &id, "failed")], ["2", "0"]);
+}
+
+#[tokio::test]
+async fn a_restart_in_the_middle_runs_no_ended_item_again_and_forgets_no_count() {
+    let f = fl().await;
+    per_item(&f, "budget:\n  run: {requests: 3}\n", 1);
+    parts(&f, json!(["a", "b", "c"]));
+    f.w.model.script(&item(1), vec![say("did a")]);
+    f.w.model.script(&item(2), vec![Step::Hold, say("did b")]);
+    let id = f.start().await.id;
+    f.w.until_asked(&id, &item(2), 1, 1).await;
+    let engine = super::restart::restarted(&f.w);
+    engine.set_config(EngineConfig { park_chunk: Duration::from_millis(25), ..engine.config() });
+    assert_eq!((engine.get(&id).unwrap().state, engine.get(&id).unwrap().usage.requests), (RunState::Paused, Some(2)));
+    f.w.engine.stop_run(&id).await.unwrap();
+    until(10, "the old worker is gone", || f.w.running_workers(&id) == 0).await;
+    engine.continue_run(&id).await.unwrap();
+    // The planner, the first item and the second one again are the three.
+    until(10, "the budget", || engine.get(&id).unwrap().state == RunState::Parked).await;
+    let items = engine.get(&id).unwrap().flow.unwrap().node("each").unwrap().items.clone();
+    assert_eq!(items.iter().map(|i| (i.n, i.ok, i.text.as_str())).collect::<Vec<_>>(), [(1, true, "did a"), (2, true, "did b")]);
+    assert_eq!((f.w.model.of(&item(1)).len(), f.w.model.of(&item(2)).len(), f.w.model.of(&item(3)).len()), (1, 2, 0));
+    engine.stop_run(&id).await.unwrap();
+}
+
 /// Each of the four alone is far below the run's 12 requests (the security review: each could spend the whole rest).
 #[tokio::test]
 async fn coders_that_work_at_once_share_what_the_run_has_left() {
@@ -303,6 +347,25 @@ async fn a_post_into_an_idle_conversation_asks_no_model_and_one_into_a_busy_one_
     let after = f.w.store.load_messages(&chat).await.unwrap().iter().position(|m| m.content.contains("says]\nhello")).unwrap();
     assert!(f.w.store.load_messages(&chat).await.unwrap()[..after].iter().all(|m| m.via != Via::Agent));
     assert_eq!(f.w.model.of("parent").iter().filter(|s| s.users.last().is_some_and(|u| u.contains("says]\nhello"))).count(), 0, "no turn started with it");
+}
+
+/// The rule of the run's project (routes.md section 12.11): a conversation whose models may not see the project is not told.
+#[tokio::test]
+async fn nothing_is_posted_in_a_conversation_the_projects_rule_refuses() {
+    let f = fl().await;
+    f.put("", &[START, "id: say, kind: conversation, to: origin, text: hello", END], &["from: start, to: say", "from: say, to: done"]);
+    let chat = f.w.store.create("chat").await.unwrap().id;
+    let rules = Arc::new(kagent_core::content_rule::ContentRules::default());
+    rules.set_gate(Arc::new(super::foreign::Gate(f.w.project.to_string_lossy().to_string())));
+    f.w.engine.set_content_rules(rules.clone());
+    for (model, posted) in [("remote::m", "false"), ("local::m", "true")] {
+        rules.set_scope(&chat, kagent_core::content_rule::TurnScope { project: None, refs: vec![model.into()] });
+        let id = f.try_start(true, Some(&chat)).await.unwrap().id;
+        f.w.until_state(&id, RunState::Done).await;
+        assert_eq!(said(&f, &id, "posted"), posted, "{model}");
+        let there = f.w.store.load_messages(&chat).await.unwrap().iter().filter(|m| m.content.contains("says]\nhello")).count();
+        assert_eq!(there, usize::from(posted == "true"), "{model}");
+    }
 }
 
 #[tokio::test]

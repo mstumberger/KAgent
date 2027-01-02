@@ -367,7 +367,7 @@ event said.
 One per flow, by the code of a workflow's (`workflows.md` section 12.4): `GET`, `PUT`, `DELETE /api/flows/:name/schedule` with the same body `{schedule, goal,
 project, enabled?, policy?}`, the same ranges, answers and policy. The task is `task_fl_<name>` of kind `workflow`, title `Flow: <name>`, its `workflow` record
 has `flow: true` (absent for a workflow). The flow must exist, be valid and allow `schedule`. Deleting the flow deletes its schedule. While a run of the schedule has not ended, a
-held one too, the next time is skipped.
+held one too, the next time is skipped. The project of a `PUT` is checked as the one of `/run`: a phone's request for a folder that is none of the owner's projects needs the Step-up.
 
 ### 3.3 The trigger
 
@@ -484,7 +484,7 @@ project.
 - `new`: a conversation in the run's project with that title.
 - **The text is not the owner's word.** It is stored as a message marked `via: agent`, the mark of a subagent's and a run's report (`agents.md` section 3), with the first line
   `[Run <id> "<title>" says]` and every value of a node in its fence. An idle conversation only keeps it: **no turn starts** (`Agent::leave`, over `append_external`), which is safer than a run's own reports,
-  which start one. While a turn runs there the node waits for its end: what is queued behind a turn, as such a report is, can start the next one. A turn that reads it later is never one the flow started,
+  which start one. While a turn runs there the node waits for its end: what is queued behind a turn, as such a report is, can start the next one. What the owner sends while the text is written waits for the end of that and then starts its turn. A turn that reads it later is never one the flow started,
   and the text is never one of the owner's messages (`attended.rs`).
 - A post that the daemon's end interrupted may be made again when the run goes on.
 - Outcome `ok`. Fields `posted` (true/false) and, with `new`, `session`.

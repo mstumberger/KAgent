@@ -219,6 +219,17 @@ async fn a_flow_with_a_worker_outside_the_conversation_is_refused_with_no_card()
 }
 
 #[tokio::test]
+async fn it_is_refused_when_its_group_is_off() {
+    let f = fl().await;
+    waits(&f);
+    let session = chat(&f.w).await;
+    f.w.agent.set_tool_groups(Some(vec!["files".into()]));
+    let (cards, said) = turn(&f, &session, Via::Text, true, click()).await;
+    assert!(cards.is_empty() && f.w.engine.list(None).is_empty(), "{said}");
+    assert!(said.starts_with("tool 'flow_run' is disabled (group 'agent' is off in settings)"), "{said}");
+}
+
+#[tokio::test]
 async fn a_skill_node_gives_a_conversation_no_skill_it_leaves_out() {
     let f = fl().await;
     super::flow_calls::library(&f.w.engine, "BODY", None);
