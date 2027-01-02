@@ -22,9 +22,22 @@ use crate::local_models::hub::Hub;
 use crate::local_models::tests::{rig, Rig};
 
 /// A fake `llama-server` that answers the proof and then stays up like a router: it writes `ran` whenever it runs and `launched` (its
-/// folder and the loader variables it was given) when it is started as the router.
+/// folder and the loader variables it was given) when it is started as the router. Then it becomes `sleep`: `the_program_stands` waits for that.
 pub(super) fn program(ran: &Path, launched: &Path, help: &Path, build: u32) -> String {
-    format!("#!/bin/sh\n: > '{}'\ncase \"$1\" in\n--version) echo 'version: {build} (0c93da0d7)' >&2; exit 0;;\n--list-devices) printf '%s' '{CUDA_OK}'; exit 0;;\n--help) cat '{}'; exit 0;;\nesac\n{{ pwd; env | grep -E '^(LD_|GGML_|LLAMA_ARG_)' ; echo end; }} > '{}'\ntrap 'exit 0' TERM\nwhile true; do sleep 0.1; done\n", ran.display(), help.display(), launched.display())
+    format!("#!/bin/sh\n: > '{}'\ncase \"$1\" in\n--version) echo 'version: {build} (0c93da0d7)' >&2; exit 0;;\n--list-devices) printf '%s' '{CUDA_OK}'; exit 0;;\n--help) cat '{}'; exit 0;;\nesac\n{{ pwd; env | grep -E '^(LD_|GGML_|LLAMA_ARG_)' ; echo end; }} > '{}'\nexec sleep 600\n", ran.display(), help.display(), launched.display())
+}
+
+/// The port proof's seam, used to wait. The `FakeRouter` answers `/health` for the program at once, so without this the daemon says "running"
+/// (and may stop the router again) before the program wrote `launched`. True when process `pid` is the `sleep` at the end of `program`, or is
+/// gone (the caller's own exit check reports that).
+fn the_program_stands(pid: u32, _port: u16) -> bool {
+    for _ in 0..1200 {
+        match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+            Ok(stat) if !stat.contains("(sleep)") && !stat.contains(") Z ") => std::thread::sleep(Duration::from_millis(25)),
+            _ => return true,
+        }
+    }
+    false
 }
 
 pub(super) fn cuda_facts() -> Facts {
@@ -69,7 +82,7 @@ pub(super) async fn rg_with(change: impl FnOnce(&mut crate::local_models::LocalM
         m.router_cfg.trust_root = Some(r._dir.path().to_path_buf());
         m.router_cfg.search_path = false;
         m.router_cfg.http_base = Some(fake.base.clone());
-        m.router_cfg.prove_port = |_, _| true;
+        m.router_cfg.prove_port = the_program_stands;
         m.router_cfg.ready_timeout = Duration::from_secs(5);
         m.router_cfg.stop_wait = Duration::from_millis(400);
         m.router_cfg.backoff = [Duration::from_millis(20); 3];
