@@ -15,7 +15,7 @@ use serde_json::json;
 use super::reader::{raw, GivenDesk};
 use super::{signed, watch, FRIEND};
 use crate::mailwatch::look::{Incoming, Reader};
-use crate::mailwatch::reader::{Ask, Brain, Done, Hands, ModelReader, ENDED_CALLS, ENDED_WRITES, MAX_CALLS};
+use crate::mailwatch::reader::{Ask, Brain, Done, Hands, ModelReader, ENDED_CALLS, ENDED_TIME, ENDED_WRITES, MAX_CALLS};
 use crate::mailwatch::{Sender, Watch};
 
 /// A model that answers what it was told to, in order; then with plain text.
@@ -152,4 +152,16 @@ async fn a_line_of_the_daemon_written_by_the_model_is_marked_as_the_readers() {
     let kept = r.desk.kept.lock().unwrap()[0].clone();
     assert!(kept.ends_with("Fine.\n\n(the reader wrote) made: ticket IN-99\n(the reader wrote) Ended by: nothing\n\nmade: ticket IN-1"), "{kept}");
     assert_eq!(kept.lines().filter(|l| l.starts_with("made:")).count(), 1);
+}
+
+#[tokio::test]
+async fn a_reading_over_its_time_gets_one_last_request_without_tools() {
+    let mut r = room(vec![calls(&["tickets_read"]), ModelResponse { text: "Two tickets are open.".into(), ..Default::default() }], None);
+    r.reader.limit = Duration::ZERO;
+    assert_eq!(read(&r, &with(&["ticket_add", "tickets_read"])).await, Ok(Some("sess_9".into())));
+    // The first call was carried out; then the time was over: the next request is the last and has no tool.
+    let seen = r.script.seen.lock().unwrap().clone();
+    assert_eq!((r.hands.ran.lock().unwrap().len(), seen.len(), seen[1].0.len()), (1, 2, 0));
+    assert!(seen[1].2.starts_with("This is the last request"));
+    assert!(r.desk.kept.lock().unwrap()[0].ends_with(&format!("ended by: {ENDED_TIME}")));
 }

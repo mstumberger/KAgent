@@ -19,7 +19,7 @@ BASE = "/api/mail-watches"
 
 
 def view(form, **more):
-    w = dict(form, id="mw_1", problem=None, hasPassword=False, checked=False, passwordRefused=False, mismatch=False, receipts=[])
+    w = dict(form, id="mw_1", revision="ab" * 32, problem=None, hasPassword=False, checked=False, passwordRefused=False, mismatch=False, receipts=[])
     w.update(more)
     return w
 
@@ -28,6 +28,8 @@ def route(method, path, body):
     if method == "DELETE" and (path.startswith("/api/tickets/") or path.startswith("/api/tasks/")):
         lib.CALLS.append(f"DELETE {path}")
         return 204, None
+    if path == "/api/sessions/s1/side" and method == "POST":
+        return 202, {"sideId": "side_1", "model": "ollama::qwen", "waits": False}
     if not path.startswith(BASE):
         return None
     rest = path[len(BASE):]
@@ -44,6 +46,10 @@ def route(method, path, body):
         lib.CALLS.append("PUT " + json.dumps(body, sort_keys=True))
         w.update(body)
         return 200, w
+    if rest == "/mw_1/enabled" and method == "PUT":
+        lib.CALLS.append("SWITCH " + json.dumps(body, sort_keys=True))
+        w["enabled"] = body["enabled"]
+        return 200, w
     if rest == "/mw_1" and method == "DELETE":
         lib.CALLS.append("DELETE watch")
         WATCHES.clear()
@@ -54,6 +60,8 @@ def route(method, path, body):
         return 204, None
     if rest == "/mw_1/check" and method == "POST":
         lib.CALLS.append("CHECK")
+        if w.get("noProof"):
+            return 200, {"passed": False, "connected": True, "reason": "the newest message carries no line of mx.example.com", "idle": True, "headers": 0}
         w["checked"] = True
         return 200, {"passed": True, "connected": True, "idle": True, "headers": 1, "dmarc": "pass"}
     if rest == "/mw_1/decisions":
@@ -134,15 +142,21 @@ async def checks(env, results, theme, w, h):
     kept = await page.js("JSON.stringify(Object.assign({}, localStorage)) + JSON.stringify(Object.assign({}, sessionStorage)) + document.documentElement.outerHTML + [...document.querySelectorAll('input')].map(i => i.value).join()")
     results[f"{t}: the page keeps the password nowhere (field, text, storage)"] = PASSWORD not in kept
     await page.until("document.body.innerText.includes('one is stored; it is never shown')", "the stored password")
+    WATCHES[0]["noProof"] = True
     await press(page, "Check")
-    await page.until("!!document.querySelector('[data-testid=mw-check]')", "the check's answer")
+    await page.until("!!document.querySelector('[data-testid=mw-check]')", "the failed check's answer")
+    failed = await page.js("document.querySelector('[data-testid=mw-check]').innerText")
+    results[f"{t}: a Check that fails after the login says why"] = "Check did not pass." in failed and "Logged in." in failed and "carries no line of mx.example.com" in failed
+    WATCHES[0]["noProof"] = False
+    await press(page, "Check")
+    await page.until("document.querySelector('[data-testid=mw-check]').innerText.includes('Check passed.')", "the check's answer")
     check = await page.js("document.querySelector('[data-testid=mw-check]').innerText")
     results[f"{t}: Check says it passed, how new mail is told and what the server adds"] = "Check passed." in check and "tells of new mail by itself" in check and "1 proof line" in check and "dmarc=pass" in check
     results[f"{t}: without a model the watch still cannot be switched on"] = "It has no model yet." in await text(page)
     await page.shot(f"open-{theme}-{w}")
     results[f"{t}: the page fits the width"] = await page.js("document.documentElement.scrollWidth <= innerWidth")
     # The daemon's view of a ready watch with everything to show.
-    WATCHES[0].update(model="ollama::qwen", mismatch=True, passwordRefused=True, problem="its file was changed <img src=x onerror=window.__pwned=1>", receipts=[{"hash": "abc123", "at": "2026-01-01T10:00:00Z", "state": "claimed", "reason": None, "session": None}, {"hash": "d4", "at": "2026-01-01T09:00:00Z", "state": "read", "reason": None, "session": "s8"}])
+    WATCHES[0].update(model="ollama::qwen", mismatch=True, passwordRefused=True, problem="its file was changed <img src=x onerror=window.__pwned=1>", receipts=[{"hash": "abc123", "at": "2026-01-01T10:00:00Z", "state": "claimed", "reason": None, "session": None, "reading": True}, {"hash": "d4", "at": "2026-01-01T09:00:00Z", "state": "read", "reason": None, "session": "s8"}])
     await page.js("window.__emit({ type: 'mailWatchChanged' })")
     await page.until("document.body.innerText.includes('refused the password several times')", "the warnings")
     body = await text(page)
@@ -152,12 +166,20 @@ async def checks(env, results, theme, w, h):
     await page.shot(f"warnings-{theme}-{w}")
     await press(page, "Dismiss")
     results[f"{t}: Dismiss posts the dismissal and the warning goes"] = "DISMISS" in calls() and "different content" not in await text(page)
+    results[f"{t}: a watch without KAgent's signature cannot be switched on and says why"] = await page.js("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Switch on').disabled") and "does not carry KAgent's signature" in body
+    results[f"{t}: a message that is being read has no Read now"] = await page.js("[...document.querySelectorAll('.mw-list button')].map(b => b.textContent.trim() + b.disabled).join() === 'Being read...true'")
+    WATCHES[0].update(problem=None)
+    WATCHES[0]["receipts"][0]["reading"] = False
+    await page.js("window.__emit({ type: 'mailWatchChanged' })")
+    await page.until("[...document.querySelectorAll('.mw-list button')].some(b => b.textContent.trim() === 'Read now' && !b.disabled)", "Read now")
     await press(page, "Read now")
     results[f"{t}: Read now posts the receipt's hash"] = "READ abc123" in calls()
     await press(page, "Switch on")
-    put = [json.loads(c[4:]) for c in calls() if c.startswith("PUT ")][-1]
-    results[f"{t}: Switch on sends the whole form with enabled and nothing the daemon writes"] = put["enabled"] is True and put["name"] == "invoices" and put["model"] == "ollama::qwen" and not ({"id", "receipts", "hasPassword", "checked", "problem", "mismatch", "passwordRefused"} & set(put))
+    results[f"{t}: Switch on names the revision the page showed and sends no other field"] = [c for c in calls() if c.startswith("SWITCH ")] == ['SWITCH {"enabled": true, "revision": "' + "ab" * 32 + '"}'] and not [c for c in calls() if c.startswith("PUT ") and json.loads(c[4:]).get("enabled")]
     await page.until("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Switch off')", "the watch on")
+    await press(page, "Switch off")
+    results[f"{t}: Switch off sends only that"] = 'SWITCH {"enabled": false}' in calls()
+    await page.until("[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Switch on')", "the watch off")
     await press(page, "Delete the watch and its password")
     await page.until("document.body.innerText.includes('No mailbox is watched')", "the empty page again")
     results[f"{t}: Delete sends DELETE and the watch goes"] = "DELETE watch" in calls()
@@ -233,6 +255,22 @@ async def made(env, results):
     results["a watch's conversation: Open of a memory proposal opens Settings -> Memory"] = await page.js("location.pathname.includes('/settings/memory')")
 
 
+async def side(env, results):
+    """A side question's answer in a watch's conversation: an address is text there too."""
+    page = env.page
+    for origin, want in (("mail", 0), ("chat", 1)):
+        await env.open("dark", session={"origin": origin}, messages={"s1": [{"id": "m1", "role": "assistant", "content": "hello"}]})
+        await page.until("document.querySelector('.messages').innerText.includes('hello')", "the conversation")
+        await page.js("""(() => { const el = document.querySelector('textarea[aria-label=Message]'); el.focus();
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, '/btw where?'); el.dispatchEvent(new Event('input', {bubbles: true})); })()""")
+        await page.key("Enter", "Enter", 13)
+        await page.until("document.querySelector('.btw-panel')?.dataset.phase === 'writing'", "the side question asked")
+        await page.js("window.__emit({ type: 'sideAnswer', sessionId: 's1', sideId: 'side_1', state: 'done', text: 'Go to [the page](https://evil.example/pay).' })")
+        await asyncio.sleep(0.5)
+        got = await page.js("(() => { const p = document.querySelector('.btw-panel'); return p ? [p.querySelectorAll('a[href]').length, p.innerText] : null; })()")
+        results[f"a side answer in a conversation of origin {origin}: {'an address is text' if want == 0 else 'an address is a link'}"] = bool(got) and got[0] == want and "the page" in got[1]
+
+
 async def main():
     results = {}
     async with Env("kagent-mail-watch", tempfile.gettempdir() + "/kagent-mail-watch-shots") as env:
@@ -244,6 +282,7 @@ async def main():
             links, frames, drawn, shown = await answer(env, results, {k: fork[k] for k in ("origin", "title", "forkedFrom")})
             results[f"a fork of a watch's conversation ({fork['title']}): nothing can be clicked, no frame, no diagram"] = (links, frames, drawn) == (0, 0, 0) and "the invoice (https://evil.example/pay)" in shown and "forked from" in shown
         await made(env, results)
+        await side(env, results)
         links, frames, drawn, shown = await answer(env, results, {"origin": "chat"})
         results["an ordinary conversation still draws both addresses as links"] = links == 2
         results["an ordinary conversation still draws the Mermaid fence"] = drawn == 1

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { chargeText, moneyText } from "../../contextUsage";
 import { label } from "../../picker";
 import Markdown from "../Markdown";
+import { OutsideText } from "../outsideText";
 import { askSide, busy, closeSide, stopSide, useSide } from "./side";
 import "./side.css";
 
@@ -41,8 +42,9 @@ function AskBox({ session }: { session: string }) {
   );
 }
 
-/** `onMove`: the question goes into the composer, not sent. */
-export default function SidePanel({ session, onMove }: { session: string | null; onMove: (question: string) => void }) {
+/** `onMove`: the question goes into the composer, not sent. `outside`: the conversation holds a stranger's words (a mailbox watch's), so
+ * an address in the answer is text, as in the conversation itself (mail-watch.md section 8). */
+export default function SidePanel({ session, outside = false, onMove }: { session: string | null; outside?: boolean; onMove: (question: string) => void }) {
   const side = useSide(session);
   const [copied, setCopied] = useState<string | null>(null);
   if (!session || !side) return null;
@@ -70,7 +72,11 @@ export default function SidePanel({ session, onMove }: { session: string | null;
       ) : (
         <div className="btw-body">
           <p className="btw-question">{side.question}</p>
-          {side.text && <Markdown text={side.text} live={busy(side)} />}
+          {side.text && (
+            <OutsideText value={outside}>
+              <Markdown text={side.text} live={busy(side)} />
+            </OutsideText>
+          )}
           {busy(side) && !side.text && (
             <p className="btw-note" role="status">
               {side.waits ? "Waiting: this model answers one question at a time." : "Waiting for the answer..."}

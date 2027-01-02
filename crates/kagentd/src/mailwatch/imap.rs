@@ -1,5 +1,5 @@
 //! The few commands KAgent speaks to a mail server (mail-watch.md section 3), a closed list: `CAPABILITY`, `LOGIN`, `EXAMINE`,
-//! `UID SEARCH`, `UID FETCH` with `BODY.PEEK`, `IDLE` and `DONE`, `NOOP` (`LOGOUT` comes with the owner's Check). Nothing of a message is ever put into a command: the
+//! `UID SEARCH`, `UID FETCH` with `BODY.PEEK`, `IDLE` and `DONE`, `NOOP`; a connection ends by being closed. Nothing of a message is ever put into a command: the
 //! values are the owner's (user, password, mailbox) and numbers. Nothing here changes the mailbox.
 
 use std::time::Duration;

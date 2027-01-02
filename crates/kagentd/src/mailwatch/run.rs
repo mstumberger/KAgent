@@ -130,17 +130,26 @@ async fn session(watch: &Watch, dial: &Dial, passwords: &dyn Passwords, shelf: &
     }
 }
 
+/// How long the watch waits after this many failures in a row (1 and more): 1, 2, 5, 15 minutes, then 30 for every further one.
+pub fn wait_after(failures: usize) -> Duration {
+    Duration::from_secs(60 * WAITS[failures.clamp(1, WAITS.len()) - 1])
+}
+
 /// Follow one mailbox for as long as the daemon runs, or until the server refused the password three times.
 pub async fn follow(watch: Watch, dial: Dial, passwords: Arc<dyn Passwords>, shelf: Arc<Shelf>) {
     let (mut failures, mut said): (usize, Option<(String, Instant)>) = (0, None);
     loop {
         if seen_or_new(&shelf.states, &watch).refused >= REFUSALS {
             tracing::warn!(watch = %watch.id, "the mail server refuses the password: the watch stops until the password is saved again");
+            // An open page shows the warning now, not at its next load.
+            shelf.reading.changed();
             return;
         }
         let began = Instant::now();
         let why = match session(&watch, &dial, passwords.as_ref(), &shelf).await {
             Ok(()) => continue,
+            // The third refusal stops the watch at once, not after the wait below.
+            Err(Error::Refused) if seen_or_new(&shelf.states, &watch).refused >= REFUSALS => continue,
             Err(Error::Refused) => "the server refused the user name and password".to_string(),
             Err(Error::Failed(why)) => why,
         };
@@ -150,6 +159,6 @@ pub async fn follow(watch: Watch, dial: Dial, passwords: Arc<dyn Passwords>, she
             tracing::warn!(watch = %watch.id, "the mailbox is not watched for now: {why}");
             said = Some((why, Instant::now()));
         }
-        sleep(Duration::from_secs(60 * WAITS[failures.min(WAITS.len()) - 1])).await;
+        sleep(wait_after(failures)).await;
     }
 }

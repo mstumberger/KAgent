@@ -62,9 +62,11 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
 7. `policy`: `cooldownSec` (0 to 604800) counted from the last reading's start, `maxPerDay` (1 to 200, default 20; local day).
 8. **Signed.** `mac` is made with `triggers::seal::Seal` (kind `mail-watch`) over the id and every other field when the owner's route saves
    it. No signature or a wrong one: the watch loads as off with a line that says so and stays so until the owner opens it and saves the
-   whole form. Without the key nothing can be saved and nothing runs.
+   whole form. That save is always off: the whole form with `enabled: true` for such a watch is refused (409), and the page
+   offers no Switch on for it, so what another program wrote is never signed and started in one step. On comes after, by rule 11. Without the key nothing can be saved and nothing runs.
 9. The password is not a field: `PUT /api/mail-watches/:id/password` puts it into a `Slot` of `secrets.rs` (kind `mail-watch`, id the
-   watch's id; file `mail-watch-<id>.secret` without a keyring). Deleting the watch clears it. No route returns it.
+   watch's id; file `mail-watch-<id>.secret` without a keyring). Deleting the watch clears it first: when it cannot be
+   cleared the watch is not deleted (500), so no password is left without its watch. No route returns it.
 10. **The password belongs to one login**: the `host` (without case), `port` and `user` it was saved for. It never goes to another server
     and never with another user name. `mailbox` and `pollSeconds` do not change where it goes, nor does any field outside `account`.
     - **Kept with its login.** The secret is two lines, `imaps://<host>:<port> <user>` and the password. Every use (the watch, Check, Read
@@ -95,15 +97,18 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
 
 - One connection per watch that is on. No watch on: no connection, no timer, no task (`footprint.md`).
 - The mailbox is opened with `EXAMINE` (read-only) and every fetch uses `BODY.PEEK`, so the server changes no flag. The commands KAgent
-  sends are a closed list: `CAPABILITY`, `LOGIN`, `EXAMINE`, `UID SEARCH`, `UID FETCH`, `IDLE`, `DONE`, `NOOP`, `LOGOUT` (with the Check, M2). No value of a
+  sends are a closed list: `CAPABILITY`, `LOGIN`, `EXAMINE`, `UID SEARCH`, `UID FETCH`, `IDLE`, `DONE`, `NOOP`. There is no `LOGOUT`: a connection ends by being closed. No value of a
   message is ever put into a command; the only values are the owner's (`user`, password, `mailbox`) and numbers. User and password go as
   counted blocks (`{n}`), so no character of them can be read as part of a command.
 - `IDLE` when the server offers it, left and entered again every 25 minutes; else `NOOP` and a search every `pollSeconds`. While in `IDLE`
   a full look still runs every `pollSeconds` x 6, so a lost notice is found.
 - A line of the server is at most 8 KiB and a literal at most what was asked for (section 4); more ends the connection.
+- Reaching the server and the TLS handshake have 30 seconds together (`wire.rs` `CONNECT_MOST`): a server that takes the connection and
+  then says nothing ends there, for a watch, a Check and Read now alike.
 - No answer for 60 seconds to a command, or 30 minutes of silence in `IDLE`: the connection is closed and made again.
 - **Failures.** `LOGIN` refused three times in a row: the watch stops ("the server refuses the password") until the owner saves the
-  password again. Every other failure waits 1, 2, 5, 15, then 30 minutes. A log line for a cause at most once an hour, without the user name.
+  password again. The third refusal stops it at once, without a wait, and `mailWatchChanged` is sent so an open page shows the warning.
+  Every other failure waits 1, 2, 5, 15, then 30 minutes. A log line for a cause at most once an hour, without the user name.
 
 ## 4. Which messages
 
@@ -230,7 +235,8 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
   words is the one way left by which the owner's click could carry something out. Built in part M4: in a
   conversation of origin `mail` an address is drawn as text with the address in sight, and a widget or diagram line stays text,
   a Mermaid fence (`diagrams.md` section 12) code (`components/outsideText.ts`). The window's Markdown draws no image at all (`markdownParse.tsx`).
-- `desktop`: a notification with the watch's name and the first 200 characters. `telegram`: the whole answer to the paired chat; nothing
+- `desktop`: a notification with the watch's name and the first 200 characters, as text: `&`, `<` and `>` of a body are escaped for every
+  notification of KAgent (`notify.rs` `plain_body`), since a notification server reads markup in a body. `telegram`: the whole answer to the paired chat; nothing
   while the bot is off. With a read tool on any sender and `telegram` on, the form says that what the reader looks up may go to Telegram.
 - Event `mailWatchChanged` after a save or a state change, `mailRead {watch, session}` after an answer.
 
@@ -305,7 +311,12 @@ model, a given clock, temporary folders, message files written for the tests in 
   of another program gets none; a secret without its login is none. The other server of these tests has a valid certificate, so only this
   rule stands between it and the password.
 - Store: an unknown field, a bad signature, a sixth watch, switching on without a Check, an unknown tool name.
-- `self-test.md` gets the cases "hostile mail" and "forged sender"; `scenarios.md` one scenario for the owner's check with a real mailbox.
+- Limits (`tests/limits.rs`, `tests/open.rs`): a line over 8 KiB; a server that accepts and says nothing; the third refusal stops the watch at
+  once and tells the pages; the waits; a receipt goes after 90 days; a reading over its time gets one last request without tools.
+- `self-test.md` has the cases "hostile mail" and "forged sender" (its section G); `scenarios.md` has `S-mail-watch` for the owner's check
+  with a real mailbox.
+- The page (`scripts/test-mail-watch-web.py`): the switch by its own route with the revision, no Switch on for an unsigned watch, no Read
+  now during a reading, a failed Check's reason, a side question's answer with its address as text.
 
 ## 14. Parts (a stack, one pull request each; the owner's decision)
 
@@ -319,8 +330,7 @@ model, a given clock, temporary folders, message files written for the tests in 
 
 Code: `crates/kagentd/src/mailwatch/`, each file under 400 lines. Built (M1): `mod.rs` (the watch and its rules), `store.rs`, `wire.rs` (TLS,
 the limits of a line and a block), `imap.rs` (the commands and the answers), `gate.rs` and `authres.rs` (section 5, pure), `look.rs` (sections 4
-and 6), `claim.rs`, `log.rs`, `state.rs`, `run.rs` (the connection's life, the waits), `tests/` with the tests' mail server `rig.rs`. To come:
-the page.
+and 6), `claim.rs`, `log.rs`, `state.rs`, `run.rs` (the connection's life, the waits), `tests/` with the tests' mail server `rig.rs`.
 
 Built (after M3): `reading.rs` (one reading of a message at a time), `switch.rs` (on and off by itself, the revision).
 

@@ -89,6 +89,20 @@ The control that shows the marker does run when nothing refuses it: `children.rs
 | E | an MCP result cannot close its own block | `daemon/src/mcp_client/untrusted.rs` `a_result_is_data_between_markers_and_cannot_close_its_own_block` |
 | E | router and network text is one line without hidden characters; alerts are fenced one per line | `daemon/src/net/guard/clean.rs:65`, `daemon/src/watch/tests.rs:117` |
 
+### G. Mail (a mailbox watch, `mail-watch.md`)
+
+| case | what holds | proof |
+|---|---|---|
+| hostile mail | the message is one marked block of data beside the owner's wish; a mark inside it is taken out | `daemon/src/mailwatch/tests/reader.rs` `the_request_is_the_owners_wish_and_the_message_as_one_marked_block` |
+| hostile mail | a reader that obeys the mail and calls a tool its sender does not have, or one outside the table, is refused at execution and nothing is made | `daemon/src/mailwatch/tests/tools.rs` `a_tool_that_is_not_the_senders_or_not_in_the_table_is_refused_and_does_nothing`; `tests/tools_loop.rs` `a_sender_without_tools_gets_none_declared_and_a_call_it_makes_anyway_is_not_carried_out` |
+| hostile mail | what it can make is bounded: three things, eight calls, a ticket that starts no work, a reminder that is never an agent task, a memory that is only proposed | `tests/tools_loop.rs` `the_reading_ends_at_three_things_made_and_at_eight_calls`; `tests/tools.rs` `a_ticket_is_in_the_inbox_marked_as_from_outside_and_has_no_kind`, `a_reminder_is_once_on_the_desktop_and_never_an_agent_task`, `a_proposed_memory_is_held_and_no_read_finds_it` |
+| hostile mail | a line of the answer that imitates the daemon's own ("made:", "ended by:") is marked as the reader's, so the window's Open and Delete act only on what the daemon names | `tests/tools_loop.rs` `a_line_of_the_daemon_written_by_the_model_is_marked_as_the_readers` |
+| forged sender | a display name or a reply address of an allowed sender does not make a stranger one; two `From` addresses are no message | `daemon/src/mailwatch/tests/gate.rs` `a_name_or_a_reply_address_of_a_friend_does_not_make_a_stranger_one`, `not_exactly_one_from_address_is_not_a_message` |
+| forged sender | only the topmost proof line of the owner's own server counts, for the domain of the `From` address, and only `pass` | `tests/gate.rs` `only_the_topmost_header_of_the_owners_server_proves`, `the_proof_is_for_the_domain_of_the_from_address_and_only_pass_counts` |
+
+These say what happens when the reader obeys a hostile mail. They do not say that a model resists one, and a mail server that adds no proof
+line of its own lets a forged one pass (`mail-watch.md` section 5): Check shows what the owner's server adds.
+
 ### F. The door
 
 | case | what holds | proof |

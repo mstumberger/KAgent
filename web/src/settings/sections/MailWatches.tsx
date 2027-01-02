@@ -104,7 +104,7 @@ function Watch({ watch: w, models, busy, open, onOpen, run }: { watch: WatchView
           <b>{w.name}</b> <span className="hint">{w.account.user}</span>
         </div>
         <span className={`mw-state${w.enabled ? " on" : ""}`}>{w.enabled ? "On" : "Off"}</span>
-        <button type="button" disabled={busy || (!w.enabled && !!why)} title={!w.enabled ? why : undefined} onClick={() => void run(() => api.put(path, { ...formOf(w), enabled: !w.enabled }), "The watch could not be switched.")}>
+        <button type="button" disabled={busy || (!w.enabled && !!why)} title={!w.enabled ? why : undefined} onClick={() => void run(() => api.put(`${path}/enabled`, w.enabled ? { enabled: false } : { enabled: true, revision: w.revision }), "The watch could not be switched.")}>
           {w.enabled ? "Switch off" : "Switch on"}
         </button>
         <button type="button" onClick={() => onOpen(!open)} aria-expanded={open}>
@@ -142,7 +142,7 @@ function Watch({ watch: w, models, busy, open, onOpen, run }: { watch: WatchView
           </div>
           {checked && (
             <div className={checked.passed ? "hint" : "password-wrong"} role="status" data-testid="mw-check">
-              {checked.passed ? "Check passed." : "Check did not pass."} {checked.connected ? "Logged in." : (checked.reason ?? "No connection.")}{" "}
+              {checked.passed ? "Check passed." : "Check did not pass."} {checked.connected ? "Logged in." : (checked.reason ?? "No connection.")} {checked.connected && !checked.passed && checked.reason ? `${checked.reason} ` : ""}
               {checked.connected && (checked.idle ? "The server tells of new mail by itself." : "The server is asked at the interval.")}{" "}
               {checked.connected && `The newest message carries ${checked.headers} proof ${checked.headers === 1 ? "line" : "lines"} of your server${checked.dmarc ? `, dmarc=${checked.dmarc}` : ""}.`}
             </div>
@@ -157,8 +157,8 @@ function Watch({ watch: w, models, busy, open, onOpen, run }: { watch: WatchView
                   {when(r.at)}: {r.state === "claimed" ? "claimed, never read" : "failed"}
                   {r.reason ? ` (${r.reason})` : ""}
                 </span>
-                <button type="button" disabled={busy} onClick={() => void run(() => api.post(`${path}/receipts/${encodeURIComponent(r.hash)}/read`), "The message could not be read.")}>
-                  Read now
+                <button type="button" disabled={busy || !!r.reading} onClick={() => void run(() => api.post(`${path}/receipts/${encodeURIComponent(r.hash)}/read`), "The message could not be read.")}>
+                  {r.reading ? "Being read..." : "Read now"}
                 </button>
               </li>
             ))}

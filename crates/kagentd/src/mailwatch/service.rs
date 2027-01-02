@@ -25,6 +25,7 @@ use super::{Account, Auth, Deliver, Sender, Watch, WatchPolicy};
 use crate::tasks::store::policy::{Decision, Word};
 
 pub const NOT_THERE: &str = "there is no such watch";
+pub const UNSIGNED_OFF: &str = "the watch does not carry KAgent's signature: look at it and save it switched off first, then switch it on";
 pub const NEEDS: &str = "a watch can be switched on when it has a password, a model and a Check that passed for this account and this server name";
 const MAX_PASSWORD: usize = 1024;
 /// How many receipts the page is given.
@@ -203,6 +204,11 @@ impl MailWatches {
         let old = self.store.get(id).ok_or_else(|| Refusal::NotFound(NOT_THERE.into()))?;
         let new = built(old.id.clone(), form.enabled, form);
         self.store.takes(&new)?;
+        // A watch whose signature does not hold may be another program's text: saving it is the owner's look at it, and it is saved off.
+        // On comes after, by the switch, for the watch he then sees (section 2 rules 8 and 11).
+        if new.enabled && old.problem.is_some() {
+            return Err(Refusal::Conflict(UNSIGNED_OFF.into()));
+        }
         if new.enabled && !self.ready(&new).await {
             return Err(Refusal::Conflict(NEEDS.into()));
         }
@@ -221,12 +227,12 @@ impl MailWatches {
         Ok(saved)
     }
 
+    /// The password goes first (section 2 rule 9): when it cannot be cleared the watch stays, so no password is left without its watch.
     pub async fn delete(&self, id: &str) -> Result<(), Refusal> {
+        self.store.get(id).ok_or_else(|| Refusal::NotFound(NOT_THERE.into()))?;
+        self.passwords.clear(id).await.map_err(|e| Refusal::Failed(format!("the password could not be cleared, so the watch was not deleted: {e:#}")))?;
         self.store.remove(id)?;
         self.restart(id);
-        if let Err(e) = self.passwords.clear(id).await {
-            tracing::warn!(watch = %id, "the password of a deleted watch could not be cleared: {e:#}");
-        }
         let _ = std::fs::remove_file(self.passed_path(id));
         self.change_line(id, "deleted");
         Ok(())

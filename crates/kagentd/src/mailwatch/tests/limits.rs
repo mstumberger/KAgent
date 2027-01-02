@@ -1,0 +1,44 @@
+//! The limits the spec names that had no test of their own (mail-watch.md sections 3 and 6): the longest line, the waits between two
+//! tries, how long a receipt is kept.
+
+use std::time::Duration;
+
+use tokio::io::AsyncWriteExt;
+
+use super::{at, bench};
+use crate::mailwatch::claim::KEEP_DAYS;
+use crate::mailwatch::run::wait_after;
+use crate::mailwatch::wire::{Wire, MAX_LINE};
+
+#[tokio::test]
+async fn a_line_over_eight_kib_ends_the_connection_and_a_line_of_that_length_is_read() {
+    for (length, fits) in [(MAX_LINE - 1, true), (MAX_LINE + 1, false), (4 * MAX_LINE, false)] {
+        let (ours, mut theirs) = tokio::io::duplex(256 * 1024);
+        let mut sent = vec![b'a'; length];
+        sent.extend_from_slice(b"\r\n* OK next\r\n");
+        theirs.write_all(&sent).await.unwrap();
+        let mut wire = Wire::new(ours);
+        let line = wire.line().await;
+        assert_eq!(line.as_ref().map(Vec::len).ok(), fits.then_some(length), "{length}");
+        // The caller closes the connection at the error: what follows an overlong line is never read as the next line.
+        assert_eq!(fits, wire.line().await.is_ok_and(|next| next == b"* OK next"), "{length}");
+    }
+}
+
+#[test]
+fn the_waits_between_two_tries_grow_to_half_an_hour_and_stay_there() {
+    let minutes: Vec<u64> = (1..=8).map(|failures| wait_after(failures).as_secs() / 60).collect();
+    assert_eq!(minutes, [1, 2, 5, 15, 30, 30, 30, 30]);
+    assert_eq!(wait_after(0), Duration::from_secs(60));
+}
+
+#[test]
+fn a_receipt_goes_after_ninety_days_and_not_before() {
+    let b = bench();
+    let (watch, claimed) = ("mw_0000abcd", at(1, 12));
+    b.shelf.receipts.claim(watch, 7, 10, b"headers", claimed).unwrap();
+    assert_eq!(b.shelf.receipts.trim(claimed + chrono::Duration::days(KEEP_DAYS) - chrono::Duration::hours(1)), 0);
+    assert_eq!(b.shelf.receipts.list(watch).len(), 1);
+    assert_eq!((KEEP_DAYS, b.shelf.receipts.trim(claimed + chrono::Duration::days(KEEP_DAYS) + chrono::Duration::hours(1))), (90, 1));
+    assert!(b.shelf.receipts.list(watch).is_empty());
+}
