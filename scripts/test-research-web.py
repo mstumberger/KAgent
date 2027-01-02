@@ -114,7 +114,7 @@ async def checks(env, results, t, size):
     await page.until(f"{CARD}.querySelector('.research-step').textContent === 'Reading'", "the step")
     text = await page.js(f"{CARD}.querySelector('.research-status').textContent")
     results[f"{k}: the card has the step, the pages and the cost"] = "7 of 15 pages" in text and "0.12 USD of at most 0.50 USD" in text
-    results[f"{k}: the card names the depth"] = await page.js(f"{CARD}.querySelector('.research-depth').textContent") == "normal"
+    results[f"{k}: the card names the depth"] = await page.js(f"{CARD}.querySelector('.research-depth').textContent") == "Normal"
     results[f"{k}: the card is in view"] = await page.js(f"{CARD}.getBoundingClientRect().bottom <= document.querySelector('.messages').getBoundingClientRect().bottom + 1")
     await page.shot(f"{t}-{size[0]}-card")
     await page.js(f"{CARD}.querySelector('.danger').click()")

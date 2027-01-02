@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect } from "react";
 import { chargeText } from "../../contextUsage";
 import Icon from "../Icon";
 import { openTab, researchTab } from "../work/state";
-import { hideCard, loadResearch, progressText, stopResearch, useResearch, writeReport, type ResearchJob } from "./research";
+import { DEPTH_NAMES, hideCard, loadResearch, progressText, stopResearch, useResearch, writeReport, type ResearchJob } from "./research";
 import "./research.css";
 
 export default function ResearchCards({ session, onGrow }: { session: string | null; onGrow: () => void }) {
@@ -44,7 +44,7 @@ function Card({ session, job }: { session: string; job: ResearchJob }) {
       </div>
       <div className="research-status" role="status">
         <span className="research-step">{progressText(job)}</span>
-        <span className="research-depth">{job.depth}</span>
+        <span className="research-depth">{DEPTH_NAMES[job.depth] ?? job.depth}</span>
         <span>
           {job.pages} of {job.maxPages} pages
         </span>

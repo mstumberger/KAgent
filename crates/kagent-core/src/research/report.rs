@@ -105,7 +105,7 @@ pub fn has_address(word: &str) -> bool {
     w.contains("://") || w.contains("www.") || w.contains("mailto:") || w.contains("](")
 }
 
-/// The model's sentence: one line, every address in it taken out, and every citation mark it wrote itself (`[9]`, `[1, 2]`): the marks of a
+/// The model's sentence: one line, every address in it taken out, and every citation mark it wrote itself (`[9]`, `[1, 2]`, `[1-3]`): the marks of a
 /// statement are its `claims`, written by the code.
 fn sentence(text: &str) -> String {
     let words = line(text, 1200);
@@ -114,7 +114,7 @@ fn sentence(text: &str) -> String {
     let mut rest = plain.as_str();
     while let Some(at) = rest.find('[') {
         let inside = rest[at + 1..].find(']').map(|end| &rest[at + 1..at + 1 + end]);
-        match inside.filter(|m| m.chars().any(|c| c.is_ascii_digit()) && m.chars().all(|c| c.is_ascii_digit() || matches!(c, ',' | ' '))) {
+        match inside.filter(|m| m.chars().any(|c| c.is_ascii_digit()) && m.chars().all(|c| c.is_ascii_digit() || matches!(c, ',' | ' ' | '-' | '\u{2013}'))) {
             Some(mark) => {
                 out.push_str(rest[..at].trim_end());
                 rest = &rest[at + mark.len() + 2..];
@@ -207,7 +207,7 @@ pub fn finish(draft: Draft, g: Gathered) -> Report {
     }
     let odd = answer.iter().chain(points()).chain(&disagree).filter(|p| !p.not_in_source.is_empty()).count();
     if odd > 0 {
-        open.push(format!("{odd} {} a number that is not in the quoted words.", if odd == 1 { "statement has" } else { "statements have" }));
+        open.push(odd_line(odd));
     }
     if g.lost_quotes > 0 {
         open.push(format!("{} {} dropped: the quoted words are not on the page.", g.lost_quotes, if g.lost_quotes == 1 { "claim was" } else { "claims were" }));
@@ -217,6 +217,13 @@ pub fn finish(draft: Draft, g: Gathered) -> Report {
     }
     open.extend(g.notes);
     Report { question: g.question, answer, findings, disagree, claims: g.claims, sources: g.sources, open }
+}
+
+/// How the line about numbers that no quote holds ends.
+const ODD: &str = "a number that is not in the quoted words.";
+
+fn odd_line(odd: usize) -> String {
+    format!("{odd} {} {ODD}", if odd == 1 { "statement has" } else { "statements have" })
 }
 
 /// Text for a Markdown file: its marks are plain characters.
@@ -237,17 +244,33 @@ pub const CHECKED: &str = "KAgent checked that each quote stands on its page. It
 impl Report {
     /// Every text of the report through the daemon's redactor (section 5 rule 7): the question, the statements, the titles of the sections,
     /// "Not verified", the claims with their quotes and the titles of the pages. The addresses stay: they are what was read.
+    ///
+    /// The numbers "not in the source" were taken from the sentence before it was redacted, so a secret with digits stood there in
+    /// pieces: they are kept only when the redacted sentence still has them, and the line that counts such statements is made anew.
     pub fn redacted(mut self, redact: &dyn Fn(&str) -> String) -> Self {
         let each = |texts: &mut dyn Iterator<Item = &mut String>| texts.for_each(|t| *t = redact(t));
+        let point = |p: &mut Point| {
+            p.text = redact(&p.text);
+            let left = numbers(&p.text);
+            p.not_in_source.retain(|n| left.contains(n));
+            p.not_in_source.iter_mut().for_each(|n| *n = redact(n));
+        };
         each(&mut std::iter::once(&mut self.question));
-        each(&mut self.answer.iter_mut().chain(&mut self.disagree).map(|p| &mut p.text));
+        self.answer.iter_mut().chain(&mut self.disagree).for_each(point);
         for s in &mut self.findings {
             s.title = redact(&s.title);
-            each(&mut s.points.iter_mut().map(|p| &mut p.text));
+            s.points.iter_mut().for_each(point);
+        }
+        let odd = self.answer.iter().chain(self.findings.iter().flat_map(|s| &s.points)).chain(&self.disagree).filter(|p| !p.not_in_source.is_empty()).count();
+        match self.open.iter().position(|o| o.ends_with(ODD)) {
+            Some(at) if odd == 0 => drop(self.open.remove(at)),
+            Some(at) => self.open[at] = odd_line(odd),
+            None => {}
         }
         each(&mut self.open.iter_mut());
         each(&mut self.claims.iter_mut().flat_map(|c| [&mut c.text, &mut c.quote]));
-        each(&mut self.sources.iter_mut().map(|s| &mut s.title));
+        // An address can hold a token the daemon knows (`?key=...`): it is masked there as everywhere.
+        each(&mut self.sources.iter_mut().flat_map(|s| [&mut s.title, &mut s.url]));
         self
     }
 

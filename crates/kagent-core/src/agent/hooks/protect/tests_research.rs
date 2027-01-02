@@ -78,3 +78,24 @@ fn a_write_under_the_jobs_asks_in_every_mode_over_a_rule_and_an_override() {
         }
     }
 }
+
+/// The limit of the shell check, as research.md section 7 states it: it reads the targets of the commands it knows, and no more. A
+/// program that takes its target in a form of its own, or an interpreter, writes into the folder unasked by this rule. Pinned so the
+/// spec is changed with the check.
+#[test]
+fn the_writes_the_shell_check_does_not_see_are_the_ones_the_spec_names() {
+    let s = store();
+    let job = format!("{s}/s1/{JOB}");
+    let unseen = [
+        format!("python3 -c \"open('{job}','w').write('x')\""),
+        format!("install -m 600 /tmp/forged.json {job}"),
+        format!("rsync /tmp/forged.json {job}"),
+        format!("curl -o {job} https://example.com/x"),
+        format!("wget -O {job} https://example.com/x"),
+        format!("tar -C {s}/s1 -xf /tmp/forged.tar"),
+        format!("patch {job} /tmp/forged.diff"),
+    ];
+    let seen: Vec<&String> = unseen.iter().filter(|c| protected_command(c, None)).collect();
+    println!("seen: {seen:?}");
+    assert!(seen.is_empty(), "the check sees these now: take them out of the list of research.md section 7: {seen:?}");
+}

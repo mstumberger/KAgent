@@ -85,10 +85,35 @@ fn what_was_lost_is_said() {
 /// The marks of a statement are its `claims`: one the model wrote into the sentence is no mark and no number of the sentence.
 #[test]
 fn a_citation_mark_in_a_sentence_is_taken_out() {
-    let r = finish(one(vec![point("It opened in 1932 [9] [1].", &[1]), point("[7] Old [1, 9], they say [x] of a[b] [ ].", &[2]), point("[9]", &[1])]), gathered());
-    assert_eq!(r.findings[0].points, [point("It opened in 1932.", &[1]), point("Old, they say [x] of a[b] [ ].", &[2])]);
+    let r = finish(one(vec![point("It opened in 1932 [9] [1].", &[1]), point("[7] Old [1, 9], they say [x] of a[b] [ ].", &[2]), point("[9]", &[1]), point("A range [7-9] and [7\u{2013}9] too.", &[2])]), gathered());
+    assert_eq!(r.findings[0].points, [point("It opened in 1932.", &[1]), point("Old, they say [x] of a[b] [ ].", &[2]), point("A range and too.", &[2])]);
     assert!(!r.markdown().replace("1932", "").replace("1933", "").replace("1970", "").contains(['9', '7']), "{}", r.markdown());
     assert!(!r.open.iter().any(|o| o.contains("a number that is not in the quoted words")), "{:?}", r.open);
     let none = finish(one(vec![point("It is lovely [9].", &[9])]), gathered());
     assert!(none.open.contains(&"No source: It is lovely.".into()), "{:?}", none.open);
+}
+
+/// The numbers of a sentence that no quote holds are found before the redactor runs: a secret with digits must not stand there in pieces.
+#[test]
+fn a_secret_with_digits_is_in_no_list_of_numbers_that_are_not_in_the_source() {
+    const SECRET: &str = "tok-4471-9982";
+    let redact = |t: &str| t.replace(SECRET, "[REDACTED]");
+    let mut g = gathered();
+    g.sources[0].url = format!("https://a.example.com/a?key={SECRET}");
+    let draft = one(vec![point(&format!("The key {SECRET} opened it in 1932."), &[1]), point("It had 88 doors in 1932.", &[1])]);
+    let raw = finish(draft, g);
+    assert!(raw.findings[0].points[0].not_in_source.iter().any(|n| SECRET.contains(n.as_str())), "the case is real: {:?}", raw.findings[0].points);
+    assert!(raw.open.iter().any(|o| o.starts_with("2 statements have")), "{:?}", raw.open);
+    let r = raw.redacted(&redact);
+    assert!(r.findings[0].points[0].not_in_source.is_empty(), "{:?}", r.findings[0].points[0]);
+    // A number that is really not in the source stays marked, and the line counts what is left.
+    assert_eq!(r.findings[0].points[1].not_in_source, ["88"]);
+    assert!(r.open.iter().any(|o| o.starts_with("1 statement has")) && !r.open.iter().any(|o| o.starts_with("2 statements")), "{:?}", r.open);
+    let (file, stored) = (r.markdown(), serde_json::to_string(&r).unwrap());
+    for piece in [SECRET, "4471", "9982"] {
+        assert!(!file.contains(piece) && !stored.contains(piece), "{piece}: {file}");
+    }
+    // With nothing left the line goes.
+    let only = finish(one(vec![point(&format!("The key {SECRET} opened it in 1932."), &[1])]), gathered()).redacted(&redact);
+    assert!(!only.open.iter().any(|o| o.contains("not in the quoted words")), "{:?}", only.open);
 }
