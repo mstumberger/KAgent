@@ -57,20 +57,30 @@ export interface TrackerDay {
 let current: TrackerView | null = null;
 const listeners = new Set<() => void>();
 
-function set(view: TrackerView | null) {
+// An older answer never replaces a newer one (time-tracker.md section 9). Every request takes a number when it starts, a Pause or Resume too, and an
+// answer older than the newest one applied is dropped. A failed request applies nothing, so an answer before it still counts. A read that
+// overlaps a Pause may hold the state from before it: the daemon sends `trackerChanged` after the change, and that read is newer than both.
+let started = 0;
+let applied = 0;
+
+function apply(request: number, view: TrackerView | null) {
+  if (request < applied) return;
+  applied = request;
+  if (view === current) return;
   current = view;
   listeners.forEach((l) => l());
 }
 
 /** The status, from `GET /api/tracker`: at the start, on `trackerChanged` and from time to time in case an event was missed. */
 export async function refreshTracker() {
-  // Off in the settings: nothing to ask, and the chip is gone.
+  const request = ++started;
+  // Off in the settings: nothing to ask, and the chip is gone, also for an answer that is still on its way.
   if (!getStore().state?.settings?.tracker?.enabled) {
-    if (current) set(null);
+    apply(request, null);
     return;
   }
   try {
-    set(await api.get<TrackerView>("/api/tracker"));
+    apply(request, await api.get<TrackerView>("/api/tracker"));
   } catch {
     // The daemon is not there: the chip stays as the last answer left it.
   }
@@ -89,8 +99,9 @@ export function useTracker(): TrackerView | null {
 }
 
 async function post(path: string, body?: unknown) {
+  const request = ++started;
   try {
-    set(await api.post<TrackerView>(path, body ?? {}));
+    apply(request, await api.post<TrackerView>(path, body ?? {}));
   } catch {
     await refreshTracker();
   }

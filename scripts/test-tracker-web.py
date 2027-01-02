@@ -86,6 +86,70 @@ async def chip_checks(env, results, theme):
     await page.shot(f"widget-{theme}")
 
 
+# While `__hold` is set the next answer of GET /api/tracker stays in the page until `__release()`; with `__lose` the next Pause reaches the daemon
+# and its answer is lost.
+SLOW = """(() => {
+  const real = window.fetch;
+  window.fetch = async (url, init) => {
+    const path = new URL(url, location.href).pathname, method = init?.method ?? 'GET';
+    const hold = window.__hold && path === '/api/tracker' && method === 'GET';
+    if (hold) window.__hold = false;
+    const answer = await real(url, init);
+    if (hold) await new Promise((go) => { window.__release = go; });
+    if (window.__lose && path === '/api/tracker/pause') { window.__lose = false; throw new TypeError('the answer was lost'); }
+    return answer;
+  };
+})()"""
+
+
+async def order_checks(env, results, theme):
+    """An older answer never replaces a newer one (section 9): the first read is held, something newer is shown, then the first answer arrives."""
+    page = env.page
+    t = f"{theme}/1200x820 order"
+    changed = {"type": "trackerChanged"}
+
+    async def held(old, now):
+        """A read that the daemon answered with `old` and that is still on its way, while the daemon is at `now`."""
+        await open_page(env, theme, 1200, 820, settings={"enabled": True}, state=now)
+        await page.until(f"!!document.querySelector('{CHIP}')", "the chip")
+        await page.js(SLOW)
+        STATE["view"] = view(state=old)
+        await page.js(f"window.__hold = true; window.__emit({json.dumps(changed)})")
+        await page.until("!!window.__release", "the held answer")
+        STATE["view"] = view(state=now)
+
+    async def late():
+        """The held answer arrives; the time is for what must not happen."""
+        await page.js("window.__release()")
+        await asyncio.sleep(0.4)
+
+    await held("paused", "recording")
+    await emit(page, changed)
+    await late()
+    results[f"{t}: of two reads the newer one stays when the first answer comes last"] = await page.js(f"{LABEL} === 'tracking'")
+
+    await held("recording", "recording")
+    await page.click(f"{CHIP} button")
+    await page.js(f"{button('Pause 15 min')}.click()")
+    await page.until(f"{LABEL} === 'paused'", "paused")
+    await late()
+    results[f"{t}: a read from before Pause does not undo it"] = await page.js(f"{LABEL} === 'paused'")
+
+    await held("recording", "recording")
+    await page.click(f"{CHIP} button")
+    await page.js(f"window.__lose = true; {button('Pause 15 min')}.click()")
+    await page.until(f"{LABEL} === 'paused'", "paused, read again")
+    await late()
+    results[f"{t}: after a Pause whose answer was lost the state read again stays"] = await page.js(f"{LABEL} === 'paused'")
+
+    await held("recording", "recording")
+    lib.STUB["settings"]["tracker"] = {"enabled": False}
+    await emit(page, {"type": "settingsChanged", "settings": lib.STUB["settings"]})
+    await page.until(f"!document.querySelector('{CHIP}')", "no chip when switched off")
+    await late()
+    results[f"{t}: a read from before the switch was turned off does not bring the chip back"] = await page.js(f"!document.querySelector('{CHIP}')")
+
+
 async def page_checks(env, results, theme):
     page = env.page
     t = f"{theme}/1200x820 page"
@@ -182,6 +246,7 @@ async def main():
     async with Env("kagent-tracker", tempfile.gettempdir() + "/kagent-v003-tracker-web-shots", settle=True) as env:
         # Once, in the dark theme: what depends on the theme is measured in both by lib.in_themes (factory.md section 11.6).
         await chip_checks(env, results, "dark")
+        await order_checks(env, results, "dark")
         await page_checks(env, results, "dark")
         await k2_checks(env, results, "dark")
         await breaks_checks(env, results, "dark")
