@@ -157,3 +157,16 @@ fn a_name_with_a_control_character_is_named_and_the_backup_can_be_restored() {
     bad.files.push(entry);
     assert!(super::restore::names(&bad).unwrap_err().contains("no backup of KAgent has"));
 }
+
+/// The check of a backup refuses a list with a name restore would refuse: a backup made by hand, or by an older KAgent, with a
+/// tab in a name is not "good".
+#[test]
+fn the_check_of_a_backup_refuses_a_name_that_restore_would_refuse() {
+    use super::tests_restore::{archive, file};
+    let h = Home::new();
+    let good = archive(&h, 1, &[file("data/sessions/s.jsonl", "{}")]);
+    assert!(verified(&good).is_ok());
+    let bad = archive(&h, 1, &[file("data/sessions/a\tb.json", "{}")]);
+    let why = verified(&bad).unwrap_err().join("; ");
+    assert!(why.contains("it could not be restored"), "{why}");
+}

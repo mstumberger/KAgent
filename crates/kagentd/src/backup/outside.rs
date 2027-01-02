@@ -92,9 +92,12 @@ pub fn is_day_path(path: &str) -> bool {
 }
 
 /// How many day files lie in `folder` as the tracker reads them: `DATE.json` in a folder directly under it.
-fn on_disk(folder: &Path) -> usize {
-    let months = names_in(folder).unwrap_or_default();
-    months.iter().map(|m| names_in(&folder.join(m)).map_or(0, |days| days.iter().filter(|d| d.to_str().is_some_and(day_file)).count())).sum()
+/// No linked folder is followed (a backup takes none, and it is named under the links where the folder is walked). An error: the
+/// folder itself cannot be read.
+fn on_disk(folder: &Path) -> std::io::Result<usize> {
+    let real = |m: &&OsString| std::fs::symlink_metadata(folder.join(m)).is_ok_and(|meta| meta.is_dir());
+    let months = names_in(folder)?;
+    Ok(months.iter().filter(real).map(|m| names_in(&folder.join(m)).map_or(0, |days| days.iter().filter(|d| d.to_str().is_some_and(day_file)).count())).sum())
 }
 
 fn names_in(dir: &Path) -> std::io::Result<Vec<OsString>> {
@@ -121,7 +124,13 @@ pub fn day_files(folder: &Path, roots: &[PathBuf], items: &mut Vec<Item>, lists:
         let taken = items.iter().filter(day).count();
         // It can lie in a part of the data that a backup leaves out (research, logs): then the hours are not in it, and that is
         // said as a fault, not as "0 day files, whole".
-        let there = on_disk(&real);
+        let there = match on_disk(&real) {
+            Ok(there) => there,
+            Err(e) => {
+                lists.unreadable.push(Left::new(AREA, &format!("the folder of the time files, {}: {e}", folder.display())));
+                return Some(taken);
+            }
+        };
         if there > taken {
             lists.unreadable.push(Left::new(AREA, &format!("the folder of the time files, {}, lies in a part of KAgent's data that a backup leaves out: {} of its {} day files are not in the backup. Set tracker.worklog.folder to a folder outside KAgent's own", folder.display(), there - taken, there)));
         }
