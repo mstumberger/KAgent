@@ -104,6 +104,8 @@ From S42 (`sidebar.md`) the navigation is the left sidebar, not a row of tabs.
 | Watching | `markets` | Markets / Markets | section 20: the switch, the watchlist, the currency | v0.0.3 |
 | Watching | `market-feeds` | Markets / News and prices | section 20: the news feeds, the prices | v0.0.4 |
 | Watching | `market-alerts` | Markets / Alerts | section 20: thresholds, urgency, delivery, reading headlines | v0.0.4 |
+| Watching | `mail-watches` | Mailboxes | `mail-watch.md` section 10: the watches, the password, Check, what was not read | v0.0.4 |
+| Agent | `agent-secrets` | Secrets | `secret-request.md`: the names of the secrets typed for the agent, delete | v0.0.4 |
 | Connections | `browser` | Browser | Backend, port, binary; attach controls from S27 | S19 |
 | Connections | `web` | Web | The chain of search engines (order, switches), Brave key, SearXNG URL; the reader: on or off, the browser it found, "always use the reader for" sites, warmed sites with Forget, Clear the reader's profile (`web.md` sections 3.1, 8, 9) | S30, R1-R3 |
 | Connections | `telegram` | Telegram / Telegram | `bots.md` section 7: the bot, the owner and the refused strangers, the pairing, the token | S29 |

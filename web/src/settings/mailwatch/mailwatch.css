@@ -1,0 +1,71 @@
+/* Settings -> Mailboxes (mail-watch.md section 10). */
+.mw-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mw-name {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mw-state {
+  font-size: 12px;
+  opacity: 0.75;
+}
+.mw-state.on {
+  color: var(--signal);
+  opacity: 1;
+}
+.mw-body,
+.mw-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+.mw-password {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.mw-password > span {
+  flex: 1 1 100%;
+}
+.mw-sender {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 0 0 8px;
+  padding: 8px;
+  min-width: 0;
+}
+.mw-sender-head {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.mw-sender-head input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.mw-tool {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 2px 0;
+}
+.mw-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mw-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}

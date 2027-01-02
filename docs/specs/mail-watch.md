@@ -4,9 +4,9 @@ The owner names a mailbox and a short list of senders he trusts. When a message 
 reads it and KAgent tells the owner what it says, as a scheduled `agent` task reports (`automations.md`). The reader holds only the tools
 the owner gave that sender, from a fixed table of this feature. KAgent never sends mail, never deletes one and never marks one as read.
 
-Status: **parts M1 to M3 are built** (the watch, the connection, sections 4 to 6, the reader and its tools, the answer, the owner's
+Status: **parts M1 to M4 are built** (the watch, the connection, sections 4 to 6, the reader and its tools, the answer, the owner's
 routes, the password, Check, Read now; tested on a mail server and a model of the tests' own only). A watch can be made and switched on
-through the routes; the window has no page for it yet. Section 14 names the parts and section 15 what is open.
+in Settings -> Mailboxes (part M4; tested against a mocked daemon only). Section 14 names the parts and section 15 what is open.
 
 Why not a source of `triggers.md`: a trigger must name a workflow and its approval, and its event is a closed record without free text. A
 mail's body is free text and a watch starts no workflow. Why not a subagent with tools: the model that reads a stranger's text would hold
@@ -197,8 +197,9 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
 - Under it, by the daemon and not the model: "made: ticket IN-12, reminder task_1a2b3c4d" and "ended by: ..." when a limit ended it (the
   buttons Open and Delete come with the page, part M4). What was made is told also when the model then fails or answers NOTHING.
 - Shown as Markdown without HTML, images or widgets, and **links as plain text that cannot be clicked**: an address written from the mail's
-  words is the one way left by which the owner's click could carry something out. **Not built yet (part M4, the page):** until then the
-  answer is drawn by the transcript as any message the agent put there, and an address in it is a link.
+  words is the one way left by which the owner's click could carry something out. Built in part M4: in a
+  conversation of origin `mail` an address is drawn as text with the address in sight, and a widget or diagram line stays text,
+  a Mermaid fence (`diagrams.md` section 12) code (`components/outsideText.ts`). Not built: the buttons Open and Delete under "made:", and images are drawn as in any conversation.
 - `desktop`: a notification with the watch's name and the first 200 characters. `telegram`: the whole answer to the paired chat; nothing
   while the bot is off. With a read tool on any sender and `telegram` on, the form says that what the reader looks up may go to Telegram.
 - Event `mailWatchChanged` after a save or a state change, `mailRead {watch, session}` after an answer.
@@ -274,7 +275,7 @@ model, a given clock, temporary folders, message files written for the tests in 
 | M1 | the watch, its store and signature, the connection, sections 4 to 6, the decisions | no route: nothing can switch it on |
 | M2 | the reader without tools, the answer, the routes, the password, Check, Read now | the owner's routes |
 | M3 | the reader's tools (section 7 rules 3 to 8) | a sender's `tools` |
-| M4 | the page, the entry of what is new, the TODO tick | |
+| M4 (built) | the page (`web/src/settings/sections/MailWatches.tsx`, `settings/mailwatch/`), links as text in a watch's conversation (`components/outsideText.ts`), the entry of what is new. Suite: `scripts/test-mail-watch-web.py` | |
 
 Code: `crates/kagentd/src/mailwatch/`, each file under 400 lines. Built (M1): `mod.rs` (the watch and its rules), `store.rs`, `wire.rs` (TLS,
 the limits of a line and a block), `imap.rs` (the commands and the answers), `gate.rs` and `authres.rs` (section 5, pure), `look.rs` (sections 4
@@ -289,8 +290,7 @@ Built (M2): `message.rs` (the text of a message, by `mail-parser`), `reader.rs` 
 `kagent-core`; `TokenStore::named` in `secrets.rs`, so the password is a keyring item (`kind=mail-watch`, `id` the watch's id) or the 0600
 file where a daemon keeps its secrets in files.
 
-What is left on purpose: the window knows neither the routes nor
-the two events nor the new decision words, and draws an address in an answer as a link (M4); a watch in a Mail conversation shows as any
+The page is not under Workflows -> Triggers as section 10 first said (there is no such page): it is its own page, Settings -> Mailboxes. It has no field for `deliver`, `maxBytes` and the cooldown (the defaults are kept). What is left on purpose: a watch in a Mail conversation shows as any
 conversation in the list. A `calendar_read` against a connected calendar has no test (the calendar's test server is private to its module).
 
 ## 15. Open, not verified, not built

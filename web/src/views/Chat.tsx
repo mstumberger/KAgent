@@ -34,6 +34,7 @@ import { cancelSession, getStore, openSession, rememberImagesNotice, sendMessage
 import Icon from "../components/Icon";
 import UsageLine from "../components/UsageLine";
 import GoalStrip from "../components/GoalStrip";
+import { OutsideText } from "../components/outsideText";
 import { goalCommand } from "../goalCommand";
 import WaitingLine from "../components/WaitingLine";
 import TurnEnd from "../components/TurnEnd";
@@ -219,6 +220,7 @@ export default function Chat() {
         <SecretRequests />
         <RootProgress sessionId={s.activeSession} />
 
+        <OutsideText value={info?.origin === "mail"}>
         <div
           className={`messages${win.active ? " windowed" : ""}`}
           ref={listRef}
@@ -265,6 +267,7 @@ export default function Chat() {
               </div>
             ))}
         </div>
+        </OutsideText>
 
         <WorkPanel sessionId={s.activeSession} slot={wide ? workSlot : null} />
 

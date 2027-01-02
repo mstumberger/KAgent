@@ -3,9 +3,16 @@
 // code, bold, italic and http(s) links, and two directives:
 // `::widget{...}` (widgets.md section 2) becomes a panel in a sandboxed frame,
 // `::diagram{...}` (diagrams.md section 3) a drawing of checked data; a closed ```mermaid fence may be one too (section 12).
-import type { ReactNode } from "react";
+import { use, type ReactNode } from "react";
 import DiagramBlock, { MermaidBlock } from "./diagram/DiagramBlock";
+import { OutsideText } from "./outsideText";
 import Widget from "./Widget";
+
+/** A link; in an answer written from a stranger's words it is text with its address in sight, and cannot be clicked. */
+function MdLink({ href, label }: { href: string; label: string }) {
+  if (use(OutsideText)) return <span className="plain-link">{label === href ? href : `${label} (${href})`}</span>;
+  return <a href={href} target="_blank" rel="noreferrer noopener">{label}</a>;
+}
 
 /** A directive line (widgets.md section 2): `::name{...}` alone on the line. */
 const DIRECTIVE = /^::([a-z]+)\{(.*)\}$/;
@@ -35,9 +42,15 @@ function directiveAttrs(body: string): Record<string, string> | null {
 
 /** The directives: `widget` and `diagram`. An unknown name, or a body that is not understood, is text. */
 function Directive({ name, body, line }: { name: string; body: string; line: string }) {
-  const id = name === "widget" || name === "diagram" ? directiveAttrs(body)?.id : undefined;
+  const outside = use(OutsideText);
+  const id = !outside && (name === "widget" || name === "diagram") ? directiveAttrs(body)?.id : undefined;
   if (id && PANEL_ID.test(id) && Number(id.slice(id.indexOf("/") + 1)) <= 200) return name === "widget" ? <Widget id={id} /> : <DiagramBlock id={id} />;
   return <p>{inline(line, "directive")}</p>;
+}
+
+/** A closed Mermaid fence: drawn (diagrams.md section 12), but in an answer written from a stranger's words it stays the code it is. */
+function MermaidFence({ source, code }: { source: string; code: ReactNode }) {
+  return use(OutsideText) ? code : <MermaidBlock source={source} code={code} />;
 }
 
 function inline(text: string, key: string): ReactNode[] {
@@ -55,8 +68,8 @@ function inline(text: string, key: string): ReactNode[] {
     else if (m[3]) out.push(<em key={k}>{t.slice(1, -1)}</em>);
     else if (m[4]) {
       const [, label, href] = /\[([^\]]+)\]\((.+)\)/.exec(t)!;
-      out.push(<a key={k} href={href} target="_blank" rel="noreferrer noopener">{label}</a>);
-    } else out.push(<a key={k} href={t} target="_blank" rel="noreferrer noopener">{t}</a>);
+      out.push(<MdLink key={k} href={href} label={label} />);
+    } else out.push(<MdLink key={k} href={t} label={t} />);
     last = m.index + t.length;
   }
   if (last < text.length) out.push(text.slice(last));
@@ -115,7 +128,7 @@ export function parseBlocks(text: string): ReactNode[] {
         </pre>
       );
       // A Mermaid fence that is closed may be drawn (diagrams.md section 12); an open one is still being written.
-      blocks.push(closed && fence[1].toLowerCase() === "mermaid" ? <MermaidBlock key={code.key} source={source} code={code} /> : code);
+      blocks.push(closed && fence[1].toLowerCase() === "mermaid" ? <MermaidFence key={code.key} source={source} code={code} /> : code);
       continue;
     }
     const directive = DIRECTIVE.exec(line);
