@@ -109,7 +109,9 @@ impl Found {
         names.sort();
         for name in names {
             let from = dir.join(&name);
-            let Some(name) = name.to_str().filter(|n| !n.contains(['\n', '\r'])) else {
+            // The same test as restore's (`restore.rs` `names`): a name restore would refuse never goes in, or one such file would
+            // make a backup that is "made and checked" and cannot be restored at all.
+            let Some(name) = name.to_str().filter(|n| !n.contains(char::is_control)) else {
                 self.lists.unreadable.push(Left::new(&format!("{at}/{}", name.to_string_lossy().escape_debug()), "its name cannot be stored"));
                 continue;
             };

@@ -31,7 +31,17 @@ fn read_settings(config: &Path) -> Result<Option<Value>, String> {
     if text.len() as u64 > SETTINGS_BYTES {
         return Err(format!("it is larger than {} MB", SETTINGS_BYTES >> 20));
     }
-    serde_json::from_slice(&text).map(Some).map_err(|e| format!("it is not valid JSON ({e})"))
+    let all: Value = serde_json::from_slice(&text).map_err(|e| format!("it is not valid JSON ({e})"))?;
+    // Valid JSON of another shape says nothing about the folder either.
+    if !all.is_object() {
+        return Err("it is not a JSON object".into());
+    }
+    match &all["tracker"]["worklog"]["folder"] {
+        // A text that is no full path is "not set" for the tracker too (section 3.3); anything that is no text is a fault.
+        Value::Null | Value::String(_) => {}
+        other => return Err(format!("its tracker.worklog.folder is not a text ({})", other.to_string().chars().take(80).collect::<String>())),
+    }
+    Ok(Some(all))
 }
 
 fn settings(config: &Path) -> Option<Value> {
@@ -81,6 +91,12 @@ pub fn is_day_path(path: &str) -> bool {
     names.next() == Some(AREA) && names.next().is_some_and(|m| !m.is_empty()) && names.next().is_some_and(day_file) && names.next().is_none()
 }
 
+/// How many day files lie in `folder` as the tracker reads them: `DATE.json` in a folder directly under it.
+fn on_disk(folder: &Path) -> usize {
+    let months = names_in(folder).unwrap_or_default();
+    months.iter().map(|m| names_in(&folder.join(m)).map_or(0, |days| days.iter().filter(|d| d.to_str().is_some_and(day_file)).count())).sum()
+}
+
 fn names_in(dir: &Path) -> std::io::Result<Vec<OsString>> {
     let mut names = std::fs::read_dir(dir)?.map(|e| e.map(|e| e.file_name())).collect::<std::io::Result<Vec<_>>>()?;
     names.sort();
@@ -102,7 +118,14 @@ pub fn day_files(folder: &Path, roots: &[PathBuf], items: &mut Vec<Item>, lists:
     // Inside the two folders it is walked with them.
     if roots.iter().any(|r| real.starts_with(r)) {
         let day = |i: &&Item| i.from.strip_prefix(&real).ok().and_then(Path::to_str).is_some_and(|rel| is_day_path(&format!("{AREA}/{rel}")));
-        return Some(items.iter().filter(day).count());
+        let taken = items.iter().filter(day).count();
+        // It can lie in a part of the data that a backup leaves out (research, logs): then the hours are not in it, and that is
+        // said as a fault, not as "0 day files, whole".
+        let there = on_disk(&real);
+        if there > taken {
+            lists.unreadable.push(Left::new(AREA, &format!("the folder of the time files, {}, lies in a part of KAgent's data that a backup leaves out: {} of its {} day files are not in the backup. Set tracker.worklog.folder to a folder outside KAgent's own", folder.display(), there - taken, there)));
+        }
+        return Some(taken);
     }
     let months = match names_in(&real) {
         Ok(m) => m,
@@ -118,7 +141,9 @@ pub fn day_files(folder: &Path, roots: &[PathBuf], items: &mut Vec<Item>, lists:
         let known = month.to_str().is_some_and(|m| MONTHS.contains(&m));
         let at = format!("{AREA}/{}", month.to_string_lossy().escape_debug());
         if meta.file_type().is_symlink() {
-            if known {
+            // The tracker reads day files through a linked folder of any name, so the hours behind one are named, never dropped
+            // without a word. A link to something that holds no day file is none of the tracker's.
+            if known || names_in(&dir).is_ok_and(|days| days.iter().any(|d| d.to_str().is_some_and(day_file))) {
                 lists.links_out.push(Left::new(&at, "a link: the time files behind it are not in the backup"));
             }
             continue;

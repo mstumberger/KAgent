@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 fn program(home: &Path, args: &[&str]) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_kagentd"));
-    c.arg("backup").args(args).env("KAGENT_HOME", home).env("HOME", home).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.arg("backup").args(args).env("KAGENT_HOME", home).env("HOME", home).env_remove("KAGENT_KEYRING").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     c
 }
 

@@ -132,3 +132,28 @@ fn restore_prints_every_link_and_where_it_leads() {
     }
     assert!(!said.contains(" more"), "{said}");
 }
+
+/// A name with a tab or an escape character: restore refuses such a name, so it never goes in. It is named (exit 3), and the backup
+/// that was made can be restored.
+#[test]
+fn a_name_with_a_control_character_is_named_and_the_backup_can_be_restored() {
+    let h = Home::new();
+    h.put("data/sessions/s.jsonl", "{}\n");
+    std::fs::write(h.paths.data.join("sessions/a\tb.json"), "{}").unwrap();
+    std::fs::create_dir_all(h.paths.data.join("notes/esc\u{1b}[0m")).unwrap();
+    std::fs::write(h.paths.data.join("notes/esc\u{1b}[0m/n.md"), "x").unwrap();
+    let made = h.make().unwrap();
+    let l = &made.manifest.lists;
+    assert_eq!(l.unreadable.len(), 2, "exit 3: {:?}", l.unreadable);
+    assert!(l.unreadable.iter().all(|u| u.why.contains("name cannot be stored") && !u.path.contains(char::is_control)), "{:?}", l.unreadable);
+    assert!(made.manifest.files.iter().all(|f| !f.path.contains(char::is_control)));
+    assert!(verified(&made.file).is_ok());
+    let r = restore(&h.paths, &made.file, &h.dir.path().join("back"), None, &Stop(&GO)).unwrap();
+    assert!(h.dir.path().join("back/data/sessions/s.jsonl").is_file(), "{}", report::restored(&r, &h.paths));
+    // The same list with such a name in it is what restore refuses, and so does the check of a backup.
+    let mut bad = made.manifest.clone();
+    let mut entry = bad.files[0].clone();
+    entry.path = "data/sessions/a\tb.json".into();
+    bad.files.push(entry);
+    assert!(super::restore::names(&bad).unwrap_err().contains("no backup of KAgent has"));
+}

@@ -95,13 +95,18 @@ his record of his hours, small, and made by hand. The command reads the setting 
   links and is not in the backup.
 - A folder that is set and is not there (a disk that is not mounted, a setting that is out of date) or cannot be read is `unreadable`: exit 3.
   The backup is made without the time files and the report names the folder.
-- A folder inside `<config>` or `<data>` is walked with them and not a second time: it is in the backup whole, under its own path,
-  and the format stays 1. The report counts the day files where they are and says that the folder lies inside KAgent's own.
+- A folder inside `<config>` or `<data>` is walked with them and not a second time: what a backup takes of those folders is in
+  it, under its own path, and the format stays 1. The report counts the day files where they are and says that the folder lies
+  inside KAgent's own. **When it lies in a part of the data that a backup leaves out** (`data/research`, `data/logs`), its day
+  files are not in the backup: that is `unreadable` (exit 3), with how many of how many are missing, and the advice to set the
+  folder outside KAgent's own.
 - **Settings that cannot be read are said.** A `settings.json` that is there and is not valid JSON, is larger than 16 MB or is a link
   cannot say where the time files are: `config/settings.json` is `unreadable` (exit 3) with that reason, and no time file is in the
-  backup. Only a missing file means "no folder is set".
-- A linked folder under the time folder that has no month's name is skipped without a line: the folder can be a whole home folder,
-  and what is behind a link is not looked at. One with a month's name is named under the links.
+  backup. The same for valid JSON of another shape: a file that is no object, a `tracker.worklog.folder` that is no text. A
+  missing file means "no folder is set", and so does a text that is no full path (as for the tracker itself).
+- A linked folder under the time folder is named under the links when it has a month's name or holds a day file: the tracker reads
+  day files through a linked folder of any name, so the hours behind one are never dropped without a line. A link to anything
+  else is skipped without one: the folder can be a whole home folder.
 - The report of a backup and of `--dry-run` names the folder and the number of day files.
 - Restore puts them into `<into>/worklog/` and writes nothing into the owner's folder (section 7).
 
@@ -113,7 +118,7 @@ belong to its git repository. The report names the models folder by its path (th
 ### 3.4 Links and odd files
 
 A symbolic link is stored as a link and never followed. A link that leaves the two folders (a skill of another tool, `skills.md`) is printed: its
-content is not in the backup. When a whole store is such a link (`<data>/sessions` on another disk), it counts as `unreadable`: exit 3. Sockets, pipes and devices are left out. A file name that is not UTF-8 is `unreadable`.
+content is not in the backup. When a whole store is such a link (`<data>/sessions` on another disk), it counts as `unreadable`: exit 3. Sockets, pipes and devices are left out. A file name that is not UTF-8, or that has a control character in it, is `unreadable`: restore refuses such a name, so it never goes in.
 
 ## 4. How one is made
 
@@ -245,7 +250,12 @@ Temporary folders, made-up keys and a made-up keyring only. A test that finds it
 - **The agent:** each command of section 8 and each read of a backup in every permission mode.
 - **Set aside:** a key record that was moved aside as damaged is in no backup without keys, and is in one with keys and comes back
   (`tests_keys.rs`). The names read as set aside: `x.damaged`, `x.json.damaged`, `x.json.damaged-<time>`, `x.json.bad`, `x.json.bad.N`.
-- **A keyring that hangs:** a call of the desktop keyring that gives no answer in 120 seconds ends with an error (`keys.rs` `run_within`).
+- **A keyring that hangs:** a call of the desktop keyring that gives no answer in 120 seconds ends with an error (`keys.rs` `run_within`);
+  the test runs the helper with a short wait, and a second one reads that each of the four calls goes through it with 120 s.
+- **Names:** a name with a control character (a tab, an escape) is `unreadable` when the backup is made, by the same test restore
+  has, and the check of a backup (`verify`, and the read-back of `make`) runs restore's test of the names: what restore would
+  refuse is no good backup (`tests_odd.rs`). A time folder in a left-out part, a linked folder with day files, settings of
+  another shape (`tests_worklog.rs`).
 - **Format and settings** (`tests_worklog.rs`): format 2 only with day files; format 1 with a `worklog/` entry, 0 and 3 are refused;
   a folder inside KAgent's own is counted where it is; settings that are not JSON, too large or a link are named; the restore's
   report warns of a trial run that writes into the time folder of now.

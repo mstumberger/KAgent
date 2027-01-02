@@ -311,3 +311,12 @@ fn a_keyring_that_connects_and_then_says_nothing_ends_with_an_error() {
     let failed = Desktop::run_within(std::time::Duration::from_secs(5), async { anyhow::bail!("locked") as anyhow::Result<()> }).unwrap_err();
     assert!(failed.contains("locked"), "{failed}");
 }
+
+/// The wiring: each of the four calls of the desktop keyring goes through the one that has the limit.
+#[test]
+fn every_call_of_the_desktop_keyring_has_the_limit() {
+    let code = include_str!("keys.rs");
+    let ring = code.split("impl Ring for Desktop {").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert_eq!((ring.matches("Self::run(all::").count(), ring.matches("fn ").count()), (4, 4), "{ring}");
+    assert!(code.contains("Self::run_within(RING_WAIT, work)") && code.contains("const RING_WAIT: std::time::Duration = std::time::Duration::from_secs(120);"));
+}

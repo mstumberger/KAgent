@@ -88,6 +88,10 @@ pub fn verify(from: &mut Source, stop: &Stop) -> Result<Manifest, Vec<String>> {
     if manifest.head != head {
         wrong.push("its head and its list do not belong together".into());
     }
+    // What restore would refuse is no good backup: said when it is made and read back, and by `verify`, not first at a restore.
+    if let Err(why) = super::restore::names(&manifest) {
+        wrong.push(format!("it could not be restored: {why}"));
+    }
     for f in &manifest.files {
         match seen.remove(&f.path) {
             None => wrong.push(format!("{}: is missing", f.path)),
