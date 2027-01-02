@@ -21,6 +21,8 @@ pub trait Owner {
 pub trait Ring {
     /// `None`: there is no keyring here.
     fn all(&mut self) -> Result<Option<Vec<Kept>>, String>;
+    /// The kind and id of every entry and no value; `None`: there is no keyring here.
+    fn names(&mut self) -> Result<Option<Vec<(String, String)>>, String>;
     fn now(&mut self, k: &Kept) -> Result<Option<String>, String>;
     fn keep(&mut self, k: &Kept) -> Result<(), String>;
 }
@@ -63,6 +65,9 @@ impl Desktop {
 impl Ring for Desktop {
     fn all(&mut self) -> Result<Option<Vec<Kept>>, String> {
         if all::uses_keyring() { Self::run(all::all()) } else { Ok(None) }
+    }
+    fn names(&mut self) -> Result<Option<Vec<(String, String)>>, String> {
+        if all::uses_keyring() { Self::run(all::names()) } else { Ok(None) }
     }
     fn now(&mut self, k: &Kept) -> Result<Option<String>, String> {
         Self::run(all::now(k))
@@ -136,5 +141,10 @@ pub fn offer(keys: &[Kept], ring: &mut dyn Ring, owner: &mut dyn Owner) -> Retur
 
 /// The kind and the id, never the value; from an untrusted file, so without what a terminal would act on.
 fn name(k: &Kept) -> String {
-    super::report::plain(&format!("{} key \"{}\"", k.kind, k.id))
+    named(&k.kind, &k.id)
+}
+
+/// How an entry of the keyring is called in a report and in a backup's list.
+pub fn named(kind: &str, id: &str) -> String {
+    super::report::plain(&format!("{kind} key \"{id}\""))
 }

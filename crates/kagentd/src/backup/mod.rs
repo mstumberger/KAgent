@@ -8,6 +8,7 @@ mod keys;
 mod locked;
 mod make;
 mod manifest;
+mod outside;
 mod report;
 mod restore;
 mod snapshot;
@@ -94,9 +95,9 @@ pub fn main(args: &[String]) -> i32 {
         Asked::Make { to, keys, .. } => {
             let dir = to.unwrap_or_else(|| folder::default_dir(&paths));
             let made = if keys {
-                Terminal::open(&stop).and_then(|mut t| keys::new_lock(&mut t)).and_then(|lock| make(&paths, dir, Utc::now(), Some((&lock, &mut Desktop)), &stop))
+                Terminal::open(&stop).and_then(|mut t| keys::new_lock(&mut t)).and_then(|lock| make(&paths, dir, Utc::now(), Some(&lock), &mut Desktop, &stop))
             } else {
-                make(&paths, dir, Utc::now(), None, &stop)
+                make(&paths, dir, Utc::now(), None, &mut Desktop, &stop)
             };
             told(made, "no backup was made", |m| {
                 print!("{}", report::made(&m));
@@ -209,4 +210,8 @@ mod tests_keys;
 #[cfg(test)]
 mod tests_live;
 #[cfg(test)]
+mod tests_odd;
+#[cfg(test)]
 mod tests_restore;
+#[cfg(test)]
+mod tests_worklog;
