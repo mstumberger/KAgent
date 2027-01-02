@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::*;
 
-enum Step {
+pub(super) enum Step {
     Say,
     Fail,
     Hold,
@@ -27,7 +27,7 @@ enum Step {
 }
 
 /// Answers its steps in order, then plain text for ever.
-struct Script(Mutex<Vec<Step>>, AtomicUsize);
+pub(super) struct Script(pub(super) Mutex<Vec<Step>>, pub(super) AtomicUsize);
 
 #[async_trait]
 impl ModelClient for Script {
@@ -49,13 +49,35 @@ impl ModelClient for Script {
     }
 }
 
+/// What a fake tool is like: one that starts work for later (as `tasks`), one only the owner, present, may confirm, one that runs
+/// only where the owner is (as a paid media job).
+#[derive(Clone, Copy, PartialEq)]
+enum Like {
+    Plain,
+    Later,
+    OwnerOnly,
+    AttendedOnly,
+    Root,
+}
+
 /// A tool that changes something, so a card is asked for it; it counts its runs.
-struct Danger(ToolContract, Arc<AtomicUsize>);
+struct Danger(ToolContract, Arc<AtomicUsize>, Like);
 
 #[async_trait]
 impl Tool for Danger {
     fn contract(&self) -> &ToolContract {
         &self.0
+    }
+
+    fn assess(&self, _input: &Value) -> kagent_core::tool::CallAssessment {
+        let a = kagent_core::tool::CallAssessment::from_contract(&self.0, self.0.name.clone(), self.0.name.clone());
+        match self.2 {
+            Like::Plain => a,
+            Like::Later => a.widening(),
+            Like::OwnerOnly => kagent_core::tool::CallAssessment { owner_only: true, ..a },
+            Like::Root => kagent_core::tool::CallAssessment { root_action: true, ..a },
+            Like::AttendedOnly => kagent_core::tool::CallAssessment { attended_only: true, ..a },
+        }
     }
 
     async fn call(&self, _input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -64,17 +86,21 @@ impl Tool for Danger {
     }
 }
 
-struct Rig {
-    goals: Arc<Goals>,
-    agent: Arc<Agent>,
-    session: String,
-    model: Arc<Script>,
-    ran: Arc<AtomicUsize>,
-    dir: tempfile::TempDir,
+pub(super) struct Rig {
+    pub(super) goals: Arc<Goals>,
+    pub(super) agent: Arc<Agent>,
+    pub(super) session: String,
+    pub(super) model: Arc<Script>,
+    pub(super) ran: Arc<AtomicUsize>,
+    pub(super) dir: tempfile::TempDir,
     _events: broadcast::Receiver<AgentEvent>,
 }
 
-async fn rig(steps: Vec<Step>) -> Rig {
+pub(super) async fn rig(steps: Vec<Step>) -> Rig {
+    rig_in(PermissionMode::Ask, steps).await
+}
+
+pub(super) async fn rig_in(mode: PermissionMode, steps: Vec<Step>) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::new(dir.path().join("sessions")).unwrap();
     let session = store.create("t").await.unwrap().id;
@@ -82,7 +108,16 @@ async fn rig(steps: Vec<Step>) -> Rig {
     let ran = Arc::new(AtomicUsize::new(0));
     let mut registry = ToolRegistry::new();
     registry.register(Arc::new(GoalEnd::new(access.clone())));
-    registry.register(Arc::new(Danger(ToolContract::read_only("danger", "changes something", json!({"type": "object"})).mutating(SideEffect::System, Risk::High), ran.clone())));
+    registry.register(Arc::new(Danger(ToolContract::read_only("danger", "changes something", json!({"type": "object"})).mutating(SideEffect::System, Risk::High), ran.clone(), Like::Plain)));
+    for (name, like) in [("owner_only", Like::OwnerOnly), ("paid_job", Like::AttendedOnly), ("as_root", Like::Root)] {
+        registry.register(Arc::new(Danger(ToolContract::read_only(name, "only with the owner there", json!({"type": "object"})).mutating(SideEffect::System, Risk::High), ran.clone(), like)));
+    }
+    // As the file tool: destructive, and confined to a project folder when its path is inside.
+    registry.register(Arc::new(Danger(ToolContract::read_only("write_file", "overwrites a file", json!({"type": "object"})).mutating(SideEffect::Workspace, Risk::High).destructive(), ran.clone(), Like::Plain)));
+    // As `tasks`: it asks nobody by itself and leaves work that runs later.
+    let mut later = ToolContract::read_only("later", "adds work that runs later", json!({"type": "object"})).mutating(SideEffect::Workspace, Risk::Low);
+    later.needs_approval = false;
+    registry.register(Arc::new(Danger(later, ran.clone(), Like::Later)));
     let (events, keep) = broadcast::channel(256);
     let cfg = AgentConfig { model_ref: "p::m".into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let model = Arc::new(Script(Mutex::new(steps), AtomicUsize::new(0)));
@@ -92,7 +127,7 @@ async fn rig(steps: Vec<Step>) -> Rig {
         audit: None,
         model: model.clone(),
         tools: Arc::new(registry),
-        permissions: Arc::new(PermissionEngine::new(PermissionMode::Ask, vec![])),
+        permissions: Arc::new(PermissionEngine::new(mode, vec![])),
         broker: PermissionBroker::new(events.clone(), Duration::from_secs(30)),
         store,
         events: events.clone(),
@@ -107,8 +142,21 @@ async fn rig(steps: Vec<Step>) -> Rig {
     Rig { goals, agent, session, model, ran, dir, _events: keep }
 }
 
+/// Once the goal turn's request is at the model, where `Step::Hold` keeps it: `in_turn` is stored before the turn starts, so a Stop
+/// right after it can end the turn before the model took its step, and that step would then hold the next turn.
+pub(super) async fn held(r: &Rig) {
+    until(r, |g| g.in_turn).await;
+    for _ in 0..2000 {
+        if r.model.1.load(Ordering::SeqCst) > 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("the goal turn never reached the model");
+}
+
 /// The goal once `is` holds for it; the test fails after 10 seconds.
-async fn until(r: &Rig, is: impl Fn(&Goal) -> bool) -> Goal {
+pub(super) async fn until(r: &Rig, is: impl Fn(&Goal) -> bool) -> Goal {
     for _ in 0..2000 {
         if let Some(goal) = r.agent.goal(&r.session).await.unwrap().filter(|g| is(g)) {
             return goal;
@@ -118,7 +166,7 @@ async fn until(r: &Rig, is: impl Fn(&Goal) -> bool) -> Goal {
     panic!("the goal never got there: {:?}", r.agent.goal(&r.session).await);
 }
 
-fn state(state: GoalState) -> impl Fn(&Goal) -> bool {
+pub(super) fn state(state: GoalState) -> impl Fn(&Goal) -> bool {
     move |g| g.state == state && !g.in_turn
 }
 
@@ -188,7 +236,7 @@ async fn a_failed_turn_pauses_the_goal() {
 async fn the_owner_pauses_resumes_and_removes() {
     let r = rig(vec![Step::Hold]).await;
     r.goals.set(&r.session, "Sort the photos", None).await.unwrap();
-    until(&r, |g| g.in_turn).await;
+    held(&r).await;
     assert!(r.agent.is_running(&r.session).await);
     let paused = r.goals.pause_by_owner(&r.session).await.unwrap();
     assert_eq!((paused.state, paused.reason.as_deref()), (GoalState::Paused, Some(BY_OWNER)));
@@ -210,12 +258,13 @@ async fn the_owner_pauses_resumes_and_removes() {
 async fn the_owners_stop_pauses_the_goal_and_his_resume_lets_the_work_go_on() {
     let r = rig(vec![Step::Hold]).await;
     r.goals.set(&r.session, "Sort the photos", None).await.unwrap();
-    until(&r, |g| g.in_turn).await;
+    held(&r).await;
     r.agent.stop_by_owner(&r.session).await;
     assert_eq!(until(&r, state(GoalState::Paused)).await.reason.as_deref(), Some(STOPPED));
+    // The model's next answer is there before the Resume: the goal turn can start at once.
+    r.model.0.lock().unwrap().push(Step::Call("goal_end", json!({"outcome": "done", "reason": "ok"})));
     r.goals.resume(&r.session, None).await.unwrap();
     // The mark of his Stop is gone, so the next goal turn is a turn with tools and not words only.
-    r.model.0.lock().unwrap().push(Step::Call("goal_end", json!({"outcome": "done", "reason": "ok"})));
     assert_eq!(until(&r, |g| g.state != GoalState::Active && !g.in_turn).await.state, GoalState::Done);
 }
 
@@ -292,4 +341,64 @@ async fn stop_all_pauses_a_driven_goal() {
     until(&r, |g| g.in_turn).await;
     r.goals.stop_all();
     assert_eq!(until(&r, state(GoalState::Paused)).await.reason.as_deref(), Some(STOPPED));
+}
+
+#[tokio::test]
+async fn a_new_goal_after_the_owners_stop_runs_its_turns() {
+    // Stop, Remove, a new goal: setting it is his word that the work goes on, as his Resume is.
+    let r = rig(vec![Step::Hold]).await;
+    r.goals.set(&r.session, "Sort the photos", None).await.unwrap();
+    held(&r).await;
+    r.agent.stop_by_owner(&r.session).await;
+    assert_eq!(until(&r, state(GoalState::Paused)).await.reason.as_deref(), Some(STOPPED));
+    r.goals.remove(&r.session).await.unwrap();
+    r.model.0.lock().unwrap().push(Step::Call("goal_end", json!({"outcome": "done", "reason": "ok"})));
+    r.goals.set(&r.session, "Sort the letters", None).await.unwrap();
+    let ended = until(&r, |g| g.state != GoalState::Active && !g.in_turn).await;
+    assert_eq!((ended.state, ended.turns), (GoalState::Done, 1));
+}
+
+#[tokio::test]
+async fn stop_all_in_the_wait_after_a_restart_pauses_an_idle_goal() {
+    let mut r = rig(vec![]).await;
+    Arc::get_mut(&mut r.goals).unwrap().restart_gap = Duration::from_millis(300);
+    let goal = Goal { text: "Sort".into(), state: GoalState::Active, turns: 1, max_turns: 5, in_turn: false, reason: None, set_at: chrono::Utc::now(), ended_at: None };
+    r.agent.change_goal(&r.session, |at| at.replace(goal).is_none()).await.unwrap();
+    r.goals.recover().await;
+    r.goals.stop_all();
+    assert_eq!(until(&r, state(GoalState::Paused)).await.reason.as_deref(), Some(STOPPED));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    // The wait is over: no goal turn started.
+    let after = r.agent.goal(&r.session).await.unwrap().unwrap();
+    assert_eq!((after.state, after.turns, r.model.1.load(Ordering::SeqCst), goal_turns(&r).await.len()), (GoalState::Paused, 1, 0, 0));
+}
+
+#[tokio::test]
+async fn pause_resume_and_remove_are_in_the_audit_log_without_the_goals_text() {
+    let r = rig(vec![Step::Hold, Step::Hold]).await;
+    r.goals.set(&r.session, "Sort the secret photos", None).await.unwrap();
+    until(&r, |g| g.in_turn).await;
+    r.goals.pause_by_owner(&r.session).await.unwrap();
+    r.agent.wait_idle(&r.session).await;
+    until(&r, state(GoalState::Paused)).await;
+    r.goals.resume(&r.session, Some(12)).await.unwrap();
+    until(&r, |g| g.in_turn).await;
+    r.goals.remove(&r.session).await.unwrap();
+    let log = std::fs::read_to_string(r.dir.path().join("audit.jsonl")).unwrap();
+    let acts: Vec<String> = log.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter_map(|v| v.pointer("/data/goal").or(v.pointer("/goal")).and_then(Value::as_str).map(String::from)).collect();
+    // "end" is the driver's record of the cancelled goal turn.
+    assert_eq!(acts.iter().filter(|a| *a != "end").collect::<Vec<_>>(), ["set", "pause", "resume", "remove"], "{log}");
+    assert!(log.contains("\"maxTurns\":12") && log.contains(BY_OWNER) && !log.contains("secret photos"), "{log}");
+}
+
+#[tokio::test]
+async fn a_fork_of_a_conversation_has_no_goal() {
+    let r = rig(vec![Step::Say, Step::Hold]).await;
+    r.agent.send(&r.session, "hello".into(), Via::Text).await.unwrap();
+    r.agent.wait_idle(&r.session).await;
+    r.goals.set(&r.session, "Sort the photos", None).await.unwrap();
+    until(&r, |g| g.in_turn).await;
+    let fork = r.agent.store().fork(&r.session, "a fork", 1, false).await.unwrap();
+    assert_eq!(fork.goal, None);
+    assert_eq!(r.agent.store().meta(&fork.id).await.unwrap().goal, None);
 }

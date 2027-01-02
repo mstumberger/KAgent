@@ -357,8 +357,9 @@
      "text": "Type /goal and what you want done. After each turn KAgent starts the next one by itself until it says the goal is done or blocked, or it reaches its limit of turns (10 unless changed). It runs under your spend limits and cannot answer approval cards for you.",
      "steps": [
       "In a chat type /goal and the goal, for example: /goal get the tests green.",
+      "For another limit of turns put it first: /goal --turns 20 get the tests green (1 to 50).",
       "Watch the strip above the message box: it shows the goal, its state and the turn count.",
-      "Press Pause to stop the turns, Resume to go on, Remove to drop the goal."
+      "Press Pause to stop the turns, Resume to go on, Remove to drop the goal. At the limit the button gives ten more turns."
      ],
      "pictures": [],
      "notTried": true

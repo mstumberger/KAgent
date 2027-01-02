@@ -1,0 +1,1 @@
+Fixes of an audit of the session goal, which is already in the list: a new goal after a Stop runs, Stop all reaches a waiting goal, a goal turn is judged as in Ask mode.

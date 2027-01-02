@@ -183,7 +183,7 @@ impl Agent {
         if matches!(decision, Decision::Ask { .. })
             && crate::audit::remote::current().is_none()
             && !assessment.full_asks
-            && self.permissions.mode() == PermissionMode::Full
+            && self.permissions.mode_for(session_id) == PermissionMode::Full
             && origin == Origin::Chat
             && !assessment.privileged
             && !assessment.root_action

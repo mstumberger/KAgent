@@ -29,7 +29,7 @@ fn state() -> SessionState {
             imported: None,
             task: None,
             record_for_tests: false,
-            last_turn: None,
+            after_unattended: false, last_turn: None,
             tokens: None,
             forked_from: None,
             context_off: None,
