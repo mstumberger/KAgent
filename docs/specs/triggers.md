@@ -1,6 +1,6 @@
 # Event triggers (v0.0.3, security work)
 
-A trigger starts a workflow from an event: another run ended, or a pull request changed on GitHub (polled with the owner's own `gh`, no
+A trigger starts a workflow, or a graph flow (`flows.md` section 3.3), from an event: another run ended, or a pull request changed on GitHub (polled with the owner's own `gh`, no
 webhooks). The owner writes it, approves the exact workflow by its hash and switches it on. Before a run starts a receipt is written, so
 the same event never starts two runs.
 
@@ -85,6 +85,9 @@ or `"source": {"type": "run", "workflows": ["plan-implement-review"], "outcomes"
    signatures is one without.
 9. Policy: `overlap`, `cooldownSec`, `cooldownFrom`, `failedCounts` as `automations.md` section 10 has them, decided by the same `decide`, plus
    `maxPerDay` (1 to 200, default 20; local day). There is no `missed`.
+10. **A flow as the target**: `"workflow": ""` and `"flow": "<name>"`; the field `flow` is absent for a workflow, so a file of before it loads and its signature holds.
+   Exactly one of the two. Rules 2 to 9 are the same code. The approval's parts are then `flow/<name>`, the profiles of its workers, each workflow it starts
+   with its profiles, each skill it names, and the two settings. `onApproval` is `deny` only. Its start node must allow `trigger`, at save and at every start.
 
 10. **No loop by name.** Creating a trigger, or changing its workflow or source, is refused (400) when it would close a loop of run
     triggers that name their source workflows and that goes through two or more different workflows (`a -> b -> a`, and longer). A
@@ -150,7 +153,7 @@ existing receipt, the definition, the policy, `maxPerDay`, the claim.
 - **Chains.** `Run.trigger` is `{id, key, depth}`; `depth` is 1, or the depth of the run that caused the event plus 1. An event caused by a run
   with depth 3 starts nothing (`chain_limit`). What caused it: for `run`, the run that ended. For `github`, the run that pushed the pull
   request's branch or commit, as the push records of the runs say (`workflows.md` 30.8), the deepest when there are several; a review counts by
-  its pull request's branch too. A run no trigger started has depth 0. A branch named like one of a run (`run_` after the push
+  its pull request's branch too. A run that a flow started has the depth of the flow's run. A run no trigger started has depth 0. A branch named like one of a run (`run_` after the push
   prefix set now, or after `kagent/`) whose run is not here any more, or was another machine's, counts as the end of a chain.
   What the limit does not see: a push that a worker or a person made without the push step to another branch, and a comment or a review made
   with the owner's login. `cooldownSec` and `maxPerDay` hold for those.
@@ -168,7 +171,8 @@ Only a **real run** counts. The end of a run that a comparison made (`compare` i
 `backtest` mark) is no event at all: no trigger fires and no decision is written, so a backtest does not fill the lists. One predicate on the
 run's record decides (`source_run.rs::real`). It reads the field `backtest` of the record (workflows.md section 32.4) as JSON: a
 record without it is a real run, and any value but `false` or `null` is a backtest.
-The end of a graph flow's run (`flow` is set, `flows.md` section 2.7) fires nothing either; a workflow run a flow started is a real run.
+The end of a graph flow's run (`flow` is set, `flows.md` section 2.7) fires nothing either; a workflow run a flow started is a real run, with the depth of the
+flow's run (`flows.md` section 3.3), so a flow does not lengthen a chain.
 
 **GitHub** (`source_github.rs`): one call per repository, the fifth shape of the guard `readiness/gh.rs` (`pr-readiness.md` 5.2): a GraphQL
 query that is a constant pinned by its hash, `owner` and `name` the only values. It asks for the 30 open pull requests that changed last, with

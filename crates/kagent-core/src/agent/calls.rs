@@ -175,12 +175,15 @@ impl Agent {
         // A hook's `ask` gets its card where the engine would allow the call (hooks.md
         // section 3). The other way round a hook relaxes nothing: a denial stays one.
         let decision = self.permissions.evaluate_listed(session_id, &call.name, assessment, origin, listed.map(|l| l.entry.as_str()));
+        // What asks every time never runs with nobody there, in `full` too (flows.md section 2.7): a card where there is one, else the step is held.
+        let nobody = assessment.always_ask && self.nobody_there(session_id);
         // Full control (full-control.md section 2.1): a destructive call confined to the
         // conversation's project folder runs without a card, for the agent and for its
         // subagents alike. It never overturns a denial, an override `ask`, a hook of the
         // owner's, a root action, a call that asks in every mode (`full_asks`: an install next to a confined `rm`, security review 1
         // of #309), or any origin but the chat. Nor a phone's call: a destructive card needs its Step-up (remote.md section 9.2).
         if matches!(decision, Decision::Ask { .. })
+            && !nobody
             && crate::audit::remote::current().is_none()
             && !assessment.full_asks
             && self.permissions.mode() == PermissionMode::Full
@@ -208,6 +211,7 @@ impl Agent {
             Decision::Allow { reason: why } => match (hook_ask.as_deref(), rule_ask) {
                 (Some(reason), _) => with_rule(format!("a PreToolUse hook asks for your confirmation: {reason}")),
                 (None, Some(rule)) => rule.to_string(),
+                (None, None) if nobody => "this tool always asks, and nobody is there".into(),
                 (None, None) => return Ok(if self.listed_allowed(call, &why, listed) { Passed::Listed } else { Passed::Unasked }),
             },
             Decision::Deny { reason } => return Err(reason),
@@ -219,6 +223,10 @@ impl Agent {
         // A caller that may raise no card (a research run's token): what would ask is refused here, where the card would be raised.
         if caller.as_ref().is_some_and(|c| c.no_card) {
             return Err(format!("a research run raises no card ({reason})"));
+        }
+        // The same for a step of a flow with nobody there, which waits for the owner instead (flows.md section 3.5).
+        if super::cardless::stops_here() {
+            return Err(super::cardless::NOBODY.into());
         }
         let root_card = self.root_card(assessment, origin, rule_ask.is_some());
         let request = ApprovalRequest {

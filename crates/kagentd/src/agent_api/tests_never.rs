@@ -33,7 +33,7 @@ fn the_registry_walk() {
     for name in [
         "settings", "tickets", "time", "market", "usage", "local_models", "shell", "terminal", "input", "browser", "ui", "message", "sessions", "process_signal",
         "system_power", "power", "load_skill", "skill_save", "skill_delete", "session_search", "memory_save", "memory_search", "memory_get", "memory_forget",
-        "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "task_output", "task_stop", "tasks", "workflow_run", "coder_run", "screen",
+        "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "task_output", "task_stop", "tasks", "workflow_run", "flow_run", "coder_run", "screen",
         "create_image", "create_audio", "transcribe", "recipe_run", "create_video", "create_music", "screen_watch", "clipboard", "windows", "open", "notify", "web_fetch", "web_search", "research", "calendar_events", "calendar_change", "security_report",
         "list_alerts", "ack_alerts", "security_check", "router_block_ip", "network_quarantine", "network_release", "audio_control", "wifi", "display", "media", "widget_show", "diagram_show", "trace", "net_capture", "mcp__demo__echo",
     ] {

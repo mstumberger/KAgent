@@ -9,8 +9,8 @@ pub(in crate::workflow) enum Extra {
     None,
     /// The run a backtest replays (workflows.md section 32.4).
     Replay(Box<super::super::backtest::Replay>),
-    /// A graph flow, checked (flows.md section 2).
-    Flow(Box<super::super::flow::FlowDefinition>),
+    /// A graph flow, checked (flows.md section 2), and the parts that were approved with its start.
+    Flow(Box<(super::super::flow::FlowDefinition, Option<std::collections::BTreeMap<String, String>>)>),
     /// A node of a flow's run starts it.
     Sub(Box<Parent>),
 }
@@ -25,6 +25,8 @@ pub(in crate::workflow) struct Parent {
     pub cap: super::super::budget::Limits,
     /// The devices that wrote into the flow's run: what they said can stand in the goal.
     pub words: Vec<remote::RemoteOrigin>,
+    /// What the owner approved with the start of the flow.
+    pub approved: Option<std::collections::BTreeMap<String, String>>,
 }
 
 impl Engine {
@@ -73,12 +75,13 @@ impl Engine {
     }
 
     pub(in crate::workflow) async fn start_inner_on(self: &Arc<Self>, req: StartRequest, candidate: Option<super::super::compare::CandidateInit>, self_branch: Option<String>, pinned: Option<super::super::rerun::Pinned>, limit: Option<&Authority>, extra: Extra) -> Result<Run, EngineError> {
-        let (replay, flow, parent) = match extra {
+        let (replay, started, parent) = match extra {
             Extra::None => (None, None, None),
             Extra::Replay(r) => (Some(*r), None, None),
             Extra::Flow(f) => (None, Some(*f), None),
             Extra::Sub(p) => (None, None, Some(*p)),
         };
+        let (flow, approved) = started.map_or((None, None), |(f, parts)| (Some(f), parts));
         let mut def = match (&candidate, &pinned, &flow) {
             (_, _, Some(f)) => f.as_run_definition(),
             (_, Some(p), _) => p.definition.clone(),
@@ -139,13 +142,20 @@ impl Engine {
         // A trigger starts the definition and the profiles the owner approved, under the settings of the approval, and no others
         // (triggers.md section 2, rule 4): tested here on the definition that runs and on the profiles recorded for the run.
         if let Some(t) = &req.trigger {
-            let now = self.approval(&def, req.project.trim());
+            let now = match &flow {
+                Some(f) => self.flow_approval(f, req.project.trim()),
+                None => self.approval(&def, req.project.trim()),
+            };
             if now.hash != t.approved.hash || !now.covers(&pins) {
                 return Err(EngineError::Invalid(now.changed_since(&t.approved.parts)));
             }
             if let Some(why) = super::super::approval::wider(self.agent.permissions().mode(), t.mode) {
                 return Err(EngineError::Invalid(why));
             }
+        }
+        // The same for what a flow with approved parts starts later (flows.md section 3.3): a conflict, which holds the node.
+        if let Some(why) = parent.as_ref().and_then(|p| p.approved.as_ref()).and_then(|a| self.changed_in_flow(&def, &pins, a)) {
+            return Err(EngineError::Conflict(why));
         }
         let attended = req.attended;
         let goal = req.goal.trim().to_string();
@@ -273,7 +283,8 @@ impl Engine {
             }
         }
         if let Some(f) = flow {
-            let flow = super::super::flow::FlowRun::new(f, attended, now);
+            let mut flow = super::super::flow::FlowRun::new(f, attended, now);
+            flow.approved = approved;
             run.plan_summary = String::new();
             run.tasks = flow.tasks();
             run.flow = Some(flow);

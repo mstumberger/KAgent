@@ -97,7 +97,11 @@ stepUp POST /flows
 stepUp PUT /flows/{name}
 stepUp DELETE /flows/{name}
 stepUp POST /flows/{name}/run
+stepUp PUT /flows/{name}/schedule
+stepUp DELETE /flows/{name}/schedule
 stepUp POST /runs/{id}/nodes/{node}/answer
 pass GET /flows
 pass GET /flows/{name}
+pass GET /flows/node-kinds
 pass POST /flows/{name}/check
+pass GET /flows/{name}/schedule

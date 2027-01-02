@@ -14,6 +14,7 @@ signed | tasks | {"action": "run"} | /tasks: what runs unattended
 signed | tasks | {"action": "pause"} | /tasks: what runs unattended
 signed | tasks | {"action": "resume"} | /tasks: what runs unattended
 signed | tasks | {"action": "done"} | /tasks: what runs unattended
+signed | flow_run | {"flow": "f", "goal": "g"} | POST /flows/{name}/run: its steps act later
 signed | settings | {"action": "set", "changes": {"desktop.projectRoots": ["/"]}} | PUT /settings: the keys of class.rs
 signed | settings | {"action": "set", "changes": {"memory.embeddingModel": "nvidia::x"}} | PUT /settings: the keys of class.rs
 signed | settings | {"action": "set", "changes": {"skills.disabled": []}} | PUT /settings: the keys of class.rs

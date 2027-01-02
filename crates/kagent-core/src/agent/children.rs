@@ -359,6 +359,13 @@ pub fn cut(text: &str, limit: usize) -> &str {
     text.char_indices().nth(limit).map(|(i, _)| &text[..i]).unwrap_or(text)
 }
 
+/// `cut` for a text the owner decides on: one line, and a cut one says so and how long it is.
+pub fn cut_marked(text: &str, limit: usize) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let all = text.chars().count();
+    if all <= limit { text } else { format!("{}... [cut: {limit} of {all} characters shown]", cut(&text, limit)) }
+}
+
 /// What a tool or a notification says about one child: `[Agent "<title>" <status> ...]`,
 /// its id and profile, and the output when it ended (`limit` characters).
 pub fn render(child: &ChildView, end: Option<&End>, limit: usize) -> String {

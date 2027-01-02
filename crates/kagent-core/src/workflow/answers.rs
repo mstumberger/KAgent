@@ -84,7 +84,7 @@ impl Engine {
             Err(p) => p,
         };
         let retry = retry_text(&problem);
-        let again = self.run_worker(run_id, task_id, Role::Implementer, what, Prompt { fresh: format!("{fresh}\n{retry}"), resume: Some((out.session.clone(), retry)) }, round, cancel).await?;
+        let again = self.run_worker(run_id, task_id, Role::Implementer, what, Prompt { fresh: format!("{fresh}\n{retry}"), resume: Some((out.session.clone(), retry)), skill: None }, round, cancel).await?;
         // The files of both answers are the round's.
         let mut changed = out.changed;
         changed.extend(again.changed.iter().filter(|f| !changed.contains(f)).cloned().collect::<Vec<_>>());

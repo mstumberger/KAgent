@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Duration, Utc};
 
-use super::budget::{self, Hold, HoldKind, Moment, Scope, Used};
+use super::budget::{self, Hold, HoldKind, Moment, Scope};
 use super::definition::Role;
 use super::engine::Engine;
 use super::model::Run;
-use super::usage::{Reported, MAX_TOKENS};
+use super::usage::Reported;
 use crate::agent::{Permit, Streamed};
 
 /// A worker that runs now.
@@ -71,6 +71,10 @@ impl Engine {
                 None => Ok(Permit::none()),
             }
         }));
+        self.agent.set_nobody_there(Arc::new({
+            let weak = weak.clone();
+            move |session| weak.upgrade().is_some_and(|engine| engine.works_unattended(session))
+        }));
         self.agent.set_stream_tap(Arc::new({
             let weak = weak.clone();
             move |session, streamed| {
@@ -107,8 +111,8 @@ impl Engine {
         self.gate.live.lock().unwrap().values().filter(|l| l.run == run && task.is_none_or(|t| l.task == t)).map(|l| (now - l.started).num_seconds().max(0) as u64).sum()
     }
 
-    fn moment(&self, run: &str, task: &str, now: DateTime<Utc>, flying: (u64, u64)) -> Moment {
-        Moment { live_task: self.live_seconds(run, Some(task), now), live_run: self.live_seconds(run, None, now), flying_task: flying.1, flying_run: flying.0 }
+    fn moment(&self, run: &Run, task: &str, flying: (u64, u64)) -> Moment {
+        Moment { mine: self.used_now(run, Some(task)), all: self.used_now(run, None), flying_task: flying.1, flying_run: flying.0 }
     }
 
     /// Asked before each model request of a session of the agent (workflows.md section 17.3). A session that is no worker's is let through.
@@ -121,7 +125,7 @@ impl Engine {
         let now = self.now();
         let key = (run_id.clone(), task.clone());
         let (fly_run, fly_task) = (flying.iter().filter(|((r, _), _)| *r == run_id).map(|(_, n)| *n).sum::<u64>(), flying.get(&key).copied().unwrap_or(0));
-        let refused = budget::check(&run, &task, role, &self.moment(&run_id, &task, now, (fly_run, fly_task))).map(|r| r.hold()).or_else(|| self.stall_gate(&run, &task, &worker, now));
+        let refused = budget::check(&run, &task, role, &self.moment(&run, &task, (fly_run, fly_task))).map(|r| r.hold()).or_else(|| self.stall_gate(&run, &task, &worker, now));
         if let Some(hold) = refused {
             let text = hold.reason();
             drop(flying);
@@ -146,8 +150,7 @@ impl Engine {
 
     /// May a coder of `role` start? The same check as a request, without a reservation (a coder makes its own requests).
     pub(super) fn gate_start(&self, run: &Run, task: &str, role: Role) -> Option<Hold> {
-        let now = self.now();
-        budget::check(run, task, role, &self.moment(&run.id, task, now, (0, 0))).map(|r| r.hold())
+        budget::check(run, task, role, &self.moment(run, task, (0, 0))).map(|r| r.hold())
     }
 
     /// Stop a worker that reached a limit (workflows.md section 17.4): the hold is kept for `run_worker`, what a coder's stream had counted is
@@ -178,17 +181,16 @@ impl Engine {
         // What the stream counted may have crossed 70 % or 90 % of a limit (section 17.12).
         self.warn_budgets(&run_id);
         let Some(run) = self.get(&run_id) else { return };
-        let now = self.now();
-        // A number that is out of range is not a reason to stop the tool: it counts as not reported (workflows.md section 14.3).
-        let tokens = |n: Option<u64>| n.filter(|n| *n <= MAX_TOKENS).unwrap_or(0);
-        let own = Used { requests: streamed.requests.min(super::usage::MAX_REQUESTS), tokens: tokens(streamed.input_tokens).saturating_add(tokens(streamed.output_tokens)), seconds: 0 };
-        let (mine, all) = budget::used_of(&run, &task, self.live_seconds(&run_id, Some(&task), now), self.live_seconds(&run_id, None, now));
-        let add = |u: Used| Used { requests: u.requests + own.requests, tokens: u.tokens + own.tokens, seconds: u.seconds };
-        let found = [(Scope::Run, budget::run_limits(&run), add(all)), (Scope::Task, budget::task_limits(&run, &task, live.role), add(mine))]
+        // With the streams of every coder that runs now: several at once (a `for_each`, two tasks) share one remainder.
+        let (mine, all) = (self.used_now(&run, Some(&task)), self.used_now(&run, None));
+        let found = [(Scope::Run, budget::run_limits(&run), all), (Scope::Task, budget::task_limits(&run, &task, live.role), mine)]
             .into_iter()
             .find_map(|(scope, limits, used)| budget::first_reached(&limits, &used, 0).filter(|(u, _, _)| *u != budget::Unit::Minutes).map(|(unit, n, limit)| (scope, unit, n, limit)));
         if let Some((scope, unit, used, limit)) = found {
-            self.trip(&worker, Hold { kind: HoldKind::Budget, scope, unit: unit.word().into(), used, limit, over: used.saturating_sub(limit) });
+            let hold = Hold { kind: HoldKind::Budget, scope, unit: unit.word().into(), used, limit, over: used.saturating_sub(limit) };
+            // All that share it, not only the one that spoke last.
+            let share: Vec<String> = self.gate.live.lock().unwrap().iter().filter(|(_, l)| l.run == run_id && l.coder && (scope == Scope::Run || l.task == task)).map(|(s, _)| s.clone()).collect();
+            share.iter().for_each(|session| self.trip(session, hold.clone()));
         }
     }
 

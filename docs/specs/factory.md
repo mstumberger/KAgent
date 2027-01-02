@@ -136,7 +136,7 @@ the work starts from the ready ticket (part 4).
 In `live` and `auto` (`voice.md` section 1) the live model is never declared, whatever `voice.toolGroups` holds (the names are taken out
 after the groups, so choosing `agent` or `coders` declares none of them), and is refused at execution:
 
-- the **orchestration tools**: `agent_run`, `coder_run`, `workflow_run`, `workflow_message`, `plan_enter`, `plan_exit`;
+- the **orchestration tools**: `agent_run`, `coder_run`, `workflow_run`, `flow_run`, `workflow_message`, `plan_enter`, `plan_exit`;
 - **work tickets**: `tickets add` of a kind other than `note` (the kind of section 3.4: no kind with a `project` or `done_when` is
   `project`) and `tickets update` of a ticket whose kind is not `note`. `tickets` itself stays declared when its group is chosen: a
   note, `list`, `close` and `out_of_line` are unchanged. A legacy ticket (no kind) may be updated: section 3.1 never judges it.

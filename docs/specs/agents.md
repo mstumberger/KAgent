@@ -235,7 +235,7 @@ subagent, a coding agent or a workflow either.
 6. The test is made when the child starts, and the child's own restriction is enforced on every call as before (section 2).
    Narrowing the parent later neither widens nor narrows a running child: its restriction is its own.
 7. Stated here, not new: delegation is one level deep, a planning session starts read-only children only, voice starts no worker,
-   plan or run, outside agents never get `agent_run`, `coder_run` or `workflow_run`, and an allowance given in one session does not
+   plan or run, outside agents never get `agent_run`, `coder_run`, `workflow_run` or `flow_run`, and an allowance given in one session does not
    count in its children.
 
 ## 3. Results

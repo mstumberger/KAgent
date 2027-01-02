@@ -5,7 +5,7 @@
 use super::Origin;
 
 /// The tools a call from voice never runs.
-pub const ORCHESTRATION_TOOLS: [&str; 6] = ["agent_run", "coder_run", "workflow_run", "workflow_message", "plan_enter", "plan_exit"];
+pub const ORCHESTRATION_TOOLS: [&str; 7] = ["agent_run", "coder_run", "workflow_run", "flow_run", "workflow_message", "plan_enter", "plan_exit"];
 
 /// The live model's one way to hand work off (factory.md section 4.3).
 pub const HAND_OFF: &str = "hand_off";

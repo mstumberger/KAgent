@@ -1,0 +1,13 @@
+{
+ "area": "Workflows and coding agents",
+ "title": "Flows that start by themselves",
+ "text": "A flow, a chain of steps in a file of yours, can start on a schedule, on a trigger, or when you ask in a conversation. With nobody there it never answers for you: a step that needs your yes waits. Steps can also call a tool, use a skill, repeat for a list, or post in a conversation.",
+ "steps": [
+  "Put hand, schedule or trigger under by in the start step of a flow in your flows folder.",
+  "Ask in a conversation: start the flow nightly for this project.",
+  "Read the whole goal on the card, then allow it once.",
+  "Open the run on the Runs page to see how it is going."
+ ],
+ "pictures": [],
+ "notTried": true
+}

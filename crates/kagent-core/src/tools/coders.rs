@@ -305,7 +305,7 @@ impl Tool for CoderRun {
         };
         // coders.md section 8.1: the call decides, else the owner's setting; the core keeps a plan, research or resumed run in its folder.
         let isolation = isolation_for(args.worktree, launcher.worktree_default());
-        let request = CoderRequest { parent: ctx.session_id.clone(), description: args.description, prompt: brief.render(), profile: profile.clone(), project, model: None, resume, isolation };
+        let request = CoderRequest { parent: ctx.session_id.clone(), description: args.description, prompt: brief.render(), profile: profile.clone(), project, model: None, resume, isolation, no_digest: false };
         let started = match agent.start_coder(request).await {
             Ok(view) => view,
             Err(e) => return Ok(ToolOutput::error(format!("the coder run was not started: {e:#}"))),

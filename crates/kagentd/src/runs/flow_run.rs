@@ -10,7 +10,7 @@ use axum::Json;
 use chrono::{DateTime, Utc};
 use kagent_core::permission::ApprovalRequest;
 use kagent_core::protocol::AgentEvent;
-use kagent_core::workflow::flow::FlowStart;
+use kagent_core::workflow::flow::{FlowBy, FlowStart};
 use kagent_core::workflow::{Engine, Run};
 use serde::Deserialize;
 use serde_json::Value;
@@ -32,11 +32,11 @@ struct StartBody {
     session: Option<String>,
 }
 
-/// `POST /api/flows/:name/run`. The only place that says `attended`, because only the owner's token comes here.
+/// `POST /api/flows/:name/run`. The only place that says `Hand`, because only the owner's token comes here.
 pub async fn start(engine: &Arc<Engine>, name: &str, body: &Value) -> Result<Run, HttpError> {
     let b: StartBody = serde_json::from_value(body.clone()).map_err(|e| bad_request(format!("a start of a flow is {{project, goal, session?}}: {e}")))?;
     let project = crate::project_api::check(&b.project).await?.to_string_lossy().to_string();
-    Ok(engine.start_flow(FlowStart { flow: name.into(), project, goal: b.goal, origin_session: b.session, attended: true }).await?)
+    Ok(engine.start_flow(FlowStart { flow: name.into(), project, goal: b.goal, origin_session: b.session, by: FlowBy::Hand }).await?)
 }
 
 #[derive(Debug, Deserialize)]

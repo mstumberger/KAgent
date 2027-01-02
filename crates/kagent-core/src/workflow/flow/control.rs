@@ -4,11 +4,13 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Utc};
 
-use super::definition::{FlowDefinition, Known};
+use super::definition::{FlowDefinition, Known, Node, StartBy};
 use super::output::Output;
 use super::state::{Ask, AskKind, NodeState, CONTINUE};
+use crate::agent::children::authority::Authority;
 use crate::workflow::definition::Kind;
-use crate::workflow::engine::{Engine, EngineError, Extra, StartRequest};
+use crate::workflow::engine::{Engine, EngineError, Extra, StartRequest, TriggerStart};
+use crate::workflow::event::Event;
 use crate::workflow::model::{QuestionState, Run, RunState, TaskState};
 
 /// The flow a name stands for.
@@ -18,14 +20,40 @@ pub type FlowLookup = Arc<dyn Fn(&str) -> Result<FlowDefinition, String> + Send 
 pub const MAX_STARTS_BY_HAND: usize = 20;
 pub const MAX_STARTS_UNATTENDED: usize = 3;
 
+/// What starts a flow (flows.md section 3.1). Whether the owner is there follows from it and is said nowhere else.
+pub enum FlowBy {
+    /// The route of flows.md section 2.9: the owner's hand.
+    Hand,
+    /// The tool `flow_run` (flows.md section 3.4), after the owner's yes. `attended`: the yes was their own click. `limit`: what the conversation
+    /// holds, and no step of the flow may hold more.
+    Chat { attended: bool, limit: Authority },
+    /// The schedule with this task id.
+    Schedule(String),
+    /// A trigger, with what the owner approved, and the event it starts from.
+    Trigger(Box<(TriggerStart, Event)>),
+}
+
+impl FlowBy {
+    fn start(&self) -> StartBy {
+        match self {
+            Self::Hand | Self::Chat { .. } => StartBy::Hand,
+            Self::Schedule(_) => StartBy::Schedule,
+            Self::Trigger(_) => StartBy::Trigger,
+        }
+    }
+
+    fn attended(&self) -> bool {
+        matches!(self, Self::Hand | Self::Chat { attended: true, .. })
+    }
+}
+
 pub struct FlowStart {
     pub flow: String,
     pub project: String,
     pub goal: String,
     /// The conversation it is filed under, and told about.
     pub origin_session: Option<String>,
-    /// The owner started it by hand. Only the route of flows.md section 2.9 says so.
-    pub attended: bool,
+    pub by: FlowBy,
 }
 
 /// When the next start is allowed, when the hour before `now` has `max` of them.
@@ -49,13 +77,66 @@ impl Engine {
         *self.flows.lock().unwrap() = Some(flows);
     }
 
+    /// The flow of a name as its file is now.
+    pub fn flow(&self, name: &str) -> Result<FlowDefinition, EngineError> {
+        let lookup = self.flows.lock().unwrap().clone().ok_or_else(|| EngineError::Invalid("there are no flows in this process".into()))?;
+        lookup(name).map_err(EngineError::NotFound)
+    }
+
     /// Start a flow. Everything a run's start is checked for is checked here too: it is the same function.
     pub async fn start_flow(self: &Arc<Self>, req: FlowStart) -> Result<Run, EngineError> {
-        let lookup = self.flows.lock().unwrap().clone().ok_or_else(|| EngineError::Invalid("there are no flows in this process".into()))?;
-        let def = lookup(&req.flow).map_err(EngineError::NotFound)?;
+        let def = self.flow(&req.flow)?;
         self.check_flow(&def)?;
-        let start = StartRequest { workflow: def.name.clone(), project: req.project, goal: req.goal, origin_session: req.origin_session, ticket: None, models: Default::default(), schedule: None, attended: req.attended, desk: false, trigger: None, event: None };
-        self.start_inner_on(start, None, None, None, None, Extra::Flow(Box::new(def))).await
+        // Said at the save of the schedule or the trigger too; the file may have changed since.
+        if let Some(why) = def.not_started_by(req.by.start()) {
+            return Err(EngineError::Invalid(why));
+        }
+        if let Some(why) = self.skill_gone(&def, &req.project) {
+            return Err(EngineError::Invalid(why));
+        }
+        let attended = req.by.attended();
+        // What was approved for a run nobody watches; a schedule starts the flow as it is at its time, and it stays that.
+        let (mut schedule, mut trigger, mut event, mut approved) = (None, None, None, None);
+        match req.by {
+            FlowBy::Hand => {}
+            FlowBy::Chat { attended, limit } => {
+                if let Some(why) = self.flow_outside(&def, &limit) {
+                    return Err(EngineError::Invalid(why));
+                }
+                approved = (!attended).then(|| self.flow_parts(&def));
+            }
+            FlowBy::Schedule(task) => {
+                approved = Some(self.flow_parts(&def));
+                schedule = Some(task);
+            }
+            FlowBy::Trigger(t) => {
+                approved = Some(t.0.approved.parts.clone());
+                (trigger, event) = (Some(t.0), Some(t.1));
+            }
+        }
+        let start = StartRequest { workflow: def.name.clone(), project: req.project, goal: req.goal, origin_session: req.origin_session, ticket: None, models: Default::default(), schedule, attended, desk: false, trigger, event };
+        self.start_inner_on(start, None, None, None, None, Extra::Flow(Box::new((def, approved)))).await
+    }
+
+    /// The first step of `def` that holds more than `limit`, as the refusal that names it: its own workers, and those of the workflows it starts.
+    pub fn flow_outside(&self, def: &FlowDefinition, limit: &Authority) -> Option<String> {
+        let own = self.worker_outside(&def.as_run_definition(), limit).map(|why| why.replacen("of workflow", "of the flow", 1));
+        own.or_else(|| {
+            def.nodes.iter().find_map(|n| match n {
+                Node::Workflow { workflow, .. } => self.worker_outside(&(self.definitions)(workflow).ok()?, limit),
+                Node::Tool { tool, .. } => self.tool_outside(n.id(), tool, limit),
+                Node::Skill { skill, .. } => (limit.left_out.contains("skills") || limit.left_out_skills.contains(skill)).then(|| format!("not started: the node '{}' uses the skill `{skill}`, which this conversation leaves out", n.id())),
+                _ => None,
+            })
+        })
+    }
+
+    /// A tool node is no way to a tool that the conversation does not have.
+    fn tool_outside(&self, id: &str, tool: &str, limit: &Authority) -> Option<String> {
+        let group = crate::tools::group_of(tool);
+        let has = limit.groups.as_ref().is_none_or(|g| g.contains(group)) && !limit.left_out.contains(group);
+        let writes = limit.read_only && self.agent.tools().get(tool).is_none_or(|t| !t.contract().read_only);
+        (!has || writes).then(|| format!("not started: the node '{id}' calls `{tool}`, which this conversation does not have"))
     }
 
     /// The rules of a definition, again at the start: a file may have changed, or a profile or workflow it names may be gone.
@@ -65,7 +146,7 @@ impl Engine {
             Kind::Coder => self.agent.coder_profile(name).is_some(),
         };
         let workflow = |name: &str| (self.definitions)(name).map_err(|_| format!("there is no workflow `{}`", super::check::shown(name)));
-        def.check(&Known { profile: &profile, workflow: &workflow }).map_err(EngineError::Invalid)
+        def.check(&Known { profile: &profile, workflow: &workflow, tool: &|name, args| self.flow_tool_problem(name, args, None), skill: &|name| self.flow_skill(name, None).is_some() }).map_err(EngineError::Invalid)
     }
 
     /// Refuse a start of a flow too many in an hour, counted from the runs, so a restart does not reset it. The two kinds of start are counted
@@ -142,6 +223,11 @@ impl Engine {
     pub fn unattended_flow_of(&self, run_session: &str) -> Option<String> {
         let run = self.list(None).into_iter().find(|r| r.run_session == run_session)?;
         self.unattended_parent(&run).map(|_| run.id)
+    }
+
+    /// Whether `session` is a worker, or below one, of an unattended flow or of a run such a flow started.
+    pub(in crate::workflow) fn works_unattended(&self, session: &str) -> bool {
+        self.owner_of(session).and_then(|(run, ..)| self.get(&run)).is_some_and(|run| self.unattended_parent(&run).is_some())
     }
 
     /// The flow's run whose node of now may not ask, for `run` itself or the run that started it.

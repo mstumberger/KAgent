@@ -46,6 +46,8 @@ async fn an_agent_token_has_no_route_to_a_flow() {
     for tool in ["flows", "flow_run"] {
         let (s, b) = r.post(&t, "/api/agent/call", json!({"tool": tool, "input": {}})).await;
         assert!(s == 403 || s == 404, "{tool}: {s} {b}");
+        let (s, b) = r.post(&t, "/api/agent/propose", json!({"reason": "r", "calls": [{"tool": tool, "input": {}}]})).await;
+        assert!((s == 403 || s == 404 || s == 400) && b["ok"] != true, "{tool}: {s} {b}");
     }
     let home = kagent_folders()[0].display().to_string();
     for path in [format!("{home}/flows/mine.yaml"), format!("{home}/workflows/../flows/x.yaml"), format!("{home}/flows")] {
@@ -55,7 +57,7 @@ async fn an_agent_token_has_no_route_to_a_flow() {
     let (_, b) = r.post(&t, "/api/agent/call", json!({"tool": "read_file", "input": {"path": format!("{home}/flows/mine.yaml")}})).await;
     assert_eq!(b["error"]["code"], "refused", "{b}");
     assert_eq!(r.ran("write_file"), 0);
-    for path in ["flows", "flows/mine", "flows/mine/check", "flows/mine/run", "runs/run_x/nodes/ask/answer"] {
+    for path in ["flows", "flows/mine", "flows/mine/check", "flows/mine/run", "flows/mine/schedule", "runs/run_x/nodes/ask/answer"] {
         for method in [reqwest::Method::GET, reqwest::Method::POST, reqwest::Method::PUT, reqwest::Method::DELETE] {
             let res = r.req(method.clone(), &format!("/api/agent/{path}"), &t).json(&json!({"definition": {}})).send().await.unwrap();
             assert_eq!(res.status(), 404, "{method} {path}");
@@ -72,7 +74,7 @@ async fn the_mcp_server_offers_nothing_about_workflows_and_refuses_the_tools() {
     let listed = crate::mcp::handle(&d, &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &tx).await.unwrap();
     let names: Vec<String> = listed["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
     assert!(names.iter().all(|n| n.starts_with("kagent_") && !n.contains("workflow") && !n.contains("flow") && !n.contains("task")), "{names:?}");
-    for tool in ["workflow_run", "tasks", "settings"] {
+    for tool in ["workflow_run", "flow_run", "tasks", "settings"] {
         let res = call(&d, &tx, "kagent_call", json!({"tool": tool, "input": {"action": "add", "kind": "workflow", "schedule": "every day"}}), None).await;
         assert_eq!(res["isError"], true, "{tool}");
         // The rig has no `workflow_run` in its registry (not_found); the real one has it and refuses it (the never list).

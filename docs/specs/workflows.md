@@ -268,7 +268,8 @@ One mailbox per worker, kept in the run (`messages`):
 
 | Tool | For | Asks |
 |---|---|---|
-| `workflow_run {workflow, goal, project?, ticket?}` | the Brain | mutating, `always_ask`: the summary names the workflow, the project and the workers; asked out loud from voice |
+| `workflow_run {workflow, goal, project?, ticket?}` | the Brain | mutating, `always_ask`: the summary names the workflow, the project and the workers; asked out loud from voice. A goal over 100 characters is cut there with a mark that says how long it is, and the card's preview has it whole |
+| `flow_run {flow, goal, project?}` | the Brain | every time, in every mode (`flows.md` section 3.4) |
 | `workflow_status {run?}` | the Brain | no (read-only) |
 | `workflow_stop {run}` | the Brain | mutating, `always_ask` |
 | `workflow_answer {run, question, text?, ask_owner?, owner_ref?}` | the Brain | no (it answers a worker, it approves nothing) |
@@ -277,7 +278,7 @@ One mailbox per worker, kept in the run (`messages`):
 
 The project is the calling session's folder; `project` is accepted only as one of the known projects (the projects list of
 `sidebar.md`). The API takes any folder that the attach check of `sidebar.md` section 3 accepts. A subagent (and so a
-worker) has none of the five `workflow_*` tools (the depth rule of `agents.md`). The system prompt has one working rule
+worker) has none of the five `workflow_*` tools and no `flow_run` (the depth rule of `agents.md`). The system prompt has one working rule
 (`WORKFLOW_RULE`) while `workflow_run` is offered.
 
 ## 6. API and events (`api.md` section 13)
@@ -1064,7 +1065,8 @@ A coder makes its own requests inside its tool, so nothing can be refused before
   the run is cancelled, the process group is killed). No timer is made per worker.
 - **Requests and tokens: checked after the fact, per streamed event.** The adapter's stream says what the tool did as it goes: each turn
   (Claude Code: an assistant message; OpenCode: a `step_finish`) and the tokens of a step (OpenCode). The feed passes the running sums to the
-  engine (`Agent::coder_streamed`); the engine adds what the holders used **before this worker** and stops the coder when a limit is **reached**
+  engine (`Agent::coder_streamed`); the engine adds what the holders used before and what **every coder of the run that works now** has streamed (several at once share one remainder), and stops
+  each coder that shares the limit when it is **reached**
   (`>=`, as for a subagent: the next request would be beyond it). The event that shows the limit was already made by the tool: a coder can pass a
   limit by what one event carries, and the page says so ("stopped at its budget: 41 of 40 requests"; the overshoot is in `Run.over`).
 - **What cannot be stopped.** Claude Code reports its tokens only in its final `result` line, so a **token** budget does not stop it in flight (it

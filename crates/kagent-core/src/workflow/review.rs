@@ -36,12 +36,12 @@ impl Engine {
         // A candidate of a comparison: the reviewer is not told who made it (workflows.md section 22.4).
         let fresh = if run.compare.is_some() { self.blind_review_text(run, task, &diff, &facts, &merge) } else { format!("{}{facts}{merge}", prompts::reviewer(&run.goal, task, task.last_report(), &diff)) } + &prompts::event_block(run.event.as_ref());
         let what = format!("Review {}: {}", task.id, task.title);
-        let first = self.run_worker(&run.id, &task.id, Role::Reviewer, &what, Prompt { fresh: fresh.clone(), resume: None }, task.round, cancel).await?;
+        let first = self.run_worker(&run.id, &task.id, Role::Reviewer, &what, Prompt { fresh: fresh.clone(), resume: None, skill: None }, task.round, cancel).await?;
         let (review, session) = match super::verdict::parse(&first.text) {
             Ok(v) => (v, first.session),
             Err(problem) => {
                 let retry = prompts::verdict_retry(&problem);
-                let again = self.run_worker(&run.id, &task.id, Role::Reviewer, &what, Prompt { fresh: format!("{fresh}\n{retry}"), resume: Some((first.session.clone(), retry)) }, task.round, cancel).await?;
+                let again = self.run_worker(&run.id, &task.id, Role::Reviewer, &what, Prompt { fresh: format!("{fresh}\n{retry}"), resume: Some((first.session.clone(), retry)), skill: None }, task.round, cancel).await?;
                 let review = super::verdict::parse(&again.text).map_err(|p| Stop::Failed(format!("the reviewer did not return a valid review: {p}")))?;
                 (review, again.session)
             }

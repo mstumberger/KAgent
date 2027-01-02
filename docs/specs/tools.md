@@ -1027,6 +1027,7 @@ Registered by the daemon like `usage` (a cell the tracker fills) and listed in `
 | Tool | Assess | Input | What |
 |---|---|---|---|
 | `workflow_run` | MUT, risk medium, `always_ask` (the summary names the workflow, the project and the workers) | `{workflow, goal, project?, ticket?}` | starts a run (`workflows.md`), the calling session answers its workers' questions; "Started run run_1a2b3c4d \"title\" (plan-only): planning." |
+| `flow_run` | MUT, risk medium, asks in every mode (`full_asks`), never remembered; refused in a turn the owner did not start, in a session nobody sits at and from voice | `{flow, goal, project?}` | starts a graph flow (`flows.md` section 3.4); attended only when the owner's own click answered the card |
 | `workflow_status` | RO | `{run?, pull_requests?}` | one run with its tasks and open questions, or the runs of the calling session's project; `pull_requests` (with `run`): the stored readiness sentences of that run's pull requests, never a fresh `gh` call, refused when `workflows.prReadiness` is off (`pr-readiness.md` section 9) |
 | `workflow_stop` | MUT, risk low, `always_ask` | `{run}` | stops a run |
 | `workflow_answer` | MUT, no approval (it answers a worker, it approves nothing) | `{run, question, text?, ask_owner?, owner_ref?}` | the answer reaches the worker; a text that starts like the owner's or a coworker's message is refused; `ask_owner` turns the question into a card; `owner_ref` relays the owner's message verbatim (`workflows.md` 25.5) |

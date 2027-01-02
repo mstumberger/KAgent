@@ -43,7 +43,7 @@ impl Triggers {
         if event.is_none() && run.flow.is_none() {
             return;
         }
-        let depth = run.trigger.as_ref().map_or(0, |t| t.depth);
+        let depth = self.starter.depth(run);
         for t in self.store.list() {
             if let Some(event) = event.as_ref().filter(|_| matches!(t.source, Source::Run { .. })) {
                 self.handle(&t.id, event, depth).await;

@@ -115,12 +115,13 @@ pub fn level_of(run: &Run, task: &str, unit: Unit, limit: u64) -> Option<u8> {
 }
 
 impl Engine {
-    /// What a holder has used now: the totals, the seconds of the workers running now, and what the streams of coders have counted and the
+    /// What a holder has used now (`Some("")`: the planner): the totals, the seconds of the workers running now, and what the streams of coders have counted and the
     /// tool's own report has not replaced yet (workflows.md section 17.4).
     pub(super) fn used_now(&self, run: &Run, task: Option<&str>) -> Used {
         let now = self.now();
         let totals = match task {
             None => &run.usage,
+            Some("") => &run.planner_usage,
             Some(t) => match run.task(t) {
                 Some(t) => &t.usage,
                 None => return Used::default(),

@@ -155,7 +155,7 @@ impl Engine {
         let head = self.round_start(run, task).await;
         self.protect_round_start(&run.id, &task.id).await?;
         let sent = prompts::answer_ids(&findings);
-        let first = self.run_worker(&run.id, &task.id, Role::Implementer, &what, Prompt { fresh: fresh.clone(), resume }, task.round, cancel).await?;
+        let first = self.run_worker(&run.id, &task.id, Role::Implementer, &what, Prompt { fresh: fresh.clone(), resume, skill: None }, task.round, cancel).await?;
         let round = task.round;
         // Every finding id is answered (workflows.md section 27.2); a return that misses one twice is not accepted.
         let (out, answers) = match self.implementer_answers(super::answers::Asked { run: &run.id, task: &task.id, what: &what, fresh: &fresh, round }, &sent, first, cancel).await? {

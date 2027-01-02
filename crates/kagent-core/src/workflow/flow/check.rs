@@ -1,9 +1,9 @@
 //! The rules of a flow (flows.md section 2.3, security work): one plain sentence that names the node or the edge, the first problem wins. They
 //! run when a definition is saved, when its file is read and again when a run starts.
 
-use super::definition::{Edge, FlowDefinition, Known, Node, Op};
+use super::definition::{Edge, FlowDefinition, Known, Node, Op, Place};
 use super::template::{pieces, refs_of, Piece, Ref};
-use super::{KEPT_NAMES, MAX_BUTTONS, MAX_BUTTON_CHARS, MAX_EDGES, MAX_EDGE_ROUNDS, MAX_NODES, MAX_PROMPT_CHARS, MAX_REFS, MAX_TEXT_CHARS};
+use super::{KEPT_NAMES, MAX_BUTTONS, MAX_BUTTON_CHARS, MAX_EDGES, MAX_EDGE_ROUNDS, MAX_NODES, MAX_PROMPT_CHARS, MAX_REFS, MAX_TEXT_CHARS, MAX_TITLE_CHARS};
 use crate::workflow::checks::MAX_CHECKS;
 use crate::workflow::definition::{coder_model_problem, valid_model_ref, valid_name, Do, Kind};
 
@@ -12,7 +12,12 @@ pub(super) fn shown(text: &str) -> String {
     text.chars().take(60).flat_map(char::escape_debug).collect()
 }
 
-fn at(node: &Node) -> String {
+/// A sentence of a check, on one line and not without end.
+pub(super) fn shown_line(text: &str) -> String {
+    text.chars().take(300).flat_map(char::escape_debug).collect()
+}
+
+pub(super) fn at(node: &Node) -> String {
     format!("node `{}`", shown(node.id()))
 }
 
@@ -67,9 +72,10 @@ impl FlowDefinition {
         if starts != 1 {
             return Err(format!("a flow has exactly one start node, not {starts}"));
         }
+        self.check_inner()?;
         self.check_edges()?;
         self.check_shape()?;
-        self.nodes.iter().try_for_each(|n| self.check_refs(n))
+        self.nodes.iter().try_for_each(|n| self.check_items(n).and_then(|()| self.check_refs(n)))
     }
 
     fn check_edges(&self) -> Result<(), String> {
@@ -96,7 +102,7 @@ impl FlowDefinition {
                 return Err(format!("{}: max_rounds is 1 to {MAX_EDGE_ROUNDS}, not {n}", arrow(e)));
             }
         }
-        for n in &self.nodes {
+        for n in self.nodes.iter().filter(|n| self.runner_of(n.id()).is_none()) {
             // A node may have no edge for `failed`: the run fails with it.
             for on in n.outcomes().into_iter().filter(|on| *on != "failed" || matches!(n, Node::WaitOwner { .. })) {
                 if self.edge(n.id(), on).is_some() {
@@ -115,11 +121,11 @@ impl FlowDefinition {
     fn check_shape(&self) -> Result<(), String> {
         let Some(start) = self.start() else { return Ok(()) };
         let from_start = self.after(start.id());
-        if let Some(n) = self.nodes.iter().find(|n| n.id() != start.id() && !from_start.contains(n.id())) {
+        if let Some(n) = self.nodes.iter().find(|n| n.id() != start.id() && !from_start.contains(n.id()) && self.runner_of(n.id()).is_none()) {
             return Err(format!("{}: nothing leads to it from the start", at(n)));
         }
         let is_end = |id: &str| matches!(self.node(id), Some(Node::End { .. }));
-        if let Some(n) = self.nodes.iter().find(|n| !is_end(n.id()) && !self.after(n.id()).iter().any(|id| is_end(id))) {
+        if let Some(n) = self.nodes.iter().find(|n| !is_end(n.id()) && self.runner_of(n.id()).is_none() && !self.after(n.id()).iter().any(|id| is_end(id))) {
             return Err(format!("{}: no end can be reached from it", at(n)));
         }
         match self.free_loop() {
@@ -130,7 +136,8 @@ impl FlowDefinition {
 
     /// Every reference names a node that can have run before, and a field it has.
     fn check_refs(&self, n: &Node) -> Result<(), String> {
-        let before = self.before(n.id());
+        // What a for_each runs stands where that stands.
+        let before = self.before(self.runner_of(n.id()).unwrap_or(n).id());
         for r in refs_of(n) {
             let Some(id) = r.node() else { continue };
             let words = match &r {
@@ -155,7 +162,7 @@ impl FlowDefinition {
 fn check_node(n: &Node, known: &Known, unlimited: bool) -> Result<(), String> {
     let at = at(n);
     if let Some((field, text)) = n.template() {
-        let max = if matches!(n, Node::Workflow { .. } | Node::Worker { .. }) { MAX_PROMPT_CHARS } else { MAX_TEXT_CHARS };
+        let max = if matches!(n, Node::Workflow { .. } | Node::Worker { .. } | Node::Skill { .. } | Node::Conversation { .. }) { MAX_PROMPT_CHARS } else { MAX_TEXT_CHARS };
         if text.trim().is_empty() || text.chars().count() > max {
             return Err(format!("{at}: `{field}` is 1 to {max} characters"));
         }
@@ -176,7 +183,7 @@ fn check_node(n: &Node, known: &Known, unlimited: bool) -> Result<(), String> {
                 return Err(format!("{at}: {}", no_budget(workflow)));
             }
         }
-        Node::Worker { worker, model, .. } => {
+        Node::Worker { worker, model, .. } | Node::Skill { worker, model, .. } => {
             if !(known.profile)(worker.kind, &worker.profile) {
                 let what = if worker.kind == Kind::Coder { "coding agent" } else { "subagent" };
                 return Err(format!("{at}: there is no {what} profile `{}`", shown(&worker.profile)));
@@ -185,6 +192,14 @@ fn check_node(n: &Node, known: &Known, unlimited: bool) -> Result<(), String> {
                 (Kind::Coder, Some(m)) => coder_model_problem(m).map_or(Ok(()), |why| Err(format!("{at}: {why}")))?,
                 (Kind::Subagent, Some(m)) if !valid_model_ref(m) => return Err(format!("{at}: '{}' is not a model ref (<providerId>::<modelId>)", shown(m))),
                 _ => {}
+            }
+            if let Some(skill) = n.skill().filter(|s| !(known.skill)(s)) {
+                return Err(format!("{at}: there is no skill `{}`", shown(skill)));
+            }
+        }
+        Node::Tool { tool, args, .. } => {
+            if let Some(why) = (known.tool)(tool, args) {
+                return Err(format!("{at}: {why}"));
             }
         }
         Node::Check { .. } => {
@@ -216,7 +231,21 @@ fn check_node(n: &Node, known: &Known, unlimited: bool) -> Result<(), String> {
                 return Err(format!("{at}: a button is 1 to {MAX_BUTTON_CHARS} characters, and each one once"));
             }
         }
-        Node::Start { .. } | Node::Notify { .. } | Node::End { .. } => {}
+        Node::Start { by, .. } => {
+            if by.is_empty() || by.iter().enumerate().any(|(i, b)| by[..i].contains(b)) {
+                return Err(format!("{at}: `by` is one or more of hand, schedule, trigger, each once"));
+            }
+        }
+        Node::Conversation { to, title, .. } => {
+            let good = |t: &String| !t.trim().is_empty() && t.chars().count() <= MAX_TITLE_CHARS && !t.contains("{{") && !t.chars().any(char::is_control);
+            match (to, title) {
+                (Place::New, Some(t)) if good(t) => {}
+                (Place::New, _) => return Err(format!("{at}: a new conversation needs a `title` of 1 to {MAX_TITLE_CHARS} characters on one line, without `{{{{`")),
+                (Place::Origin, None) => {}
+                (Place::Origin, Some(_)) => return Err(format!("{at}: `title` is for a new conversation only")),
+            }
+        }
+        Node::ForEach { .. } | Node::Notify { .. } | Node::End { .. } => {}
     }
     Ok(())
 }

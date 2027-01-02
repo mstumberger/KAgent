@@ -29,12 +29,20 @@ fn workflow(name: &str) -> Result<Definition, String> {
     all.into_iter().find(|d| d.name == name).ok_or_else(|| format!("there is no workflow `{name}`"))
 }
 
-fn read(v: &Value) -> Result<FlowDefinition, String> {
-    FlowDefinition::from_json(v, &Known { profile: &profile, workflow: &workflow })
+fn tool(name: &str, args: &serde_json::Map<String, Value>) -> Option<String> {
+    super::tools::problem(&crate::tools::builtin_registry(), name, args, None)
+}
+
+pub(super) fn known() -> Known<'static> {
+    Known { profile: &profile, workflow: &workflow, tool: &tool, skill: &|name| name == "triage" }
+}
+
+pub(super) fn read(v: &Value) -> Result<FlowDefinition, String> {
+    FlowDefinition::from_json(v, &known())
 }
 
 /// start -> fix -> tests -> (failed, 3 times) fix; tests -> risky -> yes ask, no done; ask -> done or stop.
-fn good() -> Value {
+pub(super) fn good() -> Value {
     json!({
         "name": "a-flow", "description": "d", "budget": {"run": {"requests": 400}},
         "nodes": [
@@ -68,7 +76,7 @@ fn refused(change: impl FnOnce(&mut Value), sentence: &str) {
     assert!(!err.contains('\n'));
 }
 
-fn push(v: &mut Value, list: &str, item: Value) {
+pub(super) fn push(v: &mut Value, list: &str, item: Value) {
     v[list].as_array_mut().unwrap().push(item);
 }
 
@@ -76,13 +84,13 @@ fn push(v: &mut Value, list: &str, item: Value) {
 fn the_example_of_the_spec_is_a_flow() {
     let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/specs/flows.md")).unwrap();
     let yaml = spec.split("```yaml\n").nth(1).unwrap().split("```").next().unwrap();
-    let def = FlowDefinition::parse(yaml, "fix-and-check", &Known { profile: &profile, workflow: &workflow }).unwrap();
+    let def = FlowDefinition::parse(yaml, "fix-and-check", &known()).unwrap();
     assert_eq!((def.nodes.len(), def.edges.len()), (10, 12));
     assert_eq!(def.budget.run.requests, Some(400));
     assert_eq!(def.wanted_fields("look"), ["risk"]);
     assert!(def.fields_request("look").contains("\"risk\": ..."));
     assert_eq!(def.fields_request("fix"), "");
-    let other = FlowDefinition::parse(yaml, "x", &Known { profile: &profile, workflow: &workflow }).unwrap_err();
+    let other = FlowDefinition::parse(yaml, "x", &known()).unwrap_err();
     assert_eq!(other, "name: `fix-and-check` must equal the file name `x`");
 }
 
@@ -97,14 +105,14 @@ fn what_is_written_is_read_back() {
         v["nodes"][3]["value"] = value;
         let def = read(&v).unwrap();
         let text = to_yaml(&def).unwrap();
-        assert_eq!(FlowDefinition::parse(&text, "a-flow", &Known { profile: &profile, workflow: &workflow }).unwrap(), def, "{text}");
+        assert_eq!(FlowDefinition::parse(&text, "a-flow", &known()).unwrap(), def, "{text}");
         assert_eq!(read(&serde_json::to_value(&def).unwrap()).unwrap(), def);
     }
     for value in [json!("true"), json!(true), json!("yes")] {
         v["nodes"][3]["value"] = value;
         v["nodes"][3]["op"] = "equals".into();
         let def = read(&v).unwrap();
-        assert_eq!(FlowDefinition::parse(&to_yaml(&def).unwrap(), "a-flow", &Known { profile: &profile, workflow: &workflow }).unwrap(), def);
+        assert_eq!(FlowDefinition::parse(&to_yaml(&def).unwrap(), "a-flow", &known()).unwrap(), def);
     }
     v["nodes"][1]["prompt"] = "bell\u{7}".into();
     assert!(to_yaml(&read(&v).unwrap()).unwrap_err().starts_with("node 2: a control character (U+0007)"));
@@ -115,7 +123,7 @@ fn a_name_has_the_shape_of_a_workflows_and_two_are_kept() {
     for bad in ["", "A", "a b", "-a", ".hidden", "../x", "a/b"] {
         refused(|v| v["name"] = bad.into(), "name: lower case letters, digits and hyphens");
     }
-    for kept in ["map", "layouts"] {
+    for kept in ["map", "layouts", "node-kinds"] {
         refused(|v| v["name"] = kept.into(), &format!("name: `{kept}` is kept for KAgent's own use"));
     }
     refused(|v| v["description"] = " ".into(), "description: 1 to 300 characters");
@@ -135,7 +143,7 @@ fn unknown_fields_and_kinds() {
     refused(|v| v["colour"] = 1.into(), "unknown field `colour`");
     refused(|v| v["nodes"][2]["colour"] = 1.into(), "node 3 (`tests`): unknown field `colour`");
     refused(|v| v["nodes"][0]["goal"] = "x".into(), "node 1 (`start`): unknown field `goal`");
-    refused(|v| v["nodes"][2]["kind"] = "tool".into(), "node 3 (`tests`): unknown variant `tool`");
+    refused(|v| v["nodes"][2]["kind"] = "teleport".into(), "node 3 (`tests`): unknown variant `teleport`");
     refused(|v| v["edges"][1]["when"] = "x".into(), "edge 2: unknown field `when`");
     refused(|v| v["budget"] = json!({"money": 1}), "budget: unknown field `money`");
     refused(|v| v["nodes"][1]["worker"]["argv"] = json!(["x"]), "node 2 (`fix`): unknown field `argv`");
@@ -310,4 +318,51 @@ fn the_runs_definition_has_a_step_per_worker_and_each_command_once() {
     let def = read(&v).unwrap().as_run_definition();
     assert_eq!(def.steps.iter().map(|s| (s.id.as_str(), s.worker.as_ref().unwrap().profile.as_str(), s.model.as_deref())).collect::<Vec<_>>(), [("fix", "implementer", None), ("look", "reviewer", Some("p::m"))]);
     assert_eq!(def.checks.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["tests"]);
+}
+
+/// `good` with a tool node and a skill node in place of its worker.
+fn with_calls(tool: Value, skill: Value) -> Value {
+    let mut v = good();
+    push(&mut v, "nodes", tool);
+    push(&mut v, "nodes", skill);
+    for e in v["edges"].as_array_mut().unwrap() {
+        if e["from"] == "start" {
+            e["to"] = json!("t");
+        }
+    }
+    push(&mut v, "edges", json!({"from": "t", "to": "s"}));
+    push(&mut v, "edges", json!({"from": "s", "to": "fix"}));
+    v
+}
+
+fn skill(name: &str) -> Value {
+    json!({"id": "s", "kind": "skill", "worker": {"kind": "subagent", "profile": "implementer"}, "skill": name, "prompt": "after {{nodes.t.fields.status}}"})
+}
+
+#[test]
+fn a_tool_node_and_a_skill_node_are_kept_in_the_file_as_they_were_given() {
+    let args = json!({"path": "~/a: \"b\" #c, {d}.txt", "start_line": -3, "max_lines": 20});
+    let def = read(&with_calls(json!({"id": "t", "kind": "tool", "tool": "read_file", "args": args}), skill("triage"))).unwrap();
+    assert_eq!(FlowDefinition::parse(&to_yaml(&def).unwrap(), "a-flow", &known()).unwrap(), def);
+    assert_eq!(def.as_run_definition().steps.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["fix", "s"]);
+    let bare = read(&with_calls(json!({"id": "t", "kind": "tool", "tool": "system_info"}), skill("triage"))).unwrap();
+    assert_eq!(FlowDefinition::parse(&to_yaml(&bare).unwrap(), "a-flow", &known()).unwrap(), bare);
+}
+
+#[test]
+fn a_tool_node_and_a_skill_node_are_refused_by_name() {
+    let said = |v: Value| read(&v).unwrap_err();
+    let tool = |tool: &str, args: Value| json!({"id": "t", "kind": "tool", "tool": tool, "args": args});
+    assert!(said(with_calls(tool("shell", json!({"command": "id"})), skill("triage"))).starts_with("node `t`: a flow does not call `shell`: it runs any command"));
+    assert_eq!(said(with_calls(tool("nope\n", json!({})), skill("triage"))), "node `t`: there is no tool `nope\\n`");
+    assert!(said(with_calls(tool("read_file", json!({"path": "{{nodes.fix.text}}"})), skill("triage"))).starts_with("node `t`: the arguments of a tool never hold `{{`"));
+    assert!(said(with_calls(tool("read_file", json!(["x"])), skill("triage"))).contains("(`t`)"), "arguments are an object");
+    let ok = || tool("system_info", json!({}));
+    assert_eq!(said(with_calls(ok(), skill("nope"))), "node `s`: there is no skill `nope`");
+    let mut other = skill("triage");
+    other["worker"]["profile"] = json!("nobody");
+    assert_eq!(said(with_calls(ok(), other)), "node `s`: there is no subagent profile `nobody`");
+    let mut field = skill("triage");
+    field["prompt"] = json!("{{nodes.t.fields.exit_code}}");
+    assert_eq!(said(with_calls(ok(), field)), "node `s`: `nodes.t.fields.exit_code`: node `t` has no field `exit_code`");
 }

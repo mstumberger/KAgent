@@ -113,17 +113,37 @@ impl SessionState {
     /// Record the settled turn and make the session idle, or hand the queue over to a
     /// new turn. Both happen under one lock, so `is_idle` is never true in between.
     pub fn settle(&self, result: TurnResult) -> Option<(TurnInput, CancellationToken)> {
+        self.hand_over(Some(result))
+    }
+
+    fn hand_over(&self, result: Option<TurnResult>) -> Option<(TurnInput, CancellationToken)> {
         let mut running = self.running.lock().unwrap();
         *running = None;
         // `send_replace`, not `send`: `send` drops the value when nobody is waiting
         // yet, and a later `wait_idle` must still get this turn's result.
-        self.settled.send_replace(Some(result));
+        self.settled.send_replace(result);
         let mut pending = self.pending.lock().unwrap();
         pending.retain(|input| !input.is_out());
         pending.pop_front().map(|input| {
             let token = self.begin(&mut running, &input);
             (input, token)
         })
+    }
+
+    /// Keep turns out of an idle session: what is sent from now on is queued, as behind a turn. `false`: it is not idle.
+    pub(super) fn claim(&self) -> bool {
+        let mut running = self.running.lock().unwrap();
+        let idle = running.is_none() && self.pending.lock().unwrap().is_empty();
+        if idle {
+            *running = Some(CancellationToken::new());
+        }
+        idle
+    }
+
+    /// The end of `claim`: idle again, or the turn of what was sent meanwhile. The result of the last turn stays what it was.
+    pub(super) fn release(&self) -> Option<(TurnInput, CancellationToken)> {
+        let last = self.settled.borrow().clone();
+        self.hand_over(last)
     }
 
     /// No running turn and nothing queued.

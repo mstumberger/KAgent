@@ -1,4 +1,4 @@
-//! Event triggers (triggers.md, security work): a workflow starts when another run ended or a pull request changed on GitHub. The owner
+//! Event triggers (triggers.md, security work): a workflow or a graph flow starts when another run ended or a pull request changed on GitHub. The owner
 //! writes a trigger, approves the exact workflow by its hash and switches it on; only his routes write one (`http.rs`). The text of an event
 //! is a stranger's: it is a closed, checked record (`kagent_core::workflow::event`) and never chooses anything.
 
@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::readiness::values::Repo;
 use crate::sections::TaskApproval;
+use crate::tasks::store::Target;
 use crate::tasks::store::policy::{CooldownFrom, Overlap, Policy};
 
 const MAX_GOAL: usize = 8000;
@@ -44,7 +45,11 @@ pub struct Trigger {
     pub id: String,
     pub name: String,
     pub enabled: bool,
+    /// Empty when a flow is started.
     pub workflow: String,
+    /// The graph flow it starts instead of a workflow (flows.md section 3.3). Absent for a workflow, so an older file keeps its signature.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<String>,
     /// The approval hash (triggers.md section 2, rule 4): of the definition, the profiles of its workers, the project's sandbox policy and the
     /// push setting, as the owner approved them.
     pub definition_hash: String,
@@ -199,8 +204,13 @@ impl Trigger {
         if !valid_name(&self.name) {
             return Err("name: lower case letters, digits and hyphens, at most 64, starting with a letter or digit".into());
         }
-        if !valid_name(&self.workflow) {
-            return Err("workflow: the name of a workflow".into());
+        match &self.flow {
+            None if !valid_name(&self.workflow) => return Err("workflow: the name of a workflow".into()),
+            Some(_) if !self.workflow.is_empty() => return Err("flow: a trigger starts a workflow or a flow, not both".into()),
+            Some(name) if !valid_name(name) => return Err("flow: the name of a flow".into()),
+            // A flow stops where it would ask and waits there for the owner (flows.md section 2.7): a card is never left standing.
+            Some(_) if self.on_approval == TaskApproval::Wait => return Err("onApproval: `deny` for a flow: its step is held until you continue it, and no card waits".into()),
+            _ => {}
         }
         if self.goal.trim().is_empty() || self.goal.chars().count() > MAX_GOAL {
             return Err(format!("goal: 1 to {MAX_GOAL} characters"));
@@ -214,6 +224,10 @@ impl Trigger {
             return Err(format!("policy.maxPerDay must be between 1 and 200, not {}", self.policy.max_per_day));
         }
         Ok(())
+    }
+
+    pub fn target(&self) -> Target<'_> {
+        self.flow.as_deref().map_or(Target::Workflow(&self.workflow), Target::Flow)
     }
 
     pub fn polls(&self) -> bool {

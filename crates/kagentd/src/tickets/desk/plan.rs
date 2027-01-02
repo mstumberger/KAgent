@@ -181,7 +181,7 @@ impl Desk {
         let description = cut(&format!("{} {}: {}", if machine { "Research" } else { "Plan" }, t.key, t.title), kagent_core::agent::children::MAX_DESCRIPTION_CHARS);
         // `desk.planModel` for a plan run; a research run names none (factory.md section 5.3).
         let model = (!machine).then(|| self.config().plan_model).filter(|m| !m.is_empty());
-        let req = CoderRequest { parent: meta.id.clone(), description, prompt, profile, project: folder, model, resume: None, isolation: Default::default() };
+        let req = CoderRequest { parent: meta.id.clone(), description, prompt, profile, project: folder, model, resume: None, isolation: Default::default(), no_digest: false };
         match self.agent.start_coder(req).await {
             Ok(view) => Ok((meta.id, view.id)),
             Err(e) => {

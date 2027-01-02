@@ -3029,3 +3029,14 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
    arrives fenced in the next prompt and never in a command; the budget's stop; a started run linked to its parent; a restart; an older run file loads.
 4. **[owner, with the canvas]** A flow with a worker, a check and a question on a project of their own: start it, press the button, restart the daemon in the
    middle and continue. Not done in this part: no real model and no real coding agent ran a flow.
+
+## S-flows-F3b Starts without the owner's hand, and four more kinds of node (`flows.md` section 3, security work)
+
+1. **[auto]** `cargo test -p kagentd triggers`, `cargo test -p kagentd schedule`: a trigger file of before flows loads with its signature; a flow as the target goes through each rule a workflow does
+   (approval of the definition, a profile, a workflow it starts, a skill; the mode; off until saved; the receipt; the chain of 3 through a run the flow started); a flow that does not allow the start is refused
+   at save and at the time.
+2. **[auto]** `cargo test -p kagent-core --test workflow flow`: 3 starts an hour with nobody there; one notice of a held node, without a word of a worker; each tool of the list of 3.5 refused at save and in the walker; a tool
+   that would ask holds with nobody there and no card was ever raised, and asks with the owner there; 21 items fail; an item stands in its fence and in no command or argument; the
+   bound of `parallel`; a part that failed; a posted text is `via: agent` and starts no turn.
+3. **[auto]** `cargo test -p kagent-core flow_run`: asks in `full` too; refused in a turn the owner did not start and in a subagent; attended only after a click.
+4. **[owner, with the canvas]** A nightly flow with a worker and a check, left alone for a night; a flow that stops at a card and is continued in the morning. No real model ran one in this part.

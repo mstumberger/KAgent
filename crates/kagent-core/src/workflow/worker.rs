@@ -37,6 +37,8 @@ pub(super) struct Outcome {
 pub(super) struct Prompt {
     pub fresh: String,
     pub resume: Option<(String, String)>,
+    /// The text of the skill of a flow's node (flows.md section 3.6): part of a subagent's system prompt, the head of a coding agent's brief.
+    pub skill: Option<String>,
 }
 
 impl Engine {
@@ -70,6 +72,13 @@ impl Engine {
         if matches!(role, Role::Planner | Role::Reviewer) {
             if let Some(p) = profile.as_mut() {
                 p.read_only = true;
+            }
+        }
+        let mut prompt = prompt;
+        if let Some(skill) = prompt.skill.take() {
+            match profile.as_mut() {
+                Some(p) => p.prompt = format!("{}\n\n{skill}", p.prompt.trim_end()),
+                None => prompt.fresh = format!("{skill}\n\n---\n\n{}", prompt.fresh),
             }
         }
         // The model the owner picked for this role of the task wins over the step's (workflows.md section 17.6).
@@ -107,11 +116,14 @@ impl Engine {
                 this.guard_worker(&run_id, &task, role, id);
             }) as Box<dyn FnOnce(&str) + Send>
         };
+        // The session of a run holds the reports of its workers, as plain words: a step of a flow gets what its prompt names, in a fence, and
+        // nothing else (flows.md section 2.4).
+        let no_digest = run.flow.is_some() || (run.compare.is_some() && role == Role::Reviewer);
         let session = match (resumed, profile) {
             (Some(s), _) => s,
-            (None, None) => self.start_coder_worker(role, worker, model, run.pins.as_ref(), &run.run_session, folder.as_deref().unwrap_or(&run.project), description, prompt.fresh.clone(), created).await?,
+            (None, None) => self.start_coder_worker(role, worker, model, &run, no_digest, folder.as_deref().unwrap_or(&run.project), description, prompt.fresh.clone(), created).await?,
             (None, Some(profile)) => {
-                let req = ChildRequest { parent: run.run_session.clone(), description, prompt: prompt.fresh.clone(), profile, model, worker: true, no_digest: run.compare.is_some() && role == Role::Reviewer, strong: None };
+                let req = ChildRequest { parent: run.run_session.clone(), description, prompt: prompt.fresh.clone(), profile, model, worker: true, no_digest, strong: None };
                 match self.agent.start_child_in(req, folder.clone(), Some(created)).await {
                     Ok(view) => view.id,
                     Err(e) => return Err(Stop::Failed(format!("the {} could not start: {e:#}", role.word()))),

@@ -71,6 +71,19 @@ pub struct NodeRun {
     /// The owner continued this node after it was held: until it ends it may ask.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub owner_there: bool,
+    /// The items of a `for_each` that ended, in this round.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ItemRun>,
+}
+
+/// How the inner run of item `n` (from 1) ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemRun {
+    pub n: u32,
+    pub ok: bool,
+    /// The beginning of what it gave: data, like every output.
+    pub text: String,
 }
 
 /// An edge with `max_rounds` and how often it was taken.
@@ -90,6 +103,12 @@ pub struct FlowRun {
     pub attended: bool,
     /// The definition as it was when the run started.
     pub definition: FlowDefinition,
+    /// The parts the owner approved with the start of a run nobody watches (flows.md sections 3.3 and 3.4): what the run uses later is compared with them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved: Option<BTreeMap<String, String>>,
+    /// Calls of tool nodes so far, an item's too.
+    #[serde(default, skip_serializing_if = "none")]
+    pub calls: u32,
     /// The node of now.
     pub current: String,
     pub nodes: Vec<NodeRun>,
@@ -97,13 +116,27 @@ pub struct FlowRun {
     pub edges: Vec<EdgeRun>,
 }
 
+fn none(n: &u32) -> bool {
+    *n == 0
+}
+
+/// Calls of tool nodes in one run: they use no model, so no budget counts them (flows.md section 2.7).
+pub const MAX_TOOL_CALLS: u32 = 100;
+
 impl FlowRun {
+    /// One more call, when the run has one left.
+    pub fn count_call(&mut self) -> bool {
+        let left = self.calls < MAX_TOOL_CALLS;
+        self.calls += u32::from(left);
+        left
+    }
+
     pub fn new(definition: FlowDefinition, attended: bool, now: DateTime<Utc>) -> Self {
-        let blank = |n: &Node| NodeRun { id: n.id().into(), state: NodeState::Waiting, rounds: 0, started_at: None, ended_at: None, outcome: None, output: None, error: String::new(), ask: None, run: None, owner_there: false };
+        let blank = |n: &Node| NodeRun { id: n.id().into(), state: NodeState::Waiting, rounds: 0, started_at: None, ended_at: None, outcome: None, output: None, error: String::new(), ask: None, run: None, owner_there: false, items: Vec::new() };
         let nodes = definition.nodes.iter().map(blank).collect();
         let edges = definition.edges.iter().filter(|e| e.max_rounds.is_some()).map(|e| EdgeRun { from: e.from.clone(), to: e.to.clone(), on: e.on.clone(), rounds: 0 }).collect();
         let current = definition.start().map(|n| n.id().to_string()).unwrap_or_default();
-        let mut flow = Self { attended, definition, current: current.clone(), nodes, edges };
+        let mut flow = Self { attended, definition, approved: None, calls: 0, current: current.clone(), nodes, edges };
         flow.enter(&current, now);
         flow
     }
@@ -111,12 +144,15 @@ impl FlowRun {
     /// The tasks of the run: one per node that does work (flows.md section 2.8). The titles are words of the definition.
     pub fn tasks(&self) -> Vec<Task> {
         let titled = |n: &Node| match n {
-            Node::Worker { prompt, .. } => prompt.split_whitespace().collect::<Vec<_>>().join(" "),
+            Node::Worker { prompt, .. } | Node::Skill { prompt, .. } => prompt.split_whitespace().collect::<Vec<_>>().join(" "),
             Node::Check { argv, .. } => format!("run {}", crate::workflow::checks::as_line(argv)),
             Node::Workflow { workflow, .. } => format!("the workflow {workflow}"),
+            Node::Tool { tool, .. } => format!("the tool {tool}"),
+            Node::ForEach { node, list, .. } => format!("{node} for each of {list}"),
             _ => String::new(),
         };
-        self.definition.nodes.iter().filter(|n| n.works()).map(|n| Task::new(n.id(), crate::agent::children::cut(&titled(n), 120))).collect()
+        // The work of an inner node is its for_each's.
+        self.definition.nodes.iter().filter(|n| n.works() && self.definition.runner_of(n.id()).is_none()).map(|n| Task::new(n.id(), crate::agent::children::cut(&titled(n), 120))).collect()
     }
 
     pub fn node(&self, id: &str) -> Option<&NodeRun> {
@@ -144,7 +180,19 @@ impl FlowRun {
         self.current = id.to_string();
         if let Some(n) = self.node_mut(id) {
             // The output of the round before stays until this one ends: a template may name it.
-            *n = NodeRun { id: n.id.clone(), state: NodeState::Running, rounds: n.rounds + 1, started_at: Some(now), ended_at: None, outcome: None, output: n.output.take(), error: String::new(), ask: None, run: None, owner_there: false };
+            *n = NodeRun { id: n.id.clone(), state: NodeState::Running, rounds: n.rounds + 1, started_at: Some(now), ended_at: None, outcome: None, output: n.output.take(), error: String::new(), ask: None, run: None, owner_there: false, items: Vec::new() };
+        }
+        self.inner_follows(now);
+    }
+
+    /// The node that the for_each of now runs stands as that stands.
+    fn inner_follows(&mut self, now: DateTime<Utc>) {
+        let Some(Node::ForEach { node, .. }) = self.definition.node(&self.current) else { return };
+        let (inner, Some((state, rounds))) = (node.clone(), self.now().map(|n| (n.state, n.rounds))) else { return };
+        if let Some(n) = self.node_mut(&inner) {
+            let runs = state == NodeState::Running;
+            (n.state, n.rounds) = (state, rounds);
+            (n.started_at, n.ended_at) = if runs { (Some(now), None) } else { (n.started_at, Some(now)) };
         }
     }
 
@@ -183,11 +231,12 @@ impl FlowRun {
             n.ask = None;
             n.owner_there = false;
         }
+        self.inner_follows(now);
     }
 
     pub fn values<'a>(&'a self, run: &'a Run) -> Values<'a> {
         let outputs: BTreeMap<&str, &Output> = self.nodes.iter().filter_map(|n| n.output.as_ref().map(|o| (n.id.as_str(), o))).collect();
-        Values { goal: &run.goal, project: &run.project, outputs }
+        Values { goal: &run.goal, project: &run.project, outputs, item: None }
     }
 }
 
@@ -257,7 +306,7 @@ mod tests {
             name: "f".into(),
             description: "d".into(),
             budget: Default::default(),
-            nodes: vec![Node::Start { id: "s".into() }, check, Node::Notify { id: "n".into(), text: "x".into() }, Node::End { id: "e".into(), result: EndResult::Ok }],
+            nodes: vec![Node::Start { id: "s".into(), by: vec![super::super::StartBy::Hand] }, check, Node::Notify { id: "n".into(), text: "x".into() }, Node::End { id: "e".into(), result: EndResult::Ok }],
             edges: vec![edge("s", "t", "ok", None), edge("t", "e", "ok", None), edge("t", "n", "failed", Some(2)), edge("n", "t", "ok", None)],
         };
         FlowRun::new(def, true, Utc::now())
@@ -286,7 +335,7 @@ mod tests {
     #[test]
     fn a_decision_compares_and_never_guesses() {
         let out = Output::new(true, "all good, 7 of 7").with("risk", 7).with("word", "7.0").with("sure", "true");
-        let values = Values { goal: "g", project: "/p", outputs: BTreeMap::from([("a", &out)]) };
+        let values = Values { goal: "g", project: "/p", outputs: BTreeMap::from([("a", &out)]), item: None };
         let ask = |field: &str, op, value: Scalar| decide(field, op, &value, &values);
         assert_eq!(ask("nodes.a.fields.risk", Op::Gt, 4.into()), Ok(true));
         assert_eq!(ask("nodes.a.fields.risk", Op::Lt, 7.into()), Ok(false));

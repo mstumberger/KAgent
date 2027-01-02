@@ -22,7 +22,7 @@ const REMOTE: &str = "remote::m";
 const TITLE: &str = "zebrahollow";
 
 /// The ruled project allows the model `local::m` only; everything else has no rule.
-struct Gate(String);
+pub struct Gate(pub String);
 impl ContentGate for Gate {
     fn allows(&self, project: &str, scope: &TurnScope) -> bool {
         project != self.0 || (!scope.refs.is_empty() && scope.refs.iter().all(|r| r == LOCAL))

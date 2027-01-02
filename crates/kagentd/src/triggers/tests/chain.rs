@@ -26,7 +26,7 @@ fn pushed(id: &str, depth: Option<u32>, c: char) -> Run {
 fn who_pushed_a_branch_is_read_from_the_runs() {
     let runs = [pushed("run_0000000a", None, 'a'), pushed("run_0000000b", Some(2), 'b'), pushed("run_0000000c", Some(1), 'b')];
     let sha = |c: char| c.to_string().repeat(40);
-    let of = |branch: &str, c: char| pushed_by(&runs, "bot/", branch, &sha(c));
+    let of = |branch: &str, c: char| pushed_by(&runs, |r| r.trigger.as_ref().map_or(0, |t| t.depth), "bot/", branch, &sha(c));
     assert_eq!(of("fix/parser", 'e'), Some(0), "nobody's");
     assert_eq!(of("kagent/run_0000000a/t1", 'e'), Some(0), "a run no trigger started, whatever was pushed on it since");
     assert_eq!(of("kagent/run_0000000b/t1", 'e'), Some(2));

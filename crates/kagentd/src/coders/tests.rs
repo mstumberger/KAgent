@@ -97,7 +97,7 @@ impl Rig {
     }
 
     pub fn request(&self, description: &str) -> CoderRequest {
-        CoderRequest { parent: self.parent.clone(), description: description.into(), prompt: "do the job".into(), profile: profile(), project: self.project.clone(), model: None, resume: None, isolation: Default::default() }
+        CoderRequest { parent: self.parent.clone(), description: description.into(), prompt: "do the job".into(), profile: profile(), project: self.project.clone(), model: None, resume: None, isolation: Default::default(), no_digest: false }
     }
 
     pub async fn start(&self, description: &str) -> kagent_core::agent::children::ChildView {

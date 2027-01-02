@@ -44,6 +44,7 @@ impl WorkflowAccess {
 
     pub fn register(&self, registry: &mut ToolRegistry) {
         registry.register(Arc::new(WorkflowRun::new(self.clone())));
+        registry.register(Arc::new(super::flow::FlowRunTool::new(self.clone())));
         registry.register(Arc::new(WorkflowStatus::new(self.clone())));
         registry.register(Arc::new(WorkflowStop::new(self.clone())));
         registry.register(Arc::new(WorkflowAnswer::new(self.clone())));
@@ -76,6 +77,17 @@ pub(super) fn steers_past_left_out(engine: &Engine, session: &str, run: &Run) ->
     let limit = Authority { left_out: engine.agent().authority(session).left_out, ..Default::default() };
     let why = engine.worker_outside(&run.definition, &limit)?;
     Some(ToolOutput::not_done(&why.replacen("not started: ", "", 1), "nothing was sent; tell the owner"))
+}
+
+/// The project a run is started in: a known one, or the folder of the conversation.
+pub(super) async fn known_project(access: &WorkflowAccess, engine: &Engine, ctx: &ToolContext, asked: Option<&str>) -> Result<String, ToolOutput> {
+    match asked.map(str::trim).filter(|p| !p.is_empty()) {
+        Some(p) => {
+            let check = access.projects.read().unwrap().clone();
+            check.map_or_else(|| Some(p.to_string()), |c| c(p)).ok_or_else(|| ToolOutput::not_done(&format!("'{p}' is not a known project"), "call projects to list them, or leave project out"))
+        }
+        None => engine.agent().project(&ctx.session_id).await.ok().flatten().ok_or_else(|| ToolOutput::not_done("this conversation has no project folder", "pass project (a known project)")),
+    }
 }
 
 // ------------------------------------------------------------------ workflow_run
@@ -134,6 +146,13 @@ impl Tool for WorkflowRun {
         CallAssessment { always_ask: true, ..CallAssessment::from_contract(&self.contract, summary, "workflow_run".into()) }
     }
 
+    /// The goal whole: the summary cuts it, and a model that read a page wrote it.
+    async fn preview(&self, input: &Value, _ctx: &ToolContext) -> Option<String> {
+        let a: RunArgs = serde_json::from_value(input.clone()).ok()?;
+        let ticket = a.ticket.map(|t| format!("Ticket: {t}\n")).unwrap_or_default();
+        Some(format!("{ticket}{}", report::whole_goal(a.project.as_deref().unwrap_or("this conversation's project"), &a.goal)))
+    }
+
     /// A workflow with a worker that holds more than this conversation is refused before the owner is asked (agents.md section 2c).
     async fn precheck(&self, input: &Value, ctx: &ToolContext) -> Option<String> {
         let a: RunArgs = serde_json::from_value(input.clone()).ok()?;
@@ -151,18 +170,9 @@ impl Tool for WorkflowRun {
             Ok(e) => e,
             Err(e) => return Ok(e),
         };
-        let project = match a.project.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
-            Some(p) => {
-                let check = self.access.projects.read().unwrap().clone();
-                match check.map_or_else(|| Some(p.to_string()), |c| c(p)) {
-                    Some(p) => p,
-                    None => return Ok(ToolOutput::not_done(&format!("'{p}' is not a known project"), "call projects to list them, or leave project out")),
-                }
-            }
-            None => match engine.agent().project(&ctx.session_id).await.ok().flatten() {
-                Some(p) => p,
-                None => return Ok(ToolOutput::not_done("this conversation has no project folder", "pass project (a known project)")),
-            },
+        let project = match known_project(&self.access, &engine, &ctx, a.project.as_deref()).await {
+            Ok(p) => p,
+            Err(e) => return Ok(e),
         };
         // The run's questions and report come back to this conversation: a run of a project whose rule does not allow this turn's
         // models is not started from it (routes.md section 12.11). The decision is the one every door asks.

@@ -779,7 +779,7 @@ session (origin `run`, hidden from the session list): `subagentUpdated` with tha
 
 ### Graph flows (F3a, `flows.md` section 2)
 
-Owner token only: no `/api/agent/*` route, no tool, no MCP tool. A phone: the two GETs and the check pass, the rest needs the Step-up.
+Owner token only: no `/api/agent/*` route and no MCP tool; one chat tool starts a flow, `flow_run` (`flows.md` section 3.4). A phone: the GETs and the check pass, the rest needs the Step-up.
 
 | Method path | Request | Response |
 |---|---|---|
@@ -790,10 +790,12 @@ Owner token only: no `/api/agent/*` route, no tool, no MCP tool. A phone: the tw
 | DELETE `/api/flows/:name` | | `204`; the file, valid or not |
 | POST `/api/flows/:name/check` | `{definition}` | `{ok: true}` or `{ok: false, problem}`; nothing is written |
 | POST `/api/flows/:name/run` | `{project, goal, session?}` | `201` the Run; refused as `POST /api/runs`, and 409 for the 21st start of the flow by hand in an hour |
+| GET, PUT, DELETE `/api/flows/:name/schedule` | PUT `{schedule, goal, project, enabled?, policy?}` | as `/api/workflows/:name/schedule`; 400 when the start node does not allow `schedule` (`flows.md` section 3.2) |
+| GET `/api/flows/node-kinds` | | `{kinds: [{kind, fields, outcomes, gives}], tools: [{name, description, schema}], limits}` for an editor (`flows.md` section 3.9) |
 | POST `/api/runs/:id/nodes/:node/answer` | `{button, since}` (`since` of the `ask` it answers) | the Run: the owner's answer to a node that waits; 400 for a button it does not have, 404, 409 when it does not wait, asks another question by now (`since` is not that of its `ask`) or the run is paused |
 
 A flow run is a Run with `flow: {attended, definition, current, nodes: [{id, state, rounds, startedAt, endedAt, outcome, output: {ok, text, fields}, error, ask: {kind,
-text, buttons, since}, run, ownerThere}], edges: [{from, to, on, rounds}]}` (`flows.md` section 2.8); `output` is text of workers and commands. A run a flow started has
+text, buttons, since}, run, ownerThere, items}], edges: [{from, to, on, rounds}]}` (`flows.md` section 2.8); `output` is text of workers and commands. A run a flow started has
 `parentRun`, `parentNode` and `cap` (the limits the flow had left). A row of `GET /api/runs` has `kind` (`flow` or `workflow`), `parentRun` and `parentNode`. For a flow run the routes of a task's
 decision, Retry, assign and findings, `protect` and `rerun` answer 409.
 
@@ -1366,9 +1368,9 @@ Owner token only (an agent token gets 403). Every answer passes the redactor; th
 
 | Route | Body | Answer |
 |---|---|---|
-| GET `/api/triggers` | | `{triggers: [TriggerView], workflows: [{name, hash}], permissionMode, problem: string \| null}`, `hash` the hash of the workflow and its profiles, to send back as `definitionHash` (`triggers.md` section 2, rule 3), `permissionMode` the one now; a TriggerView is the trigger without `mac`, with `problem` (its signature fails, in words, or null), `definitionChanged`, `changed` (why the approval does not hold now, in words, or null), `workflowProblem`, `sourceText`, `lastStart {at, run} \| null`, `unstarted: [Receipt]`, `mismatch {key, at} \| null`, `queued {key, at} \| null`, `poll {at, problem} \| null` |
-| POST `/api/triggers` | `{name, workflow, definitionHash, project, goal, source, policy?, onApproval?}` | `201` the view, `enabled: false` always; 400 naming the field; 409 a taken name, more than 50, a hash that is not the workflow's now |
-| PUT `/api/triggers/:id` | any of the fields above and `enabled` | the view; a new `workflow` or `project` needs the `definitionHash`; the approval stays unless `definitionHash` is given; a trigger with a `problem` needs `name`, `workflow`, `definitionHash`, `project`, `goal`, `source`, `policy` and `onApproval` together (409 else); 404; 409 |
+| GET `/api/triggers` | | `{triggers: [TriggerView], workflows: [{name, hash}], flows: [{name, hash}], permissionMode, problem: string \| null}`, `hash` the hash of the workflow and its profiles, to send back as `definitionHash` (`triggers.md` section 2, rule 3), `flows` the ones whose start node allows a trigger, `permissionMode` the one now; a TriggerView is the trigger without `mac`, with `problem` (its signature fails, in words, or null), `definitionChanged`, `changed` (why the approval does not hold now, in words, or null), `workflowProblem`, `sourceText`, `lastStart {at, run} \| null`, `unstarted: [Receipt]`, `mismatch {key, at} \| null`, `queued {key, at} \| null`, `poll {at, problem} \| null` |
+| POST `/api/triggers` | `{name, workflow or flow, definitionHash, project, goal, source, policy?, onApproval?}` | `201` the view, `enabled: false` always; 400 naming the field; 409 a taken name, more than 50, a hash that is not the workflow's now |
+| PUT `/api/triggers/:id` | any of the fields above and `enabled` | the view; a new `workflow`, `flow` or `project` needs the `definitionHash`; the approval stays unless `definitionHash` is given; a trigger with a `problem` needs `name`, `workflow`, `definitionHash`, `project`, `goal`, `source`, `policy` and `onApproval` together (409 else); 404; 409 |
 | DELETE `/api/triggers/:id` | | 204: the trigger with its receipts and decisions |
 | GET `/api/triggers/:id/decisions` | | `{decisions: [{at, slot, decision, reason, count?, key?, run?}]}`, oldest first |
 | POST `/api/triggers/:id/receipts/:hash/start` | | `{run}`: Start now of a receipt that is `claimed` or `refused`; 404; 409 when it has started, the trigger is off, its filters or the chain limit say no, the approval does not hold, or the engine refuses |
