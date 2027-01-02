@@ -207,7 +207,11 @@ impl MailWatches {
     }
 
     pub fn create(&self, form: Form) -> Result<Watch, Refusal> {
-        let made = self.store.put(built(new_id(), false, form))?;
+        // The mark of where its password may be comes first (`none`): a watch without one could not be cleared on a machine
+        // where no keyring answers (section 2 rule 9).
+        let id = new_id();
+        self.passwords.begin(&id).map_err(|e| Refusal::Failed(format!("the watch could not be made: {e}")))?;
+        let made = self.store.put(built(id.clone(), false, form)).inspect_err(|_| self.passwords.forget(&id))?;
         self.change_line(&made.id, "created");
         Ok(made)
     }
@@ -260,6 +264,7 @@ impl MailWatches {
             Err(e) => return Err(Refusal::Failed(format!("{NOT_CLEARED}: {e:#}"))),
         };
         self.store.remove(id)?;
+        self.passwords.forget(id);
         self.restart(id);
         let _ = std::fs::remove_file(self.passed_path(id));
         self.change_line(id, if left { "deleted; its password could not be cleared and may still be in the keyring" } else { "deleted" });

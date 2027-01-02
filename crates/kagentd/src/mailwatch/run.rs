@@ -40,6 +40,12 @@ pub trait Passwords: Send + Sync {
     async fn clear(&self, _watch: &str) -> anyhow::Result<()> {
         Ok(())
     }
+    /// A watch was made: nothing of it is kept anywhere yet.
+    fn begin(&self, _watch: &str) -> std::io::Result<()> {
+        Ok(())
+    }
+    /// A watch is gone: what the store noted of it beside the password goes too.
+    fn forget(&self, _watch: &str) {}
 }
 
 /// The passwords of the watches: the keyring item `kind=mail-watch, id=<watch>`, or the file `<config>/mail-watch-<id>.secret` (0600)
@@ -51,44 +57,32 @@ pub struct KeptPasswords {
 }
 
 impl KeptPasswords {
-    /// Beside the config: where a password of this watch was kept, from the moment one is kept (or found) until it is cleared:
-    /// `file`, `keyring`, or `both` (one in the keyring, a later one in the file while no keyring answered). Named as a secret's
-    /// file, so a backup takes it with the keys and only with them.
+    /// Beside the config: where a password of this watch may be. `none` from the moment the watch is made, `file` once one was
+    /// kept by a store that cannot reach the keyring, `both` once a store that may reach the keyring was asked to keep one. It
+    /// only goes up; a clear that is sure sets it back to `none`. Named as a secret's file, so a backup takes it with the keys
+    /// and only with them.
     fn kept_mark(&self, watch: &str) -> PathBuf {
         self.config.join(format!("mail-watch-{watch}-kept.secret"))
     }
 
-    fn file(&self, watch: &str) -> PathBuf {
-        self.config.join(format!("mail-watch-{watch}.secret"))
+    /// Whole or not at all: a stop in the middle must not leave an empty mark.
+    fn write_mark(&self, watch: &str, mark: &str) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.config)?;
+        kagent_core::atomic::write_with(&self.kept_mark(watch), mark.as_bytes(), kagent_core::atomic::Options { mode: Some(0o600), sync: true })
     }
 
-    /// Write where the password is now, after it was kept or found.
-    fn mark(&self, watch: &str, before: Option<&str>) -> std::io::Result<()> {
-        let now = match (before, self.file(watch).exists()) {
-            (Some("keyring" | "both"), true) => "both",
-            (_, true) => "file",
-            (_, false) => "keyring",
-        };
-        std::fs::write(self.kept_mark(watch), now)
-    }
-
-    /// The end of a clear. Forgiven is one thing only: no keyring answers, and a password of this watch was never kept anywhere
-    /// but in the file (which the store has removed), so the keyring holds nothing of it. A keyring that refused the delete, a
-    /// file that could not be removed, and a silent keyring that may hold the password are failures: the watch is not deleted
-    /// over them.
+    /// The end of a clear. Forgiven is one thing only: no keyring answers, and the mark reads exactly `none` or `file`, so no
+    /// store that may reach the keyring was ever asked to keep a password of this watch. A mark that is missing (a watch from
+    /// before the mark, a restore without keys), that cannot be read, is empty or says anything else is not forgiven, and
+    /// neither is a keyring that refused the delete or a file that could not be removed: the watch is not deleted over them.
     pub(super) fn cleared(&self, watch: &str, store: anyhow::Result<()>) -> anyhow::Result<()> {
-        let mark = self.kept_mark(watch);
-        let gone = |r: std::io::Result<()>| match r {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(anyhow::Error::from(e)),
-            _ => Ok(()),
-        };
-        match store {
-            Ok(()) => gone(std::fs::remove_file(&mark)),
-            Err(e) => match (e.downcast_ref::<crate::secrets::KeyringSilent>(), std::fs::read_to_string(&mark).ok().as_deref()) {
-                (Some(_), None | Some("file")) => gone(std::fs::remove_file(&mark)),
-                _ => Err(e),
-            },
+        if let Err(e) = store {
+            let only_file = matches!(std::fs::read_to_string(self.kept_mark(watch)).as_deref(), Ok("none" | "file"));
+            if !(only_file && e.downcast_ref::<crate::secrets::KeyringSilent>().is_some()) {
+                return Err(e);
+            }
         }
+        Ok(self.write_mark(watch, "none")?)
     }
 
     fn store(&self, watch: &str) -> TokenStore {
@@ -104,12 +98,6 @@ impl KeptPasswords {
 impl Passwords for KeptPasswords {
     async fn get(&self, watch: &Watch) -> Option<String> {
         let kept = self.store(&watch.id).get().await.ok().flatten()?;
-        // A password from before the mark existed, or one whose mark a restore without keys left out: found, so marked.
-        if !self.kept_mark(&watch.id).exists() {
-            if let Err(e) = self.mark(&watch.id, None) {
-                tracing::warn!("the mark of a mailbox watch's password could not be written: {e}");
-            }
-        }
         let (login, password) = kept.split_once('\n')?;
         kagent_core::redact::note_raw(LABEL, password);
         (login == watch.account.login()).then(|| password.to_string())
@@ -118,18 +106,37 @@ impl Passwords for KeptPasswords {
     async fn set(&self, watch: &Watch, password: &str) -> anyhow::Result<()> {
         // The store tells the redactor of the record; the password is told apart, whatever characters it has.
         kagent_core::redact::note_raw(LABEL, password);
-        // The mark first, as the strict one: a password that is kept without its mark could be left behind by a clear.
-        let before = std::fs::read_to_string(self.kept_mark(&watch.id)).ok();
-        if before.is_none() {
-            std::fs::write(self.kept_mark(&watch.id), "keyring")?;
+        // The mark first, and raised before the store is asked: a stop, a dropped request or an error after the keyring took
+        // the password leaves the mark at least as strict as what is kept.
+        let store = self.store(&watch.id);
+        let now = std::fs::read_to_string(self.kept_mark(&watch.id));
+        let raised = raised(now.as_deref().ok(), !matches!(store, TokenStore::File(_)));
+        if now.as_deref().ok() != Some(raised) {
+            self.write_mark(&watch.id, raised)?;
         }
-        self.store(&watch.id).set(&format!("{}\n{password}", watch.account.login())).await?;
-        Ok(self.mark(&watch.id, before.as_deref())?)
+        store.set(&format!("{}\n{password}", watch.account.login())).await
+    }
+
+    fn begin(&self, watch: &str) -> std::io::Result<()> {
+        self.write_mark(watch, "none")
+    }
+
+    fn forget(&self, watch: &str) {
+        let _ = std::fs::remove_file(self.kept_mark(watch));
     }
 
     /// A keyring that does not answer is an error: the password may still be in it, and the watch is not deleted over it.
     async fn clear(&self, watch: &str) -> anyhow::Result<()> {
         self.cleared(watch, self.store(watch).clear_surely().await)
+    }
+}
+
+/// The mark before a password is kept: `file` only when it read exactly `none` or `file` and the store cannot reach the keyring;
+/// in every other case `both` (a missing, empty or unknown mark is never lowered).
+pub(super) fn raised(now: Option<&str>, reaches_keyring: bool) -> &'static str {
+    match (now, reaches_keyring) {
+        (Some("none" | "file"), false) => "file",
+        _ => "both",
     }
 }
 

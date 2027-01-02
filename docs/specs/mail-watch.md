@@ -67,14 +67,13 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
 9. The password is not a field: `PUT /api/mail-watches/:id/password` puts it into a `Slot` of `secrets.rs` (kind `mail-watch`, id the
    watch's id; file `mail-watch-<id>.secret` without a keyring). Deleting the watch clears it first: when it cannot be
    cleared the watch is not deleted (500), so no password is left without its watch. No route returns it.
-   Forgiven at a clear is one case only: no keyring answers, and the password of this watch was never kept anywhere but in the
-   file, which is removed first. A mark beside the config says where it was kept (`mail-watch-<id>-kept.secret`: `file`,
-   `keyring` or `both`; written when a password is kept and when one is found by a read, removed at a clear; a backup takes it
-   with the keys). A delete the keyring refused, a file that could not be removed, and a silent keyring that may hold the
-   password are failures: the watch stays, and the page offers to delete it and leave the password. A watch that never had a
-   password is corrected and deleted on a machine without a keyring. A password kept in the keyring removes an older password
-   file (not tested: it needs a keyring). Known: after a restore without keys the mark is missing until the password is read
-   once; a delete before that, while no keyring answers, leaves the item in the keyring.
+   **The mark** `mail-watch-<id>-kept.secret` beside the config says where a password of the watch may be: `none` when the
+   watch is made, `file` once one was kept by a store that cannot reach the keyring, `both` once a store that may reach it was
+   asked to keep one. It is raised before the store is asked, written whole or not at all, never lowered by a save, set back to
+   `none` by a clear that is sure, removed with the watch; a backup takes it with the keys. A clear forgives one case only: no
+   keyring answers and the mark reads exactly `none` or `file`. A mark that is missing (a watch from before it, a restore
+   without keys), unreadable, empty or anything else, a delete the keyring refused and a file that could not be removed are
+   failures. A password kept in the keyring removes an older password file (not tested: it needs a keyring).
 10. **The password belongs to one login**: the `host` (without case), `port` and `user` it was saved for. It never goes to another server
     and never with another user name. `mailbox` and `pollSeconds` do not change where it goes, nor does any field outside `account`.
     - **Kept with its login.** The secret is two lines, `imaps://<host>:<port> <user>` and the password. Every use (the watch, Check, Read
@@ -86,14 +85,15 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
       is saved. A form that would be refused (section 2 rules, a taken name, `enabled` without what rule 2 asks) is refused before the
       password is touched. When the watch cannot be written after that, the old account stays, without a password.
     - A secret without the first line (saved before this rule) counts as none: the owner saves the password once more.
-    - **Cleared with the watch.** Delete clears the password first; when it cannot be cleared the watch stays. A keyring that does not
-      answer counts as "cannot be cleared" here (`TokenStore::clear_surely`; other features keep the plain `clear`, which only
-      warns): the password may still be in it. **The file is removed first in every case**, so no plain copy stays: on a machine
-      without a keyring the file is the whole secret, and there Delete and a change of server, port or user work. Only a password
-      that was in the keyring (no file was there) and a keyring that does not answer keep the watch; the message names the file it
-      looked for. The way out when the keyring is gone for good: the page then offers "Delete the watch
-      anyway" (`DELETE /api/mail-watches/:id?leavePassword=true`), which deletes the watch, says in the audit log that its password
-      may still be in the keyring, and tells the owner to remove that entry himself.
+    - **Cleared with the watch.** Delete clears the password first; when it cannot be cleared the watch stays (rule 9 says what
+      is forgiven; other features keep the plain `clear`, which only warns). **The file is removed first in every case**, so no
+      plain copy stays. The way out when the keyring is gone for good: the page offers "Delete the watch anyway"
+      (`DELETE /api/mail-watches/:id?leavePassword=true`), which deletes the watch, says in the audit log that its password may
+      still be in the keyring, and tells the owner to remove that entry himself. A change of server, port or user has no such
+      way out: there the owner deletes the watch and makes it anew.
+    - Known: with a password in the keyring and a newer one in the file (saved while no keyring answered), a keyring that answers
+      again gives the old one first; three refused logins then stop the watch, and the owner saves the password once more.
+      Not verified on a real machine: a keyring that hides locked items would answer "nothing to delete" and count as cleared.
 11. **On and off by itself** (`switch.rs`): `PUT /api/mail-watches/:id/enabled`. It changes `enabled` and the signature, nothing else, so a
     phone never sends the whole form back. The body is exactly `{"enabled": false}` or `{"enabled": true, "revision": "<64 hex>"}`.
     - **Revision.** Every view of a watch carries `revision`: SHA-256 over all that is stored about the watch and over `problem`, made from
