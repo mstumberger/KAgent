@@ -92,7 +92,7 @@ replies.
 
 ### Amendment 2026-12-15: no orchestration from voice, `hand_off` (`factory.md` section 4)
 
-- In `live` and `auto` the live model is never declared `agent_run`, `coder_run`, `workflow_run`, `workflow_message`, `plan_enter` or
+- In `live` and `auto` the live model is never declared `agent_run`, `coder_run`, `workflow_run`, `flow_run`, `workflow_message`, `plan_enter` or
   `plan_exit`, whatever `voice.toolGroups` holds, and `tickets add` / `update` of a kind other than `note` is refused to it. It gets
   `hand_off {words}` instead (declared whatever the groups hold, like `settings` and `screen`): the daemon interviews the owner and makes
   the ticket. Direct commands are unchanged.

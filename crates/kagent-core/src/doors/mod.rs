@@ -45,7 +45,7 @@ pub fn door_of(name: &str, input: &Value) -> Option<Door> {
         // The owner's own clusters: checked names and a fixed read leave, never free text (kubernetes.md section 5).
         "kube" => Inside,
         "sessions" | "session_search" | "memory_save" | "memory_search" | "memory_get" | "memory_forget" | "load_skill" | "skill_save" | "skill_delete" | "tickets"
-        | "time" | "list_changes" | "undo_change" | "workflow_run" | "workflow_status" | "workflow_stop" | "workflow_answer" | "agent_run" | "agent_wait" | "agent_stop"
+        | "time" | "list_changes" | "undo_change" | "workflow_run" | "flow_run" | "workflow_status" | "workflow_stop" | "workflow_answer" | "agent_run" | "agent_wait" | "agent_stop"
         | "agent_list" | "agent_tell" | "coder_run" | "coder_sessions" | "create_image" | "create_audio" | "transcribe" | "recipe_run" | "create_video" | "create_music"
         // The owner's list and table only; its report asks the project rules for each repository itself (security-checks.md section 10).
         | "security_check" => Own,

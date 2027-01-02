@@ -20,7 +20,7 @@ impl Engine {
         self.with_settings(self.flow_parts(def), project)
     }
 
-    fn flow_parts(&self, def: &FlowDefinition) -> BTreeMap<String, String> {
+    pub(super) fn flow_parts(&self, def: &FlowDefinition) -> BTreeMap<String, String> {
         // The profiles of its workers, by the code of a workflow; the definition made for the run is not what the owner reads.
         let mut parts = self.workflow_parts(&def.as_run_definition());
         parts.remove(&format!("workflow/{}", def.name));
@@ -37,11 +37,11 @@ impl Engine {
         parts
     }
 
-    /// Why `def`, which a node of a flow is about to start with `pins`, is not what was approved with the trigger of the flow.
+    /// Why `def`, which a node of a flow is about to start with `pins`, is not what was approved with the start of the flow.
     pub(in crate::workflow) fn changed_in_flow(&self, def: &Definition, pins: &Pins, approved: &BTreeMap<String, String>) -> Option<String> {
         let now = self.workflow_parts(def);
         let same = now.iter().all(|(k, hash)| approved.get(k) == Some(hash));
         let pinned = Approval { parts: now, ..Default::default() }.covers(pins);
-        (!same || !pinned).then(|| format!("the workflow {} or a profile of it changed since you approved the trigger of this flow", super::check::shown(&def.name)))
+        (!same || !pinned).then(|| format!("the workflow {} or a profile of it changed since you approved the start of this flow", super::check::shown(&def.name)))
     }
 }

@@ -50,6 +50,7 @@ pub mod shell_hint;
 #[cfg(test)]
 mod shell_ask_tests;
 pub mod tasktools;
+pub mod flow;
 pub mod workflow;
 pub mod workflow_message;
 pub mod workflow_pulls;
@@ -108,7 +109,7 @@ pub fn group_of(name: &str) -> &'static str {
         // Settings by chat or voice (tools.md section 19a, voice-control.md).
         "settings" | "local_models" | "usage" | "tickets" | "tool_search" | "time" | "market" => "agent",
         // Workflow runs (tools.md section 31, workflows.md section 5).
-        "workflow_run" | "workflow_status" | "workflow_stop" | "workflow_answer" | "workflow_message" | "report_progress" | "ask" => "agent",
+        "flow_run" | "workflow_run" | "workflow_status" | "workflow_stop" | "workflow_answer" | "workflow_message" | "report_progress" | "ask" => "agent",
         // Memory and earlier conversations (tools.md section 18).
         "memory_save" | "memory_search" | "memory_get" | "memory_forget" | "session_search" => "memory",
         // The web tools (tools.md section 20), registered by the daemon like the memory tools.
@@ -258,7 +259,7 @@ mod group_tests {
 
     #[test]
     fn the_agent_tools_belong_to_the_agent_group() {
-        for name in ["goal_end", "secret_request", "secret_run", "todo_write", "todo_read", "plan_enter", "plan_exit", "ask_owner", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "task_output", "task_stop", "settings", "local_models", "usage", "tickets", "time", "market", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "workflow_message", "report_progress", "ask"] {
+        for name in ["goal_end", "secret_request", "secret_run", "todo_write", "todo_read", "plan_enter", "plan_exit", "ask_owner", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "task_output", "task_stop", "settings", "local_models", "usage", "tickets", "time", "market", "flow_run", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "workflow_message", "report_progress", "ask"] {
             assert_eq!(super::group_of(name), "agent", "{name} is a tool of the agent group");
         }
         assert!(crate::context::GROUP_PRIORITY.contains(&"agent"), "and the group is among those kept when the window is small");

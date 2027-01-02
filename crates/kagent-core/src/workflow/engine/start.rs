@@ -9,8 +9,8 @@ pub(in crate::workflow) enum Extra {
     None,
     /// The run a backtest replays (workflows.md section 32.4).
     Replay(Box<super::super::backtest::Replay>),
-    /// A graph flow, checked (flows.md section 2).
-    Flow(Box<super::super::flow::FlowDefinition>),
+    /// A graph flow, checked (flows.md section 2), and the parts that were approved with its start.
+    Flow(Box<(super::super::flow::FlowDefinition, Option<std::collections::BTreeMap<String, String>>)>),
     /// A node of a flow's run starts it.
     Sub(Box<Parent>),
 }
@@ -25,7 +25,7 @@ pub(in crate::workflow) struct Parent {
     pub cap: super::super::budget::Limits,
     /// The devices that wrote into the flow's run: what they said can stand in the goal.
     pub words: Vec<remote::RemoteOrigin>,
-    /// What the owner approved with the trigger of the flow.
+    /// What the owner approved with the start of the flow.
     pub approved: Option<std::collections::BTreeMap<String, String>>,
 }
 
@@ -75,12 +75,13 @@ impl Engine {
     }
 
     pub(in crate::workflow) async fn start_inner_on(self: &Arc<Self>, req: StartRequest, candidate: Option<super::super::compare::CandidateInit>, self_branch: Option<String>, pinned: Option<super::super::rerun::Pinned>, limit: Option<&Authority>, extra: Extra) -> Result<Run, EngineError> {
-        let (replay, flow, parent) = match extra {
+        let (replay, started, parent) = match extra {
             Extra::None => (None, None, None),
             Extra::Replay(r) => (Some(*r), None, None),
             Extra::Flow(f) => (None, Some(*f), None),
             Extra::Sub(p) => (None, None, Some(*p)),
         };
+        let (flow, approved) = started.map_or((None, None), |(f, parts)| (Some(f), parts));
         let mut def = match (&candidate, &pinned, &flow) {
             (_, _, Some(f)) => f.as_run_definition(),
             (_, Some(p), _) => p.definition.clone(),
@@ -152,7 +153,7 @@ impl Engine {
                 return Err(EngineError::Invalid(why));
             }
         }
-        // The same for what a flow of a trigger starts later (flows.md section 3.3): a conflict, which holds the node.
+        // The same for what a flow with approved parts starts later (flows.md section 3.3): a conflict, which holds the node.
         if let Some(why) = parent.as_ref().and_then(|p| p.approved.as_ref()).and_then(|a| self.changed_in_flow(&def, &pins, a)) {
             return Err(EngineError::Conflict(why));
         }
@@ -220,7 +221,6 @@ impl Engine {
         };
         let id = format!("run_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
         let pins = self.signed_pins(pins, &super::super::pins::Signed { id: &id, workflow: &def.name, project: &project, goal: &goal });
-        let approved = req.trigger.as_ref().map(|t| t.approved.parts.clone());
         let mut run = Run {
             id,
             workflow: def.name.clone(),

@@ -269,6 +269,7 @@ One mailbox per worker, kept in the run (`messages`):
 | Tool | For | Asks |
 |---|---|---|
 | `workflow_run {workflow, goal, project?, ticket?}` | the Brain | mutating, `always_ask`: the summary names the workflow, the project and the workers; asked out loud from voice |
+| `flow_run {flow, goal, project?}` | the Brain | every time, in every mode (`flows.md` section 3.4) |
 | `workflow_status {run?}` | the Brain | no (read-only) |
 | `workflow_stop {run}` | the Brain | mutating, `always_ask` |
 | `workflow_answer {run, question, text?, ask_owner?, owner_ref?}` | the Brain | no (it answers a worker, it approves nothing) |
@@ -277,7 +278,7 @@ One mailbox per worker, kept in the run (`messages`):
 
 The project is the calling session's folder; `project` is accepted only as one of the known projects (the projects list of
 `sidebar.md`). The API takes any folder that the attach check of `sidebar.md` section 3 accepts. A subagent (and so a
-worker) has none of the five `workflow_*` tools (the depth rule of `agents.md`). The system prompt has one working rule
+worker) has none of the five `workflow_*` tools and no `flow_run` (the depth rule of `agents.md`). The system prompt has one working rule
 (`WORKFLOW_RULE`) while `workflow_run` is offered.
 
 ## 6. API and events (`api.md` section 13)

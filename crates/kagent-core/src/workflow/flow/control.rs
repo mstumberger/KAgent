@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Utc};
 
-use super::definition::{FlowDefinition, Known, StartBy};
+use super::definition::{FlowDefinition, Known, Node, StartBy};
 use super::output::Output;
 use super::state::{Ask, AskKind, NodeState, CONTINUE};
+use crate::agent::children::authority::Authority;
 use crate::workflow::definition::Kind;
 use crate::workflow::engine::{Engine, EngineError, Extra, StartRequest, TriggerStart};
 use crate::workflow::event::Event;
@@ -23,6 +24,9 @@ pub const MAX_STARTS_UNATTENDED: usize = 3;
 pub enum FlowBy {
     /// The route of flows.md section 2.9: the owner's hand.
     Hand,
+    /// The tool `flow_run` (flows.md section 3.4), after the owner's yes. `attended`: the yes was their own click. `limit`: what the conversation
+    /// holds, and no step of the flow may hold more.
+    Chat { attended: bool, limit: Authority },
     /// The schedule with this task id.
     Schedule(String),
     /// A trigger, with what the owner approved, and the event it starts from.
@@ -32,14 +36,14 @@ pub enum FlowBy {
 impl FlowBy {
     fn start(&self) -> StartBy {
         match self {
-            Self::Hand => StartBy::Hand,
+            Self::Hand | Self::Chat { .. } => StartBy::Hand,
             Self::Schedule(_) => StartBy::Schedule,
             Self::Trigger(_) => StartBy::Trigger,
         }
     }
 
     fn attended(&self) -> bool {
-        matches!(self, Self::Hand)
+        matches!(self, Self::Hand | Self::Chat { attended: true, .. })
     }
 }
 
@@ -73,23 +77,50 @@ impl Engine {
         *self.flows.lock().unwrap() = Some(flows);
     }
 
+    /// The flow of a name as its file is now.
+    pub fn flow(&self, name: &str) -> Result<FlowDefinition, EngineError> {
+        let lookup = self.flows.lock().unwrap().clone().ok_or_else(|| EngineError::Invalid("there are no flows in this process".into()))?;
+        lookup(name).map_err(EngineError::NotFound)
+    }
+
     /// Start a flow. Everything a run's start is checked for is checked here too: it is the same function.
     pub async fn start_flow(self: &Arc<Self>, req: FlowStart) -> Result<Run, EngineError> {
-        let lookup = self.flows.lock().unwrap().clone().ok_or_else(|| EngineError::Invalid("there are no flows in this process".into()))?;
-        let def = lookup(&req.flow).map_err(EngineError::NotFound)?;
+        let def = self.flow(&req.flow)?;
         self.check_flow(&def)?;
         // Said at the save of the schedule or the trigger too; the file may have changed since.
         if let Some(why) = def.not_started_by(req.by.start()) {
             return Err(EngineError::Invalid(why));
         }
         let attended = req.by.attended();
-        let (schedule, trigger, event) = match req.by {
-            FlowBy::Hand => (None, None, None),
-            FlowBy::Schedule(task) => (Some(task), None, None),
-            FlowBy::Trigger(t) => (None, Some(t.0), Some(t.1)),
-        };
+        // What was approved for a run nobody watches; a schedule starts the flow as it is at its time.
+        let (mut schedule, mut trigger, mut event, mut approved) = (None, None, None, None);
+        match req.by {
+            FlowBy::Hand => {}
+            FlowBy::Chat { attended, limit } => {
+                if let Some(why) = self.flow_outside(&def, &limit) {
+                    return Err(EngineError::Invalid(why));
+                }
+                approved = (!attended).then(|| self.flow_parts(&def));
+            }
+            FlowBy::Schedule(task) => schedule = Some(task),
+            FlowBy::Trigger(t) => {
+                approved = Some(t.0.approved.parts.clone());
+                (trigger, event) = (Some(t.0), Some(t.1));
+            }
+        }
         let start = StartRequest { workflow: def.name.clone(), project: req.project, goal: req.goal, origin_session: req.origin_session, ticket: None, models: Default::default(), schedule, attended, desk: false, trigger, event };
-        self.start_inner_on(start, None, None, None, None, Extra::Flow(Box::new(def))).await
+        self.start_inner_on(start, None, None, None, None, Extra::Flow(Box::new((def, approved)))).await
+    }
+
+    /// The first step of `def` that holds more than `limit`, as the refusal that names it: its own workers, and those of the workflows it starts.
+    pub fn flow_outside(&self, def: &FlowDefinition, limit: &Authority) -> Option<String> {
+        let own = self.worker_outside(&def.as_run_definition(), limit).map(|why| why.replacen("of workflow", "of the flow", 1));
+        own.or_else(|| {
+            def.nodes.iter().find_map(|n| match n {
+                Node::Workflow { workflow, .. } => self.worker_outside(&(self.definitions)(workflow).ok()?, limit),
+                _ => None,
+            })
+        })
     }
 
     /// The rules of a definition, again at the start: a file may have changed, or a profile or workflow it names may be gone.

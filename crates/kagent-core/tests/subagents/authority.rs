@@ -109,10 +109,10 @@ async fn an_allowance_given_in_the_parent_does_not_allow_the_childs_call() {
 #[tokio::test]
 async fn a_child_cannot_delegate_at_all() {
     let w = WorkflowAccess::default();
-    let extra: Vec<Arc<dyn Tool>> = vec![Arc::new(WorkflowRun::new(w.clone())), Arc::new(WorkflowStatus::new(w.clone())), Arc::new(WorkflowStop::new(w.clone())), Arc::new(WorkflowAnswer::new(w.clone())), Arc::new(WorkflowMessage::new(w))];
+    let extra: Vec<Arc<dyn Tool>> = vec![Arc::new(WorkflowRun::new(w.clone())), Arc::new(kagent_core::tools::flow::FlowRunTool::new(w.clone())), Arc::new(WorkflowStatus::new(w.clone())), Arc::new(WorkflowStop::new(w.clone())), Arc::new(WorkflowAnswer::new(w.clone())), Arc::new(WorkflowMessage::new(w))];
     let r = rig_with(&[("job", vec![hold()])], PermissionMode::Full, extra).await;
     let child = r.agent.start_child(job(&r, Profile::general())).await.unwrap();
-    for tool in ["coder_run", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "workflow_message"] {
+    for tool in ["coder_run", "agent_run", "agent_wait", "agent_stop", "agent_list", "agent_tell", "workflow_run", "flow_run", "workflow_status", "workflow_stop", "workflow_answer", "workflow_message"] {
         let (text, status) = run_tool(&r, &child.id, tool, json!({})).await;
         assert!(status == ToolCallStatus::Denied && text.contains("a subagent cannot start or manage subagents"), "{tool}: {text}");
     }

@@ -110,7 +110,7 @@ async fn a_workflow_that_changed_while_the_run_goes_holds_the_node() {
     f.press(&id, "ask", "Go").unwrap();
     let held = f.until_node(&id, "sub", NodeState::NeedsOwner).await.ask.unwrap();
     assert_eq!(held.kind, AskKind::Held);
-    assert!(held.text.starts_with("the workflow chk or a profile of it changed since you approved the trigger of this flow, and nobody was there"), "{}", held.text);
+    assert!(held.text.starts_with("the workflow chk or a profile of it changed since you approved the start of this flow, and nobody was there"), "{}", held.text);
     assert!(sub_of(&f, &id).is_none());
     // The owner is there now and decides for this one.
     f.press(&id, "sub", CONTINUE).unwrap();

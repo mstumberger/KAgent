@@ -46,7 +46,7 @@ async fn only_a_worker_is_offered_and_allowed_report_progress_and_ask() {
     until(10, "the planner's request", || !w.model.of("Plan: g").is_empty()).await;
     let tools = w.model.of("Plan: g")[0].tools.clone();
     assert!(!tools.iter().any(|t| t == "report_progress") && tools.iter().any(|t| t == "ask"), "{tools:?}");
-    for t in ["workflow_run", "workflow_status", "workflow_stop", "workflow_answer", "agent_run"] {
+    for t in ["workflow_run", "flow_run", "workflow_status", "workflow_stop", "workflow_answer", "agent_run"] {
         assert!(!tools.iter().any(|x| x == t), "a worker has no {t}");
         let (msg, status) = run_tool(&w, &worker, t, json!({})).await;
         assert!(status == ToolCallStatus::Denied && msg.contains("subagent"), "{t}: {msg}");

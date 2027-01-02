@@ -61,6 +61,8 @@ pub struct RemoteOrigin {
 
 tokio::task_local! {
     static BEHIND: Option<RemoteOrigin>;
+    /// The card of the running tool call was answered by the owner's own click, or by a phone's Step-up (`answered_call`).
+    static CLICKED: bool;
     /// The device whose words are in what is being sent, when the work itself is of the machine (`with_words`).
     static WORDS: Option<RemoteOrigin>;
 }
@@ -106,7 +108,13 @@ pub fn unsigned() -> bool {
 
 /// Run a tool call whose card was answered: `signed` when it was by a Step-up, or by the owner's click at the machine.
 pub async fn answered_call<F: Future>(signed: bool, f: F) -> F::Output {
-    scope(behind().map(|by| RemoteOrigin { step_up: by.step_up || signed, ..by }), f).await
+    CLICKED.scope(signed, scope(behind().map(|by| RemoteOrigin { step_up: by.step_up || signed, ..by }), f)).await
+}
+
+/// Whether the card of the running tool call was answered by the owner's own click at the machine, or by a phone's Step-up. Not for a call
+/// that raised no card, nor for a yes by voice, by Telegram or by a rule.
+pub fn clicked() -> bool {
+    CLICKED.try_with(|c| *c).unwrap_or(false)
 }
 
 /// Whether work of `by` may not begin, or go on: its device is out. Never for the machine itself.

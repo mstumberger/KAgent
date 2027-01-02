@@ -49,7 +49,7 @@ fn tool_search_is_not_offered_to_the_live_model() {
 #[test]
 fn the_live_model_is_declared_no_orchestration_tool_whatever_the_groups() {
     let spec = |name: &str| ToolSpec { name: name.into(), description: "d".into(), input_schema: serde_json::json!({"type": "object"}) };
-    let names = ["agent_run", "coder_run", "workflow_run", "workflow_message", "plan_enter", "plan_exit", "agent_stop", "tickets", "settings"];
+    let names = ["agent_run", "coder_run", "workflow_run", "flow_run", "workflow_message", "plan_enter", "plan_exit", "agent_stop", "tickets", "settings"];
     let groups: Vec<String> = ["agent", "coders", "desktop", "tasks", "system"].map(String::from).to_vec();
     for mode in [VoiceBrain::Live, VoiceBrain::Auto] {
         let tools = select_tools(names.iter().map(|n| spec(n)).collect(), mode, &groups);

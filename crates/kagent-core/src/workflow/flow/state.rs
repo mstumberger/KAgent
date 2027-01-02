@@ -90,7 +90,7 @@ pub struct FlowRun {
     pub attended: bool,
     /// The definition as it was when the run started.
     pub definition: FlowDefinition,
-    /// The parts the owner approved with the trigger that started the run (flows.md section 3.3): what the run uses later is compared with them.
+    /// The parts the owner approved with the start of a run nobody watches (flows.md sections 3.3 and 3.4): what the run uses later is compared with them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approved: Option<BTreeMap<String, String>>,
     /// The node of now.

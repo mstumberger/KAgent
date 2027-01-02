@@ -2,7 +2,7 @@
 //! something was reviewed: no step of a flow is.
 
 use super::state::{FlowRun, NodeState};
-use super::{Node, Output};
+use super::{FlowDefinition, Node, Output};
 use crate::agent::children::cut;
 use crate::workflow::model::Run;
 
@@ -22,6 +22,27 @@ fn kind_word(node: &Node) -> &'static str {
 /// One line of an output: words of a worker or a command, cut.
 fn line_of(output: &Output) -> String {
     cut(&crate::fence::defuse_marks(&output.text.split_whitespace().collect::<Vec<_>>().join(" ")), 400).to_string()
+}
+
+impl FlowDefinition {
+    /// What `flow_run` asks the owner: the flow, the project, the goal and every step that does something.
+    pub fn card(&self, project: &str, goal: &str) -> String {
+        let steps: Vec<String> = self
+            .nodes
+            .iter()
+            .filter_map(|n| {
+                let what = match n {
+                    Node::Worker { worker, model, .. } => format!("{}{}", worker.profile, model.as_deref().map(|m| format!(", {m}")).unwrap_or_default()),
+                    Node::Workflow { workflow, .. } => workflow.clone(),
+                    Node::Check { argv, .. } => format!("`{}`", cut(&crate::workflow::checks::as_line(argv), 120)),
+                    _ => return None,
+                };
+                Some(format!("{} ({} {what})", n.id(), kind_word(n)))
+            })
+            .collect();
+        let steps = if steps.is_empty() { "no step that does work".into() } else { steps.join(", ") };
+        format!("start the flow {} in {} for: {}. Steps: {steps}", self.name, project.rsplit('/').next().unwrap_or(project), cut(goal.split_whitespace().collect::<Vec<_>>().join(" ").as_str(), 100))
+    }
 }
 
 impl FlowRun {
