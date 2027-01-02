@@ -6,6 +6,10 @@ pub mod run;
 pub mod tool;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod tests_cut;
+#[cfg(test)]
+mod tests_door;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -30,6 +34,8 @@ const LABEL: &str = "KAgent secret for the agent";
 
 /// Why a route refused: the status and fixed words, never the body.
 pub type Refused = (u16, &'static str);
+/// No keyring answers, or this instance has a home of its own and uses none: nothing is kept, so nothing is looked up.
+pub const NO_KEYRING_HERE: Refused = (503, "no keyring answers, so no secret is kept here");
 pub const NO_CARD: Refused = (404, "no card waits for a secret with this id");
 pub const BAD_VALUE: Refused = (400, "the secret is text of 6 characters to 4096 bytes without a NUL character");
 pub const BAD_NAME: Refused = (400, "a name is 1 to 40 characters of a-z, 0-9, - and _");
@@ -108,6 +114,24 @@ pub enum Asked {
     Failed,
 }
 
+/// A card that waits. Dropped, it is no longer waited for and the window is told to close it.
+struct Card<'a> {
+    of: &'a SecretRequests,
+    session: &'a str,
+    id: &'a str,
+    name: &'a str,
+    reason: &'a str,
+    replace: bool,
+}
+
+impl Drop for Card<'_> {
+    fn drop(&mut self) {
+        self.of.waiting.lock().unwrap().remove(self.id);
+        self.of.asked.lock().unwrap().remove(self.id);
+        self.of.send(self.session, self.id, self.name, self.reason, self.replace, "closed");
+    }
+}
+
 pub struct SecretRequests {
     waiting: Mutex<HashMap<String, oneshot::Sender<Value>>>,
     /// The cards that wait, as their event says them: for a window that opens or loads again while one waits. Never a value.
@@ -152,14 +176,16 @@ impl SecretRequests {
         self.waiting.lock().unwrap().insert(id.clone(), tx);
         self.asked.lock().unwrap().insert(id.clone(), serde_json::json!({"sessionId": session, "id": id, "name": name, "reason": reason, "replace": replace}));
         self.send(session, &id, name, reason, replace, "asked");
+        // From here the card is taken down however this ends: also when the call is dropped (a stopped turn, the call's time limit).
+        let _card = Card { of: self, session, id: &id, name, reason, replace };
         let value = tokio::select! {
             v = rx => v.ok(),
             () = tokio::time::sleep(self.wait) => None,
             () = cancel.cancelled() => None,
         };
+        // No answer is taken from now on: one that comes later is refused, not lost.
         self.waiting.lock().unwrap().remove(&id);
-        self.asked.lock().unwrap().remove(&id);
-        let out = match value {
+        match value {
             None => Asked::NotGiven,
             Some(value) => {
                 // Known to the redactor before anything else can happen with it, and before the call returns.
@@ -175,9 +201,7 @@ impl SecretRequests {
                     }
                 }
             }
-        };
-        self.send(session, &id, name, reason, replace, "closed");
-        out
+        }
     }
 
     /// The cards that wait for the owner now, each as its `secretRequest` event says it, without `state`. For the machine's own window
@@ -195,8 +219,8 @@ impl SecretRequests {
             return Err(BAD_VALUE);
         }
         let tx = self.waiting.lock().unwrap().remove(id).ok_or(NO_CARD)?;
-        let _ = tx.send(Value(text.to_string()));
-        Ok(())
+        // The call that asked is gone: the value is dropped here, and the page is told that no card took it.
+        tx.send(Value(text.to_string())).map_err(|_| NO_CARD)
     }
 
     /// `DELETE /api/secret-request/:id`: the owner dismissed the card.
@@ -225,6 +249,9 @@ impl SecretRequests {
     pub async fn delete(&self, name: &str) -> Result<(), Refused> {
         if !name_ok(name) {
             return Err(BAD_NAME);
+        }
+        if !self.vault.ready().await {
+            return Err(NO_KEYRING_HERE);
         }
         match self.vault.has(name).await {
             Ok(true) => {}

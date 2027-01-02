@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use secret_service::SecretService;
 use serde::{Deserialize, Serialize};
 
 use super::{connect, delete, get, put, APP};
@@ -17,7 +18,21 @@ pub struct Kept {
 
 /// The rule of `attach`: an instance under `KAGENT_HOME` does not touch the keyring of the login.
 pub fn uses_keyring() -> bool {
-    std::env::var_os("KAGENT_HOME").is_none() || std::env::var_os("KAGENT_KEYRING").is_some()
+    uses(std::env::var_os("KAGENT_HOME").is_some(), std::env::var_os("KAGENT_KEYRING").is_some())
+}
+
+fn uses(own_home: bool, asked_for: bool) -> bool {
+    !own_home || asked_for
+}
+
+/// The keyring, for an instance that may use it: the one way of this file to it, so an instance under `KAGENT_HOME` (a test, a copy
+/// that is tried out) neither reads, writes nor unlocks the keyring of the login, whichever function is called.
+async fn reach() -> Option<SecretService<'static>> {
+    if uses_keyring() {
+        connect().await
+    } else {
+        None
+    }
 }
 
 fn attrs(k: &Kept) -> HashMap<&str, &str> {
@@ -26,7 +41,7 @@ fn attrs(k: &Kept) -> HashMap<&str, &str> {
 
 /// All of them; `None` when no keyring answers. A keyring that stays locked is an error.
 pub async fn all() -> anyhow::Result<Option<Vec<Kept>>> {
-    let Some(ss) = connect().await else { return Ok(None) };
+    let Some(ss) = reach().await else { return Ok(None) };
     let col = ss.get_default_collection().await?;
     col.unlock().await?;
     let mut out = Vec::new();
@@ -41,23 +56,45 @@ pub async fn all() -> anyhow::Result<Option<Vec<Kept>>> {
 
 /// What the keyring has under the name of `k` now.
 pub async fn now(k: &Kept) -> anyhow::Result<Option<String>> {
-    let ss = connect().await.ok_or_else(|| anyhow::anyhow!("no keyring answers"))?;
+    let ss = reach().await.ok_or_else(|| anyhow::anyhow!("no keyring answers"))?;
     get(&ss, attrs(k)).await
 }
 
 pub async fn keep(k: &Kept) -> anyhow::Result<()> {
-    let ss = connect().await.ok_or_else(|| anyhow::anyhow!("no keyring answers"))?;
+    let ss = reach().await.ok_or_else(|| anyhow::anyhow!("no keyring answers"))?;
     delete(&ss, attrs(k)).await?;
     put(&ss, &k.label, attrs(k), &k.value).await
 }
 
 /// Remove the entry under the name of `k`; it is no error when there is none.
 pub async fn forget(k: &Kept) -> anyhow::Result<()> {
-    let ss = connect().await.ok_or_else(|| anyhow::anyhow!("no keyring answers"))?;
+    let ss = reach().await.ok_or_else(|| anyhow::anyhow!("no keyring answers"))?;
     delete(&ss, attrs(k)).await
 }
 
 /// Whether a keyring answers now.
 pub async fn answers() -> bool {
-    uses_keyring() && connect().await.is_some()
+    reach().await.is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_instance_with_a_home_of_its_own_uses_no_keyring_unless_it_is_asked_to() {
+        assert_eq!([uses(false, false), uses(false, true), uses(true, true), uses(true, false)], [true, true, true, false]);
+    }
+
+    /// Every function here goes through `reach`: one that connected by itself would search the keyring of the login from a test's
+    /// daemon, as `now` and `forget` did.
+    #[test]
+    fn nothing_in_this_file_connects_to_the_keyring_but_the_one_way_that_checks_first() {
+        let source = include_str!("all.rs");
+        let code = source.split("#[cfg(test)]").next().unwrap();
+        assert_eq!(code.matches("connect()").count(), 1, "one call, in `reach`");
+        let way = code.split("async fn reach()").nth(1).unwrap().split("\n}\n").next().unwrap();
+        assert!(way.contains("if uses_keyring()") && way.contains("connect().await"));
+        assert!(!code.contains("SecretService::connect"));
+    }
 }

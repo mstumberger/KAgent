@@ -1440,7 +1440,7 @@ of the conversation's meta. Every change emits `sessionMetaChanged`. A phone may
 | POST `/api/secret-request/:id` | the value itself as raw bytes (text, 6 characters to 4096 bytes, no NUL) | `{ok: true}`; 400 and 404 with fixed words, never the body |
 | DELETE `/api/secret-request/:id` | none | 204: the card is dismissed; 404 |
 | GET `/api/agent-secrets` | | `{secrets: [{name, ref}]}`, never a value |
-| DELETE `/api/agent-secrets/:name` | none | 204; 404 |
+| DELETE `/api/agent-secrets/:name` | none | 204; 404; 503 when no keyring answers or this instance uses none |
 
 The card is the event `secretRequest {sessionId, id, name, reason, replace, state: asked | closed}`; it carries no value and is not sent
 to a paired phone. A phone never gets the two `secret-request` routes; its delete of a stored secret needs a Step-up.

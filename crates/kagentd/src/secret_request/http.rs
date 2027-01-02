@@ -17,6 +17,7 @@ fn refused((status, why): Refused) -> HttpError {
     let code = match status {
         404 => "not_found",
         400 => "invalid_input",
+        503 => "unavailable",
         _ => "internal",
     };
     HttpError(StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), code, why.into())
