@@ -116,4 +116,10 @@ fn a_secret_with_digits_is_in_no_list_of_numbers_that_are_not_in_the_source() {
     // With nothing left the line goes.
     let only = finish(one(vec![point(&format!("The key {SECRET} opened it in 1932."), &[1])]), gathered()).redacted(&redact);
     assert!(!only.open.iter().any(|o| o.contains("not in the quoted words")), "{:?}", only.open);
+    // A sentence of the model's that ends in the words of the count line is not taken for it: it stays, and the real line is made anew.
+    const MODELS: &str = "No source: nobody says whether the ledger holds a number that is not in the quoted words.";
+    let mut raw = finish(one(vec![point(&format!("The key {SECRET} opened it in 1932."), &[1]), point("It had 88 doors in 1932.", &[1])]), gathered());
+    raw.open.insert(0, MODELS.into());
+    let r = raw.redacted(&redact);
+    assert_eq!(r.open.iter().filter(|o| o.contains("not in the quoted words")).map(String::as_str).collect::<Vec<_>>(), [MODELS, "1 statement has a number that is not in the quoted words."]);
 }
