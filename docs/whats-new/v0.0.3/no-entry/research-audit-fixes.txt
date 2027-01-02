@@ -1,0 +1,1 @@
+Fixed in deep research: a secret is taken out of every part of a report, also its list of unsourced numbers; marks a model wrote are removed.
