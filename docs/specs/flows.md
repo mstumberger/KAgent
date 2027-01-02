@@ -243,7 +243,8 @@ One node at a time. It starts at `start`, runs the node, keeps its output, and f
   changed already, and continues the started run instead of starting a second one. **Stop** stops the started run too. A flow whose started run is `parked`
   cannot be paused, as a parked run cannot.
 - **After a restart** the rule is that of a pipeline run (`workflows.md` section 3.5): a run that was working is `paused`, "the daemon restarted", and never
-  goes on by itself. A `wait_owner` is still open after Continue.
+  goes on by itself. What a flow that is not over started is paused with it, also when it was parked: its timer does not start again, and Continue on the
+  flow continues both. A `wait_owner` is still open after Continue.
 
 ### 2.6 When the owner is needed
 
@@ -296,7 +297,9 @@ forgotten would be a way around a rule. So:
 - `flow`: `{attended, definition, current, nodes, edges}`. `definition` is the copy the run uses; `nodes` has for each node `{id, state, rounds, startedAt, endedAt,
   outcome, output, error, ask, run, ownerThere}`; `edges` the edges with `max_rounds`, each `{from, to, on, rounds}`. Absent in every other run, so older files load
   and older runs are written as before.
-- `parentRun`, `parentNode` and `cap` (`{requests?, tokens?, minutes?}`, 2.7) on a run a flow started. It is a normal run of its workflow in every other way, with the same `originSession`.
+- `parentRun`, `parentNode` and `cap` (`{requests?, tokens?, minutes?}`, 2.7) on a run a flow started. It is a normal run of its workflow in every other way, with the same `originSession`
+  and the same Paired device behind it: `startedBy` is the flow's, so a revoke stops both, and `words` (the devices that wrote into the flow's run until then,
+  `remote.md` section 9.2) are copied, because what they said can stand in its goal.
 - `workflow` is the flow's name. `definition` is made from the flow for the code that reads it: one `implementer` step per worker node (its id, worker and model),
   the commands of the check nodes as `checks` (the same command once), the flow's `budget`. It has the mark
   `per_node` (the worker of a task is the step with the task's id), which no workflow file and no form can set. It is never saved as a workflow.

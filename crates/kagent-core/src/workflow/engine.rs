@@ -339,8 +339,14 @@ impl Engine {
         let n = runs.len();
         self.recover_comparisons();
         self.recover_backtests();
+        // The flows that are not over: each comes back paused, and with it what it started, also when that was parked (flows.md section 2.5).
+        let flows: std::collections::HashSet<String> = runs.iter().filter(|r| r.flow.is_some() && !r.state.is_final()).map(|r| r.id.clone()).collect();
         for mut run in runs {
-            if matches!(run.state, RunState::Planning | RunState::Working) {
+            let of_a_flow = run.state == RunState::Parked && run.parent_run.as_ref().is_some_and(|p| flows.contains(p));
+            if of_a_flow {
+                run.planner_park = None;
+            }
+            if of_a_flow || matches!(run.state, RunState::Planning | RunState::Working) {
                 run.state = RunState::Paused;
                 run.reason = "the daemon restarted".into();
                 run.updated_at = Utc::now();

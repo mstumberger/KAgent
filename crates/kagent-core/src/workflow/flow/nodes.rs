@@ -229,7 +229,7 @@ impl Engine {
             Err(why) => return Ran::broken(format!("the node `{id}`: {why}")),
         };
         let attended = flow.may_ask();
-        let parent = Parent { run: run.id.clone(), node: id.into(), title, cap: left_of(run) };
+        let parent = Parent { run: run.id.clone(), node: id.into(), title, cap: left_of(run), words: run.words.clone() };
         let req = StartRequest { workflow: workflow.into(), project: run.project.clone(), goal, origin_session: run.origin_session.clone(), ticket: None, models: Default::default(), schedule: None, attended, desk: false, trigger: None, event: None };
         match Box::pin(self.start_inner_on(req, None, None, None, None, Extra::Sub(Box::new(parent)))).await {
             Ok(sub) => {

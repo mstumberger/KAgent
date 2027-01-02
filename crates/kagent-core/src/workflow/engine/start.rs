@@ -23,6 +23,8 @@ pub(in crate::workflow) struct Parent {
     pub title: String,
     /// What the flow has left of its run budget.
     pub cap: super::super::budget::Limits,
+    /// The devices that wrote into the flow's run: what they said can stand in the goal.
+    pub words: Vec<remote::RemoteOrigin>,
 }
 
 impl Engine {
@@ -251,7 +253,7 @@ impl Engine {
             desk: req.desk,
             backtest,
             started_by: remote::current(),
-            words: Vec::new(),
+            words: parent.as_ref().map(|p| p.words.clone()).unwrap_or_default(),
             protected,
             protect_base,
             trigger: req.trigger.map(|t| t.origin),
