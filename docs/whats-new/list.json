@@ -218,6 +218,20 @@
      "notTried": true
     },
     {
+     "id": "diagram-edit",
+     "area": "Chat and conversations",
+     "title": "Edit a diagram, and KAgent makes the changes",
+     "text": "Change a boxes and arrows diagram in an answer by drawing: move, wire, rename, add or remove. Press Done, confirm the list of changes, and KAgent works out what to change where the drawing came from, asking as it always does.",
+     "steps": [
+      "Ask in a chat for a diagram of how something in your project works.",
+      "Press Edit above the diagram. It is there when the window is wide enough.",
+      "Draw or delete wires, add boxes or rename them, then press Done.",
+      "Check the list of changes and press Make these changes."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "diagrams",
      "area": "Chat and conversations",
      "title": "Diagrams inside an answer",
