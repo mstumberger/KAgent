@@ -3008,3 +3008,12 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
    window.
 4. **[local model, the coordinator]** "Draw how X works in this project" gives a flow with `source`; one wire is changed and Done pressed: the
    model says which code it will change, asks as usual, and draws the diagram again.
+## S-flows-F0 A workflow for a conversation (`flows.md` section 1)
+
+1. **[auto]** `cargo test -p kagentd workflow_api` and `cargo test -p kagent-core session`: a session file without the field loads; set and
+   clear are said with `sessionMetaChanged` and kept on disk; an unknown workflow, an unknown session and a wrong body are refused and
+   write nothing; the session's JSON carries `workflow`.
+2. **[auto]** `scripts/test-flows-web.py`: the chip and the chooser (shipped first, search, None), the message that starts a run and sends no
+   message, the refusal under the composer, no project folder, `/run`, the run card with Open run and Stop, live by `runUpdated`, both
+   themes, wide and narrow.
+3. **[owner]** In a conversation with a project folder choose a workflow, send a goal, watch the card, open the run, reload the window.

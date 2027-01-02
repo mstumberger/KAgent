@@ -89,6 +89,7 @@ first three are done first.
 
 ## Features
 
+- [ ] Flow canvas F0: choose a workflow for a conversation and start a run from the composer (`specs/flows.md` section 1); being built.
 - [ ] Workers and workflows, with KAgent's own subagents in the three roles (planner,
   implementer, reviewer): the planner's tasks are implemented and reviewed in rounds
   (three, then the owner decides); workers and the orchestrator can ask and answer;

@@ -93,7 +93,7 @@ project-scoped skills.
 ## 6. Slash commands (chat composer)
 
 - Typing `/` opens a picker of enabled skills and the built-in commands
-  (`/compact`, `/plan`, `/new`, `/btw`, `/research`). `/<skill-name> <request>` sends `/<skill-name>
+  (`/compact`, `/plan`, `/new`, `/btw`, `/research`, `/run`). `/<skill-name> <request>` sends `/<skill-name>
   <request>` as the user message.
 - The daemon (`api::post_message`) sees a message that starts with `/<name>` where
   `name` is an enabled skill: the user message is stored as sent, and the turn gets

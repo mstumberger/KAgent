@@ -77,6 +77,8 @@ plan for a single approval before it changes anything.
 - UI: a `PlanCard` in the approvals area (title "Plan", Markdown body, Approve, Reject
   with a reason field); the state of plan mode and Cancel plan are in the Plan section of the work panel (S43; the "planning" chip above the composer is gone).
 
+Next to the Plan toggle the composer has the Workflow chip (`flows.md` section 1).
+
 ## 3. Tests (no root, no network)
 
 - todo: `todo_write` normalises two `in_progress` items and a missing priority; the
