@@ -107,6 +107,11 @@ pub(super) fn link(name: &str, to: &str) -> Raw {
 
 /// A whole and well-formed backup of `entries`, its list and sums included: only what the entries are is wrong with it.
 pub(super) fn archive(h: &Home, format: u32, entries: &[Raw]) -> PathBuf {
+    archive_saying(h, format, entries, |_| {})
+}
+
+/// `archive`, with its list changed by `change` before it is written: a list that says other than the entries.
+pub(super) fn archive_saying(h: &Home, format: u32, entries: &[Raw], change: impl FnOnce(&mut serde_json::Value)) -> PathBuf {
     use sha2::Digest;
     let head = json!({"format": format, "version": "0", "commit": "x", "createdAt": "2026-12-30T00:00:00Z", "withKeys": false});
     let files: Vec<_> = entries
@@ -120,6 +125,7 @@ pub(super) fn archive(h: &Home, format: u32, entries: &[Raw]) -> PathBuf {
         .collect();
     let mut list = head.clone();
     list["files"] = json!(files);
+    change(&mut list);
     let mut t = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
     let first = [file(HEAD, &head.to_string())];
     let last = [file(MANIFEST, &list.to_string())];

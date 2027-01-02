@@ -1,0 +1,1 @@
+A fix: a backup is made also when a link in KAgent's folders points to a path written with a double slash or a dot.
