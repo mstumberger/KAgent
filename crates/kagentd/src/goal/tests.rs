@@ -217,9 +217,10 @@ async fn the_owners_stop_pauses_the_goal_and_his_resume_lets_the_work_go_on() {
     until(&r, |g| g.in_turn).await;
     r.agent.stop_by_owner(&r.session).await;
     assert_eq!(until(&r, state(GoalState::Paused)).await.reason.as_deref(), Some(STOPPED));
+    // The model's next answer is there before the Resume: the goal turn can start at once.
+    r.model.0.lock().unwrap().push(Step::Call("goal_end", json!({"outcome": "done", "reason": "ok"})));
     r.goals.resume(&r.session, None).await.unwrap();
     // The mark of his Stop is gone, so the next goal turn is a turn with tools and not words only.
-    r.model.0.lock().unwrap().push(Step::Call("goal_end", json!({"outcome": "done", "reason": "ok"})));
     assert_eq!(until(&r, |g| g.state != GoalState::Active && !g.in_turn).await.state, GoalState::Done);
 }
 
