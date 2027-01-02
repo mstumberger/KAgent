@@ -143,8 +143,11 @@ pub struct SecretRequests {
     audit: Option<Arc<AuditLog>>,
     pub wait: Duration,
     /// Where the words of a call came from and what started its turn, as the agent said it when the call was assessed (`saw`).
-    seen: Mutex<HashMap<(String, String), (Origin, Option<&'static str>)>>,
+    seen: Mutex<HashMap<(String, String), Turn>>,
 }
+
+/// Where the words of a turn came from, and what started it when that was not a message of the owner.
+type Turn = (Origin, Option<&'static str>);
 
 impl SecretRequests {
     pub fn new(vault: Arc<dyn Vault>, events: broadcast::Sender<AgentEvent>, audit: Option<Arc<AuditLog>>) -> Self {
