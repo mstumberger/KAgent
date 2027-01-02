@@ -12,8 +12,8 @@ import "../../settings/workflows/workflows.css";
 import Chooser from "./Chooser";
 import { smallest } from "./draft";
 import { dropDraft, useDirty } from "./drafts";
-import { mapToFlow, schedulesOf } from "./mapToFlow";
-import Picture, { Undrawn } from "./Picture";
+import MapTab from "./MapTab";
+import Undrawn from "./Undrawn";
 import TabBar from "./TabBar";
 import { closeTab, idOfTab, loadTabs, MAP_ID, moveTab, saveTabs, tabOfId } from "./tabs";
 import { useFlowsData } from "./useFlowsData";
@@ -79,14 +79,6 @@ export default function Flows() {
   const rows = data.list?.workflows;
   const row = active ? rows?.find((w) => w.name === active) : undefined;
   const broken = active ? data.list?.invalid.find((i) => stem(i.file) === active) : undefined;
-  const map = useMemo(() => (rows && !active ? mapToFlow(rows, schedulesOf(rows), data.triggers) : null), [rows, active, data.triggers]);
-  const openNode = useCallback(
-    (node: string) => {
-      const name = map?.workflows[node];
-      if (name) show(name);
-    },
-    [map, show],
-  );
   const edit = () => patch({ view: "settings", settingsSection: "workflows", placeId: active, placeSub: null });
   const create = async (name: string) => {
     await workflowsApi.create(smallest(name));
@@ -118,11 +110,11 @@ export default function Flows() {
           </div>
         ) : !data.list ? (
           <div className="fl-state" role="status">Loading the workflows.</div>
-        ) : map ? (
+        ) : !active ? (
           <div className="fl-page">
             {data.triggersError && <div className="fl-line" role="alert">The triggers could not be read: {data.triggersError}</div>}
-            {!data.list.workflows.some((w) => !w.shipped) && <div className="fl-line">You have no workflows of your own yet. Duplicate a shipped one in Settings.</div>}
-            <Picture flow={map.flow} onOpen={openNode} />
+            {!data.list.workflows.some((w) => !w.shipped) && <div className="fl-line">You have no workflows of your own yet. Duplicate a shipped one, or press + for a new one.</div>}
+            <MapTab list={data.list} triggers={data.triggers} hashes={data.hashes} mode={data.mode} onChanged={data.retry} onOpen={show} />
           </div>
         ) : broken ? (
           <Undrawn reason={broken.reason} />

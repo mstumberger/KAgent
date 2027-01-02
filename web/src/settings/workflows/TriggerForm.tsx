@@ -94,6 +94,8 @@ function SourceFields({ source, onChange }: { source: Source; onChange: (s: Sour
 interface Props {
   /** The trigger that is changed; none: a new one. */
   trigger?: Trigger;
+  /** What a new one starts filled in with (a wire drawn on the Map). */
+  initial?: Partial<TriggerBody>;
   workflows: TriggerList["workflows"];
   mode: string;
   busy: boolean;
@@ -101,12 +103,12 @@ interface Props {
   onCancel: () => void;
 }
 
-export default function TriggerForm({ trigger, workflows, mode, busy, onSave, onCancel }: Props) {
-  const [name, setName] = useState(trigger?.name ?? "");
-  const [workflow, setWorkflow] = useState(trigger?.workflow ?? workflows[0]?.name ?? "");
+export default function TriggerForm({ trigger, initial, workflows, mode, busy, onSave, onCancel }: Props) {
+  const [name, setName] = useState(trigger?.name ?? initial?.name ?? "");
+  const [workflow, setWorkflow] = useState(trigger?.workflow ?? initial?.workflow ?? workflows[0]?.name ?? "");
   const [project, setProject] = useState(trigger?.project ?? "");
   const [goal, setGoal] = useState(trigger?.goal ?? "");
-  const [source, setSource] = useState<Source>(trigger?.source ?? RUN);
+  const [source, setSource] = useState<Source>(trigger?.source ?? initial?.source ?? RUN);
   const [policy, setPolicy] = useState(trigger?.policy ?? DEFAULT_TRIGGER_POLICY);
   const [onApproval, setOnApproval] = useState(trigger?.onApproval ?? "deny");
   // The workflow as it was when this form opened is what the owner approves, not one that changes under it.

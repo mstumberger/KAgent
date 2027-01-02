@@ -218,3 +218,13 @@
 .fl-chooser form input {
   flex: 1;
 }
+.fl-mappanel section + section {
+  border-top: 1px solid var(--rim);
+  margin-top: 14px;
+}
+.fl-mappanel .wf-schedule textarea,
+.fl-mappanel .wf-trigger-form textarea,
+.fl-mappanel input:not([type="checkbox"]) {
+  box-sizing: border-box;
+  max-width: 100%;
+}

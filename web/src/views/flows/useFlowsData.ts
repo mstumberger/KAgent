@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useStore } from "../../store";
 import { workflowsApi, type Listed } from "../../settings/workflows/api";
-import { triggersApi, type Trigger } from "../../settings/workflows/triggersApi";
+import { triggersApi, type Trigger, type TriggerList } from "../../settings/workflows/triggersApi";
 import { runsApi } from "../runs/api";
 import { runOver } from "../runs/timeData";
 
@@ -15,6 +15,9 @@ export interface FlowsData {
   error: string;
   triggers: Trigger[];
   triggersError: string;
+  /** The hash of each workflow as a trigger would approve it, and the permission mode now. */
+  hashes: TriggerList["workflows"];
+  mode: string;
   running: ReadonlySet<string>;
   retry: () => void;
 }
@@ -25,6 +28,8 @@ export function useFlowsData(): FlowsData {
   const [error, setError] = useState("");
   const [triggers, setTriggers] = useState<Trigger[]>([]);
   const [triggersError, setTriggersError] = useState("");
+  const [hashes, setHashes] = useState<TriggerList["workflows"]>([]);
+  const [mode, setMode] = useState("");
   const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
   const [round, setRound] = useState(0);
   const tick = s.tasksTick;
@@ -46,6 +51,8 @@ export function useFlowsData(): FlowsData {
       (next) => {
         if (!open) return;
         setTriggers(next.triggers);
+        setHashes(next.workflows);
+        setMode(next.permissionMode);
         setTriggersError(next.problem ?? "");
       },
       (e: unknown) => {
@@ -79,5 +86,5 @@ export function useFlowsData(): FlowsData {
     setError("");
     setRound((n) => n + 1);
   }, []);
-  return { list, error, triggers, triggersError, running, retry };
+  return { list, error, triggers, triggersError, hashes, mode, running, retry };
 }

@@ -14,6 +14,7 @@ const H = await load("components/canvas/history.ts");
 const P = await load("components/canvas/positions.ts");
 const K = await load("components/canvas/keys.ts");
 const D = await load("views/flows/draft.ts");
+const M = await load("views/flows/mapEdit.ts");
 
 // `GET /api/workflows` of a fresh daemon, the shipped definitions; the suite checks that it is what the daemon answers today.
 const shipped = JSON.parse(readFileSync(new URL("fixtures/flows-shipped-workflows.json", import.meta.url), "utf8"));
@@ -153,5 +154,18 @@ check("a used role is not offered again, and its item does nothing", [D.addable(
 check("other fields of the definition are kept", D.add({ ...D.smallest("x"), checks: [{ name: "c", argv: ["true"] }], team: [1] }, "role:planner").team, [1]);
 const renamed = D.setStep(full, 1, { ...full.steps[1], id: "make" });
 check("renaming the implementer takes the back wire along", renamed.steps[2].on_changes.back_to, "make");
+
+// The Map (section 12).
+check("each wire of the Map says what it stands for", [m.wires.length === m.flow.edges.length, m.wires[m.flow.edges.findIndex((e) => e.from === "sch:a")], m.wires[m.flow.edges.findIndex((e) => e.from === "w:a" && e.to === "w:c")], loops.wires], [true, { type: "schedule", workflow: "a" }, { type: "trigger", ids: ["t2"], from: "a" }, [{ type: "trigger", ids: ["t1", "t2"], from: "a" }]]);
+const full_ = (id, name, from, to, more = {}) => ({ ...run(id, from, to), name, project: "/p", ...more });
+const chain = [full_("t1", "ab", ["a"], "b"), full_("t2", "bc", ["b"], "c")];
+check("a loop of named run triggers is found", [M.loopOf(chain, "c", "a"), M.loopOf(chain, "b", "a"), M.loopOf(chain, "a", "a"), M.loopOf(chain, "a", "c")], [["c", "a", "b", "c"], ["b", "a", "b"], ["a", "a"], null]);
+check("any run is no part of a loop, and a folder that may differ is left to the daemon", [M.loopOf([full_("t", "x", [], "b")], "b", "a"), M.loopOf([full_("t", "x", ["a"], "b", { source: { type: "run", workflows: ["a"], outcomes: ["done"], project: "/srv" } })], "b", "a")], [null, null]);
+const mdata = { rows: [row("a", { schedule: sched() }), row("b"), row("c")], triggers: chain };
+check("the Map's rule", [M.mapRule(mdata, "w:b", "w:c"), M.mapRule(mdata, "w:c", "w:a"), M.mapRule(mdata, M.NEW_SCHEDULE, "w:b"), M.mapRule(mdata, M.NEW_SCHEDULE, "w:a"), M.mapRule(mdata, M.NEW_GITHUB, "w:a"), M.mapRule(mdata, "any", "w:a"), M.mapRule(mdata, "w:a", "sch:a")], [null, "This makes a loop of runs that start each other (c -> a -> b -> c).", null, "a has a schedule already: select it to change it.", null, "A wire starts at a workflow, or at a box added from the list.", "A wire goes into a workflow."]);
+const two = { rows: mdata.rows, triggers: [full_("t9", "both", ["a", "b"], "c")] };
+check("a wire of a trigger with several sources takes only that one out", M.removals(two, [], [{ type: "trigger", ids: ["t9"], from: "a" }]).list, [{ kind: "source", id: "t9", from: "a" }]);
+check("boxes and wires that are deleted", M.removals(mdata, ["sch:a", "trg:t1", "w:b"], [{ type: "trigger", ids: ["t1"], from: "a" }, { type: "schedule", workflow: "a" }]), { list: [{ kind: "schedule", workflow: "a" }, { kind: "trigger", id: "t1" }], refused: "A workflow is deleted in Settings, not here." });
+check("a new trigger's name is free and fits", [M.triggerName([{ name: "a-then-b" }], "a", "b"), M.triggerName([], "a".repeat(64), "b").length], ["a-then-b-2", 60]);
 
 process.exit(failed ? 1 : 0);

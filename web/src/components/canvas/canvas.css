@@ -200,3 +200,7 @@
     flex-wrap: wrap;
   }
 }
+/* The canvas takes the focus only so that Ctrl+Z still reaches it after what was focused is deleted. */
+.fl-canvas:focus {
+  outline: none;
+}

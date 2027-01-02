@@ -373,6 +373,123 @@ async def drag_wire(page, source, target):
     await drag(page, a[0], a[1], b[0] - a[0], b[1] - a[1])
 
 
+def sent(method, path):
+    return [c for c in S["calls"] if c[0] == method and (c[1] == path or (path.endswith("/") and c[1].startswith(path)))]
+
+
+async def fill(page, label, value):
+    await page.js(f"""(() => {{ const i = document.querySelector('.fl-mappanel [aria-label="{label}"]'); const proto = i instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(i, {json.dumps(value)}); i.dispatchEvent(new Event('input', {{ bubbles: true }})); }})()""")
+
+
+async def key_wire(page, source, target):
+    await page.js(f"{NODE(source)}.click()")
+    await page.js(f"{NODE(source)}.focus()")
+    await page.until(f"!document.querySelector('[data-tool=wire]').disabled", "a box to wire from")
+    await page.key("w", "KeyW", 87, text="w")
+    await page.until("!!document.querySelector('.fl-wirepick [data-target]')", "the list of targets")
+    await page.click(f".fl-wirepick [data-target='{target}']")
+    await page.settle(0.6)
+
+
+WIRE = lambda a, b: f"document.querySelector('.react-flow__edge[aria-label^=\"{a} to {b}\"]')"
+NOTE = "document.querySelector('.fl-note').textContent"
+
+
+async def pick_wire(page, a, b):
+    await page.js(f"{WIRE(a, b)}.focus()")
+    await page.key(" ", "Space", 32, text=" ")
+    await page.settle(0.4)
+
+
+async def confirm(page):
+    await page.click_text_when(".ui-confirm", "button", "Delete", "the confirm")
+    await page.settle(0.6)
+
+
+async def map_edit(env, results):
+    page = env.page
+    await env.size(1500, 950)
+    await flows(env)
+    results["the Map offers a schedule and a GitHub pull request"] = await page.js("[...document.querySelectorAll('.fl-palette [data-add]')].map((b) => b.dataset.add)") == ["new:schedule", "new:github"]
+    node = NODE("w:plan-only")
+    before = await page.js(f"{node}.style.transform")
+    x, y = await point(page, node)
+    await drag(page, x, y, 60, 50)
+    await page.settle(0.6)
+    moved = await page.js(f"{node}.style.transform")
+    results["a box of the Map is moved and its place is saved"] = moved != before and list(S["layouts"].get("", {})) == ["w:plan-only"]
+    await page.js("window.__before = 1")
+    await page.send("Page.reload")
+    await page.until(f"!window.__before && !!{node}", "after the reload")
+    await page.settle(1.0)
+    results["a reload keeps the place on the Map"] = await page.js(f"{node}.style.transform") == moved
+    await key_wire(page, "w:review-only", "w:plan-implement-review")
+    results["a wire that closes a loop is refused, and why"] = "loop" in await page.js(NOTE) and "review-only -> plan-implement-review -> review-only" in await page.js(NOTE) and await page.js("!document.querySelector('.fl-mappanel')")
+    await key_wire(page, "w:plan-only", "w:review-only")
+    await page.until("!!document.querySelector('.fl-mappanel .wf-trigger-form')", "the form of the wire")
+    results["a wire between workflows asks for the condition before anything is made"] = not sent("POST", "/api/triggers")
+    await fill(page, "Trigger goal", "Look again.")
+    await fill(page, "Trigger project folder", "/home/me/app")
+    await page.click_text_when(".fl-mappanel", "button", "Make trigger", "the save")
+    await page.until(f"!!{WIRE('w:plan-only', 'w:review-only')}", "the new wire")
+    made = sent("POST", "/api/triggers")
+    results["a wire makes exactly one run trigger"] = len(made) == 1 and made[0][2]["source"] == {"type": "run", "workflows": ["plan-only"], "outcomes": ["done"], "project": None} and made[0][2]["workflow"] == "review-only" and made[0][2]["definitionHash"] == "hash-review-only"
+    results["it is said that a new trigger is off"] = "It is off" in await page.js(NOTE)
+    await page.click("[data-tool=close-panel]")
+    await page.click("[data-tool=undo]")
+    await page.until(f"!{WIRE('w:plan-only', 'w:review-only')}", "undone")
+    results["Undo of a wire deletes that trigger"] = len(sent("DELETE", "/api/triggers/")) == 1 and len(S["triggers"]) == 2
+    await page.click("[data-tool=redo]")
+    await page.until(f"!!{WIRE('w:plan-only', 'w:review-only')}", "redone")
+    results["Redo makes it again"] = len(sent("POST", "/api/triggers")) == 2
+    await pick_wire(page, "w:plan-only", "w:review-only")
+    await page.until("!!document.querySelector('.fl-mappanel .wf-trigger-form')", "its form")
+    new = next(t for t in S["triggers"] if t["source"].get("workflows") == ["plan-only"])
+    await page.click("[data-tool=delete]")
+    await page.until("!!document.querySelector('.ui-confirm')", "the question")
+    results["deleting a wire asks first"] = len(sent("DELETE", "/api/triggers/")) == 1
+    await confirm(page)
+    await page.until(f"!{WIRE('w:plan-only', 'w:review-only')}", "the wire gone")
+    results["deleting the wire deletes that trigger and no other"] = sent("DELETE", "/api/triggers/")[-1][1] == f"/api/triggers/{new['id']}" and sorted(t["id"] for t in S["triggers"]) == ["trg_pr", "trg_run"]
+    await page.click("[data-tool=undo]")
+    await page.until(f"!!{WIRE('w:plan-only', 'w:review-only')}", "made again")
+    again = sent("POST", "/api/triggers")[-1][2]
+    results["Undo of a deletion makes it again with the hash of then"] = again["definitionHash"] == "hash-review-only" and again["goal"] == "Look again."
+    await page.click(".fl-palette [data-add='new:schedule']")
+    await page.until(f"!!{NODE('new:schedule')}", "the new box")
+    await key_wire(page, "new:schedule", "w:nightly")
+    results["a workflow with a schedule takes no second one"] = "has a schedule already" in await page.js(NOTE)
+    await key_wire(page, "new:schedule", "w:review-only")
+    await page.until("!!document.querySelector('.fl-mappanel .wf-schedule')", "the schedule card")
+    await fill(page, "Schedule", "weekdays 08:30")
+    await fill(page, "Goal", "Check.")
+    await fill(page, "Project folder", "/home/me/app")
+    await page.click_text_when(".fl-mappanel", "button", "Make schedule", "the save")
+    await page.until(f"!!{NODE('sch:review-only')} && !{NODE('new:schedule')}", "the schedule box")
+    results["a wire from a new Schedule box sets the schedule of that workflow"] = [c[2]["schedule"] for c in sent("PUT", "/api/workflows/review-only/schedule")] == ["weekdays 08:30"]
+    await page.click("[data-tool=close-panel]")
+    await page.click("[data-tool=undo]")
+    await page.until(f"!{NODE('sch:review-only')}", "the schedule gone")
+    results["Undo of a new schedule removes it"] = len(sent("DELETE", "/api/workflows/review-only/schedule")) == 1
+    x, y = await page.js("(() => { const r = document.querySelector('.fl-flow').getBoundingClientRect(); return [r.x + 80, r.y + 60]; })()")
+    await page.js(f"""(() => {{ const data = new DataTransfer(); data.setData('application/x-kagent-palette', 'new:github'); const el = document.querySelector('.fl-canvas');
+      for (const type of ['dragover', 'drop']) el.dispatchEvent(new DragEvent(type, {{ bubbles: true, cancelable: true, dataTransfer: data, clientX: {x}, clientY: {y} }})); }})()""")
+    await page.until(f"!!{NODE('new:github')}", "the dropped box")
+    at = await point(page, NODE("new:github"))
+    results["a box dragged from the list lands where it is dropped"] = abs(at[0] - x) < 150 and abs(at[1] - y) < 90
+    await key_wire(page, "new:github", "w:plan-only")
+    await page.until("!!document.querySelector('.fl-mappanel .wf-trigger-form')", "the GitHub form")
+    results["a wire from a new GitHub box opens the trigger form for a pull request"] = await page.js("!!document.querySelector('.fl-mappanel [aria-label=Repositories]')")
+    await page.click("[data-tool=close-panel]")
+    await page.js(f"{NODE('w:lost')}.click()")
+    await page.js(f"{NODE('w:lost')}.focus()")
+    await page.key("Delete", "Delete", 46)
+    results["a workflow is not deleted on the Map"] = "deleted in Settings" in await page.js(NOTE) and await page.js("!document.querySelector('.ui-confirm')")
+    await page.shot("map-edit")
+    await env.size(1280, 800)
+
+
 async def tabs(env, results):
     page = env.page
     await flows(env)
@@ -500,6 +617,7 @@ async def main():
         await menu_and_map(env, results)
         await shipped(env, results)
         await own(env, results)
+        await map_edit(env, results)
         await tabs(env, results)
         await links(env, results)
         await running_and_gone(env, results)

@@ -13,7 +13,7 @@ import { add, addable, remove, wire, wireRule } from "./draft";
 import DraftPanel, { type Chosen } from "./DraftPanel";
 import { adopt, isDirty, setDraft, useDraft, type Snapshot } from "./drafts";
 import { keep, layoutApi } from "./layoutApi";
-import { Undrawn } from "./Picture";
+import Undrawn from "./Undrawn";
 import SidePanel from "./SidePanel";
 import { useModels } from "./useModels";
 
