@@ -168,6 +168,7 @@ Only a **real run** counts. The end of a run that a comparison made (`compare` i
 `backtest` mark) is no event at all: no trigger fires and no decision is written, so a backtest does not fill the lists. One predicate on the
 run's record decides (`source_run.rs::real`). It reads the field `backtest` of the record (workflows.md section 32.4) as JSON: a
 record without it is a real run, and any value but `false` or `null` is a backtest.
+The end of a graph flow's run (`flow` is set, `flows.md` section 2.7) fires nothing either; a workflow run a flow started is a real run.
 
 **GitHub** (`source_github.rs`): one call per repository, the fifth shape of the guard `readiness/gh.rs` (`pr-readiness.md` 5.2): a GraphQL
 query that is a constant pinned by its hash, `owner` and `name` the only values. It asks for the 30 open pull requests that changed last, with

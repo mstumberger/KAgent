@@ -90,6 +90,7 @@ first three are done first.
 ## Features
 
 - [ ] Flow canvas F0: choose a workflow for a conversation and start a run from the composer (`specs/flows.md` section 1); being built.
+  Built (F3a, `specs/flows.md` section 2, security work): graph flows in the daemon (the definition and its checks, the store, the routes, the walker). Left for later: the canvas, starts other than by hand, nodes for a tool, a skill, a list or a conversation, parallel nodes, a chat tool, the phone app.
 - [ ] Workers and workflows, with KAgent's own subagents in the three roles (planner,
   implementer, reviewer): the planner's tasks are implemented and reviewed in rounds
   (three, then the owner decides); workers and the orchestrator can ask and answer;

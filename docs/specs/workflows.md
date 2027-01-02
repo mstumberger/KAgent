@@ -15,6 +15,9 @@ A **workflow** is a saved recipe: which roles run in which order, with which wor
 yes. A **run** is one execution of it on one job in one project. A **worker** is one agent doing one step: a
 subagent of KAgent (`agents.md`), with any provider's model, or from W4 a coding agent (`coders.md`). The words are in `GLOSSARY.md`.
 
+**Flows**: a graph of nodes, of which one kind runs a workflow of this file, is `flows.md` section 2. It uses this engine's workers, checks, budgets and run
+record and changes nothing here. A run a flow started has `parentRun` and `parentNode` and uses the place of its parent in `maxRuns`.
+
 ## 1. Names
 
 - The sidebar entry is **Runs** (view id `runs`), and it is **the board** of the glossary. "Work" is already the name of the work

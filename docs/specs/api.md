@@ -777,6 +777,26 @@ change of a run or one of its tasks (a worker's start or end, a round, a questio
 session (origin `run`, hidden from the session list): `subagentUpdated` with that session id carries their progress, and
 `GET /api/sessions/:runSession/subagents[/:child]` and `POST /api/agents/:id/message` (section 12) steer them.
 
+### Graph flows (F3a, `flows.md` section 2)
+
+Owner token only: no `/api/agent/*` route, no tool, no MCP tool. A phone: the two GETs and the check pass, the rest needs the Step-up.
+
+| Method path | Request | Response |
+|---|---|---|
+| GET `/api/flows` | | `{flows: [{name, description, nodes, edges, budget}], invalid: [{file, reason}]}`: the files of `<config>/flows` |
+| POST `/api/flows` | `{definition: {name, description, budget?, nodes, edges}}` | `201` `{name, definition, yaml}`; 400 with the one sentence of `flows.md` section 2.3; 409 for the name of a flow or a workflow |
+| GET `/api/flows/:name` | | `{name, definition, yaml}`; 404 (with the reason when the file is not valid) |
+| PUT `/api/flows/:name` | `{definition}` | `{name, definition, yaml}`; 400 for an invalid one and for another name; 404 |
+| DELETE `/api/flows/:name` | | `204`; the file, valid or not |
+| POST `/api/flows/:name/check` | `{definition}` | `{ok: true}` or `{ok: false, problem}`; nothing is written |
+| POST `/api/flows/:name/run` | `{project, goal, session?}` | `201` the Run; refused as `POST /api/runs`, and 409 for a fourth start of the flow in an hour |
+| POST `/api/runs/:id/nodes/:node/answer` | `{button}` | the Run: the owner's answer to a node that waits; 400 for a button it does not have, 404, 409 when it does not wait or the run is paused |
+
+A flow run is a Run with `flow: {attended, definition, current, nodes: [{id, state, rounds, startedAt, endedAt, outcome, output: {ok, text, fields}, error, ask: {kind,
+text, buttons, since}, run, ownerThere}], edges: [{from, to, on, rounds}]}` (`flows.md` section 2.8); `output` is text of workers and commands. A run a flow started has
+`parentRun` and `parentNode`. A row of `GET /api/runs` has `kind` (`flow` or `workflow`), `parentRun` and `parentNode`. For a flow run the routes of a task's
+decision, Retry, assign and findings, `protect` and `rerun` answer 409.
+
 ### Comparisons (H10, `workflows.md` section 22)
 
 One task tried by 2 to 4 workers, reviewed blind, shown side by side. Owner token only: no `/api/agent/*` route, no tool, no MCP tool, no schedule

@@ -3017,3 +3017,15 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
    message, the refusal under the composer, no project folder, `/run`, the run card with Open run and Stop, live by `runUpdated`, both
    themes, wide and narrow.
 3. **[owner]** In a conversation with a project folder choose a workflow, send a goal, watch the card, open the run, reload the window.
+
+## S-flows-F3a Graph flows in the daemon (`flows.md` section 2, security work)
+
+1. **[auto]** `cargo test -p kagent-core workflow::flow`: the example of the spec is read; every refusal of section 2.3 by its sentence; the loop rule; the four
+   references and nothing else; a `{{` in a command refused; the YAML written is read back as it was.
+2. **[auto]** `cargo test -p kagentd flows`: the store and its routes (names shared with a workflow, `map`, `layouts`, a file of a sub-folder), no agent route and
+   no tool; the folder in the protect list and in the backup; the classes for a phone.
+3. **[auto]** `cargo test -p kagent-core --test workflow flow`: with fake workers and fake programs: the whole way; a decision both ways; a loop that stops at
+   `max_rounds`; `wait_owner`; a failed node without a `failed` edge; an unapproved command never runs; an unattended run stops where it would ask; an output
+   arrives fenced in the next prompt and never in a command; the budget's stop; a started run linked to its parent; a restart; an older run file loads.
+4. **[owner, with the canvas]** A flow with a worker, a check and a question on a project of their own: start it, press the button, restart the daemon in the
+   middle and continue. Not done in this part: no real model and no real coding agent ran a flow.

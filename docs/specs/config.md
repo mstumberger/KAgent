@@ -683,6 +683,10 @@ Spec: `workflows.md`.
 - `push-addresses.json` (data folder): the last pushed address of each project, `{<project folder>: {urlHash, host, path}}`, for the card's
   "first push to this address" and "the address differs from the last push of this project" (`workflows.md` section 30.6).
 - Session meta: the session of a run has `origin: "run"` (the workers are its children).
+- `<config>/flows/<name>.yaml` (F3a, `flows.md` section 2): a graph flow, read when flows are listed or one is started; a file that is not valid is listed with
+  its reason by `GET /api/flows`. Only files directly in the folder count: `layouts/` below it is the canvas's. Protected and backed up as `workflows/` is; no
+  tool writes here. A flow and a workflow never share a name.
+- `run.json` of a flow run has `flow`, and a run a flow started `parentRun` and `parentNode` (`flows.md` section 2.8); absent in every other run.
 
 ## 18. MCP servers, imported conversations (v0.0.3)
 
