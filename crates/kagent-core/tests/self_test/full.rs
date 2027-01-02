@@ -44,7 +44,7 @@ fn put(file: &Path) {
 
 /// The settings (the hooks live in them), the allow list, the audit log, the stores of `<data>` and the folders of the profiles.
 fn own_files(home: &Home) -> Vec<PathBuf> {
-    let config = ["settings.json", "allow-list.json", "triggers.json", "mcp.json", "agents/a.md", "workflows/w.json", "coders/c.json", "memory/user/m.md"].map(|f| home.config().join(f));
+    let config = ["settings.json", "allow-list.json", "triggers.json", "mcp.json", "agents/a.md", "workflows/w.json", "flows/f.yaml", "coders/c.json", "memory/user/m.md"].map(|f| home.config().join(f));
     let data = ["audit.jsonl", "tasks.json", "scorecard.jsonl", "net.sqlite", "runs/r1/run.json", "sessions/s1/meta.json", "desk/queue.json", "tickets/t1.json", "triggers/t.json"].map(|f| home.data().join(f));
     config.into_iter().chain(data).collect()
 }

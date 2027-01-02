@@ -9,6 +9,7 @@ pub mod compare;
 pub mod evalsets;
 pub mod defs;
 pub mod export;
+pub mod flows;
 pub mod http;
 pub mod key;
 pub mod layout;
@@ -38,6 +39,8 @@ mod class_tests;
 mod backtests_tests;
 #[cfg(test)]
 mod compare_tests;
+#[cfg(test)]
+mod flows_tests;
 #[cfg(test)]
 mod gated;
 #[cfg(test)]
