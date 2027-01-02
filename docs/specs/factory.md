@@ -1280,7 +1280,7 @@ the time of the whole run (`; 812 s in all`).
 | `web-types` | `tsc -b` in `web/` | |
 | `web-build` | `vite build` (a fresh `web/dist`) | |
 | `daemon` | `cargo build -p kagentd`, the debug daemon the suites start; not run again when the `tests` step of the same run left it (11.2.2) | where the program came from |
-| `suites` | every `scripts/test-*-web.py` and the voice suites `test-live.py` and `test-pipeline.py`, against that build and that daemon (11.6) | suites, checks |
+| `suites` | every `scripts/test-*-web.py`, the voice suites `test-live.py` and `test-pipeline.py`, and the daemon suite `test-v004-daemon.py` (plain HTTP to a debug daemon on a temporary home, no browser; `gate_suites.py` `DAEMON`), against that build and that daemon (11.6) | suites, checks |
 | `release` | `cargo build --release --workspace` (test builds hide release-only errors) | |
 | `sweep` | the leak sweep (11.7) | |
 
