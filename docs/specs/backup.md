@@ -120,6 +120,9 @@ belong to its git repository. The report names the models folder by its path (th
 A symbolic link is stored as a link and never followed. A link that leaves the two folders (a skill of another tool, `skills.md`) is printed: its
 content is not in the backup. When a whole store is such a link (`<data>/sessions` on another disk), it counts as `unreadable`: exit 3. Sockets, pipes and devices are left out. A file name that is not UTF-8, or that has a control character in it, is `unreadable`: restore refuses such a name, so it never goes in.
 
+A link's target is stored as it is written. Where the archive format cannot hold it as written (over 100 bytes with `//` or `/./`), the check compares the
+two names part by part; restore always uses the list's text.
+
 ## 4. How one is made
 
 1. **Lock.** `flock` on `.lock` in the backup folder; a second run ends with 1 and says so. A `.partial` older than the lock's holder is removed.
