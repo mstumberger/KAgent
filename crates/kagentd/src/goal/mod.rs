@@ -105,6 +105,8 @@ impl Goals {
         if !set.await? {
             return Err(Refusal::Conflict(HAS_ONE));
         }
+        // As at his Resume: a Stop of his before this goal must not pause it before its first turn.
+        self.agent.clear_stop(session).await.map_err(|e| Refusal::Failed(format!("{e:#}")))?;
         self.note(session, "set", Some(&goal));
         self.kick(session);
         Ok(goal)
@@ -179,11 +181,13 @@ impl Goals {
         Ok(())
     }
 
-    /// Stop all: every goal that is being driven is paused.
+    /// Stop all: every active goal is paused, also one that waits for its first turn after a restart and is not driven yet.
     pub fn stop_all(self: &Arc<Self>) {
-        let sessions: Vec<String> = self.driving.lock().unwrap().iter().cloned().collect();
+        let mut sessions: Vec<String> = self.driving.lock().unwrap().iter().cloned().collect();
         let this = self.clone();
         tokio::spawn(async move {
+            let stored = this.agent.store().list().await.unwrap_or_default();
+            sessions.extend(stored.into_iter().filter(|m| m.goal.as_ref().is_some_and(Goal::active)).map(|m| m.id).filter(|id| !sessions.contains(id)).collect::<Vec<_>>());
             for session in sessions {
                 if let Err(e) = this.pause(&session, STOPPED).await {
                     tracing::warn!(session, "a goal could not be paused at Stop all: {e:?}");

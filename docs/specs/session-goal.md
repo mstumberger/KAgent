@@ -1,8 +1,8 @@
 # Session goal
 
-Status: **part G1 is built** (the stored goal, the driver, `goal_end`, the routes, the audit records, the restart; tested with a model of
-the tests' own only). The window has no part for it yet: a goal is set through the routes. Section 14 names the parts and section 15 what
-is open.
+Status: **parts G1 and G2 are built** (the stored goal, the driver, `goal_end`, the routes, the audit records, the restart; the window's
+`/goal` and the strip above the composer; tested with a model of the tests' own and a mocked daemon only). Section 14 names the parts and
+section 15 what is open.
 
 Related: `agent-loop.md` (a turn, its limit, the owner's Stop), `spend.md` section 4 (unattended work never asks and never waits),
 `routes.md` section 6.2 (the reserve for unattended work), `automations.md` (a task's policy `deny` for cards), `plan-todo.md` (state of one
@@ -45,7 +45,10 @@ not a voice call, a task's, a worker's, a subagent's, a mail watch's or a Telegr
    text from outside (a web page, a mail, a tool's output) cannot either.
 2. The goal's text is the owner's message to the model, and it is shown to the model as such. It is not a system rule and gives the turn
    no right a turn of the owner's does not have.
-3. Setting a goal while one is `active` or `paused` is refused (409): the owner ends the old one first.
+3. Setting a goal while one is `active` or `paused` is refused (409): the owner removes the old one first (the window says so at a
+   goal that stands at 50 turns, where Resume is off).
+4. Setting a goal is the owner's word that the work goes on, as his Resume is: the mark of an earlier Stop of his in that conversation
+   is taken off, so the new goal is not paused as `stopped` before its first turn.
 
 ## 5. The loop
 
@@ -92,9 +95,13 @@ The owner's words are in the history, so the next goal turn reads them.
 | the model called `goal_end` with `blocked` | `blocked` | the model's line |
 | `turns` reached `maxTurns` | `paused` | `turn limit` |
 | a goal turn failed (a spend cap, the request limit, the provider, anything) | `paused` | `the turn failed` |
-| a turn of the conversation was cancelled, the owner pressed Stop or Stop all | `paused` | `stopped` |
+| a goal turn was cancelled, or the owner pressed Stop on any turn of the conversation, or Stop all | `paused` | `stopped` |
 | the owner paused it | `paused` | `paused by the owner` |
 | the owner removed it | no goal | |
+
+A turn of the owner's own that ends cancelled without his Stop (the daemon's shutdown, say) does not pause the goal: the goal's next turn
+starts when the conversation is idle. (This sentence was corrected to what is built and tested; the table once said "a turn of the
+conversation was cancelled".) Stop all pauses every `active` goal, also one that waits for its first turn after a restart (section 9).
 
 The reason of a failed turn is not copied: it is in the conversation's last turn, where the owner already reads it. `paused` goes on only
 by the owner's Resume, which may raise `maxTurns`; `turns` is kept. `done` and `blocked` do not resume: the owner sets a new goal.
@@ -140,7 +147,9 @@ No network, no key: a model of the tests' own. The loop ends at `maxTurns`; the 
 turn pause; `goal_end` ends with each outcome and is refused without an active goal; a card in a goal turn is denied; the driver's text is
 never queued into a running turn; the owner's Stop and Stop all pause, and his Resume takes the mark of his Stop off; a conversation that
 is not a chat is refused; after a restart an interrupted goal is paused and an idle one goes on; `goal_end` cannot set or resume a goal
-(`crates/kagentd/src/goal/tests.rs`). Not tested: that a fork has no goal (the fork copies named fields only), the routes over HTTP, a
+(`crates/kagentd/src/goal/tests.rs`). Also tested: a new goal after the owner's Stop runs its turns; Stop all in the wait after a restart; the audit records of pause, resume
+and remove, without the goal's text; a fork has no goal. Not tested: a spend cap and the request limit as the cause of a failed goal turn
+(any failed turn pauses), the route reserve, owner-only tools and paid media in a goal turn, the routes over HTTP, a
 card of a subagent of a goal turn.
 
 ## 14. Parts
