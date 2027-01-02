@@ -47,11 +47,11 @@ fn turn_by(input: &super::state::TurnInput) -> crate::permission::TurnBy {
     use crate::permission::TurnBy;
     match input.via {
         Via::Agent => TurnBy::Report,
-        // A turn that is tried again is what it was: one that was not the owner's own stays so, whatever message stands last in it
-        // (a message steered into a goal turn is typed text).
-        Via::Text | Via::Voice | Via::Telegram if input.resume && !input.by_owner => TurnBy::Other,
-        Via::Text | Via::Voice | Via::Telegram => TurnBy::Owner,
-        Via::Task | Via::Watch | Via::Note => TurnBy::Other,
+        // Only a turn that is marked as the owner's own message (`TurnOpts::by_owner`) is his: a comment on a diff, a captured page
+        // and whatever comes next are not, and a turn that is tried again is what it was, whatever message stands last in it (a
+        // message steered into a goal turn is typed text).
+        Via::Text | Via::Voice | Via::Telegram if input.by_owner => TurnBy::Owner,
+        Via::Text | Via::Voice | Via::Telegram | Via::Task | Via::Watch | Via::Note => TurnBy::Other,
     }
 }
 
@@ -154,7 +154,8 @@ mod tests {
         let input = |via, resume, by_owner| crate::agent::state::TurnInput { text: "x".into(), via, system_suffix: None, images: Vec::new(), resume, after_limit: false, by_owner, remote: None, words: None };
         assert_eq!(turn_by(&input(Via::Text, true, false)), TurnBy::Other);
         assert_eq!(turn_by(&input(Via::Text, true, true)), TurnBy::Owner);
-        assert_eq!(turn_by(&input(Via::Text, false, false)), TurnBy::Owner);
+        assert_eq!(turn_by(&input(Via::Text, false, false)), TurnBy::Other, "text nobody marked as the owner's message");
+        assert_eq!(turn_by(&input(Via::Telegram, false, true)), TurnBy::Owner);
         assert_eq!(turn_by(&input(Via::Agent, true, true)), TurnBy::Report);
         assert_eq!(turn_by(&input(Via::Task, false, false)), TurnBy::Other);
     }

@@ -1,5 +1,5 @@
 //! Work nobody attends (a goal turn, session-goal.md section 6): it is judged by the rules of `ask` whatever the permission mode is, so no
-//! mode lets it run what the owner would have been asked about. Three marks, all in memory only:
+//! mode lets it run what the owner would have been asked about. Three marks in memory, and one fact that is also stored:
 //! - the conversation whose goal turn runs now, set by the goal's driver for the length of that turn;
 //! - a conversation that was started by unattended work (a subagent, a coding agent's run): marked when it is made and for as long as the
 //!   daemon runs, so it stays judged this way after the turn that started it has ended;
@@ -94,6 +94,9 @@ impl PermissionEngine {
         let after = by != TurnBy::Owner && marks.since.contains(session_id);
         if after || (by == TurnBy::Report && marks.born.values().any(|parent| parent == session_id)) {
             marks.reports.insert(session_id.to_string());
+            // Also for a turn that is marked through a child alone (the owner's message came between): what this turn leaves
+            // running, and its Retry, are unattended too, and the conversation's stored meta says so after a restart.
+            marks.since.insert(session_id.to_string());
         } else {
             marks.reports.remove(session_id);
         }

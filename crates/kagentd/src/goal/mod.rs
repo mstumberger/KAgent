@@ -1,9 +1,12 @@
 //! The goal of a conversation (session-goal.md): the owner's four acts and the driver that starts the next goal turn when the
 //! conversation is idle. A goal turn is sent as a task's turn is, so it is unattended work, and every card it raises is denied here.
 
+mod cards;
 pub mod http;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_more;
 #[cfg(test)]
 mod tests_unattended;
 
@@ -354,50 +357,6 @@ impl Goals {
     async fn cancel_unwanted(&self, session: &str, acts: u64) {
         if self.acts_on(session) != acts || !self.now(session).await.is_some_and(|g| g.active()) {
             self.agent.cancel(session).await;
-        }
-    }
-
-    /// Until the goal turn ends: every card of the goal turn, or of a conversation it started, is denied at once.
-    async fn watch(&self, session: &str, handle: kagent_core::agent::TurnHandle, mut cards: broadcast::Receiver<AgentEvent>) -> TurnStatus {
-        let mut end = Box::pin(handle.wait());
-        loop {
-            tokio::select! {
-                result = &mut end => {
-                    self.deny_waiting(session);
-                    return result.status;
-                }
-                event = cards.recv() => match event {
-                    Ok(AgentEvent::ApprovalRequested(card)) => self.deny(session, &card),
-                    Err(RecvError::Lagged(_)) => self.deny_waiting(session),
-                    Ok(_) => {}
-                    Err(RecvError::Closed) => return end.await.status,
-                },
-            }
-        }
-    }
-
-    fn deny_waiting(&self, session: &str) {
-        for card in self.agent.broker().pending() {
-            self.deny(session, &card);
-        }
-    }
-
-    /// Only a card of work nobody attends: the goal turn's own, or one of a conversation that such a turn started. A card of a child
-    /// the owner's own turn started waits for him, also while a goal turn runs.
-    fn deny(&self, session: &str, card: &ApprovalRequest) {
-        if !self.agent.permissions().is_unattended(&card.session_id) {
-            return;
-        }
-        let mut at = card.session_id.clone();
-        for _ in 0..MAX_DEPTH {
-            if at == session {
-                self.agent.broker().resolve(&card.request_id, ApprovalDecision::Deny { reason: Some(NEEDS_OWNER.to_string()) }, ApprovalVia::Rule);
-                return;
-            }
-            match self.agent.parent_of(&at) {
-                Some(parent) => at = parent,
-                None => return,
-            }
         }
     }
 }

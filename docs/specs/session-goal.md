@@ -105,8 +105,14 @@ The owner's words are in the history, so the next goal turn reads them.
      could start, keeps its mark.
    - **A restart.** That a goal turn ran since the owner's last own turn is kept in the conversation's stored meta
      (`afterUnattended`), because something outlives a restart: a local media job that ends and wakes a turn, a goal turn the
-     restart cut that the owner tries again. Both are judged as in `ask`. The other marks are in memory only: after a restart no
-     goal turn runs (section 9) and no child is alive.
+     restart cut that the owner tries again. Both are judged as in `ask`. It is also set by a turn that is unattended through a
+     child alone (the owner's message came between the goal turn and the child's report), so what that turn leaves and its
+     Retry are covered too. A fork carries it. The other marks are in memory only: after a restart no goal turn runs
+     (section 9) and no child is alive. The field is in the meta that `GET /api/sessions/:id` returns (`api.md` section 21).
+   - **Whose turn is the owner's own.** Only a turn that is sent as his own message (`TurnOpts::by_owner`: the window's message,
+     Telegram, his voice) takes the conversation's mark off. A comment on a diff, a captured page and every other text that
+     starts a turn are not, and are judged as in `ask` while the mark stands. Known: the live voice sends the text its own model
+     wrote for `think` as the owner's message (`live/brain.rs`), so a spoken turn takes the mark off whoever's words they are.
    - **A root action** in any of this work is refused before any card ("a turn nobody attends"), also in a turn a report woke.
    - A turn tried again that was not the owner's own stays so when a message of his was steered into it and stands last.
    - Known and accepted: one own message of the owner takes the conversation's mark off while a background command or a media job
@@ -196,7 +202,9 @@ would be asked the turn ends with no card and no request, and the goal is paused
 wakes asks in `full` (`crates/kagent-core/tests/background.rs`, a real command); a turn started for a goal paused meanwhile is
 cancelled (the function; that the driver calls it right after the start is read from the code by a test); a card of the owner's own
 turn is not denied by the driver; the driver takes off only its own mark; after a restart the turn a report wakes is unattended
-(the stored mark); a root action in a goal turn raises no card; a turn tried again is the owner's only when it was. Not tested: that `set` and `resume` take their change back
+(the stored mark); a turn marked through a child alone marks the conversation again; a root action in a goal turn raises no
+card; a turn tried again, and any text nobody marked as the owner's message, is not his. Not tested: that a fork carries the
+mark; that `set` and `resume` take their change back
 when the Stop mark cannot be cleared (no store that fails is at hand); the `widens` flag of the real `tasks` tool is tested in
 `remote/tests_tools.rs`, not through a goal turn; a local media job as what wakes the turn (the same path as a background command); the request limit as the cause of a
 failed goal turn (any failed turn pauses), the route reserve, a real paid media job (the refusal is tested on a tool of its kind), a

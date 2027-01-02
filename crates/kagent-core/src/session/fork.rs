@@ -57,6 +57,8 @@ pub fn fork_meta(src: &SessionMeta, id: String, title: &str, index: usize, copie
     meta.model = src.model.clone();
     meta.reasoning_level = src.reasoning_level.clone();
     meta.project = src.project.clone();
+    // A fork at a goal turn's message can be tried again: it stays work nobody attends until the owner's own turn there.
+    meta.after_unattended = src.after_unattended;
     meta.imported = src.imported.clone();
     meta.context_off = src.context_off.clone();
     if src.summary_upto.is_some_and(|upto| upto <= copied) {

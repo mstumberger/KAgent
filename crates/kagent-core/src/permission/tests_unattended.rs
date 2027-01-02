@@ -46,3 +46,22 @@ fn a_report_after_unattended_work_starts_an_unattended_turn_until_the_owners_own
     e.turn_starts("goal", TurnBy::Report);
     assert!(!asks("goal"), "what the owner's own turn started reports to him");
 }
+
+/// A turn that is unattended through a child alone: the owner's message took the conversation's mark off, then the child of the
+/// goal turn reports. What that turn leaves, and its Retry, stay unattended, and the stored meta is told (`after_unattended`).
+#[test]
+fn a_turn_marked_through_a_child_marks_the_conversation_again() {
+    let e = PermissionEngine::new(PermissionMode::Full, vec![]);
+    e.set_unattended("s", true);
+    e.child_starts("s", "child");
+    e.set_unattended("s", false);
+    e.turn_starts("s", TurnBy::Owner);
+    e.turn_ends("s");
+    assert!(!e.after_unattended("s"));
+    e.turn_starts("s", TurnBy::Report);
+    assert!(e.is_unattended("s") && e.after_unattended("s"), "kept for a restart and for what this turn leaves");
+    e.turn_ends("s");
+    // Its Retry after a message was steered into it: not the owner's, and still unattended.
+    e.turn_starts("s", TurnBy::Other);
+    assert!(e.is_unattended("s"));
+}

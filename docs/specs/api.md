@@ -1152,6 +1152,8 @@ reason}]`; `POST /api/agent-tokens/:id/unlock` (`wrong` for the wrong-token coun
 
 A turn that ended without an answer must leave a trace in the conversation, also after a reload (2026-11-29: two messages of the owner and nothing else).
 
+- `SessionMeta.afterUnattended` (true or absent; returned with the meta): work nobody attends ran in this conversation since the
+  owner's last own turn (`session-goal.md` section 6.3). Kept so that it holds after a restart; the window does not draw it.
 - `SessionMeta.lastTurn` (in the meta file, written atomically like every other meta field; returned by `GET /api/sessions/:id` and in the list):
   `{turnId, status: "running"|"completed"|"failed"|"cancelled", error?, class?: "quota"|"key"|"busy"|"down"|"other", model, at, paused?}`.
   `paused: true` (left out when false): the work the owner stopped (a `cancelled` turn before) is still paused after this turn, which only

@@ -23,7 +23,7 @@ async fn in_full_control_a_goal_turn_still_runs_nothing_the_owner_would_be_asked
         // The turn is over: the owner's own turn in that conversation is judged by the mode again.
         assert!(!r.agent.permissions().is_unattended(&r.session));
         r.model.0.lock().unwrap().push(Step::Call("danger", json!({})));
-        r.agent.send(&r.session, "do it now".into(), Via::Text).await.unwrap();
+        r.agent.send_with(&r.session, "do it now".into(), Via::Text, kagent_core::agent::TurnOpts { by_owner: true, ..Default::default() }).await.unwrap();
         r.agent.wait_idle(&r.session).await;
         assert_eq!(r.ran.load(Ordering::SeqCst), 1, "{mode:?}");
     }
@@ -43,7 +43,7 @@ async fn in_full_control_a_goal_turn_does_not_overwrite_a_file_inside_the_projec
     assert_eq!(r.ran.load(Ordering::SeqCst), 0);
     // His own turn there: the same call runs without a card, as full control has it.
     r.model.0.lock().unwrap().push(Step::Call("write_file", json!({"path": file, "content": "x"})));
-    r.agent.send(&r.session, "do it now".into(), Via::Text).await.unwrap();
+    r.agent.send_with(&r.session, "do it now".into(), Via::Text, kagent_core::agent::TurnOpts { by_owner: true, ..Default::default() }).await.unwrap();
     r.agent.wait_idle(&r.session).await;
     assert_eq!(r.ran.load(Ordering::SeqCst), 1);
 }
@@ -140,7 +140,7 @@ async fn a_goal_turn_that_started_for_a_goal_paused_meanwhile_is_cancelled() {
 #[tokio::test]
 async fn a_card_of_work_the_owner_attends_is_not_denied_by_the_driver() {
     let r = rig(vec![Step::Call("danger", json!({}))]).await;
-    r.agent.send(&r.session, "do it for me".into(), Via::Text).await.unwrap();
+    r.agent.send_with(&r.session, "do it for me".into(), Via::Text, kagent_core::agent::TurnOpts { by_owner: true, ..Default::default() }).await.unwrap();
     for _ in 0..2000 {
         if !r.agent.broker().pending().is_empty() {
             break;

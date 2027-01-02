@@ -138,8 +138,20 @@ async fn the_turn_that_a_background_command_of_unattended_work_wakes_asks_in_ful
     assert_eq!(handle.wait().await.status, TurnStatus::Completed);
     engine.set_unattended(&w.session, false);
     assert!(w.store.meta(&w.session).await.unwrap().after_unattended, "kept for a restart");
+    // Without blocking: while nothing reads the pipe the open fails, so a command that never started fails the test here.
     let pipe = gate.path().join("go");
-    tokio::task::spawn_blocking(move || std::fs::write(pipe, "go\n").unwrap()).await.unwrap();
+    let mut opened = None;
+    for _ in 0..200 {
+        use std::os::unix::fs::OpenOptionsExt;
+        match std::fs::OpenOptions::new().write(true).custom_flags(0o4000).open(&pipe) {
+            Ok(file) => {
+                opened = Some(file);
+                break;
+            }
+            Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
+        }
+    }
+    std::io::Write::write_all(&mut opened.expect("the background command reads the pipe"), b"go\n").unwrap();
     wait_event(&mut w.events, 10, |e| task_event(e, "done")).await;
     // The woken turn wants to change something: a card, where full control alone would have run it.
     let card = wait_event(&mut w.events, 10, |e| matches!(e, AgentEvent::ApprovalRequested(c) if c.tool == "shell")).await;
@@ -149,7 +161,8 @@ async fn the_turn_that_a_background_command_of_unattended_work_wakes_asks_in_ful
     w.agent.wait_idle(&w.session).await;
     let denied = w.store.load_messages(&w.session).await.unwrap().into_iter().filter(|m| m.role == Role::Tool).any(|m| m.content.contains("not without the owner"));
     assert!(denied, "the change of the woken turn did not run");
-    let SendOutcome::Started { handle, .. } = w.agent.send(&w.session, "now I am here".into(), Default::default()).await.unwrap() else { panic!("a turn starts") };
+    let mine = kagent_core::agent::TurnOpts { by_owner: true, ..Default::default() };
+    let SendOutcome::Started { handle, .. } = w.agent.send_with(&w.session, "now I am here".into(), Default::default(), mine).await.unwrap() else { panic!("a turn starts") };
     assert_eq!(handle.wait().await.status, TurnStatus::Completed);
     assert!(!engine.is_unattended(&w.session) && w.agent.broker().pending().is_empty(), "the owner's own turn runs it unasked");
     assert!(!w.store.meta(&w.session).await.unwrap().after_unattended);
