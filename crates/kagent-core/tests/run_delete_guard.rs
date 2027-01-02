@@ -18,10 +18,10 @@ const REMOVALS: [(&str, usize); 8] = [
     ("kagent-core/src/workflow/scorecard/store.rs", 1),
     // A workflow definition's file, on the owner's Delete.
     ("kagentd/src/runs/defs.rs", 1),
-    // The layout file of a deleted workflow's canvas (`<config>/flows/layouts/`), never under a run's folder.
-    ("kagentd/src/runs/layout.rs", 1),
     // A flow definition's file, on the owner's Delete.
     ("kagentd/src/runs/flows.rs", 1),
+    // The layout file of a deleted workflow's canvas (`<config>/flows/layouts/`), never under a run's folder.
+    ("kagentd/src/runs/layout.rs", 1),
 ];
 
 const CALLS: [&str; 3] = ["remove_dir_all", "remove_dir(", "remove_file("];
