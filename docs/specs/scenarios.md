@@ -2994,7 +2994,9 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 
 ## S-session-goal A goal for a conversation (`session-goal.md`)
 
-1. **[auto]** `cargo test -p kagentd --bin kagentd goal::` and `scripts/test-goal-web.py`.
+1. **[auto]** `cargo test -p kagentd --bin kagentd goal::`, the rules of a turn nobody attends in the core
+   (`cargo test -p kagent-core --lib permission::`, `cargo test -p kagent-core --test subagents unattended`,
+   `cargo test -p kagent-core --test background`) and `scripts/test-goal-web.py`.
 2. **[owner]** In a chat with a real model type `/goal --turns 3 list the three largest files of this project, one per turn`. The strip counts to 3 and the
    goal ends as done, or pauses with "turn limit". Press Pause in a running goal turn: the turn stops and the strip says "paused by the owner".
 3. **[owner]** Set a goal and restart KAgent while a goal turn runs: after the restart the strip says paused, "the daemon was restarted", and
@@ -3006,11 +3008,13 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 
 ## S-secret-request A secret the agent never sees (`secret-request.md`; security work)
 
-1. **[auto]** `cargo test -p kagentd --bin kagentd secret_request` and `scripts/test-secret-request-web.py`.
+1. **[auto]** `cargo test -p kagentd --bin kagentd secret_request`, the guards of the keyring
+   (`cargo test -p kagentd --bin kagentd secrets::`, `cargo test -p kagent-core --lib protect::keyring`),
+   `scripts/test-secret-request-web.py` and `scripts/test-v004-daemon.py`.
 2. **[owner]** Ask "store a made-up token named demo-token, ask me for it". Type a made-up value on the card. Settings, Secrets lists `secret:demo-token`; the
    conversation, the audit log and the daemon log hold the name and never the value.
-3. **[owner]** Ask "print the length of demo-token with secret_run". The card names the command and the secret; after Allow the output shows the length and
-   `[secret:demo-token]` wherever the value would be. Load the page again while a card waits: the card is there again.
+3. **[owner]** Ask "with secret_run, print demo-token and then its length". The card names the command and the secret; after Allow the output shows
+   `[secret:demo-token]` where the value would be, and the length as a number. Load the page again while a card waits: the card is there again.
 
 ## S-side-question A side question (`side-question.md`)
 

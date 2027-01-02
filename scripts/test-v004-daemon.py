@@ -7,8 +7,12 @@ the password, a Check that cannot connect, delete), the goal's routes on a conve
 goal turn itself fails for want of a model, which pauses the goal), the secret routes (an unknown card, the list, a value that is too
 short) and that the daemon serves what it was built with. Run from the repo root after `cargo build -p kagentd`; the gate's suites
 step runs it (gate_suites.py, DAEMON)."""
-import json, os, shutil, socket, subprocess, sys, tempfile, threading, time, traceback, urllib.request, urllib.error
+import json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time, traceback, urllib.request, urllib.error
 import daemon_lib
+
+# A TERM (the gate stopping its suites, Ctrl-C's sibling) ends the run as an exit does, so the `finally` below stops the daemon and
+# removes the bus folder and the home: nothing stays under /tmp.
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
 
 ROOT = os.getcwd()
 PORT = daemon_lib.free_port()
