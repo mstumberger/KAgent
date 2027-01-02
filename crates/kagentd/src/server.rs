@@ -42,6 +42,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/sessions/{id}/retry", post(api::retry_session))
         .route("/sessions/{id}/compact", post(crate::compact_api::compact_session))
         .route("/sessions/{id}/side", post(crate::side_api::post_side))
+        .route("/sessions/{id}/side/decline", post(crate::side_api::post_decline))
         .route("/sessions/{id}/side/{side_id}", delete(crate::side_api::delete_side))
         .route("/sessions/{id}/research", get(crate::research::api::get_all).post(crate::research::api::post_research))
         .route("/sessions/{id}/research/{rid}", get(crate::research::api::get_one))

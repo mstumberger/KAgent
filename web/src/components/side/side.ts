@@ -57,25 +57,37 @@ export function useSide(session: string | null): Side | null {
 
 export const busy = (side: Side | null | undefined) => side?.phase === "asking" || side?.phase === "writing";
 
+/** The owner's no to a price that is shown (side-question.md section 5), recorded by the daemon; one it no longer holds answers 404.
+ * Whatever takes a shown price off the panel without a yes is such a no: closing, opening anew, another question. */
+function declineShown(session: string): Promise<unknown> | undefined {
+  if (sides.get(session)?.phase !== "price") return undefined;
+  return api.post(`/api/sessions/${encodeURIComponent(session)}/side/decline`, {}).catch(() => {});
+}
+
 /** The panel opens with an empty box; one that answers stays. */
 export function openSide(session: string) {
-  if (!busy(sides.get(session))) put(session, { question: "", phase: "open", text: "" });
+  if (busy(sides.get(session))) return;
+  void declineShown(session);
+  put(session, { question: "", phase: "open", text: "" });
 }
 
 /** Ask. False, and nothing changes, while another one of this conversation is being answered. */
 export function askSide(session: string, question: string, accept?: number): boolean {
   if (busy(sides.get(session))) return false;
+  // Another question in place of a price: the no goes first, so it is not taken for a no to the price of this one.
+  const before = accept === undefined ? declineShown(session) : undefined;
   const side: Side = { question, phase: "asking", text: "" };
   put(session, side);
-  void send(session, side, accept);
+  void send(session, side, accept, before);
   return true;
 }
 
-async function send(session: string, side: Side, accept?: number) {
+async function send(session: string, side: Side, accept?: number, before?: Promise<unknown>) {
   const path = `/api/sessions/${encodeURIComponent(session)}/side`;
   // Closed or asked anew while the request was on its way.
   const mine = () => sides.get(session) === side;
   try {
+    await before;
     const r = await api.post<{ sideId: string; model: string; waits: boolean }>(path, accept === undefined ? { question: side.question } : { question: side.question, accept });
     if (!mine()) {
       void api.del(`${path}/${r.sideId}`).catch(() => {});
@@ -115,8 +127,9 @@ export async function stopSide(session: string) {
   }
 }
 
-/** Closing loses the question and its answer; one that is being written is stopped. */
+/** Closing loses the question and its answer; one that is being written is stopped, and a price that was not accepted is declined. */
 export function closeSide(session: string) {
+  void declineShown(session);
   void stopSide(session);
   early.delete(session);
   put(session, null);

@@ -61,6 +61,8 @@ pub(crate) struct Rig {
     /// `custom` at loopback (local), `custom-2` at `remote.test` (not local), each with model `m`.
     pub local: Fake,
     pub remote: Fake,
+    /// Where the agent sends its events: a test subscribes here.
+    pub events: broadcast::Sender<kagent_core::protocol::AgentEvent>,
 }
 
 /// An agent whose chat model is `chat`, with the provider client over the two fakes, and the rule `rule` on the project folder.
@@ -82,13 +84,17 @@ pub(crate) async fn rig(chat: &str, rule: serde_json::Value) -> Rig {
     }
     let settings = Arc::new(RwLock::new(s));
     install(&providers, settings.clone());
-    let agent = agent_over(dir.path(), chat, &providers, &settings, http_for(remote.port));
-    Rig { _dir: dir, project, agent, settings, providers, local, remote }
+    let (events, _) = broadcast::channel(256);
+    let agent = agent_sending(dir.path(), chat, &providers, &settings, http_for(remote.port), events.clone());
+    Rig { _dir: dir, project, agent, settings, providers, local, remote, events }
 }
 
 /// An agent over the provider client of `providers` (with `http`), chat model `chat`, the rules of `settings` installed.
 pub(crate) fn agent_over(dir: &std::path::Path, chat: &str, providers: &Arc<ProviderStore>, settings: &Arc<RwLock<Settings>>, http: reqwest::Client) -> Arc<Agent> {
-    let (events, _) = broadcast::channel(256);
+    agent_sending(dir, chat, providers, settings, http, broadcast::channel(256).0)
+}
+
+fn agent_sending(dir: &std::path::Path, chat: &str, providers: &Arc<ProviderStore>, settings: &Arc<RwLock<Settings>>, http: reqwest::Client, events: broadcast::Sender<kagent_core::protocol::AgentEvent>) -> Arc<Agent> {
     let cfg = AgentConfig { model_ref: chat.into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps {
         services: None,

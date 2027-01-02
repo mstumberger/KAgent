@@ -46,6 +46,14 @@ struct Sent {
     context_tokens: usize,
 }
 
+/// A price the owner was told and has not answered yet (side-question.md section 5).
+struct Offered {
+    model: String,
+    tokens: u64,
+    estimate: i64,
+    currency: String,
+}
+
 #[derive(Default)]
 pub(crate) struct SideState {
     /// By session: the choice its running or last turn began with.
@@ -53,6 +61,8 @@ pub(crate) struct SideState {
     sent: Mutex<HashMap<String, Arc<Sent>>>,
     /// By session: the side question that runs.
     running: Arc<Mutex<HashMap<String, (String, CancellationToken)>>>,
+    /// By session: the price its last side question was answered with.
+    offered: Mutex<HashMap<String, Offered>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,6 +158,7 @@ impl Agent {
     pub(super) fn side_forget(&self, session_id: &str) {
         self.side.sent.lock().unwrap().remove(session_id);
         self.side.chosen.lock().unwrap().remove(session_id);
+        self.side.offered.lock().unwrap().remove(session_id);
         if let Some((_, cancel)) = self.side.running.lock().unwrap().get(session_id) {
             cancel.cancel();
         }
@@ -234,6 +245,9 @@ impl Agent {
 
     /// The caps and the ask line (side-question.md section 5). `accept`: the price the owner said yes to.
     fn side_spend(&self, ctx: &SpendCtx, session_id: &str, model: &str, tokens: u64, accept: Option<i64>) -> Result<(), SideError> {
+        // Whatever comes of this question, a price said for an earlier one is no longer the one the owner sees: it is not left behind
+        // for a later "no" to be recorded against (a model without a price, a cap that stops).
+        self.side.offered.lock().unwrap().remove(session_id);
         let Priced::Input(per_m) = ctx.source.price(model) else { return Ok(()) };
         let (caps, estimate) = (ctx.source.caps(), rules::input_cost(tokens, per_m));
         let spent = ctx.source.spent(&ctx.conversation);
@@ -241,20 +255,35 @@ impl Agent {
         let judge = |cover| rules::judge(&Judge { caps: &caps, estimate, spent, attended: true, cover, wrapping: true });
         match judge(cover) {
             Verdict::Stop(cap) => return Err(SideError::Refused(rules::side_stop_text(cap, &caps, spent, estimate))),
-            Verdict::Ask | Verdict::StopUnattended => return Err(SideError::Cost { estimate_micro: estimate, currency: caps.currency, tokens }),
+            Verdict::Ask | Verdict::StopUnattended => {
+                let offered = Offered { model: model.into(), tokens, estimate, currency: caps.currency.clone() };
+                self.side.offered.lock().unwrap().insert(session_id.into(), offered);
+                return Err(SideError::Cost { estimate_micro: estimate, currency: caps.currency, tokens });
+            }
             Verdict::Send | Verdict::Wrap(_) => {}
         }
         // Sent because the owner said yes: recorded like the card's answer.
         if judge(None) == Verdict::Ask {
-            if let Some(audit) = &self.audit {
-                let mut data = json!({"tool": super::spend::card::SPEND_TOOL, "summary": "Side question", "model": model, "tokens": tokens, "estimateMicro": estimate, "currency": caps.currency, "decision": "allowOnce"});
-                crate::audit::remote::answered(&mut data, crate::audit::remote::current());
-                if let Err(e) = audit.append(crate::audit::AuditKind::Approval, session_id, data) {
-                    tracing::warn!("audit append failed: {e:#}");
-                }
-            }
+            self.side_answered(session_id, &Offered { model: model.into(), tokens, estimate, currency: caps.currency }, "allowOnce");
         }
         Ok(())
+    }
+
+    /// The owner's answer to the price of a side question, in the audit log like the answer to the spend card.
+    fn side_answered(&self, session_id: &str, price: &Offered, decision: &str) {
+        let Some(audit) = &self.audit else { return };
+        let mut data = json!({"tool": super::spend::card::SPEND_TOOL, "summary": "Side question", "model": price.model, "tokens": price.tokens, "estimateMicro": price.estimate, "currency": price.currency, "decision": decision});
+        crate::audit::remote::answered(&mut data, crate::audit::remote::current());
+        if let Err(e) = audit.append(crate::audit::AuditKind::Approval, session_id, data) {
+            tracing::warn!("audit append failed: {e:#}");
+        }
+    }
+
+    /// The owner said no to the price of the side question of `session_id` (Cancel, or the panel was closed): recorded with the
+    /// figures the daemon gave, not with any the window sends. False when no price waits for an answer.
+    pub fn side_decline(&self, session_id: &str) -> bool {
+        let offered = self.side.offered.lock().unwrap().remove(session_id);
+        offered.inspect(|price| self.side_answered(session_id, price, "deny")).is_some()
     }
 
     /// Ask `question` beside conversation `session_id`; the answer comes as `sideAnswer` events.
@@ -353,24 +382,4 @@ impl Agent {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::protocol::ToolCall;
-
-    #[test]
-    fn the_unfinished_word_is_held_back() {
-        assert_eq!(finished_words("the key is sk-12"), "the key is");
-        assert_eq!(finished_words("word"), "");
-        assert_eq!(finished_words(&"\u{17e}".repeat(600)).len(), 1_200 - HOLD_BACK, "a long text without spaces goes on");
-    }
-
-    #[test]
-    fn only_the_last_calls_without_a_result_still_run() {
-        let call = |id: &str| ToolCall { id: id.into(), name: "shell".into(), input: json!({}) };
-        let (old, now) = (call("old"), call("now"));
-        let mut m = vec![Message::assistant("", vec![old.clone()]), Message::tool_result(&old, NO_RESULT, true), Message::assistant("", vec![now.clone()]), Message::tool_result(&now, NO_RESULT, true)];
-        say_still_running(&mut m);
-        assert_eq!((m[1].content.as_str(), m[1].is_error), (NO_RESULT, true));
-        assert_eq!((m[3].content.as_str(), m[3].is_error), (RUNNING_CALL, false));
-    }
-}
+mod tests;
