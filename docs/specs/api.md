@@ -790,6 +790,7 @@ Owner token only: no `/api/agent/*` route and no MCP tool; one chat tool starts 
 | DELETE `/api/flows/:name` | | `204`; the file, valid or not |
 | POST `/api/flows/:name/check` | `{definition}` | `{ok: true}` or `{ok: false, problem}`; nothing is written |
 | POST `/api/flows/:name/run` | `{project, goal, session?}` | `201` the Run; refused as `POST /api/runs`, and 409 for the 21st start of the flow by hand in an hour |
+| GET, PUT `/api/flows/:name/layout` | PUT `{version: 1, nodes: {id: {x, y}}}` | the places of the boxes, as `/api/workflows/:name/layout`; 404 for a flow that is not there or not valid; a phone's PUT needs the Step-up |
 | GET, PUT, DELETE `/api/flows/:name/schedule` | PUT `{schedule, goal, project, enabled?, policy?}` | as `/api/workflows/:name/schedule`; 400 when the start node does not allow `schedule` (`flows.md` section 3.2) |
 | GET `/api/flows/node-kinds` | | `{kinds: [{kind, fields, outcomes, gives}], tools: [{name, description, schema}], limits}` for an editor (`flows.md` section 3.9) |
 | POST `/api/runs/:id/nodes/:node/answer` | `{button, since}` (`since` of the `ask` it answers) | the Run: the owner's answer to a node that waits; 400 for a button it does not have, 404, 409 when it does not wait, asks another question by now (`since` is not that of its `ask`) or the run is paused |

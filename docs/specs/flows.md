@@ -331,6 +331,7 @@ Owner token only. A phone: reads pass, everything that writes, starts or answers
 | DELETE `/api/flows/:name` | | `204`, the file, valid or not; runs that go on have their own copy |
 | POST `/api/flows/:name/check` | `{definition}` | `{ok: true}` or `{ok: false, problem}`; writes nothing |
 | POST `/api/flows/:name/run` | `{project, goal, session?}` | `201` the Run; 400, 404, 409 as `POST /api/runs`, and the hourly limit |
+| GET, PUT `/api/flows/:name/layout` | PUT `{version: 1, nodes}` | the places of the boxes (`flow-canvas.md` section 10); 400; 404 |
 | POST `/api/runs/:id/nodes/:node/answer` | `{button, since}` | the Run (2.6) |
 
 Stop, pause, continue, the approval of check commands, a raised budget and another model are the routes of `api.md` section 13. `POST /api/workflows` and a

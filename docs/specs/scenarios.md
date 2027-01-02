@@ -3040,3 +3040,14 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
    bound of `parallel`; a part that failed; a posted text is `via: agent` and starts no turn.
 3. **[auto]** `cargo test -p kagent-core flow_run`: asks in `full` too; refused in a turn the owner did not start and in a subagent; attended only after a click.
 4. **[owner, with the canvas]** A nightly flow with a worker and a check, left alone for a night; a flow that stops at a card and is continued in the morning. No real model ran one in this part.
+
+## S-flows-F3c A graph flow on the canvas (`flow-canvas.md` section 13)
+
+1. **[auto]** `scripts/flows_unit.mjs`: every kind of the node-kinds route goes into the picture and through the edit operations without
+   losing a field; outcomes, wires, loops, renaming, removing, the node a finding names.
+2. **[auto]** `scripts/test-flows-web.py`: a flow in the chooser and its tab; boxes and edge labels; a node added from the palette, its
+   form filled, wired by hand and from the keyboard; a finding shown on its node; a refused save keeps the draft; a good save sends the
+   definition; New flow; Run and its refusal.
+3. **[auto]** `cargo test -p kagentd layout`: a flow's places are kept, refused for a flow that is not there, and go with the flow; a
+   phone reads them and needs the Step-up to write.
+4. **[owner]** Draw a flow with a worker and a check on a project of their own, save, run it.
