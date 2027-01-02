@@ -29,6 +29,11 @@ export default function SecretRequests() {
   );
 }
 
+// When a card of this page last went away, and when the owner last pressed Store or Dismiss on one.
+let goneAt = 0;
+let actedAt = 0;
+const SOON_MS = 3000;
+
 function SecretCard({ card }: { card: Card }) {
   const field = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
@@ -44,7 +49,14 @@ function SecretCard({ card }: { card: Card }) {
         at.tagName === "TEXTAREA" ||
         at.tagName === "SELECT" ||
         at.isContentEditable);
-    if (!typing) field.current?.focus();
+    // Nor a card that takes the place of one that just went away by itself (its time ran out, the list was loaded again): the
+    // owner may be in the middle of typing the other secret, and the rest of it must not land under this name.
+    const now = Date.now();
+    const follows = now - goneAt < SOON_MS && now - actedAt > SOON_MS;
+    if (!typing && !follows) field.current?.focus();
+    return () => {
+      goneAt = Date.now();
+    };
   }, []);
   const fail = (e: unknown, words: string) => {
     // The daemon's errors are fixed words; they never hold what was typed.
@@ -60,6 +72,7 @@ function SecretCard({ card }: { card: Card }) {
       return;
     }
     setBusy(true);
+    actedAt = Date.now();
     try {
       await api.postText(path, value);
     } catch (e) {
@@ -69,6 +82,7 @@ function SecretCard({ card }: { card: Card }) {
   const dismiss = async () => {
     if (field.current) field.current.value = "";
     setBusy(true);
+    actedAt = Date.now();
     try {
       await api.del(path);
     } catch (e) {

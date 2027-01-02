@@ -16,6 +16,7 @@ pub const BAD_INPUT: &str = "refused: give name (1 to 40 characters of a-z, 0-9,
 pub const NOT_GIVEN: &str = "not given: the owner dismissed the card or did not answer it. Do not ask for the secret in the chat.";
 pub const NO_KEYRING: &str = "refused: this machine has no keyring that answers, and a secret is kept nowhere else";
 pub const FAILED: &str = "not stored: the keyring refused it";
+pub const BUSY: &str = "not asked: another secret request of this conversation waits for the owner. One at a time: ask again when that one has ended";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -98,6 +99,7 @@ impl Tool for SecretRequestTool {
             Asked::NotGiven => ToolOutput::error(NOT_GIVEN),
             Asked::NoKeyring => ToolOutput::error(NO_KEYRING),
             Asked::Failed => ToolOutput::error(FAILED),
+            Asked::Busy => ToolOutput::error(BUSY),
         })
     }
 }
