@@ -193,7 +193,7 @@ mod tests {
     #[test]
     fn a_file_of_kagents_own_is_no_argument() {
         let (config, data) = protect::dirs();
-        for path in [config.join("settings.json"), config.join("workflows/../flows/f.yaml"), config.join("memory/x.md"), config.join("skills/mine/SKILL.md"), config.join("a/new-name.txt"), data.join("sessions/a.json"), data.clone()] {
+        for path in [config.join("settings.json"), config.join("workflows/../flows/f.yaml"), config.join("memory/x.md"), config.join("skills/mine/SKILL.md"), config.join("no-such-token"), data.join("sessions/a.json"), data.clone()] {
             for tool in ["read_file", "write_file"] {
                 let said = of(tool, json!({"path": path.to_string_lossy(), "content": "x"}).as_object().map(|o| Value::Object(o.iter().filter(|(k, _)| tool == "write_file" || *k != "content").map(|(k, v)| (k.clone(), v.clone())).collect())).unwrap());
                 assert_eq!(said.unwrap(), format!("a flow does not call `{tool}` on a file of KAgent's own"), "{}", path.display());
