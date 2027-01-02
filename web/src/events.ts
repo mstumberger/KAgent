@@ -14,7 +14,7 @@ export type AgentEvent =
   | { type: "sessionUpdated"; sessionId: string; title: string }
   | { type: "settingsChanged"; settings: unknown }
   | { type: "notice"; level: string; text: string; key?: string; sessionId?: string; kind?: "error" | "recovery" | "info"; action?: { label: string; path: string; body?: unknown }; actions?: { label: string; path: string; body?: unknown }[]; ms?: number }
-  | { type: "hello"; version: string }
+  | { type: "hello"; version: string; pendingSecretRequests?: import("./secretCards").SecretCard[] }
   | { type: "alertRaised"; alert: unknown }
   | { type: "alertUpdated"; alert: unknown }
   | { type: "changeRecorded"; change: unknown }
@@ -57,7 +57,7 @@ export type AgentEvent =
   /** A PDF needs its password (ocr.md section 12.10): a card in the conversation while `state` is `asked`. Never carries the password. */
   | { type: "mailWatchChanged" }
   | { type: "mailRead"; watch: string; session: string }
-  | { type: "secretRequest"; sessionId: string; id: string; name: string; reason: string; replace: boolean; state: "asked" | "closed" }
+  | { type: "secretRequest"; sessionId: string; id: string; name: string; reason: string; replace: boolean; state: "asked" | "closed" | "failed" }
   | { type: "documentPassword"; sessionId: string; id: string; name: string; attempt: number; tries: number; state: "asked" | "closed" }
   /** The downloads of local models changed (local-models.md section 3). */
   | { type: "localModelsChanged"; pulls: import("./settings/local-models/api").Pull[] }

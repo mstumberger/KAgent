@@ -5,7 +5,7 @@ import { quiet } from "./router/quiet";
 import { events, type AgentEvent } from "./events";
 import { voice } from "./voice/controller";
 import { appendReasoning, appendText, clearStream, clearText } from "./stream";
-import { pushNotice } from "./components/toasts";
+import { notify, pushNotice } from "./components/toasts";
 import { setWaitingStatus, startWaiting, stopWaiting } from "./waiting";
 import { refreshWatch, watchChanged } from "./screenWatch";
 import { refreshTracker } from "./tracker";
@@ -17,8 +17,28 @@ import { onResume } from "./idle";
 import { onBackgroundTask } from "./components/work/state";
 import { onToolProgress } from "./rootProgress";
 import { onMediaJob } from "./mediaJobs";
-import { appendMessage, changeApprovals, changeMeta, putChild, setPlanning, setRunning, setTaskText, setTodos } from "./storeReads";
-import { applyMeta, applySettings, getStore, openSession, patch, refreshModels, refreshSessions, refreshSkills, refreshState } from "./store";
+import { onSecretRequest, setSecretCards } from "./secretCards";
+import {
+  appendMessage,
+  changeApprovals,
+  changeMeta,
+  putChild,
+  setPlanning,
+  setRunning,
+  setTaskText,
+  setTodos,
+} from "./storeReads";
+import {
+  applyMeta,
+  applySettings,
+  getStore,
+  openSession,
+  patch,
+  refreshModels,
+  refreshSessions,
+  refreshSkills,
+  refreshState,
+} from "./store";
 
 const set = patch;
 
@@ -31,6 +51,8 @@ export function handleEvent(ev: AgentEvent) {
       // would answer "already resolved or expired".
       set({ children: {} });
       changeApprovals(() => []);
+      // The secret cards that wait in the daemon now: a page loaded again gets them back, a restarted daemon has none.
+      setSecretCards(ev.pendingSecretRequests);
       void refreshSessions();
       void refreshState();
       break;
@@ -71,11 +93,19 @@ export function handleEvent(ev: AgentEvent) {
       // The end of the turn before is gone, and the chat says what it waits for (api.md section 21).
       const st = getStore();
       const meta = st.metas[ev.sessionId];
-      const chosen = meta?.model && st.models?.some((m) => m.ref === meta.model) ? meta.model : "";
+      const chosen =
+        meta?.model && st.models?.some((m) => m.ref === meta.model)
+          ? meta.model
+          : "";
       const asked = chosen || String(st.state?.settings.chatModel ?? "");
       startWaiting(ev.sessionId, ev.turnId, asked);
       // `running` is never drawn; it keeps the model for the end of the turn.
-      const lastTurn = { turnId: ev.turnId, status: "running" as const, model: asked, at: new Date().toISOString() };
+      const lastTurn = {
+        turnId: ev.turnId,
+        status: "running" as const,
+        model: asked,
+        at: new Date().toISOString(),
+      };
       setRunning(ev.sessionId, true);
       changeMeta(ev.sessionId, (m) => ({ ...m, lastTurn }));
       break;
@@ -84,12 +114,21 @@ export function handleEvent(ev: AgentEvent) {
       clearStream(ev.sessionId);
       stopWaiting(ev.sessionId);
       // The chat draws the end under the last message at once; the reload below brings the daemon's own `lastTurn` (api.md section 21).
-      const end = { turnId: ev.turnId, status: ev.status as LastTurn["status"], error: ev.error?.slice(0, 300), at: new Date().toISOString() };
+      const end = {
+        turnId: ev.turnId,
+        status: ev.status as LastTurn["status"],
+        error: ev.error?.slice(0, 300),
+        at: new Date().toISOString(),
+      };
       setRunning(ev.sessionId, false);
-      changeMeta(ev.sessionId, (m) => ({ ...m, lastTurn: { ...end, model: m.lastTurn?.model ?? "" } }));
+      changeMeta(ev.sessionId, (m) => ({
+        ...m,
+        lastTurn: { ...end, model: m.lastTurn?.model ?? "" },
+      }));
       // Reload the finished history of the open chat. Another session's turn (a subagent's,
       // a task's) ends without opening that session here.
-      if (ev.sessionId === getStore().activeSession) void openSession(ev.sessionId);
+      if (ev.sessionId === getStore().activeSession)
+        void openSession(ev.sessionId);
       void refreshSessions();
       break;
     }
@@ -122,6 +161,14 @@ export function handleEvent(ev: AgentEvent) {
     case "sideAnswer":
       onSideAnswer(ev);
       break;
+    case "secretRequest":
+      onSecretRequest(ev);
+      // The page had "taken" for the value; the keyring then refused it. Said here, without the value (the page never kept it).
+      if (ev.state === "failed")
+        notify(
+          `The secret ${ev.name} was not stored: the keyring refused it. Ask the agent to request it again.`,
+        );
+      break;
     case "researchUpdated":
       onResearch(ev);
       break;
@@ -147,7 +194,8 @@ export function handleEvent(ev: AgentEvent) {
     case "settingsChanged":
       // The event carries the whole settings (the answer of PUT /api/settings): no
       // second GET /api/state.
-      if (getStore().state && ev.settings && typeof ev.settings === "object") applySettings(ev.settings as StateView["settings"]);
+      if (getStore().state && ev.settings && typeof ev.settings === "object")
+        applySettings(ev.settings as StateView["settings"]);
       else void refreshState();
       void refreshTracker();
       break;
@@ -161,7 +209,8 @@ export function handleEvent(ev: AgentEvent) {
     case "notice": {
       // The status line of a turn is drawn in the chat, where the answer will appear (notices.md section 6).
       const status = /^turn:(.+):status$/.exec(ev.key ?? "");
-      if (status && ev.sessionId) setWaitingStatus(ev.sessionId, status[1], ev.text);
+      if (status && ev.sessionId)
+        setWaitingStatus(ev.sessionId, status[1], ev.text);
       else pushNotice(ev);
       break;
     }
@@ -209,7 +258,9 @@ export function init() {
   void refreshSessions().then(() => {
     if (!getStore().activeSession && getStore().sessions.length > 0) {
       // Continue the most recent conversation (voice too) instead of starting a new one.
-      const latest = [...getStore().sessions].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+      const latest = [...getStore().sessions].sort((a, b) =>
+        String(b.updatedAt).localeCompare(String(a.updatedAt)),
+      )[0];
       quiet(() => void openSession(latest.id));
     }
   });
