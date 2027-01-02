@@ -1,5 +1,6 @@
-//! `POST /api/sessions/:id/side` and `DELETE /api/sessions/:id/side/:sideId` (side-question.md section 4): a question beside the
-//! conversation, and its stop. The work is a function over the agent, tested without a server.
+//! `POST /api/sessions/:id/side`, `DELETE /api/sessions/:id/side/:sideId` and `POST /api/sessions/:id/side/decline` (side-question.md
+//! sections 4 and 5): a question beside the conversation, its stop, and the owner's no to its price. The work is a function over the
+//! agent, tested without a server.
 
 use std::sync::Arc;
 
@@ -67,6 +68,15 @@ pub async fn delete_side(State(st): State<Arc<AppState>>, Path((id, side)): Path
     }
 }
 
+/// Cancel on the price: the no goes into the audit log, as the yes does (side-question.md section 5).
+pub async fn post_decline(State(st): State<Arc<AppState>>, Path(id): Path<String>) -> ApiResult<Response> {
+    if st.agent.side_decline(&id) {
+        Ok(StatusCode::NO_CONTENT.into_response())
+    } else {
+        Err(not_found("no price of a side question waits for an answer"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,7 +124,7 @@ mod tests {
 
     async fn agent() -> (Arc<Agent>, String, tempfile::TempDir) {
         let dir = tempfile::tempdir().unwrap();
-        let store = SessionStore::new(dir.path()).unwrap();
+        let store = SessionStore::new(dir.path().join("sessions")).unwrap();
         let meta = store.create("t").await.unwrap();
         store.append(&meta.id, &[Message::user("hello")]).await.unwrap();
         let (events, _) = broadcast::channel(16);
@@ -122,7 +132,7 @@ mod tests {
         let agent = Agent::new(AgentDeps {
             services: None,
             hooks: None,
-            audit: None,
+            audit: Some(Arc::new(kagent_core::audit::AuditLog::open(&dir.path().join("audit.jsonl")).unwrap())),
             model: Arc::new(Says),
             tools: Arc::new(ToolRegistry::new()),
             permissions: Arc::new(PermissionEngine::new(PermissionMode::Ask, vec![])),
@@ -157,5 +167,62 @@ mod tests {
         assert!(accept > 1);
         assert!(matches!(ask(&agent, &id, &json!({"question": "x", "accept": accept / 2})).await, Err(NotSent::Cost(_))), "a yes to less is no yes to this");
         ask(&agent, &id, &json!({"question": "x", "accept": accept})).await.unwrap();
+    }
+
+    /// The audit log of the test's agent: its approval records.
+    fn approvals(dir: &tempfile::TempDir) -> Vec<Value> {
+        let text = std::fs::read_to_string(dir.path().join("audit.jsonl")).unwrap();
+        text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()).filter(|r| r["kind"] == "approval").collect()
+    }
+
+    #[tokio::test]
+    async fn cancel_on_the_price_is_recorded_once_and_only_after_a_price() {
+        let (agent, id, dir) = agent().await;
+        agent.set_spend(Arc::new(Dear));
+        assert!(!agent.side_decline(&id), "no price was said yet");
+        let Err(NotSent::Cost(price)) = ask(&agent, &id, &json!({"question": "x"})).await else { panic!("sent without asking") };
+        assert!(agent.side_decline(&id));
+        assert!(!agent.side_decline(&id) && !agent.side_decline("no-such-session"));
+        let records = approvals(&dir);
+        assert_eq!(records.len(), 1, "{records:?}");
+        let data = &records[0]["data"];
+        assert_eq!((records[0]["sessionId"].as_str(), data["decision"].as_str(), data["summary"].as_str(), data["model"].as_str()), (Some(id.as_str()), Some("deny"), Some("Side question"), Some("p::m")));
+        assert_eq!((&data["estimateMicro"], &data["currency"], &data["tokens"]), (&price["estimateMicro"], &price["currency"], &price["tokens"]), "the daemon's own figures");
+    }
+
+    /// side-question.md section 5: the request of a side question is under the project's provider rule, as a turn's is.
+    #[tokio::test]
+    async fn a_side_question_of_a_ruled_project_reaches_no_provider_the_rule_refuses() {
+        use kagent_core::agent::side::SideStatus;
+        use kagent_core::protocol::AgentEvent;
+
+        let r = crate::project_rules::tests::rig("custom-2::m", json!({"mode": "localOnly"})).await;
+        let id = r.session(None).await;
+        assert_eq!(r.turn(&id, "hello outside").await.text, "from remote");
+        // Without a project the side question is answered by the same provider.
+        let mut events = r.events.subscribe();
+        async fn last(events: &mut broadcast::Receiver<AgentEvent>) -> (SideStatus, String, String) {
+            loop {
+                if let AgentEvent::SideAnswer { state, text, error, .. } = tokio::time::timeout(Duration::from_secs(20), events.recv()).await.unwrap().unwrap() {
+                    if state != SideStatus::Writing {
+                        return (state, text, error.unwrap_or_default());
+                    }
+                }
+            }
+        }
+        ask(&r.agent, &id, &json!({"question": "which greeting was that?"})).await.unwrap();
+        assert_eq!(last(&mut events).await, (SideStatus::Done, "from remote".into(), String::new()));
+        assert_eq!(r.remote.count(), 2);
+
+        // Moved into the project that allows only local providers: the question about it stays on this machine.
+        r.agent.set_project(&id, Some(r.project.clone())).await.unwrap();
+        // The provider layer refuses the request as it refuses a turn's: the panel gets the reason as the failure.
+        ask(&r.agent, &id, &json!({"question": "the secret plan of acme?"})).await.unwrap();
+        let (state, text, why) = last(&mut events).await;
+        assert_eq!((state, text.as_str()), (SideStatus::Failed, ""));
+        assert!(why.starts_with("not sent: project acme allows only local providers; m is at R ("), "{why}");
+        assert!(!why.contains("k-0001-secret"), "{why}");
+        assert_eq!(r.remote.count(), 2, "the refused provider got no connection");
+        assert!(!r.remote.bodies().iter().any(|b| b.contains("secret plan")));
     }
 }

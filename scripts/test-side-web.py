@@ -12,7 +12,7 @@ from picker_web_lib import ROUTES, Env, report
 
 SHOTS = tempfile.gettempdir() + "/kagent-side-shots"
 MSGS = [{"role": "user", "content": "first question"}, {"role": "assistant", "content": "first answer"}]
-STATE = {"asked": [], "stopped": [], "reply": None, "early": False, "n": 0}
+STATE = {"asked": [], "stopped": [], "declined": 0, "reply": None, "early": False, "n": 0}
 PRICE = {"error": {"code": "cost", "message": "dear"}, "estimateMicro": 420_000, "currency": "USD", "tokens": 52_000}
 
 
@@ -25,6 +25,9 @@ def route(method, path, body):
             return reply
         STATE["n"] += 1
         return 202, {"sideId": f"side_{STATE['n']}", "model": "deepseek::deepseek-flash", "waits": STATE["early"]}
+    if path == "/api/sessions/s1/side/decline" and method == "POST":
+        STATE["declined"] += 1
+        return 204, b""
     if path.startswith("/api/sessions/s1/side/") and method == "DELETE":
         STATE["stopped"].append(path.rsplit("/", 1)[1])
         return 404, {"error": {"code": "not_found", "message": "this side question is over"}}
@@ -121,6 +124,15 @@ async def checks(env, results, t, size):
     v = await phase(page, "price")
     results[f"{k}: the price is shown before anything is sent"] = "0.42 USD" in v["note"] and "Cancel" in v["buttons"]
     await page.shot(f"{t}-{size[0]}-price")
+    # Cancel tells the daemon, which records the no; then the same question again, and Ask.
+    declined = STATE["declined"]
+    await press(page, "Cancel")
+    await page.until(f"!{PANEL}", "the panel closed by Cancel")
+    await asyncio.sleep(0.2)
+    results[f"{k}: Cancel on the price tells the daemon once and sends no question"] = STATE["declined"] == declined + 1 and STATE["asked"][-1] == {"question": "a dear one"}
+    STATE["reply"] = (409, PRICE)
+    await write(page, INPUT, "/btw a dear one")
+    await phase(page, "price")
     STATE["early"] = True
     await press(page, "Ask")
     v = await phase(page, "writing")
