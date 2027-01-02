@@ -1,0 +1,13 @@
+{
+ "area": "Workflows and coding agents",
+ "title": "Flows: edit your workflows by drawing",
+ "text": "In Flows you can now move the boxes, draw and delete wires and add steps, and it changes what KAgent does. On the Map a wire from one workflow to another starts the second when the first ends; schedules and GitHub triggers are drawn the same way.",
+ "steps": [
+  "Press Flows, then the plus sign and New workflow, or open a shipped one and press Duplicate.",
+  "Add steps from the list on the left, draw the wire from the reviewer back to the implementer, and press Save.",
+  "On the Map, draw a wire between two workflows and fill in the form; the new trigger is off until you switch it on.",
+  "Press Ctrl+Z to undo, and Tidy to put the boxes back in order."
+ ],
+ "pictures": [],
+ "notTried": true
+}

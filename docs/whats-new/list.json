@@ -890,10 +890,24 @@
      "notTried": true
     },
     {
+     "id": "flows-edit",
+     "area": "Workflows and coding agents",
+     "title": "Flows: edit your workflows by drawing",
+     "text": "In Flows you can now move the boxes, draw and delete wires and add steps, and it changes what KAgent does. On the Map a wire from one workflow to another starts the second when the first ends; schedules and GitHub triggers are drawn the same way.",
+     "steps": [
+      "Press Flows, then the plus sign and New workflow, or open a shipped one and press Duplicate.",
+      "Add steps from the list on the left, draw the wire from the reviewer back to the implementer, and press Save.",
+      "On the Map, draw a wire between two workflows and fill in the form; the new trigger is off until you switch it on.",
+      "Press Ctrl+Z to undo, and Tidy to put the boxes back in order."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "flows-section",
      "area": "Workflows and coding agents",
      "title": "Flows: your workflows as pictures",
-     "text": "A new Flows entry in the menu draws a map of your workflows, schedules and triggers, and a picture of every workflow in its own tab. It is for reading: editing stays in Settings.",
+     "text": "A new Flows entry in the menu draws a map of your workflows, schedules and triggers, and a picture of every workflow in its own tab. Settings still has the full form of a workflow.",
      "steps": [
       "Press Flows in the menu: the Map shows every workflow and what starts it.",
       "Double-click a workflow, or press Enter on it, to open its picture in a tab.",
