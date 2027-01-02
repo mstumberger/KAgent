@@ -40,7 +40,7 @@ in a request, a result, an event, the transcript, a log, the audit log or a comm
   the value, before the keyring has it; when the keyring then refuses, the window gets the event with state `failed` and says so
   (a toast with the name, never the value). The keyring replaces an entry in one step (`secrets/all.rs` `keep`): it never
   deletes first, so an error between two steps cannot lose the old value and the new one. The same `keep` puts keys back at a
-  restore. **The stored value is read back** and compared: every agent secret has the same label, and whether every keyring
+  restore. `TokenStore::set` does the same. **The stored value is read back** and compared: every agent secret has the same label, and whether every keyring
   (KWallet) replaces by the attributes alone is not known, so an entry that does not hold what was typed ends as `failed`.
   **Storing has 120 seconds**: a keyring that waits to be unlocked does not hold the typed value for ever; after that the
   value is dropped and the state is `failed`.
