@@ -197,6 +197,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/flows/map/layout", get(crate::runs::layout::map_get).put(crate::runs::layout::map_put))
         .route("/workflows/{name}/schedule", get(crate::runs::schedule::get).put(crate::runs::schedule::put).delete(crate::runs::schedule::delete))
         .route("/flows", get(crate::runs::flows::list).post(crate::runs::flows::post))
+        .route("/flows/node-kinds", get(crate::runs::flows::node_kinds))
         .route("/flows/{name}", get(crate::runs::flows::get).put(crate::runs::flows::put).delete(crate::runs::flows::delete))
         .route("/flows/{name}/check", post(crate::runs::flows::check))
         .route("/flows/{name}/run", post(crate::runs::flow_run::post_start))

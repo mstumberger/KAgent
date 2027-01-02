@@ -73,7 +73,7 @@ async fn no_name_leaves_the_folder_or_takes_a_kept_one() {
     let (runs, dir) = rig().await;
     std::fs::create_dir_all(dir.path().join("flows")).unwrap();
     std::fs::write(dir.path().join("secret.yaml"), "x").unwrap();
-    for name in ["../secret", "map", "layouts", ".hidden", "a/b", "A", ""] {
+    for name in ["../secret", "map", "layouts", "node-kinds", ".hidden", "a/b", "A", ""] {
         assert_eq!(refused(runs.flow(name)).0, StatusCode::BAD_REQUEST, "{name}");
         assert_eq!(refused(runs.create_flow(&flow(name))).0, StatusCode::BAD_REQUEST, "{name}");
         assert_eq!(refused(runs.replace_flow(name, &flow(name))).0, StatusCode::BAD_REQUEST, "{name}");

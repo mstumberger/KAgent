@@ -123,7 +123,7 @@ fn a_name_has_the_shape_of_a_workflows_and_two_are_kept() {
     for bad in ["", "A", "a b", "-a", ".hidden", "../x", "a/b"] {
         refused(|v| v["name"] = bad.into(), "name: lower case letters, digits and hyphens");
     }
-    for kept in ["map", "layouts"] {
+    for kept in ["map", "layouts", "node-kinds"] {
         refused(|v| v["name"] = kept.into(), &format!("name: `{kept}` is kept for KAgent's own use"));
     }
     refused(|v| v["description"] = " ".into(), "description: 1 to 300 characters");

@@ -62,3 +62,20 @@ async fn a_skill_node_names_a_skill_that_is_on_and_may_be_used_in_the_project() 
     std::fs::write(dir.path().join("skill-projects.json"), "{ damaged").unwrap();
     assert!(runs.engine.flow_skill("triage", Some(&dir.path().to_string_lossy())).is_none(), "nobody knows its project: it is not given");
 }
+
+#[tokio::test]
+async fn the_check_route_knows_every_kind() {
+    let (runs, _dir) = super::tests::rig().await;
+    let said = |node: Value| {
+        let mut flow = super::flows_tests::flow("mine");
+        flow["definition"]["nodes"][1] = node;
+        runs.check_flow("mine", &flow).unwrap()
+    };
+    let sub = |why: &str| Some(format!("node `fix`: {why}"));
+    let shell = said(json!({"id": "fix", "kind": "tool", "tool": "shell", "args": {"command": "id"}}));
+    assert!(shell.unwrap().starts_with("node `fix`: a flow does not call `shell`: "));
+    assert_eq!(said(json!({"id": "fix", "kind": "skill", "worker": {"kind": "subagent", "profile": "implementer"}, "skill": "nope", "prompt": "x"})), sub("there is no skill `nope`"));
+    assert_eq!(said(json!({"id": "fix", "kind": "for_each", "list": "nodes.sub.fields.x", "node": "gone"})), sub("there is no node `gone` to run"));
+    assert_eq!(said(json!({"id": "fix", "kind": "conversation", "to": "new", "text": "x"})), sub("a new conversation needs a `title` of 1 to 120 characters on one line, without `{{`"));
+    assert_eq!(said(json!({"id": "fix", "kind": "conversation", "to": "origin", "text": "{{input.goal}}"})), None);
+}

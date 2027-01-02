@@ -4,6 +4,7 @@
 //! (`call.rs`) with the tools it may be (`tools.rs`), a skill's text (`skill.rs`),
 //! the runs of a for_each (`inner.rs`, `each.rs`), the post of a conversation node (`say.rs`), its start, its answers and what it does with nobody there
 //! (`control.rs`), what a trigger approves (`approved.rs`), its words (`report.rs`).
+//! What an editor offers is `kinds.rs`.
 
 mod approved;
 mod call;
@@ -14,6 +15,7 @@ mod each;
 mod emit;
 mod graph;
 mod inner;
+mod kinds;
 mod nodes;
 mod output;
 mod report;
@@ -57,4 +59,4 @@ pub const MAX_TITLE_CHARS: usize = 120;
 /// References in one text.
 pub const MAX_REFS: usize = 10;
 /// Names that are no flow: routes and folders of KAgent beside the flows.
-pub const KEPT_NAMES: [&str; 2] = ["map", "layouts"];
+pub const KEPT_NAMES: [&str; 3] = ["map", "layouts", "node-kinds"];

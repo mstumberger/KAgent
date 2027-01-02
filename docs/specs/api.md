@@ -795,7 +795,7 @@ Owner token only: no `/api/agent/*` route and no MCP tool; one chat tool starts 
 | POST `/api/runs/:id/nodes/:node/answer` | `{button, since}` (`since` of the `ask` it answers) | the Run: the owner's answer to a node that waits; 400 for a button it does not have, 404, 409 when it does not wait, asks another question by now (`since` is not that of its `ask`) or the run is paused |
 
 A flow run is a Run with `flow: {attended, definition, current, nodes: [{id, state, rounds, startedAt, endedAt, outcome, output: {ok, text, fields}, error, ask: {kind,
-text, buttons, since}, run, ownerThere}], edges: [{from, to, on, rounds}]}` (`flows.md` section 2.8); `output` is text of workers and commands. A run a flow started has
+text, buttons, since}, run, ownerThere, items}], edges: [{from, to, on, rounds}]}` (`flows.md` section 2.8); `output` is text of workers and commands. A run a flow started has
 `parentRun`, `parentNode` and `cap` (the limits the flow had left). A row of `GET /api/runs` has `kind` (`flow` or `workflow`), `parentRun` and `parentNode`. For a flow run the routes of a task's
 decision, Retry, assign and findings, `protect` and `rerun` answer 409.
 

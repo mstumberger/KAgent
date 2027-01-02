@@ -166,6 +166,17 @@ async fn a_tool_node_gives_a_conversation_no_tool_it_does_not_have() {
     assert_eq!(said(limit(Some(&["desktop"]), false, &[])), None);
 }
 
+#[tokio::test]
+async fn an_editor_is_offered_the_tools_a_node_may_name_and_no_other() {
+    let f = fl().await;
+    let offered = || f.w.engine.flow_kinds()["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(offered(), ["notify", "process_list", "write_file"], "the rig has shell and the probes too");
+    let all = f.w.engine.flow_kinds();
+    assert!(all["tools"][1]["schema"]["properties"]["path"].is_object() && all["limits"]["items"] == 20 && all["kinds"].as_array().unwrap().len() == 12);
+    f.w.agent.set_tool_groups(Some(vec!["system".into()]));
+    assert_eq!(offered(), ["process_list"], "a group that is off is not offered");
+}
+
 // ------------------------------------------------------------------ skill
 
 type Library = Arc<Mutex<Option<FlowSkill>>>;

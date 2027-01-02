@@ -233,6 +233,11 @@ pub async fn list(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
     Ok(Json(st.runs.flows_json()).into_response())
 }
 
+/// GET `/api/flows/node-kinds` (flows.md section 3.9).
+pub async fn node_kinds(State(st): State<Arc<AppState>>) -> ApiResult<Response> {
+    Ok(Json(st.runs.engine.flow_kinds()).into_response())
+}
+
 pub async fn get(State(st): State<Arc<AppState>>, UrlPath(name): UrlPath<String>) -> ApiResult<Response> {
     Ok(Json(flow_json(&st.runs.flow(&name)?)).into_response())
 }

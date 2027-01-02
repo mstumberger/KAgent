@@ -299,7 +299,7 @@ would need a second place in the board, the tickets, Telegram, the calendar, the
 forgotten would be a way around a rule. So:
 
 - `flow`: `{attended, definition, current, nodes, edges}`. `definition` is the copy the run uses; `nodes` has for each node `{id, state, rounds, startedAt, endedAt,
-  outcome, output, error, ask, run, ownerThere}`; `edges` the edges with `max_rounds`, each `{from, to, on, rounds}`. Absent in every other run, so older files load
+  outcome, output, error, ask, run, ownerThere, items}` (`items`, 3.7: `{n, ok, text}` for each item that ended); `edges` the edges with `max_rounds`, each `{from, to, on, rounds}`. Absent in every other run, so older files load
   and older runs are written as before.
 - `parentRun`, `parentNode` and `cap` (`{requests?, tokens?, minutes?}`, 2.7) on a run a flow started. It is a normal run of its workflow in every other way, with the same `originSession`
   and the same Paired device behind it: `startedBy` is the flow's, so a revoke stops both, and `words` (the devices that wrote into the flow's run until then,
@@ -307,7 +307,7 @@ forgotten would be a way around a rule. So:
 - `workflow` is the flow's name. `definition` is made from the flow for the code that reads it: one `implementer` step per worker node (its id, worker and model),
   the commands of the check nodes as `checks` (the same command once), the flow's `budget`. It has the mark
   `per_node` (the worker of a task is the step with the task's id), which no workflow file and no form can set. It is never saved as a workflow.
-- `tasks` has one task per `worker`, `check` and `workflow` node (the id of the node), so usage, budgets, parks, the counts of a row and the tickets (one per
+- `tasks` has one task per `worker`, `skill`, `tool`, `check`, `workflow` and `for_each` node (the id of the node; the one a `for_each` runs has none), so usage, budgets, parks, the counts of a row and the tickets (one per
   run, one below it per task) work as they do. A node and its task are written together. A check task and a workflow task have no worker. A node the run never
   came to leaves its task `dropped`.
 - A flow run is not in the scorecard: nothing reviewed its workers. A run it started is.
@@ -488,5 +488,9 @@ Owner token only. A phone: the reads pass, the writes need the Step-up, as for t
 | PUT `/api/flows/:name/schedule` | `{schedule, goal, project, enabled?, policy?}` | 201 the first time, 200 after; 400 |
 | DELETE `/api/flows/:name/schedule` | | 204; 404 |
 | GET `/api/flows/node-kinds` | | `{kinds: [{kind, fields: [{name, type, required, max?, min?, values?}], outcomes, gives}], tools: [{name, description, schema}], limits}`: what an editor offers; `tools` are the ones a `tool` node may name now |
+
+`type` of a field is what an editor shows for it: `id`, `text`, `template` (with references), `words` (a list of texts), `number`, `object`, `choice` and `choices` (of `values`), `reference`, `value`,
+or the thing it names: `worker`, `model`, `workflow`, `skill`, `tool`, `node`. `min` and `max` count characters, entries or bytes, or bound a number. `gives` is null where a worker's answer decides. The answer
+is a help and no check: a save and a start check everything themselves.
 
 `node-kinds` is kept as a name: no flow has it (2.3). `POST /api/flows/:name/check` knows all of this section.

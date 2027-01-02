@@ -180,6 +180,7 @@
 /workflows/{name}/layout | GET | PUT
 /workflows/{name}/schedule | GET | PUT DELETE
 /flows | GET | POST
+/flows/node-kinds | GET |
 /flows/{name} | GET | PUT DELETE
 /flows/{name}/check | POST |
 /flows/{name}/run |  | POST
