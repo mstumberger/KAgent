@@ -192,6 +192,9 @@ pub struct Run {
     /// The limits the owner raised (workflows.md section 17.6), not written into the definition.
     #[serde(default, skip_serializing_if = "super::budget::Raised::is_empty")]
     pub raised: super::budget::Raised,
+    /// What the flow that started this run had left of its run budget then (flows.md section 2.7).
+    #[serde(default, skip_serializing_if = "super::budget::Limits::is_none")]
+    pub cap: super::budget::Limits,
     /// Limits an answer or a stream went past (section 17.3).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub over: Vec<super::budget::Over>,

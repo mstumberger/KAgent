@@ -109,7 +109,7 @@ async fn a_run_started_with_a_text_of_a_node_is_not_named_after_it_and_its_reaso
     let f = fl().await;
     script(&f.w.project, "ok.sh", "exit 0");
     let a = format!("id: a, kind: worker, {WORKER}, prompt: one");
-    f.put("", &[START, &a, "id: sub, kind: workflow, workflow: chk, goal: \"Do {{nodes.a.text}}\"", END], &["from: start, to: a", "from: a, to: sub", "from: sub, to: done"]);
+    f.put(BUDGET, &[START, &a, "id: sub, kind: workflow, workflow: chk, goal: \"Do {{nodes.a.text}}\"", END], &["from: start, to: a", "from: a, to: sub", "from: sub, to: done"]);
     f.w.model.script(&tag("a"), vec![say(HOSTILE)]);
     let chat = f.w.store.create("chat").await.unwrap().id;
     let id = f.try_start(true, Some(&chat)).await.unwrap().id;

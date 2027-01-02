@@ -36,7 +36,7 @@ fn read(v: &Value) -> Result<FlowDefinition, String> {
 /// start -> fix -> tests -> (failed, 3 times) fix; tests -> risky -> yes ask, no done; ask -> done or stop.
 fn good() -> Value {
     json!({
-        "name": "a-flow", "description": "d",
+        "name": "a-flow", "description": "d", "budget": {"run": {"requests": 400}},
         "nodes": [
             {"id": "start", "kind": "start"},
             {"id": "fix", "kind": "worker", "worker": {"kind": "subagent", "profile": "implementer"}, "prompt": "do {{input.goal}} {{nodes.tests.text}}"},
@@ -227,6 +227,13 @@ fn workflow_nodes() {
     refused(with("nope"), "node `fix`: there is no workflow `nope`");
     refused(with("other-flow"), "node `fix`: `other-flow` is a flow, and a flow runs only workflows");
     refused(with("pushes"), "node `fix`: the workflow `pushes` has a push or a pull request step, which a flow does not run");
+    for budget in [json!({}), json!({"task": {"requests": 9}, "stall": {"repeats": 3}})] {
+        let free = |v: &mut Value| {
+            with("implement-review")(v);
+            v["budget"] = budget;
+        };
+        refused(free, "node `fix`: neither the flow nor the workflow `implement-review` has a run budget (budget.run), and a run that a flow starts needs one");
+    }
 }
 
 #[test]

@@ -16,6 +16,11 @@ fn at(node: &Node) -> String {
     format!("node `{}`", shown(node.id()))
 }
 
+/// Why a flow does not start the workflow `name`.
+pub(in crate::workflow) fn no_budget(name: &str) -> String {
+    format!("neither the flow nor the workflow `{}` has a run budget (budget.run), and a run that a flow starts needs one", shown(name))
+}
+
 fn arrow(e: &Edge) -> String {
     format!("edge `{}` -> `{}`", shown(&e.from), shown(&e.to))
 }
@@ -52,7 +57,7 @@ impl FlowDefinition {
             }
         }
         for n in &self.nodes {
-            check_node(n, known)?;
+            check_node(n, known, self.budget.run.is_none())?;
         }
         let checks = self.nodes.iter().filter(|n| matches!(n, Node::Check { .. })).count();
         if checks > MAX_CHECKS {
@@ -146,7 +151,8 @@ impl FlowDefinition {
     }
 }
 
-fn check_node(n: &Node, known: &Known) -> Result<(), String> {
+/// `unlimited`: the flow has no run budget.
+fn check_node(n: &Node, known: &Known, unlimited: bool) -> Result<(), String> {
     let at = at(n);
     if let Some((field, text)) = n.template() {
         let max = if matches!(n, Node::Workflow { .. } | Node::Worker { .. }) { MAX_PROMPT_CHARS } else { MAX_TEXT_CHARS };
@@ -165,6 +171,9 @@ fn check_node(n: &Node, known: &Known) -> Result<(), String> {
             let def = (known.workflow)(workflow).map_err(|why| format!("{at}: {why}"))?;
             if def.doing(Do::Push).is_some() || def.doing(Do::PullRequest).is_some() {
                 return Err(format!("{at}: the workflow `{}` has a push or a pull request step, which a flow does not run", shown(workflow)));
+            }
+            if unlimited && def.budget.run.is_none() {
+                return Err(format!("{at}: {}", no_budget(workflow)));
             }
         }
         Node::Worker { worker, model, .. } => {

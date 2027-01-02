@@ -19,6 +19,7 @@ mod walk;
 mod check_tests;
 
 pub use control::{FlowLookup, FlowStart, MAX_STARTS_PER_HOUR};
+pub(super) use check::no_budget;
 pub(super) use control::not_for_a_flow;
 pub use definition::{Edge, EndResult, FlowDefinition, Known, Node, Op};
 pub use check::name_problem;

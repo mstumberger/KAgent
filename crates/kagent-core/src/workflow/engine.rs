@@ -398,4 +398,4 @@ pub fn state_word(state: RunState) -> String {
 mod origin;
 mod scorecard;
 mod start;
-pub(super) use start::Extra;
+pub(super) use start::{Extra, Parent};

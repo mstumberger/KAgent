@@ -180,7 +180,7 @@ A definition is checked when it is saved, when the folder is read, and again whe
 | a missing edge | ``node `<a>`: it has no edge for `ok` `` ; ``node `<d>`: a decision needs an edge for `yes` and one for `no`, and `<no>` is missing`` ; ``node `<w>`: the button `<label>` has no edge`` |
 | reachable | ``node `<x>`: nothing leads to it from the start`` ; ``node `<x>`: no end can be reached from it`` |
 | loops | ``the loop `<a>` -> `<b>` -> `<a>` has no edge with max_rounds`` ; ``edge `<a>` -> `<b>`: max_rounds is 1 to 10, not <n>`` |
-| a workflow node | ``node `<x>`: there is no workflow `<name>` `` ; ``node `<x>`: `<name>` is a flow, and a flow runs only workflows`` ; ``node `<x>`: the workflow `<name>` has a push or a pull request step, which a flow does not run`` |
+| a workflow node | ``node `<x>`: there is no workflow `<name>` `` ; ``node `<x>`: `<name>` is a flow, and a flow runs only workflows`` ; ``node `<x>`: the workflow `<name>` has a push or a pull request step, which a flow does not run`` ; ``node `<x>`: neither the flow nor the workflow `<name>` has a run budget (budget.run), and a run that a flow starts needs one`` |
 | a worker node | ``node `<x>`: there is no subagent profile `<p>` `` ; ``node `<x>`: there is no coding agent profile `<p>` `` ; the model's own sentence |
 | a check node | ``node `<x>`.argv: <the sentence of workflows.md 16.2>`` ; ``node `<x>`: a command never holds `{{`: text of another node is not put into a command`` ; ``a flow has at most 8 check nodes, not <n>`` |
 | a decision | ``node `<x>`: `field` is one reference like nodes.<id>.fields.<name>, not `<text>` `` ; ``node `<x>`: `<op>` needs a number in `value` `` |
@@ -272,7 +272,11 @@ A `workflow` node is `needs_owner` without an `ask` while the run it started nee
    - Spending: the sessions of a run have the origin `run`, so the spend guard treats each worker as unattended whatever `attended` says (`spend.md`
      section 4), and their calls keep to the reserve (`routes.md` section 6.2).
 4. **Budgets.** `budget.run` covers the workers of the flow and, when it has ended, what a started run used; `budget.task` each worker node, all its rounds
-   together. A started run is under its own workflow's budget. With the run's budget spent no `workflow` node starts a run: it waits as a worker does.
+   together. With the run's budget spent no `workflow` node starts a run: it waits as a worker does. A started run is held, while it works, to what
+   the flow had left when it started it: its `cap`, unit by unit, and the smaller of the cap and of the workflow's own `budget.run` wins (minutes are rounded
+   down, at least 1 while seconds are left). At that limit it parks as at every budget, and only the owner's own raise of that run goes above it; what it
+   used counts for the flow all the same. So a `workflow` node needs a run budget, the flow's or the workflow's: without both the definition is refused at
+   save and at the start (2.3), and the node fails when the workflow's file lost its budget meanwhile.
 5. **Limits.** 40 nodes, 60 edges, 8 check nodes; at most **3 starts of one flow in an hour**, counted from the run files, so a restart does not reset it
    (409 ``the flow <name> was started 3 times in the last hour: wait until <time>``); depth 1: a flow starts workflows, and a workflow starts no flow.
 6. **The same start as every run**: the folder check, the goal's length, the profiles, the project's provider rule for every worker node, the coding agents'
@@ -290,7 +294,7 @@ forgotten would be a way around a rule. So:
 - `flow`: `{attended, definition, current, nodes, edges}`. `definition` is the copy the run uses; `nodes` has for each node `{id, state, rounds, startedAt, endedAt,
   outcome, output, error, ask, run, ownerThere}`; `edges` the edges with `max_rounds`, each `{from, to, on, rounds}`. Absent in every other run, so older files load
   and older runs are written as before.
-- `parentRun` and `parentNode` on a run a flow started. It is a normal run of its workflow in every other way, with the same `originSession`.
+- `parentRun`, `parentNode` and `cap` (`{requests?, tokens?, minutes?}`, 2.7) on a run a flow started. It is a normal run of its workflow in every other way, with the same `originSession`.
 - `workflow` is the flow's name. `definition` is made from the flow for the code that reads it: one `implementer` step per worker node (its id, worker and model),
   the commands of the check nodes as `checks` (the same command once), the flow's `budget`. It has the mark
   `per_node` (the worker of a task is the step with the task's id), which no workflow file and no form can set. It is never saved as a workflow.

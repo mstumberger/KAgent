@@ -11,9 +11,10 @@ use super::state::{FlowRun, NodeState};
 use super::walk::Ran;
 use crate::agent::children::ChildStatus;
 use crate::workflow::attempts::{transient_reason, Retried};
+use crate::workflow::budget::left_of;
 use crate::workflow::checks::CheckOutcome;
 use crate::workflow::definition::Role;
-use crate::workflow::engine::{Engine, EngineError, Extra, StartRequest, MAX_GOAL_CHARS};
+use crate::workflow::engine::{Engine, EngineError, Extra, Parent, StartRequest, MAX_GOAL_CHARS};
 use crate::workflow::model::{title_of, Run, RunState, TaskState};
 use crate::workflow::limit::LimitHit;
 use crate::workflow::park::RESET_LINE;
@@ -228,8 +229,9 @@ impl Engine {
             Err(why) => return Ran::broken(format!("the node `{id}`: {why}")),
         };
         let attended = flow.may_ask();
+        let parent = Parent { run: run.id.clone(), node: id.into(), title, cap: left_of(run) };
         let req = StartRequest { workflow: workflow.into(), project: run.project.clone(), goal, origin_session: run.origin_session.clone(), ticket: None, models: Default::default(), schedule: None, attended, desk: false, trigger: None, event: None };
-        match Box::pin(self.start_inner_on(req, None, None, None, None, Extra::Sub { run: run.id.clone(), node: id.into(), title })).await {
+        match Box::pin(self.start_inner_on(req, None, None, None, None, Extra::Sub(Box::new(parent)))).await {
             Ok(sub) => {
                 let kept = self.modify_if(&run.id, Some(cancel), |r| r.flow.as_mut().and_then(|f| f.node_mut(id)).map(|n| n.run = Some(sub.id.clone())));
                 if matches!(kept, Ok(Some(_))) {

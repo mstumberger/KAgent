@@ -11,8 +11,18 @@ pub(in crate::workflow) enum Extra {
     Replay(Box<super::super::backtest::Replay>),
     /// A graph flow, checked (flows.md section 2).
     Flow(Box<super::super::flow::FlowDefinition>),
-    /// The node `node` of the flow's run `run` starts it. `title`: its name without the text of a node, which its goal can hold.
-    Sub { run: String, node: String, title: String },
+    /// A node of a flow's run starts it.
+    Sub(Box<Parent>),
+}
+
+/// What a run a flow starts has of the flow's run.
+pub(in crate::workflow) struct Parent {
+    pub run: String,
+    pub node: String,
+    /// The run's name without the text of a node, which its goal can hold.
+    pub title: String,
+    /// What the flow has left of its run budget.
+    pub cap: super::super::budget::Limits,
 }
 
 impl Engine {
@@ -65,7 +75,7 @@ impl Engine {
             Extra::None => (None, None, None),
             Extra::Replay(r) => (Some(*r), None, None),
             Extra::Flow(f) => (None, Some(*f), None),
-            Extra::Sub { run, node, title } => (None, None, Some((run, node, title))),
+            Extra::Sub(p) => (None, None, Some(*p)),
         };
         let mut def = match (&candidate, &pinned, &flow) {
             (_, _, Some(f)) => f.as_run_definition(),
@@ -99,6 +109,10 @@ impl Engine {
         // A flow was checked by its own rules (`start_flow`): what is made from it is no workflow.
         if flow.is_none() {
             def.check(&known).map_err(EngineError::Invalid)?;
+        }
+        // A file can have changed since the flow was checked: what a flow starts has a run budget, its own or the flow's (flows.md section 2.7).
+        if parent.as_ref().is_some_and(|p| p.cap.is_none()) && def.budget.run.is_none() {
+            return Err(EngineError::Invalid(super::super::flow::no_budget(&def.name)));
         }
         if let Some(why) = limit.and_then(|h| self.worker_outside(&def, h)) {
             return Err(EngineError::Invalid(why));
@@ -182,7 +196,7 @@ impl Engine {
         if parent.is_none() && self.full() {
             return Err(EngineError::Conflict(format!("{max} runs are active already (workflows.maxRuns): wait for one to end, or stop one")));
         }
-        let title = parent.as_ref().map_or_else(|| title_of(&goal), |(_, _, title)| title.clone());
+        let title = parent.as_ref().map_or_else(|| title_of(&goal), |p| p.title.clone());
         let mut meta = self.agent.store().create_with(&format!("Run: {title}"), SessionOrigin::Run, None).await.map_err(|e| EngineError::Failed(e.to_string()))?;
         meta.project = Some(project.clone());
         self.agent.store().save_meta(&meta).await.map_err(|e| EngineError::Failed(e.to_string()))?;
@@ -226,6 +240,7 @@ impl Engine {
             planner_usage: Default::default(),
             pending_checks: pending,
             raised: Default::default(),
+            cap: parent.as_ref().map(|p| p.cap).unwrap_or_default(),
             over: Vec::new(),
             warned: Vec::new(),
             compare: candidate.as_ref().map(|c| c.tag.clone()),
@@ -242,8 +257,8 @@ impl Engine {
             trigger: req.trigger.map(|t| t.origin),
             event: req.event,
             flow: None,
-            parent_run: parent.as_ref().map(|(run, ..)| run.clone()),
-            parent_node: parent.map(|(_, node, _)| node),
+            parent_run: parent.as_ref().map(|p| p.run.clone()),
+            parent_node: parent.map(|p| p.node),
             created_at: now,
             updated_at: now,
         };

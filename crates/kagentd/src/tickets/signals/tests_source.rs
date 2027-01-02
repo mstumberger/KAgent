@@ -44,6 +44,7 @@ fn run(state: RunState, tasks: Vec<Task>) -> Run {
         planner_usage: Default::default(),
         pending_checks: Vec::new(),
         raised: Default::default(),
+        cap: Default::default(),
         over: Vec::new(),
         warned: Vec::new(),
         compare: None,

@@ -35,6 +35,9 @@ pub fn text(head: &str, nodes: &[&str], edges: &[&str]) -> String {
     format!("name: f\ndescription: d\n{head}nodes:\n{}edges:\n{}", lines(nodes), lines(edges))
 }
 
+/// A flow that starts a run has a run budget.
+pub const BUDGET: &str = "budget:\n  run: {requests: 500}\n";
+
 pub const WORKER: &str = "worker: {kind: subagent, profile: implementer}";
 
 impl Fl {

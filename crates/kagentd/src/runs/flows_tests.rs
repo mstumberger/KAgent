@@ -12,7 +12,7 @@ fn refused<T: std::fmt::Debug>(r: Result<T, HttpError>) -> (StatusCode, String) 
 }
 
 pub(super) fn flow(name: &str) -> Value {
-    json!({"definition": {"name": name, "description": "Mine.", "nodes": [
+    json!({"definition": {"name": name, "description": "Mine.", "budget": {"run": {"requests": 400}}, "nodes": [
         {"id": "start", "kind": "start"},
         {"id": "fix", "kind": "worker", "worker": {"kind": "subagent", "profile": "implementer"}, "prompt": "Do {{input.goal}}"},
         {"id": "sub", "kind": "workflow", "workflow": "review-only", "goal": "{{nodes.fix.text}}"},
@@ -32,7 +32,7 @@ async fn a_flow_is_created_listed_read_replaced_and_deleted() {
     let path = dir.path().join("flows/mine.yaml");
     let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&path).unwrap().permissions());
     assert_eq!(mode & 0o777, 0o600);
-    assert_eq!(runs.flows_json()["flows"], json!([{"name": "mine", "description": "Mine.", "nodes": 4, "edges": 3, "budget": {}}]));
+    assert_eq!(runs.flows_json()["flows"], json!([{"name": "mine", "description": "Mine.", "nodes": 4, "edges": 3, "budget": {"run": {"requests": 400}}}]));
     assert_eq!(serde_json::to_value(runs.flow("mine").unwrap()).unwrap()["nodes"], flow("mine")["definition"]["nodes"]);
     let mut changed = flow("mine");
     changed["definition"]["description"] = "New.".into();

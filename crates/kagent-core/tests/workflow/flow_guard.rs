@@ -63,6 +63,50 @@ async fn with_the_runs_budget_spent_no_workflow_is_started() {
 }
 
 #[tokio::test]
+async fn a_started_run_stops_at_what_the_flow_has_left() {
+    let f = fl().await;
+    script(&f.w.project, "ok.sh", "exit 0");
+    let nodes = [START, &format!("id: a, kind: worker, {WORKER}, prompt: one"), "id: sub, kind: workflow, workflow: chk, goal: \"{{input.goal}}\"", END];
+    f.put("budget:\n  run: {requests: 3}\n", &nodes, &["from: start, to: a", "from: a, to: sub", "from: sub, to: done"]);
+    f.w.model.script(&tag("a"), vec![say("done")]);
+    f.w.model.script(IMPL, vec![call("probe_a"), call("probe_a"), say(REPORT)]);
+    f.w.model.script("Review T1: build it", vec![pass()]);
+    let id = f.start().await.id;
+    let sub = sub_started(&f, &id).await;
+    assert_eq!((sub.cap.requests, sub.definition.budget.run.requests), (Some(2), None), "one of the three was used");
+    f.w.until_state(&sub.id, RunState::AwaitingChecks).await;
+    approve(&f.w, &sub.id);
+    let parked = f.w.until_state(&sub.id, RunState::Parked).await;
+    assert_eq!(parked.tasks[0].park.as_ref().unwrap().reason, "budget: requests of the whole run, used 2 of 2");
+    assert_eq!(f.w.model.of(IMPL).len(), 2, "the third request was not sent");
+    f.until_node(&id, "sub", NodeState::NeedsOwner).await;
+    // The owner's own hand goes above it, in that run; what it used counts for the flow.
+    f.w.engine.raise_budget(&sub.id, "T1", Scope::Run, Limits { requests: Some(9), ..Default::default() }).unwrap();
+    let run = f.w.until_state(&id, RunState::Done).await;
+    assert_eq!(run.usage.requests, Some(5));
+}
+
+#[tokio::test]
+async fn a_run_without_any_budget_is_not_started() {
+    let f = fl().await;
+    one_sub(&f, "");
+    let sentence = "neither the flow nor the workflow `chk` has a run budget (budget.run), and a run that a flow starts needs one";
+    let refused = f.try_start(true, None).await.unwrap_err();
+    assert!(matches!(&refused, EngineError::NotFound(m) if *m == format!("node `sub`: {sentence}")), "{refused}");
+    // The workflow's own budget is enough, and when its file loses it while the flow runs, nothing is started.
+    let whole = f.w.defs.lock().unwrap()["chk"].clone();
+    f.w.defs.lock().unwrap().insert("chk".into(), whole.replace("steps:\n", "budget:\n  run: {requests: 40}\nsteps:\n"));
+    f.put("", &[START, "id: ask, kind: wait_owner, text: Go on?, buttons: [Go]", "id: sub, kind: workflow, workflow: chk, goal: x", END], &["from: start, to: ask", "from: ask, to: sub, on: Go", "from: sub, to: done"]);
+    let id = f.start().await.id;
+    f.until_node(&id, "ask", NodeState::NeedsOwner).await;
+    f.w.defs.lock().unwrap().insert("chk".into(), whole);
+    f.w.engine.answer_node(&id, "ask", "Go").unwrap();
+    let run = f.w.until_state(&id, RunState::Failed).await;
+    assert!(run.reason.ends_with(sentence), "{}", run.reason);
+    assert!(sub_of(&f, &id).is_none());
+}
+
+#[tokio::test]
 async fn every_worker_node_is_held_to_the_rule_of_the_project_and_to_what_exists_now() {
     let f = fl().await;
     let node = |id: &str, more: &str| format!("id: {id}, kind: worker, {WORKER}, prompt: one{more}");
@@ -70,7 +114,7 @@ async fn every_worker_node_is_held_to_the_rule_of_the_project_and_to_what_exists
     super::rule::ruled(&f.w, &["p::cloud"], &[]);
     let refused = f.try_start(true, None).await.unwrap_err();
     assert!(matches!(&refused, EngineError::Invalid(m) if m.contains("project acme allows only local providers")), "the second worker too: {refused}");
-    f.put("", &[START, "id: sub, kind: workflow, workflow: gone, goal: x", END], &["from: start, to: sub", "from: sub, to: done"]);
+    f.put(BUDGET, &[START, "id: sub, kind: workflow, workflow: gone, goal: x", END], &["from: start, to: sub", "from: sub, to: done"]);
     assert!(matches!(f.try_start(true, None).await, Err(EngineError::NotFound(_))), "a workflow that is gone");
     assert!(f.w.engine.list(None).is_empty() && f.w.model.requests() == 0);
 }
@@ -92,7 +136,7 @@ async fn a_flow_starts_three_times_in_an_hour() {
 async fn a_workflow_node_starts_a_run_linked_to_its_parent_and_waits_for_it() {
     let f = fl().await;
     script(&f.w.project, "ok.sh", "exit 0");
-    one_sub(&f, "");
+    one_sub(&f, BUDGET);
     // One place among the runs: the started run uses the flow's.
     f.w.engine.set_config(EngineConfig { max_runs: 1, ..f.w.engine.config() });
     f.w.model.script(IMPL, vec![say(REPORT)]);
@@ -119,7 +163,7 @@ async fn a_workflow_node_starts_a_run_linked_to_its_parent_and_waits_for_it() {
 async fn pause_and_stop_reach_the_run_a_node_started_and_continue_starts_no_second_one() {
     let f = fl().await;
     script(&f.w.project, "ok.sh", "exit 0");
-    one_sub(&f, "");
+    one_sub(&f, BUDGET);
     f.w.model.script(IMPL, vec![Step::Hold, Step::Hold]);
     let id = f.start().await.id;
     let sub = sub_started(&f, &id).await.id;
@@ -166,7 +210,7 @@ async fn nobody_there_a_worker_that_would_ask_is_stopped_and_its_node_held() {
 async fn nobody_there_a_workflow_with_commands_nobody_approved_is_held() {
     let f = fl().await;
     script(&f.w.project, "ok.sh", "touch ran");
-    one_sub(&f, "");
+    one_sub(&f, BUDGET);
     let id = f.try_start(false, None).await.unwrap().id;
     let node = f.until_node(&id, "sub", NodeState::NeedsOwner).await;
     assert!(node.ask.unwrap().text.contains("not approved for this project"));
@@ -185,7 +229,7 @@ async fn nobody_there_what_a_started_run_would_ask_pauses_it_and_holds_the_node(
     let project = std::fs::canonicalize(&f.w.project).unwrap().to_string_lossy().to_string();
     let checks = f.w.engine.definition("chk").unwrap().checks;
     f.w.engine.approvals().unwrap().approve(&project, &checks, chrono::Utc::now()).unwrap();
-    one_sub(&f, "");
+    one_sub(&f, BUDGET);
     f.w.model.script(IMPL, vec![Step::Hold, say(REPORT)]);
     f.w.model.script("Review T1: build it", vec![pass()]);
     let id = f.try_start(false, None).await.unwrap().id;

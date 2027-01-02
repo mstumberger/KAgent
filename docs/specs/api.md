@@ -794,7 +794,7 @@ Owner token only: no `/api/agent/*` route, no tool, no MCP tool. A phone: the tw
 
 A flow run is a Run with `flow: {attended, definition, current, nodes: [{id, state, rounds, startedAt, endedAt, outcome, output: {ok, text, fields}, error, ask: {kind,
 text, buttons, since}, run, ownerThere}], edges: [{from, to, on, rounds}]}` (`flows.md` section 2.8); `output` is text of workers and commands. A run a flow started has
-`parentRun` and `parentNode`. A row of `GET /api/runs` has `kind` (`flow` or `workflow`), `parentRun` and `parentNode`. For a flow run the routes of a task's
+`parentRun`, `parentNode` and `cap` (the limits the flow had left). A row of `GET /api/runs` has `kind` (`flow` or `workflow`), `parentRun` and `parentNode`. For a flow run the routes of a task's
 decision, Retry, assign and findings, `protect` and `rerun` answer 409.
 
 ### Comparisons (H10, `workflows.md` section 22)
