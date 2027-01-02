@@ -56,7 +56,7 @@ pub async fn all() -> anyhow::Result<Option<Vec<Kept>>> {
 
 /// The kind and id of every entry, and no value: the keyring is not unlocked for it. `None` when no keyring answers.
 pub async fn names() -> anyhow::Result<Option<Vec<(String, String)>>> {
-    let Some(ss) = connect().await else { return Ok(None) };
+    let Some(ss) = reach().await else { return Ok(None) };
     let col = ss.get_default_collection().await?;
     let mut out = Vec::new();
     for item in col.search_items(HashMap::from([("app", APP)])).await? {
