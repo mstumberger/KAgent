@@ -232,6 +232,37 @@ fn a_folder_in_a_part_a_backup_leaves_out_is_named_as_a_fault() {
     assert!(!made.manifest.lists.unreadable.iter().any(|l| l.why.contains("leaves out")), "{:?}", made.manifest.lists.unreadable);
 }
 
+/// The folder of the time files cannot be read: a fault with the reason, not "0 day files".
+#[test]
+fn a_folder_of_time_files_that_cannot_be_read_is_named_as_a_fault() {
+    use std::os::unix::fs::PermissionsExt;
+    let h = Home::new();
+    let folder = h.paths.data.join("research/hours");
+    h.put("config/settings.json", &json!({"tracker": {"worklog": {"folder": folder}}}).to_string());
+    h.put("data/research/hours/November/2026-11-03.json", DAY);
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let made = h.make();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let made = made.unwrap();
+    let why: Vec<&str> = made.manifest.lists.unreadable.iter().filter(|l| l.path == "worklog").map(|l| l.why.as_str()).collect();
+    assert!(why.len() == 1 && why[0].contains("the folder of the time files") && !why[0].contains("leaves out"), "{:?}", made.manifest.lists.unreadable);
+    assert!(!report::made(&made).contains("whole"));
+}
+
+/// A mailbox watch's mark of where its password was kept is left out with the keys and is not named as a key to enter again.
+#[test]
+fn the_mark_of_a_watchs_password_is_not_a_key_to_enter_again() {
+    let h = Home::new();
+    h.put("config/mail-watch-w1.secret", "me\npw");
+    h.put("config/mail-watch-w1-kept.secret", "file");
+    let made = h.make().unwrap();
+    let said = report::made(&made);
+    assert!(said.contains("mail-watch-w1.secret") && !said.contains("kept.secret"), "{said}");
+    let r = restore(&h.paths, &made.file, &h.dir.path().join("back"), None, &Stop(&GO)).unwrap();
+    let said = report::restored(&r, &h.paths);
+    assert!(said.contains("mail-watch-w1.secret") && !said.contains("kept.secret"), "{said}");
+}
+
 /// The tracker reads day files through a linked folder of any name: the hours behind one are named. A link that holds no day file is not.
 #[test]
 fn a_linked_folder_with_day_files_is_named_whatever_its_name() {

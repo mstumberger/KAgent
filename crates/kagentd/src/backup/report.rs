@@ -52,8 +52,15 @@ fn names(title: &str, names: &[String]) -> String {
     if names.is_empty() { String::new() } else { format!("{title} {}\n", plain(&names.join(", "))) }
 }
 
+/// The keys a backup without keys leaves out. A mailbox watch's mark of where its password was kept is left out with them and
+/// is no key: nothing is to be entered again for it (the watch writes it anew when it reads its password).
+fn keys(lists: &Lists) -> Vec<String> {
+    let key = |l: &&Left| l.why.starts_with(A_KEY) && !l.path.ends_with("-kept.secret");
+    lists.left_out.iter().filter(key).map(|l| l.path.clone()).chain(lists.blanked.iter().map(|b| format!("the keys in {b}"))).collect()
+}
+
 fn about(lists: &Lists) -> String {
-    let keys: Vec<String> = lists.left_out.iter().filter(|l| l.why.starts_with(A_KEY)).map(|l| l.path.clone()).chain(lists.blanked.iter().map(|b| format!("the keys in {b}"))).collect();
+    let keys = keys(lists);
     let mut out = lines("NOT in it, although it should be:", &lists.unreadable, SHOWN, IN_LIST);
     out += &names("Keys left out:", &keys);
     out += &names("Can be downloaded again, left out:", &lists.fetch_again);
@@ -141,7 +148,7 @@ pub fn restored(r: &Restored, paths: &Paths) -> String {
     let (head, l) = (&r.manifest.head, &r.manifest.lists);
     let mut out = format!("Restored into {}: {} files, as they were on {} in KAgent {} ({})\n", r.into.display(), r.manifest.files.len(), at(head.created_at), head.version, head.commit);
     out += &lines("Was not in the backup, although it should have been:", &l.unreadable, SHOWN, IN_LIST);
-    let keys: Vec<String> = l.left_out.iter().filter(|l| l.why.starts_with(A_KEY)).map(|l| l.path.clone()).chain(l.blanked.iter().map(|b| format!("the keys in {b}"))).collect();
+    let keys = keys(l);
     out += &names("Not in the backup, to be entered or made again:", &keys);
     out += &names("To be downloaded again:", &l.fetch_again);
     if !r.links.is_empty() {
