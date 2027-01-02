@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { api, captureToken, initialSection, initialSession, initialView } from "./api";
 import { startRouter } from "./router/router";
 import { openSession, refreshSessions, useStore } from "./store";
@@ -32,6 +32,9 @@ import Time from "./views/Time";
 import Runs from "./views/runs";
 import { postReady } from "./ready";
 import { hostIsMaximized, hostMinimize, hostToggleMax, isTauriHost, markHost } from "./host";
+
+// The Flows view loads at its first use, and its canvas library with it (flow-canvas.md section 3).
+const Flows = lazy(() => import("./views/flows"));
 
 /** Widget (compact) and full layout live in one page so voice survives the switch. */
 function initialCompact(): boolean {
@@ -213,6 +216,11 @@ export default function App() {
         {s.view === "tickets" && <Tickets />}
         {s.view === "time" && <Time />}
         {s.view === "runs" && <Runs />}
+        {s.view === "flows" && (
+          <Suspense fallback={<div role="status" aria-label="Flows is loading" />}>
+            <Flows />
+          </Suspense>
+        )}
         {s.view === "alerts" && <Alerts />}
         {s.view === "changes" && <Changes />}
         {s.view === "security" && <Security />}

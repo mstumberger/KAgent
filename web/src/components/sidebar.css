@@ -377,7 +377,7 @@ html .sheet .sb-search input {
   user-select: text;
 }
 
-/* a short window: the views get tighter and the sidebar scrolls before the list shrinks away */
+/* a short window: the sidebar scrolls before the list shrinks away */
 @media (max-height: 620px) {
   aside.sidebar {
     overflow-y: auto;
@@ -385,6 +385,9 @@ html .sheet .sb-search input {
   aside.sidebar .sb-list {
     flex: 1 0 140px;
   }
+}
+/* twelve views do not fit a low window with full rows: Settings, the last one, stays in reach */
+@media (max-height: 760px) {
   aside.sidebar nav.sb-nav {
     gap: 0;
     padding: 4px 8px;

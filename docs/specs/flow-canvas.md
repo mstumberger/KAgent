@@ -11,6 +11,8 @@ Code: `web/src/views/flows/` (the view, the tabs, the two pure functions), `web/
 
 - A main view `flows` ("Flows"), under Runs in the sidebar, with an icon of its own. It is registered like the other views
   (`nav.ts`, `Sidebar.tsx`, `App.tsx`) and addressed like them (`shell.md` section 2):
+  With it there are twelve views: in a window 760 px high or lower the view rows of the sidebar are 28 px, so Settings, the
+  last one, stays in reach.
 
   | Address | Place |
   |---|---|

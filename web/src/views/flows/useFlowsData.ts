@@ -1,0 +1,83 @@
+// What the Flows view reads (flow-canvas.md sections 2, 5 and 7): the workflows, the triggers and which workflows have a live run.
+// The workflows are read again when a task ran (a schedule) and on "Try again", the runs whenever the daemon says one changed.
+import { useCallback, useEffect, useState } from "react";
+import { useStore } from "../../store";
+import { workflowsApi, type Listed } from "../../settings/workflows/api";
+import { triggersApi, type Trigger } from "../../settings/workflows/triggersApi";
+import { runsApi } from "../runs/api";
+import { runOver } from "../runs/timeData";
+
+const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export interface FlowsData {
+  list: Listed | null;
+  /** Why the list could not be read; "" when it could. */
+  error: string;
+  triggers: Trigger[];
+  triggersError: string;
+  running: ReadonlySet<string>;
+  retry: () => void;
+}
+
+export function useFlowsData(): FlowsData {
+  const s = useStore();
+  const [list, setList] = useState<Listed | null>(null);
+  const [error, setError] = useState("");
+  const [triggers, setTriggers] = useState<Trigger[]>([]);
+  const [triggersError, setTriggersError] = useState("");
+  const [running, setRunning] = useState<ReadonlySet<string>>(new Set());
+  const [round, setRound] = useState(0);
+  const tick = s.tasksTick;
+  const runsTick = s.runsTick;
+
+  useEffect(() => {
+    let open = true;
+    workflowsApi.list().then(
+      (next) => {
+        if (!open) return;
+        setList(next);
+        setError("");
+      },
+      (e: unknown) => {
+        if (open) setError(why(e));
+      },
+    );
+    triggersApi.list().then(
+      (next) => {
+        if (!open) return;
+        setTriggers(next.triggers);
+        setTriggersError(next.problem ?? "");
+      },
+      (e: unknown) => {
+        if (open) setTriggersError(why(e));
+      },
+    );
+    return () => {
+      open = false;
+    };
+  }, [tick, round]);
+
+  useEffect(() => {
+    let open = true;
+    const t = setTimeout(() => {
+      runsApi.list().then(
+        (r) => {
+          if (open) setRunning(new Set(r.runs.filter((x) => !runOver(x.state)).map((x) => x.workflow)));
+        },
+        () => {
+          // no runs list: no running marks; the workflows list says when the daemon is gone
+        },
+      );
+    }, 80);
+    return () => {
+      open = false;
+      clearTimeout(t);
+    };
+  }, [runsTick, round]);
+
+  const retry = useCallback(() => {
+    setError("");
+    setRound((n) => n + 1);
+  }, []);
+  return { list, error, triggers, triggersError, running, retry };
+}

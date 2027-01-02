@@ -41,6 +41,7 @@ export function parsePath(pathname: string): Place | null {
   if (head === "settings") return place("settings", { section: x, id: y });
   if (head === "tickets") return b === undefined ? place("tickets", { id: x }) : null;
   if (head === "runs") return place("runs", { id: x, sub: y });
+  if (head === "flows") return b === undefined ? place("flows", { id: x }) : null;
   // The router form was a card of Security: its old addresses open its page in Settings.
   if (head === "security" && b === undefined && (x === "network" || x === "router")) return place("settings", { section: "network" });
   // `/providers` and `/tools` were tabs before the settings screen: their pages are settings pages.
@@ -62,6 +63,8 @@ export function buildPath(p: Place): string {
       return p.id ? `/tickets/${enc(p.id)}` : "/tickets";
     case "runs":
       return p.id ? `/runs/${enc(p.id)}${p.sub ? `/${enc(p.sub)}` : ""}` : "/runs";
+    case "flows":
+      return p.id ? `/flows/${enc(p.id)}` : "/flows";
     default:
       return `/${p.view}`;
   }
@@ -90,5 +93,6 @@ export function labelOf(p: Place, title?: string): string {
   if (p.view === "settings") return p.section ? `Settings: ${titles.get(p.section) ?? cap(p.section)}` : "Settings";
   if (p.view === "tickets" && p.id) return `Tickets: ${p.id}`;
   if (p.view === "runs" && p.id) return `Runs: ${p.id}`;
+  if (p.view === "flows" && p.id) return `Flows: ${p.id === ".map" ? "Map" : p.id}`;
   return cap(p.view);
 }

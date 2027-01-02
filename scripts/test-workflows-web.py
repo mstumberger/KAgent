@@ -178,7 +178,7 @@ async def settings_checks(env, results, theme):
     steps = await page.js("[...document.querySelectorAll('.wf-table tbody tr')].map(r => r.dataset.step)")
     results[f"{t}: the detail shows the steps"] = steps == ["plan", "build", "review", "wrap"]
     buttons = await page.js("[...document.querySelectorAll('.sb-detail > .row button')].map(b => b.textContent.trim())")
-    results[f"{t}: a shipped workflow can be duplicated and not edited or deleted"] = buttons == ["Duplicate"]
+    results[f"{t}: a shipped workflow can be duplicated and not edited or deleted"] = buttons == ["Open in Flows", "Duplicate"]
     results[f"{t}: a shipped workflow still has a Schedule card"] = await page.js("!!document.querySelector('form[aria-label=\"Schedule of plan-implement-review\"]')")
     await page.shot(f"detail-{theme}")
     # Duplicate opens the copy in the form

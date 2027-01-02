@@ -43,7 +43,7 @@ def window_calls(method, path, body):
 
 lib.ROUTES.append(window_calls)
 
-VIEWS = ["Voice", "Tasks", "Tickets", "Time", "Runs", "Alerts", "Changes", "Security", "Network", "System", "Settings"]
+VIEWS = ["Voice", "Tasks", "Tickets", "Time", "Runs", "Flows", "Alerts", "Changes", "Security", "Network", "System", "Settings"]
 HEADINGS = "[...document.querySelectorAll('.sb-list .sb-section .sb-section-name')].map(e => e.textContent)"
 LABELS = "[...document.querySelectorAll('.sb-list .sb-head')].map(h => h.querySelector('.sb-section-name').textContent)"
 ROWS = "[...document.querySelectorAll('.sb-list .sb-item .sb-title')].map(e => e.textContent)"
