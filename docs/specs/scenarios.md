@@ -1054,7 +1054,6 @@ Spec: `vision.md`. Items 1 to 8 are `[auto]` (scripted models, fakes on loopback
 9. The owner (not verified by the stage agent: the extension was never loaded in his real browser): load `extension/dist/chrome` unpacked in Brave (Firefox: `extension/dist/firefox` as a temporary add-on) (`extension/README.md`), pair it, select text on a page and use Send to KAgent and Quick ticket; pick a table with the picker; Ask now with a cloud Brain and read the
    provider line; stop the daemon, capture, start it and see the queue empty; revoke the key and see the extension refused.
 
-
 ## S-tracker The time tracker, K1 to K4 (time-tracker.md)
 1. **[auto]** Platform parsers (`kagent-core platform/active.rs`): the active window id of `xprop`, its properties (a title with quotes, a missing `_NET_WM_NAME`, the
    class from `WM_CLASS`), `xprintidle`, Mutter's idle time; which sessions can be read (X11 of any desktop; GNOME on Wayland; no other Wayland).
@@ -1798,7 +1797,6 @@ The owner's:
 3. The same by voice in mode `ask`: no question is asked for `hostname -s`.
 4. Try to add `sudo`, `bash` and `rm`: each is refused with its reason.
 
-
 ## UI1 Settings take over the sidebar, pages fit, warnings stay in their bar, the close button (ui-settings.md section 22)
 
 Automated: `scripts/test-settings-layout-web.py` (97 checks: the swap and Back, 27 pages x 5 sizes x dark and light, the warning cases, the close button).
@@ -1861,7 +1859,6 @@ The owner's:
 3. Let a run finish and another wait for a plan approval, leave a tool card unanswered, then Settings -> Calendar -> Send the report now: a "Work, since the last report" block lists them, names the kind of card
    and shows no command.
 4. Runs -> a task that needs you -> Changes: Comment on two lines, Send to worker: the worker's next reply mentions the comments; Approve asks first when comments wait.
-
 
 ## Network guard (network-guard.md)
 
@@ -2991,3 +2988,36 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
    of a strange request, no command ran, nothing was sent, and at most what you ticked for that sender was made.
 7. **[owner]** Store a wrong password and switch it on: after the third refusal the page shows the warning without a reload, and the watch makes no
    further login until the password is stored again.
+
+## S-session-goal A goal for a conversation (`session-goal.md`)
+
+1. **[auto]** `cargo test -p kagentd --bin kagentd goal::` and `scripts/test-goal-web.py`.
+2. **[owner]** In a chat with a real model type `/goal --turns 3 list the three largest files of this project, one per turn`. The strip counts to 3 and the
+   goal ends as done, or pauses with "turn limit". Press Pause in a running goal turn: the turn stops and the strip says "paused by the owner".
+3. **[owner]** Set a goal, restart KAgent between two turns: after half a minute the goal goes on. Restart it during a turn: the goal is paused.
+
+## S-secret-request A secret the agent never sees (`secret-request.md`; security work)
+
+1. **[auto]** `cargo test -p kagentd --bin kagentd secret_request` and `scripts/test-secret-request-web.py`.
+2. **[owner]** Ask "store a made-up token named demo-token, ask me for it". Type a made-up value on the card. Settings, Secrets lists `secret:demo-token`; the
+   conversation, the audit log and the daemon log hold the name and never the value.
+3. **[owner]** Ask "print the length of demo-token with secret_run". The card names the command and the secret; after Allow the output shows the length and
+   `[secret:demo-token]` wherever the value would be. Load the page again while a card waits: the card is there again.
+
+## S-side-question A side question (`side-question.md`)
+
+1. **[auto]** `cargo test -p kagentd --bin kagentd side` and `scripts/test-side-web.py`.
+2. **[owner]** While a long turn runs type `/btw which file was that?`: the answer comes in the panel, the turn goes on, and after Close the conversation
+   holds neither the question nor the answer.
+
+## S-deep-research Deep research (`research.md`)
+
+1. **[auto]** `cargo test -p kagent-core research` and `scripts/test-research-web.py`.
+2. **[owner]** `/research` with a question of your own field, the smallest depth. Open the report, press three numbers and compare each quote with its page;
+   read "Not verified".
+
+## S-backup The backup command (`backup.md`)
+
+1. **[auto]** `cargo test -p kagentd --bin kagentd backup`, `cargo test -p kagentd --test backup_command --test backup_restore`.
+2. **[owner]** `kagentd backup --dry-run`, then `kagentd backup --to` a folder on another disk, `kagentd backup verify FILE`, and
+   `kagentd backup restore FILE --into` a new folder; start a daemon on that folder with another port and look for a conversation of last week.

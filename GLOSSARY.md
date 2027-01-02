@@ -201,3 +201,27 @@ _Avoid_: automation, webhook, schedule (a schedule waits for a time)
 **Trigger receipt**:
 What KAgent writes about one event before it starts a run for it, so the same event never starts two.
 _Avoid_: claim (the act of writing it), log
+
+**Session goal**:
+One objective the owner gave a conversation with `/goal`: after each turn the daemon starts the next one until the model says it is done
+or blocked, or a limit is reached.
+_Avoid_: task (a task starts by time), mission, objective
+
+**Goal turn**:
+A turn the daemon started for a session goal. It runs as unattended work: nobody answers a card in it.
+
+**Secret reference**:
+The text `secret:<name>` the model gets in place of a secret the owner typed on a card. It is not a secret.
+_Avoid_: token, key (those are KAgent's own credentials)
+
+**Side question**:
+A question about the open conversation, asked with `/btw`, answered in a panel beside the turn and never part of the conversation.
+_Avoid_: aside, follow-up (a follow-up is a message of the conversation)
+
+**Deep research**:
+A run that searches, reads several pages and writes a report whose quotes are checked by code against their pages, started with `/research`.
+_Avoid_: search (one query), browse
+
+**Backup**:
+One file made by `kagentd backup` that holds KAgent's stores, checked after it is written and restored only into a new folder.
+_Avoid_: migration backup (the copy a migration makes of one file), snapshot

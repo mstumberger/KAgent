@@ -195,6 +195,19 @@ Each of these is a card on Settings, What's new, with the same steps.
 
   ![A message with a picture and a PDF](../web/public/whats-new/chat-pictures-pdf-1.png)
 
+- **A goal for a conversation**: type `/goal` and what you want done, for example `/goal get the tests green`. KAgent starts the next
+  turn by itself until it says the goal is done or blocked, or its limit of turns is reached (10; `/goal --turns 20 ...` for another). The
+  strip above the message box shows the goal with **Pause**, **Resume** and **Remove**.
+- **A side question**: type `/btw` and a question about the open conversation, also while KAgent works. The answer shows in a panel above
+  the box and never enters the conversation.
+- **Deep research**: type `/research` and a question. Check the depth and the most it may cost, press **Start**, then **Open the report**.
+  Every quote was checked by code against its page; what could not be verified is listed.
+- **A password the agent never sees**: when work needs a secret, a card asks for it. What you type goes into this machine's keyring and
+  the agent gets a name only. Settings, Secrets lists the names.
+- **Mail of senders you trust**: Settings, Mailboxes, **Watch a mailbox**. KAgent only reads; a model tells you what a proven message of
+  a sender you named says, in a conversation named Mail.
+- **A backup in one file**: in a terminal run `kagentd backup --dry-run`, then `kagentd backup`. It is restored into a new folder with
+  `kagentd backup restore FILE --into FOLDER`.
 - **Fork a conversation**: point at a message and press **Fork from here**, keep or change the name, press **Fork**. **Edit** on your own
   message puts it back in the box; send it changed and the talk goes on from there.
 
