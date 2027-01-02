@@ -114,7 +114,7 @@ pub fn from_json(value: &serde_json::Value, known_profile: &dyn Fn(Kind, &str) -
     Ok(def)
 }
 
-fn quote(field: &str, text: &str) -> Result<String, String> {
+pub(super) fn quote(field: &str, text: &str) -> Result<String, String> {
     let mut out = String::from("\"");
     for c in text.chars() {
         match c {
