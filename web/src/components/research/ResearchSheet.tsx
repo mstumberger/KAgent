@@ -2,10 +2,9 @@
 // leaves the machine. Nothing starts before Start.
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useOverlay } from "../../router/overlays";
-import { closeSheet, failed, hosts, loadResearch, startResearch, useResearch, type Depth } from "./research";
+import { closeSheet, failed, hosts, loadResearch, startResearch, useResearch, DEPTH_NAMES, type Depth } from "./research";
 import "./research.css";
 
-const NAMES: Record<Depth, string> = { quick: "Quick", normal: "Normal", thorough: "Thorough" };
 
 export default function ResearchSheet({ session }: { session: string | null }) {
   const { sheet } = useResearch();
@@ -63,7 +62,7 @@ function Form({ session, first }: { session: string; first: string }) {
       <div className="research-depths" role="radiogroup" aria-label="Depth">
         {(offer?.depths ?? []).map((d) => (
           <button type="button" key={d.depth} role="radio" aria-checked={d.depth === depth} data-depth={d.depth} className={d.depth === depth ? "on" : ""} onClick={() => setPicked(d.depth)}>
-            <b>{NAMES[d.depth]}</b>
+            <b>{DEPTH_NAMES[d.depth]}</b>
             <span>
               {d.pages} pages, {d.minutes} min
             </span>

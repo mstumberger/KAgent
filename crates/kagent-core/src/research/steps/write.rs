@@ -35,7 +35,7 @@ impl Run<'_> {
     async fn write(&mut self) -> Report {
         if self.got.claims.is_empty() {
             self.got.notes.push("No statement with a quote was found, so there is no answer.".into());
-            return finish(Draft::default(), std::mem::take(&mut self.got));
+            return self.finished(Draft::default());
         }
         let prompt = Blocks::default().add("question", &self.question).add("sub-questions", &self.numbered()).add("claims", &self.claims()).prompt(WRITE, report_shape(), REPORT_TOKENS);
         let draft = match self.ask::<Draft>(&self.models.main, prompt, true).await {
@@ -49,11 +49,12 @@ impl Run<'_> {
                 self.listed()
             }
         };
-        let mut report = finish(draft, std::mem::take(&mut self.got));
-        for p in report.answer.iter_mut().chain(report.findings.iter_mut().flat_map(|s| &mut s.points)).chain(&mut report.disagree) {
-            p.text = (self.tools.redact)(&p.text);
-        }
-        report
+        self.finished(draft)
+    }
+
+    /// Step 8. The redactor goes over the whole report last, so over what the code moved or wrote too (section 5 rule 7).
+    fn finished(&mut self, draft: Draft) -> Report {
+        finish(draft, std::mem::take(&mut self.got)).redacted(&*self.tools.redact)
     }
 
     fn listed(&self) -> Draft {

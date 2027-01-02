@@ -14,6 +14,7 @@ use crate::model::{ModelDelta, ModelRequest, ModelResponse};
 use crate::protocol::Usage;
 
 mod kept;
+mod redaction;
 
 type Answers = dyn Fn(&str, &ModelRequest) -> String + Send + Sync;
 

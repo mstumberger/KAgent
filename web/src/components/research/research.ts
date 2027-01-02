@@ -6,12 +6,15 @@ import type { Charge } from "../../contextUsage";
 import { notify } from "../toasts";
 
 export type Depth = "quick" | "normal" | "thorough";
+/** A depth as the owner reads it, on the sheet and on the card. */
+export const DEPTH_NAMES: Record<Depth, string> = { quick: "Quick", normal: "Normal", thorough: "Thorough" };
 export type ResearchState = "running" | "done" | "partial" | "failed" | "interrupted";
 export type ResearchStep = "plan" | "search" | "read" | "write";
 
 export interface ResearchJob {
   id: string;
   question: string;
+  depth: Depth;
   state: ResearchState;
   step: ResearchStep;
   pages: number;
