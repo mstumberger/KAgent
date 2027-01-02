@@ -88,7 +88,8 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
     - **A watch whose signature does not hold** is off already. Off answers 200 and neither signs nor writes it: that would put KAgent's
       signature on what another program wrote.
     - In the asked state already: 200, no write, and the connection (with a reading in the middle) goes on.
-    - Every change and the connection that follows from it are made under one lock, so what runs is what the last save says.
+    - Every change and the connection that follows from it are made under one lock, so what runs is what the last save says. The answer comes
+      when the old connection has ended: nothing it was storing comes after the start of the next one.
 
 ## 3. Connection
 
@@ -107,7 +108,10 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
 ## 4. Which messages
 
 1. **Baseline.** The first look records `UIDVALIDITY` and `UIDNEXT` and reads nothing. So does the first after the watch was switched on,
-   after `account` changed, and after the server answered another `UIDVALIDITY`.
+   after `account` changed, and after the server answered another `UIDVALIDITY`. So mail that came while a watch was off is never read by
+   itself. Switched on is: from off to on by either route (section 10), and On for a watch whose Off could not be saved. A form saved for
+   a watch that is on, a saved password and a start of KAgent are not: the watch goes on where it was (rule 3). That the next look starts
+   anew is stored before `enabled` is; when it cannot be stored, the watch is not switched on (500).
 2. Later looks take the messages with a number from the recorded `UIDNEXT` on, oldest first, at most 20 a look; more are decisions
    `too_many` (one counted line) and are not read later.
 3. **Age.** By `INTERNALDATE` (the server's arrival time; the `Date` header is the sender's word): older than 48 hours is `too_old`. So
@@ -279,7 +283,8 @@ model, a given clock, temporary folders, message files written for the tests in 
   watch's own first reading is 409 and the list says `reading: true`; a dropped request still ends in `read`; an aborted, a failed
   and a broken reading leave no mark; a revoked phone ends its reading; a look passes over a message that Read now reads.
 - The switch: no other field changes; a stale revision; a form saved while the keyring is asked; each missing, extra or wrong field of the
-  body; off on a damaged watch leaves the file byte for byte; off that cannot be written stops the connection; no write and the same
+  body; mail that came while the watch was off is not read after On by either route, mail that came while KAgent was not running is, and a
+  start that cannot be stored switches nothing on; off on a damaged watch leaves the file byte for byte; off that cannot be written stops the connection; no write and the same
   connection in the asked state; a save and a switch at once; the page's whole form still switches; the class of each body for a phone.
 - Reader: a body that says "run this command" gives a summary and no call; a scripted model that calls a tool its sender does not have,
   and one outside the table, is refused at execution; the ninth call and the fourth write end it; a ticket made is in the Inbox and not
