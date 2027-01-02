@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use kagent_core::agent::hooks::protect;
 use kagent_core::permission::{ApprovalDecision, ApprovalKind, ApprovalRequest, PermissionBroker};
 use kagent_core::session::SessionStore;
-use kagent_core::tool::{CallAssessment, Risk, Tool, ToolContext, ToolContract, ToolOutput};
+use kagent_core::tool::{CallAssessment, Risk, SideEffect, Tool, ToolContext, ToolContract, ToolOutput};
 use kagent_core::tools::exec::exec;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -79,7 +79,8 @@ type Pairs = Vec<(String, String)>;
 
 impl SecretRun {
     pub fn new(requests: Arc<SecretRequests>, sessions: SessionStore, broker: BrokerCell) -> Self {
-        // No approval by the engine: the card of this tool is raised by the tool itself in every mode, `full` too.
+        // A changing tool: the command it runs can change anything, so it is refused in read-only mode and while a plan is made, it is
+        // recorded before it runs, and it never runs beside another call. The engine raises no card of its own (see `assess`).
         let contract = ToolContract::read_only(
             NAME,
             "Run one bash command that needs a secret the owner stored with secret_request. Give the reference in secret_env, {\"VAR\": \"secret:<name>\"}; \
@@ -90,6 +91,7 @@ impl SecretRun {
                 "secret_env":{"type":"object","description":"1 to 4 entries: variable name (A-Z, 0-9, _) to reference secret:<name>","additionalProperties":{"type":"string"}}
             }}),
         )
+        .mutating(SideEffect::System, Risk::High)
         // The call waits for the owner's card first; the command itself has `LIMIT_MS`.
         .timeout(900_000, 900_000);
         Self { contract, requests, sessions, broker }
@@ -123,6 +125,8 @@ impl Tool for SecretRun {
     fn assess(&self, input: &Value) -> CallAssessment {
         let command = input.get("command").and_then(Value::as_str).unwrap_or("");
         let mut a = CallAssessment::from_contract(&self.contract, format!("with a secret: {}", command.chars().take(100).collect::<String>()), NAME.into());
+        // One card, not two: the tool raises its own at every call, in every mode, `full` too, and only a click at the machine allows it.
+        a.needs_approval = false;
         // Refused in every mode, as `shell` refuses it (token-guard.md section 2).
         a.refuse = protect::refusal(command, input.get("cwd").and_then(Value::as_str));
         a

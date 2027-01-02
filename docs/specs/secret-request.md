@@ -66,6 +66,10 @@ A tool of its own, not a field of `shell`: `secret_run {command, cwd?, secret_en
 is its own tool because its card must be asked in every permission mode, `full` too, and allowed at the machine only; both are decided
 by the tool's name (`AT_THE_MACHINE_ONLY` in the broker), which `shell` could not carry.
 
+It is a **changing tool** (not read-only, not safe beside another call): refused in the permission mode `read-only` and while a plan
+is made (`plan-todo.md` section 2), recorded in the audit log before it runs, and never run in parallel with another call. The
+permission engine raises no card of its own for it in the other modes: the tool's own card (rule 3) is the one card.
+
 1. The daemon puts the value into **the environment of that one child process** under `VAR`. Never into the command line, the
    command's text, a file, or the daemon's own environment.
 2. `VAR` is `A-Z 0-9 _`. Refused: a name that steers bash, the loader or KAgent (`PATH`, `IFS`, `ENV`, `HOME`, `SHELL`, `PS4`,
