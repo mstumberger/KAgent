@@ -27,6 +27,8 @@ STOP_GRACE = 6  # below the 10 s that the gate gives this script
 VOICE = ["test-live.py", "test-pipeline.py"]
 # Shell suites with no daemon and no browser (the install script against a temporary home, the preflight script against made-up machines).
 SHELL = ["test-install.sh", "test-plasmoid.sh", "test-preflight.sh"]
+# Suites that start the debug daemon on a temporary home and speak plain HTTP to it, with no browser.
+DAEMON = ["test-v004-daemon.py"]
 # Longest first, so that no long suite starts when the others are done: every suite of about a minute or more, by the times measured 2026-12-29 with
 # eight at once (158 s down to 59 s). KAGENT_GATE_TIMES of the gate gives the times to renew it with.
 LONG = ["test-settings-agent-web.py", "test-install.sh", "test-sidebar-web.py", "test-install-stops-fail.sh", "test-install-stops-int.sh", "test-install-stops-kill.sh",
@@ -40,7 +42,7 @@ PAIRS = [("test-live.py", "test-pipeline.py")]
 def suites(root):
     names = sorted(os.path.basename(p) for p in glob.glob(os.path.join(root, "scripts", "test-*-web.py")))
     names += sorted(os.path.basename(p) for p in glob.glob(os.path.join(root, "scripts", "test-install-stops-*.sh")))  # the parts of test-install.sh that run beside it
-    return names + [v for v in VOICE + SHELL if os.path.exists(os.path.join(root, "scripts", v))]
+    return names + [v for v in VOICE + SHELL + DAEMON if os.path.exists(os.path.join(root, "scripts", v))]
 
 
 def limit_of(root, name, default):
@@ -184,7 +186,7 @@ def touched(root, names, changed):
     out = []
     for n in names:
         text = open(os.path.join(root, "scripts", n), errors="replace").read().lower()
-        if (daemon_changed and n in VOICE) or f"scripts/{n}" in changed or libraries_of(root, n) & set(changed) or any(re.search(r"\b" + re.escape(t) + r"\b", text) for t in tokens):
+        if (daemon_changed and n in VOICE + DAEMON) or f"scripts/{n}" in changed or libraries_of(root, n) & set(changed) or any(re.search(r"\b" + re.escape(t) + r"\b", text) for t in tokens):
             out.append(n)
     return out
 

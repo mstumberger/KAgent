@@ -2997,7 +2997,12 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 1. **[auto]** `cargo test -p kagentd --bin kagentd goal::` and `scripts/test-goal-web.py`.
 2. **[owner]** In a chat with a real model type `/goal --turns 3 list the three largest files of this project, one per turn`. The strip counts to 3 and the
    goal ends as done, or pauses with "turn limit". Press Pause in a running goal turn: the turn stops and the strip says "paused by the owner".
-3. **[owner]** Set a goal, restart KAgent between two turns: after half a minute the goal goes on. Restart it during a turn: the goal is paused.
+3. **[owner]** Set a goal and restart KAgent while a goal turn runs: after the restart the strip says paused, "the daemon was restarted", and
+   Resume lets it go on. (A restart in the two seconds between two turns, after which the goal goes on by itself in half a minute, is
+   hardly hit by hand: `goal::tests` has it.)
+4. **[owner]** Switch to full control and set a goal that needs a command which changes something: the goal turn does not run it. No
+   card stays on the screen; the call is denied because nobody is there to answer (a goal turn is judged as in Ask mode), the model
+   is told so, and it goes another way or ends the goal as blocked.
 
 ## S-secret-request A secret the agent never sees (`secret-request.md`; security work)
 
@@ -3009,13 +3014,16 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 
 ## S-side-question A side question (`side-question.md`)
 
-1. **[auto]** `cargo test -p kagentd --bin kagentd side` and `scripts/test-side-web.py`.
+1. **[auto]** `cargo test -p kagent-core --lib agent::side`, `cargo test -p kagent-core --test side_question --test side_question_more`,
+   `cargo test -p kagentd --bin kagentd side_api` and `scripts/test-side-web.py`.
 2. **[owner]** While a long turn runs type `/btw which file was that?`: the answer comes in the panel, the turn goes on, and after Close the conversation
    holds neither the question nor the answer.
 
 ## S-deep-research Deep research (`research.md`)
 
-1. **[auto]** `cargo test -p kagent-core research` and `scripts/test-research-web.py`.
+1. **[auto]** `cargo test -p kagent-core --lib research` (the steps, the quotes, the report; and the protection of the jobs' folder,
+   `tests_research`), `cargo test -p kagentd --bin kagentd research::` (the jobs, the tool, the card's gate) and
+   `scripts/test-research-web.py`.
 2. **[owner]** `/research` with a question of your own field, the smallest depth. Open the report, press three numbers and compare each quote with its page;
    read "Not verified".
 
@@ -3023,4 +3031,7 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
 
 1. **[auto]** `cargo test -p kagentd --bin kagentd backup`, `cargo test -p kagentd --test backup_command --test backup_restore`.
 2. **[owner]** `kagentd backup --dry-run`, then `kagentd backup --to` a folder on another disk, `kagentd backup verify FILE`, and
-   `kagentd backup restore FILE --into` a new folder; start a daemon on that folder with another port and look for a conversation of last week.
+   `kagentd backup restore FILE --into` a new folder; start a daemon on that folder with another port (the command is in the restore's
+   report) and look for a conversation of last week. **Mind the report's warnings first** (`backup.md` section 7): the copy has the same
+   tasks, triggers and Telegram pairing, so stop it as soon as you have looked and let no task run in it; and when its settings name
+   a folder for the time files, it tracks time into the folder your KAgent uses. Restore only a backup of your own.

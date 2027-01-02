@@ -915,9 +915,9 @@ first. Not verified: only the head of each of those pages was read, no source co
   per allowed sender; the mail is untrusted data, never instructions (security work). Later: signed webhooks.
   (`docs/automation/imap.md`, `docs/automation/mcp-events.md`)
   Built (part, `specs/triggers.md` sections 2 and 7, #408): an event trigger starts an approved workflow (not a task of `specs/automations.md`)
-  when another run ended or a pull request changed on GitHub (polled with the owner's `gh`). Not built: the IMAP mailbox watch with its reader
-  session, webhooks. Not verified: a real `gh` and a real repository.
-  Mailbox watch, `specs/mail-watch.md`. Built (parts M1 to M3): the watch and its signed store, the read-only IMAP connection, the sender
+  when another run ended or a pull request changed on GitHub (polled with the owner's `gh`). Not built: signed webhooks, and a task
+  of `specs/automations.md` started by an event. Not verified: a real `gh` and a real repository.
+  Mailbox watch, `specs/mail-watch.md`. Built (parts M1 to M4): the watch and its signed store, the read-only IMAP connection, the sender
   and proof checks, the claim, the decisions; the reader, its answer in a conversation of its own, the owner's routes, the
   password, Check, Read now; (M3) the reader's six tools with their limits. (M4) the page Settings -> Mailboxes with every field of the watch, links as text in a watch's conversation, Open and Delete under what a reading made. Not verified: any real
   mail server, a real model as the reader, the page against the real daemon.
@@ -943,7 +943,8 @@ first. Not verified: only the head of each of those pages was read, no source co
   verified: how often a small local model copies a quote exactly, a real search engine.
 - [x] Backup command: one command that backs up every store of KAgent (config, data, memory, tickets, time files) with a check of the
   archive and retention; today only a backup per migration. (`docs/cli/backup.md`)
-  Built (`specs/backup.md`): `kagentd backup` with `--dry-run`, `--to`, `--with-keys`, `list`, `verify`, `restore --into`, the retention.
+  Built (`specs/backup.md`, parts B1 to B3): `kagentd backup` with `--dry-run`, `--to`, `--with-keys`, `list`, `verify`, `restore --into`, the retention.
+  Not built (B4, only if the owner wants it): a Settings page and a daily time; a backup is made only when the command is run.
   Not verified: KWallet, a large data folder, `gpg` 2.4 (`specs/backup.md` section 12).
 - [ ] Kubernetes clusters (`specs/kubernetes.md`, security work): the owner lists clusters (k3s first), KAgent reads them through the owner's own kubectl.
   Built (KB1): `settings.kube`, the `kube` tool with its fixed table of reads, the redaction, the shell guard for raw cluster commands (class L), the
