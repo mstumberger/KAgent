@@ -154,8 +154,9 @@ limits hold.
   `truncate`, `dd`, after a `cd`, in `sh -c`, through a variable) ask in every mode, over a rule and an override. **Not seen, and so
   not asked by this rule:** a write by an interpreter (`python3 -c`) or by a program whose target the check does not read (`install`,
   `rsync`, `curl -o`, `wget -O`, `tar -C`, `patch`, `touch`, `mkdir -p`). Such a command is still a shell command that changes
-  something: it asks in Ask mode, and in the other modes it **runs unasked**: Trusted allows every shell call that is not
-  destructive without any rule, and Full allows it anywhere (`permission.rs`). So in Trusted and Full, and in a scheduled task
+  something: it asks in Ask mode, and in the other modes it **runs unasked**: Trusted allows a shell call that is not
+  destructive without any rule, and Full allows it anywhere (`permission.rs`); what still asks there is a root action, a call
+  that always asks, a tool the owner set to ask, and every call of a turn nobody attends. So in Trusted and Full, and in a scheduled task
   of those modes, a report's file can be written by such a command with no card. A test pins that list, so it is changed with
   the check (`protect/tests_research.rs`). Closing the gap is a change of the shell check for every protected folder, not of
   this feature.
