@@ -15,11 +15,21 @@ Areas: (a) product, (b) look, (c) offering. A run picks the top open item of the
   start, and only looks (spec `docs/specs/preflight.md`, a suite of 31 checks in the gate, a sentence in the README, an entry in
   what is new). Was item 4. With it the one stale pointer left of item 2 (`docs/TODO.md`; `AGENTS.md` was already right on master).
 
+- [x] 2027-01-02, first run (b) README pictures of the views that had none: the ticket board, Time, Alerts, System (Health check and
+  Disk), Network and Settings -> Security checks (`scripts/take-screenshots.py --views`, scenes in `scripts/showcase/readme.py`,
+  against the stand-in, no daemon build needed); two of them in the guide. Was item 1. The plain Security view (two cards of
+  buttons) got no picture: Security checks and Network show more. Found on the way: the showcase of Settings -> What's new did not
+  start any more (item 1 below).
+
 ## Next, in order
 
-1. (b) Screenshots are behind the window: `docs/images/` has no picture of the Security, Time, Disk and Alerts views or of the
-   ticket board. Extend `scripts/take-screenshots.py` with those views (mocked API, invented data) and use them in the README and
-   the guide.
+1. (a) The showcase (`take-screenshots.py --showcase`) is behind the window. The run of 2027-01-02 made it start again (five
+   suites it borrows from were split and their names moved) and repaired the Network, Security checks and Disk scenes; 12 scenes
+   still fail against the window of today: voice-speech-services-1, routes-1, local-models-ocr-1, llama-models-1, llama-setup-1,
+   llama-migrate-1, telegram-unanswered-1 (Settings pages were split into sub-pages) and llama-callers-1, self-queue-1,
+   runs-steering-1, pushed-rung-1, pr-readiness-1 (a new route without a stand-in answer: `/api/disk/model-dupes`,
+   `/api/desk/queue`, `/api/evalsets`). Repair them, take the pictures again, and add a gate suite that imports every scene file
+   so a split cannot break it unseen.
 2. DONE (second run of 2027-01-01). (a) Stale pointers in the instructions: `AGENTS.md` still says the stages are on the `v0.0.2` branch and that the current
    milestone is `docs/milestones/v0.0.2.md`; `docs/TODO.md` opens with the same pointer. Correct both (the owner's rules file, so a
    small, separate pull request).
