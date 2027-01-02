@@ -108,6 +108,16 @@ pub fn random_mark() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
 }
 
+/// `text` with every line that reads like one of the daemon's own ("made:", "ended by:") marked as the reader's words: the window
+/// offers Open and Delete for what the daemon's line names, so the model, which a stranger's mail steers, must not be able to write one.
+fn own_lines(text: &str) -> String {
+    let daemons = |line: &str| {
+        let low = line.trim_start_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        low.starts_with("made:") || low.starts_with("ended by:")
+    };
+    text.lines().map(|line| if daemons(line) { format!("(the reader wrote) {}", line.trim()) } else { line.to_string() }).collect::<Vec<_>>().join("\n")
+}
+
 /// `text` without `mark`, until no mark is made by the taking out.
 fn without(text: &str, mark: &str) -> String {
     let mut out = text.to_string();
@@ -200,7 +210,7 @@ impl Reader for ModelReader {
             return Ok(None);
         }
         let told = if answer.is_empty() || answer == NOTHING { "(The reader had nothing to tell.)" } else { answer };
-        let (answer, cut) = first(&self.desk.redact(told), MAX_ANSWER);
+        let (answer, cut) = first(&own_lines(&self.desk.redact(told)), MAX_ANSWER);
         let mut answer = if cut { format!("{answer}\n(The answer was longer; the rest was cut off.)") } else { answer };
         // By the daemon, never the model: what the reader made, and the limit that ended it.
         if !made.is_empty() {

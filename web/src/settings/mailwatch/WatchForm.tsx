@@ -5,15 +5,23 @@ import ChooserField from "../../components/chooser/ChooserField";
 import type { PickerModel } from "../../picker";
 import NumberField from "../form/NumberField";
 import { Field, GroupCard } from "../ui";
-import { TOOLS, type WatchForm as Form } from "./api";
+import { CHANNELS, TOOLS, type WatchForm as Form } from "./api";
 
 type Props = { initial: Form; models: PickerModel[]; busy: boolean; isNew: boolean; onSave: (form: Form) => void; onCancel?: () => void };
+
+/** The wait as typed; what is no number keeps the wait that stands (0 would read every message as it comes). */
+function wait(typed: string, stands: number): number {
+  const n = Number(typed);
+  return typed.trim() !== "" && Number.isFinite(n) ? n : stands;
+}
 
 export default function WatchForm({ initial, models, busy, isNew, onSave, onCancel }: Props) {
   const [f, setF] = useState<Form>(initial);
   const account = (patch: Partial<Form["account"]>) => setF((d) => ({ ...d, account: { ...d.account, ...patch } }));
   const sender = (i: number, patch: Partial<Form["senders"][number]>) => setF((d) => ({ ...d, senders: d.senders.map((s, k) => (k === i ? { ...s, ...patch } : s)) }));
   const toggleTool = (i: number, tool: string, on: boolean) => sender(i, { tools: on ? [...f.senders[i].tools, tool] : f.senders[i].tools.filter((t) => t !== tool) });
+  const toTelegram = f.deliver.includes("telegram");
+  const reads = f.senders.some((s) => s.tools.some((t) => TOOLS.some((k) => k.name === t && !k.writes)));
   return (
     <form
       className="mw-form"
@@ -79,6 +87,21 @@ export default function WatchForm({ initial, models, busy, isNew, onSave, onCanc
         <Field label="At most a day" hint="Messages read in one day; the rest are listed as not read.">
           <NumberField value={String(f.policy.maxPerDay)} lo={1} hi={200} ariaLabel="At most a day" onChange={(v) => setF({ ...f, policy: { ...f.policy, maxPerDay: Number(v) || 0 } })} />
         </Field>
+        <Field label="Wait between two readings (seconds)" hint="0 to 604800 (a week). 0 reads every message as it comes.">
+          <NumberField value={String(f.policy.cooldownSec)} lo={0} hi={604800} unit="s" ariaLabel="Wait between two readings, seconds" onChange={(v) => setF({ ...f, policy: { ...f.policy, cooldownSec: wait(v, f.policy.cooldownSec) } })} />
+        </Field>
+        <Field label="Read of a message at most (bytes)" hint="2000 to 100000. A longer message is cut and the answer says so.">
+          <NumberField value={String(f.maxBytes)} lo={2000} hi={100000} ariaLabel="Read of a message at most, bytes" onChange={(v) => setF({ ...f, maxBytes: Number(v) || 0 })} />
+        </Field>
+      </GroupCard>
+      <GroupCard title="Where the answer goes" description="The answer is always kept in the watch's own conversation, Mail: and its name.">
+        {CHANNELS.map((c) => (
+          <label className="mw-channel" key={c.name}>
+            <input type="checkbox" checked={f.deliver.includes(c.name)} onChange={(e) => setF({ ...f, deliver: e.target.checked ? [...f.deliver, c.name] : f.deliver.filter((d) => d !== c.name) })} />
+            <span>{c.says}</span>
+          </label>
+        ))}
+        {toTelegram && reads && <p className="mw-note" data-testid="mw-telegram-reads">A sender here may read your calendar, tickets or memories: what the reader looks up may be in the answer, and so go to Telegram.</p>}
       </GroupCard>
       <div className="row">
         <button className="primary" type="submit" disabled={busy}>

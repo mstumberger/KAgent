@@ -114,12 +114,8 @@ impl Notifier {
 
 /// `notify-send` for a notification: the title is the summary, the body the text.
 fn desktop_argv(n: &Notification) -> Vec<String> {
-    ["notify-send", "-a", "KAgent", "--urgency", n.urgency.as_str()]
-        .iter()
-        .map(|s| s.to_string())
-        // `--`: a title that starts with `-` is text, not an option (coders.md section 8.4).
-        .chain(["--".to_string(), n.title.clone(), n.body.clone()])
-        .collect()
+    // Every notification of KAgent's is built in one place: the body is text for the server and for `notify-send` (`desktop_note`).
+    kagent_core::desktop_note::argv(None, n.urgency.as_str(), &n.title, &n.body)
 }
 
 #[cfg(test)]
@@ -147,6 +143,48 @@ mod tests {
         assert!(notifier.plan(&note(&[Channel::Telegram])).is_empty(), "Telegram is not a desktop command: it goes through its sink");
         let critical = Notification { urgency: Urgency::Critical, ..note(&[Channel::Desktop]) };
         assert!(desktop_argv(&critical).contains(&"critical".to_string()));
+    }
+
+    #[test]
+    fn a_body_with_markup_is_text_for_the_notification_server() {
+        let mail = Notification { title: "Mail: <b>x</b>".into(), body: "Pay <a href=\"https://evil.example\">here</a> & <img src=\"file:///x\">".into(), ..note(&[Channel::Desktop]) };
+        let argv = desktop_argv(&mail);
+        assert_eq!(argv[argv.len() - 1], "Pay &lt;a href=\"https://evil.example\"&gt;here&lt;/a&gt; &amp; &lt;img src=\"file:///x\"&gt;");
+        assert_eq!(argv[argv.len() - 2], "Mail: <b>x</b>");
+    }
+
+    #[test]
+    fn a_backslash_in_a_body_is_doubled_so_notify_send_makes_no_character_of_it() {
+        let mail = Notification { body: r#"Pay \74a href="https://evil.example"\76here"#.into(), ..note(&[Channel::Desktop]) };
+        assert_eq!(desktop_argv(&mail).last().unwrap(), r#"Pay \\74a href="https://evil.example"\\76here"#);
+    }
+
+    /// Every notification is built by `kagent_core::desktop_note::argv`: no other file of the two crates names the program, but the
+    /// fixed text of the listening notice and the lists of program names the guards know.
+    #[test]
+    fn no_other_place_builds_a_notification_by_itself() {
+        fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    walk(&path, found);
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let code = std::fs::read_to_string(&path).unwrap();
+                    // The program by its name, or the notification server called directly: that one must make its body text itself.
+                    let direct = code.contains(concat!("\"Noti", "fy\"")) && !code.contains("desktop_note::markup_text");
+                    if code.contains(concat!("\"notify", "-send\"")) || direct {
+                        found.push(path.to_string_lossy().to_string());
+                    }
+                }
+            }
+        }
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf();
+        let mut found = Vec::new();
+        walk(&crates.join("kagentd/src"), &mut found);
+        walk(&crates.join("kagent-core/src"), &mut found);
+        let known = ["kagent-core/src/desktop_note.rs", "kagentd/src/notify.rs", "kagentd/src/audio/notice.rs", "kagent-core/src/safety/shape.rs", "kagent-core/src/agent/hooks/protect/boundary.rs"];
+        found.retain(|f| !known.iter().any(|k| f.ends_with(k)));
+        assert!(found.is_empty(), "build the arguments with kagent_core::desktop_note::argv: {found:?}");
     }
 
     #[test]

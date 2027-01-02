@@ -13,6 +13,8 @@ use tokio::sync::mpsc;
 use kagent_providers::{ProviderStore, SecretSink};
 
 pub mod all;
+mod silent;
+pub use silent::KeyringSilent;
 
 const APP: &str = "kagent";
 const KIND: &str = "provider";
@@ -275,7 +277,9 @@ impl TokenStore {
                 match connect().await {
                     Some(ss) => {
                         delete(&ss, item.attrs()).await?;
-                        put(&ss, item.label, item.attrs(), token).await
+                        put(&ss, item.label, item.attrs(), token).await?;
+                        // An older copy in the file that stood in for the keyring is not left beside it, in plain text.
+                        remove_secret(&item.file)
                     }
                     None => {
                         tracing::warn!("no Secret Service for the {} secret; it is kept in {} (0600) instead", item.kind, item.file.display());
@@ -288,17 +292,47 @@ impl TokenStore {
 
     /// Forget the token; forgetting none is not an error. The fallback file goes too.
     pub async fn clear(&self) -> anyhow::Result<()> {
+        self.clear_in(Self::keyring, false).await
+    }
+
+    /// As `clear`, but a keyring that does not answer is an error: the secret may still be in it, so whoever deletes what the secret
+    /// belongs to is told (a mailbox watch, mail-watch.md section 2 rule 9). The file that stands in for the keyring is removed
+    /// first in every case: on a machine without a keyring it is where the secret is, in plain text.
+    pub async fn clear_surely(&self) -> anyhow::Result<()> {
+        self.clear_in(Self::keyring, true).await
+    }
+
+    /// `clear_surely` on a machine where no keyring answers.
+    #[cfg(test)]
+    pub(crate) async fn clear_surely_without_keyring(&self) -> anyhow::Result<()> {
+        async fn none() -> Option<SecretService<'static>> {
+            None
+        }
+        self.clear_in(none, true).await
+    }
+
+    async fn keyring() -> Option<SecretService<'static>> {
+        connect().await
+    }
+
+    /// `clear` with the keyring `reach` gives; a test gives none.
+    async fn clear_in<F: std::future::Future<Output = Option<SecretService<'static>>>>(&self, reach: fn() -> F, surely: bool) -> anyhow::Result<()> {
         let item = match self {
             Self::None => return Ok(()),
             Self::File(path) => return remove_secret(path),
             Self::Keyring(_) | Self::KeyringOf { .. } => self.item(),
         };
         let Some(item) = item else { return Ok(()) };
-        match connect().await {
+        // The file first: whatever the keyring says, no plain copy stays.
+        let had_file = item.file.exists();
+        remove_secret(&item.file)?;
+        match reach().await {
             Some(ss) => delete(&ss, item.attrs()).await?,
+            // Nobody can say whether the keyring holds it: the caller, who knows where it was kept, decides (`KeyringSilent`).
+            None if surely => return Err(KeyringSilent { kind: item.kind.to_string(), had_file }.into()),
             None => tracing::warn!("no Secret Service: the {} secret may still be in the keyring", item.kind),
         }
-        remove_secret(&item.file)
+        Ok(())
     }
 }
 
@@ -349,58 +383,4 @@ async fn connect() -> Option<SecretService<'static>> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// token-guard.md section 3: the token, a provider's key and a secret that passed through a store, whole and in part.
-    #[tokio::test]
-    async fn the_redactor_knows_the_token_the_provider_keys_and_the_stored_secrets() {
-        let dir = tempfile::tempdir().unwrap();
-        let made = |a: &str| [a, "-made", "-up-", "for", "-this-test"].concat();
-        let file = dir.path().join("providers.json");
-        std::fs::write(&file, serde_json::json!({"providers": {"acme": {"id": "acme", "name": "Acme", "api": {"type": "openai-chat-completions", "baseUrl": "http://127.0.0.1:7992"}, "apiKey": made("provider")}}}).to_string()).unwrap();
-        let store = Arc::new(ProviderStore::load(file, ProviderStore::builtin_catalog().unwrap(), &[]).unwrap());
-        assert_eq!(store.provider("acme").unwrap().api_key, made("provider"), "the fixture holds a key");
-        let mask = redactor(made("token"), store);
-        TokenStore::File(dir.path().join("x.secret")).set(&made("stored")).await.unwrap();
-        assert_eq!(mask(&format!("a {} b", made("token"))), "a <redacted: KAgent API token> b");
-        assert_eq!(mask(&made("provider")), "<redacted: the key of acme>");
-        assert!(mask(&made("stored")).starts_with("<redacted: "));
-        assert!(mask(&made("token")[3..14]).contains("<redacted: "), "a part of it");
-        assert_eq!(mask("nothing of ours"), "nothing of ours");
-        // What a local server is given for a key is a plain word, not a secret.
-        for word in ["none", "ollama", "local", "1234567"] {
-            let file = dir.path().join(format!("{word}.json"));
-            std::fs::write(&file, serde_json::json!({"providers": {"acme": {"id": "acme", "name": "Acme", "api": {"type": "openai-chat-completions", "baseUrl": "http://127.0.0.1:7992"}, "apiKey": word}}}).to_string()).unwrap();
-            let mask = redactor(made("token"), Arc::new(ProviderStore::load(file, ProviderStore::builtin_catalog().unwrap(), &[]).unwrap()));
-            assert_eq!(mask(&format!("say {word} twice")), format!("say {word} twice"));
-        }
-    }
-
-    #[tokio::test]
-    async fn the_token_file_round_trips_private_and_forgets() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("sub").join(TELEGRAM_SECRET);
-        let store = TokenStore::File(path.clone());
-        assert_eq!(store.get().await.unwrap(), None, "nothing stored yet");
-        store.clear().await.unwrap();
-
-        store.set("123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw").await.unwrap();
-        assert_eq!(store.get().await.unwrap().as_deref(), Some("123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"));
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600, "only the owner may read the token");
-        assert!(!path.with_extension("tmp").exists(), "written whole, in one step");
-
-        // What a hand edit leaves: whitespace around the token is not part of it, an empty file is no token.
-        std::fs::write(&path, "  42:abc\n").unwrap();
-        assert_eq!(store.get().await.unwrap().as_deref(), Some("42:abc"));
-        std::fs::write(&path, "\n").unwrap();
-        assert_eq!(store.get().await.unwrap(), None);
-
-        store.set("42:abc").await.unwrap();
-        store.clear().await.unwrap();
-        assert!(!path.exists());
-        assert_eq!(store.get().await.unwrap(), None);
-        store.clear().await.unwrap();
-    }
-}
+mod tests;

@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import type { Message } from "../api";
 import Markdown from "./Markdown";
+import MailMade from "./MailMade";
 import { stopSubagent } from "../store";
 import { openTab, subagentTab } from "./work/state";
 import type { ChildView } from "../settings/subagents/api";
@@ -101,6 +102,7 @@ export function AgentNote({ m }: { m: Message }) {
           ))
         )}
       </div>
+      <MailMade text={m.content} />
     </div>
   );
 }

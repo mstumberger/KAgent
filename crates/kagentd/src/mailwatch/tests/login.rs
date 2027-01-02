@@ -122,6 +122,12 @@ impl Passwords for Stuck {
         anyhow::ensure!(!self.stuck.load(Ordering::SeqCst), "the keyring is locked");
         self.kept.clear(watch).await
     }
+    fn begin(&self, watch: &str) -> std::io::Result<()> {
+        self.kept.begin(watch)
+    }
+    fn forget(&self, watch: &str) {
+        self.kept.forget(watch)
+    }
 }
 
 #[tokio::test]
@@ -232,4 +238,119 @@ async fn a_secret_without_its_login_is_none_and_the_redactor_knows_the_password_
     }
     // The user name is no secret: the page shows it.
     assert_eq!(Masker::new(Vec::new).mask(&w.account.user), w.account.user);
+}
+
+/// What a clear forgives: only a keyring that does not answer, and only when the mark reads exactly `none` or `file`.
+#[tokio::test]
+async fn a_clear_forgives_only_a_silent_keyring_and_only_by_a_mark_that_says_so() {
+    use crate::secrets::KeyringSilent;
+    let dir = tempfile::tempdir().unwrap();
+    let (kept, w) = (KeptPasswords { config: dir.path().into(), files_only: true }, signed(watch()));
+    let silent = || Err(anyhow::Error::from(KeyringSilent { kind: "mail-watch".into(), had_file: false }));
+    let mark = dir.path().join(format!("mail-watch-{}-kept.secret", w.id));
+    let read = || std::fs::read_to_string(&mark).unwrap();
+    // A watch from before the mark, or after a restore without keys: no mark, so not forgiven.
+    assert!(kept.cleared(&w.id, silent()).is_err() && !mark.exists());
+    // Made now: `none`. A watch with a wrong host and no password is corrected and deleted on a machine without a keyring.
+    kept.begin(&w.id).unwrap();
+    assert_eq!(read(), "none");
+    kept.cleared(&w.id, silent()).unwrap();
+    // A delete the keyring refused, or a file that could not be removed, is never forgiven.
+    assert!(kept.cleared(&w.id, Err(anyhow::anyhow!("the keyring refused the delete"))).is_err());
+    // Kept by a store that cannot reach the keyring: `file`, forgiven, and a clear sets it back.
+    kept.set(&w, PASSWORD).await.unwrap();
+    assert_eq!(read(), "file");
+    kept.cleared(&w.id, silent()).unwrap();
+    assert_eq!(read(), "none");
+    // A mark that cannot be read as text, is empty, or says anything else is not forgiven.
+    for odd in [&b"\xff\xfe"[..], b"", b"keyring", b"both", b"file\n", b"x"] {
+        std::fs::write(&mark, odd).unwrap();
+        assert!(kept.cleared(&w.id, silent()).is_err(), "{odd:?}");
+        assert_eq!(std::fs::read(&mark).unwrap(), odd, "a refused clear leaves the mark");
+    }
+    // A save never lowers it: a password kept in the file while the mark says the keyring may hold one stays `both`.
+    for odd in ["both", "keyring", ""] {
+        std::fs::write(&mark, odd).unwrap();
+        kept.set(&w, PASSWORD).await.unwrap();
+        assert_eq!(read(), "both", "{odd:?}");
+        assert!(kept.cleared(&w.id, silent()).is_err());
+    }
+    // A read writes no mark: what was found in the file says nothing of the keyring.
+    std::fs::remove_file(&mark).unwrap();
+    assert_eq!(kept.get(&w).await.as_deref(), Some(PASSWORD));
+    assert!(!mark.exists());
+    // A sure clear takes the file and sets the mark back; the watch's end takes the mark.
+    kept.clear(&w.id).await.unwrap();
+    assert!(kept.get(&w).await.is_none() && read() == "none");
+    kept.forget(&w.id);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "no file is left");
+}
+
+/// The mark is raised before the store is asked, by whether the store may reach the keyring.
+#[test]
+fn the_mark_only_goes_up() {
+    use crate::mailwatch::run::raised;
+    for now in [None, Some("none"), Some("file"), Some("both"), Some("keyring"), Some("")] {
+        assert_eq!(raised(now, true), "both", "{now:?}");
+    }
+    assert_eq!((raised(Some("none"), false), raised(Some("file"), false)), ("file", "file"));
+    for now in [None, Some("both"), Some("keyring"), Some(""), Some("file\n")] {
+        assert_eq!(raised(now, false), "both", "{now:?}");
+    }
+}
+
+/// The store itself, on a machine where no keyring answers: the file goes, and the answer says that the keyring may hold it,
+/// with or without a file. The watch forgives it only by its mark.
+#[tokio::test]
+async fn a_clear_against_a_keyring_that_does_not_answer() {
+    use crate::secrets::{KeyringSilent, TokenStore};
+    let dir = tempfile::tempdir().unwrap();
+    let files = KeptPasswords { config: dir.path().into(), files_only: true };
+    let kept = KeptPasswords { config: dir.path().into(), files_only: false };
+    let mut w = signed(watch());
+    w.id = "w1".into();
+    let file = dir.path().join("mail-watch-w1.secret");
+    let store = || TokenStore::KeyringOf { kind: "mail-watch", label: "KAgent mailbox watch", id: "w1".into(), file: file.clone() };
+    for had_file in [true, false] {
+        if had_file {
+            std::fs::write(&file, "x").unwrap();
+        }
+        let why = store().clear_surely_without_keyring().await.unwrap_err();
+        assert_eq!(why.downcast_ref::<KeyringSilent>().map(|k| k.had_file), Some(had_file));
+        assert!(!file.exists(), "the plain copy is removed whatever the keyring says");
+    }
+    // Kept in the file only, since the watch was made: forgiven.
+    files.begin("w1").unwrap();
+    files.set(&w, PASSWORD).await.unwrap();
+    kept.cleared("w1", store().clear_surely_without_keyring().await).unwrap();
+    assert!(!file.exists());
+    // No mark (a watch from before it): the same save leaves `both`, and the silent keyring is not forgiven.
+    files.forget("w1");
+    files.set(&w, PASSWORD).await.unwrap();
+    let why = kept.cleared("w1", store().clear_surely_without_keyring().await).unwrap_err().to_string();
+    assert!(why.contains("may still be in it"), "{why}");
+}
+
+#[tokio::test]
+async fn a_watch_whose_password_cannot_be_cleared_is_not_deleted() {
+    let stuck = Arc::new(AtomicBool::new(true));
+    let o = office_of(HOST, |kept| Arc::new(Stuck { kept, stuck: stuck.clone() })).await;
+    let id = with_password(&o).await;
+    let written = std::fs::read(o.dir.path().join("config/mail-watch.json")).unwrap();
+    assert!(matches!(o.watches.delete(&id, false).await, Err(Refusal::Failed(why)) if why.contains("was not deleted") && !why.contains(PASSWORD)));
+    // The watch and its password are both still there: no password is left without its watch.
+    assert!(o.watches.store.get(&id).is_some() && has(&o, &id).await);
+    assert_eq!(std::fs::read(o.dir.path().join("config/mail-watch.json")).unwrap(), written);
+    // The owner's way out when the keyring is gone for good: that watch goes, though its password could not be cleared.
+    let other = o.watches.create(form(json!({"name": "second"}))).unwrap().id;
+    o.watches.set_password(&other, PASSWORD).await.unwrap();
+    o.watches.delete(&other, true).await.unwrap();
+    assert!(o.watches.store.get(&other).is_none() && o.watches.store.get(&id).is_some());
+    stuck.store(false, Ordering::SeqCst);
+    o.watches.delete(&id, false).await.unwrap();
+    assert!(o.watches.store.get(&id).is_none() && !o.dir.path().join(format!("config/mail-watch-{id}.secret")).exists());
+    // No mark of where a password may be is left of either watch.
+    let left: Vec<String> = std::fs::read_dir(o.dir.path().join("config")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().to_string()).filter(|n| n.ends_with("-kept.secret")).collect();
+    assert!(left.is_empty(), "{left:?}");
+    assert!(matches!(o.watches.delete(&id, false).await, Err(Refusal::NotFound(_))));
 }

@@ -50,7 +50,8 @@
   flex: 1 1 auto;
   min-width: 0;
 }
-.mw-tool {
+.mw-tool,
+.mw-channel {
   display: flex;
   align-items: flex-start;
   gap: 6px;
@@ -67,5 +68,10 @@
   justify-content: space-between;
   gap: 8px;
   padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+.mw-note {
+  margin: 6px 0 0;
+  color: var(--warn, inherit);
   overflow-wrap: anywhere;
 }

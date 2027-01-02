@@ -24,10 +24,14 @@ export interface Receipt {
   state: "claimed" | "read" | "failed";
   reason?: string | null;
   session?: string | null;
+  /** It is being read right now, by the watch or by Read now (section 6 rule 5): not stored. */
+  reading?: boolean;
 }
 
 export interface WatchView extends WatchForm {
   id: string;
+  /** What the owner saw of the watch: the switch names it (section 2 rule 11). */
+  revision: string;
   problem: string | null;
   hasPassword: boolean;
   checked: boolean;
@@ -63,6 +67,12 @@ export const TOOLS: { name: string; says: string; writes: boolean }[] = [
   { name: "memory_read", says: "Read your memories: a search of up to 5, or one.", writes: false },
 ];
 
+/** Where an answer can go besides the watch's conversation, which always keeps it (section 2 rule 6). */
+export const CHANNELS: { name: "desktop" | "telegram"; says: string }[] = [
+  { name: "desktop", says: "A notification on the desktop with the first 200 characters." },
+  { name: "telegram", says: "The whole answer to your paired Telegram chat. Nothing while the bot is off." },
+];
+
 export const emptyForm = (): WatchForm => ({
   enabled: false,
   name: "",
@@ -83,6 +93,7 @@ export function formOf(w: WatchView): WatchForm {
 
 /** Why the watch cannot be switched on yet (section 2 rule 2), or "" when it can. */
 export function notReady(w: WatchView): string {
+  if (w.problem) return "It does not carry KAgent's signature: open it, look at every field and save it first.";
   if (!w.hasPassword) return "It has no password yet.";
   if (!w.model) return "It has no model yet.";
   if (w.senders.length === 0) return "It has no sender yet.";

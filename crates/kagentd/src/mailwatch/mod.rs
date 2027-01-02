@@ -2,8 +2,8 @@
 //! to the owner's address, so a message is data: it is checked before anything reads its body, and it never chooses a watch, a model or
 //! a tool. KAgent opens the mailbox read-only and never sends, deletes or marks a message.
 //!
-//! This part (M1) has the watch, its store, the connection, the checks, the claim and the decisions. No route writes a watch yet, so
-//! none can be on; the reader is a later part.
+//! Here: the watch, its store, the connection, the checks, the claim and the decisions (M1); the reader, the owner's routes, the password,
+//! Check and Read now (M2); the reader's tools (M3); on and off by itself and one reading at a time.
 
 pub mod again;
 pub mod authres;

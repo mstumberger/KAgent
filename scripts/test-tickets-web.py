@@ -10,7 +10,7 @@ import asyncio, sys
 from picker_web_lib import dd_set, dd_values, Env, calls, report
 from tickets_web_lib import CFG, HASH, ROWS
 from tickets_signals_web import aligning, signals, broken_record, worker_signals
-from tickets_desk_web import self_desk, desk
+from tickets_desk_web import self_desk, desk, desk_outside
 from tickets_autowork_web import autowork
 
 
@@ -128,8 +128,12 @@ async def checks(env, results, theme):
     await page.js("(() => { const i = document.querySelector('input[aria-label=\"Filter tickets\"]'); const s2 = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; s2.call(i, ''); i.dispatchEvent(new Event('input', {bubbles: true})); })()")
     # --- the detail pane
     await page.until("document.querySelectorAll('.tk-item').length >= 6", "all rows again")
+    # A ticket whose text came from outside (a mailbox watch's reader, a captured page): an address in it is text, nothing to click.
+    await page.click_when(".tk-item[data-key=KA-2]", ".tk-item[data-key=KA-2]")
+    await page.until("!!document.querySelector('aside.tk-detail .tk-preview')", "the description of KA-2")
+    results[f"{t}: a description that came from outside draws its address as text that cannot be clicked"] = await page.js("(() => { const p = document.querySelector('aside.tk-detail .tk-preview'); return p.querySelectorAll('a').length === 0 && p.innerText.includes('the page (https://evil.example/x)'); })()")
     await page.click_when(".tk-item[data-key=KA-1]", ".tk-item[data-key=KA-1]")
-    await page.until("!!document.querySelector('aside.tk-detail')", "the detail pane")
+    await page.until("!!document.querySelector('aside.tk-detail') && document.querySelector('aside.tk-detail h3').textContent === 'KA-1'", "the detail pane")
     d = await page.js("(() => { const a = document.querySelector('aside.tk-detail'); return {head: a.querySelector('h3').textContent, project: a.querySelector('.tk-project').textContent, title: a.querySelector('#tk-title').value, state: a.querySelector('#tk-state').value, pri: a.querySelector('#tk-priority').value, assignee: a.querySelector('#tk-assignee').value, desc: a.querySelector('#tk-description').value, preview: a.querySelector('.tk-preview').textContent, done: a.querySelector('#tk-done').value, labels: [...a.querySelectorAll('.tk-chips .tk-label')].map(l => l.textContent.trim()), history: a.querySelectorAll('.tk-history li').length}; })()")
     # --- related work (section 11): opening KA-1 asks for it, and each item shows its kind, title and why
     await page.until("!!document.querySelector('.tk-related li')", "the related work")
@@ -222,6 +226,7 @@ async def main():
                 await desk(env, results, theme, w, h)
                 await self_desk(env, results, theme, w, h)
                 await autowork(env, results, theme, w, h)
+        await desk_outside(env, results)
         # The refusals the checks cause on purpose are logged by the browser as failed loads.
         errors = [e for e in env.page.errors if not ("/api/tickets" in e and ("status of 400" in e or "status of 409" in e))]
         results["no console errors"] = not errors

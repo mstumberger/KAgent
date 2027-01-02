@@ -96,8 +96,9 @@ impl MailWatches {
         let (watch, changed) = self.saved(id, |running| {
             self.begin_anew(running, id)?;
             let (watch, changed) = self.store.switch(id, to)?;
-            // One that is on already keeps its connection; it has none when switching it off could not be saved.
-            Ok(((watch, changed), changed || !running.contains_key(id)))
+            // One that is on already keeps its connection; it has none when switching it off could not be saved, or when it ended by
+            // itself after refused logins.
+            Ok(((watch, changed), changed || !super::service::follows(running, id)))
         })
         .await?;
         if changed {
