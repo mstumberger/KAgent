@@ -7,7 +7,7 @@ import { voice } from "./voice/controller";
 import { appendReasoning, appendText, clearStream, clearText } from "./stream";
 import { pushNotice } from "./components/toasts";
 import { setWaitingStatus, startWaiting, stopWaiting } from "./waiting";
-import { refreshWatch } from "./screenWatch";
+import { refreshWatch, watchChanged } from "./screenWatch";
 import { refreshTracker } from "./tracker";
 import { readUsage } from "./usageLine";
 import { contextEvent } from "./contextUsage";
@@ -17,6 +17,7 @@ import { onResume } from "./idle";
 import { onBackgroundTask } from "./components/work/state";
 import { onToolProgress } from "./rootProgress";
 import { onMediaJob } from "./mediaJobs";
+import { appendMessage, changeApprovals, changeMeta, putChild, setPlanning, setRunning, setTaskText, setTodos } from "./storeReads";
 import { applyMeta, applySettings, getStore, openSession, patch, refreshModels, refreshSessions, refreshSkills, refreshState } from "./store";
 
 const set = patch;
@@ -28,15 +29,15 @@ export function handleEvent(ev: AgentEvent) {
       // every pending card died with it. Clear the window's copies and re-read both
       // (agents.md section 6): a card the window still shows is a zombie, answering it
       // would answer "already resolved or expired".
-      set({ children: {}, approvals: [] });
+      set({ children: {} });
+      changeApprovals(() => []);
       void refreshSessions();
       void refreshState();
       break;
     }
     case "messageAppended": {
-      const list = getStore().messages[ev.sessionId] ?? [];
       clearText(ev.sessionId);
-      set({ messages: { ...getStore().messages, [ev.sessionId]: [...list, ev.message] } });
+      appendMessage(ev.sessionId, ev.message);
       break;
     }
     case "reasoningDelta": {
@@ -67,8 +68,6 @@ export function handleEvent(ev: AgentEvent) {
       break;
     }
     case "turnStarted": {
-      const running = new Set(getStore().running);
-      running.add(ev.sessionId);
       // The end of the turn before is gone, and the chat says what it waits for (api.md section 21).
       const st = getStore();
       const meta = st.metas[ev.sessionId];
@@ -76,18 +75,18 @@ export function handleEvent(ev: AgentEvent) {
       const asked = chosen || String(st.state?.settings.chatModel ?? "");
       startWaiting(ev.sessionId, ev.turnId, asked);
       // `running` is never drawn; it keeps the model for the end of the turn.
-      set({ running, ...(meta ? { metas: { ...st.metas, [ev.sessionId]: { ...meta, lastTurn: { turnId: ev.turnId, status: "running" as const, model: asked, at: new Date().toISOString() } } } } : {}) });
+      const lastTurn = { turnId: ev.turnId, status: "running" as const, model: asked, at: new Date().toISOString() };
+      setRunning(ev.sessionId, true);
+      changeMeta(ev.sessionId, (m) => ({ ...m, lastTurn }));
       break;
     }
     case "turnFinished": {
-      const running = new Set(getStore().running);
-      running.delete(ev.sessionId);
       clearStream(ev.sessionId);
       stopWaiting(ev.sessionId);
       // The chat draws the end under the last message at once; the reload below brings the daemon's own `lastTurn` (api.md section 21).
-      const meta = getStore().metas[ev.sessionId];
-      const lastTurn = { turnId: ev.turnId, status: ev.status as LastTurn["status"], error: ev.error?.slice(0, 300), model: meta?.lastTurn?.model ?? "", at: new Date().toISOString() };
-      set({ running, ...(meta ? { metas: { ...getStore().metas, [ev.sessionId]: { ...meta, lastTurn } } } : {}) });
+      const end = { turnId: ev.turnId, status: ev.status as LastTurn["status"], error: ev.error?.slice(0, 300), at: new Date().toISOString() };
+      setRunning(ev.sessionId, false);
+      changeMeta(ev.sessionId, (m) => ({ ...m, lastTurn: { ...end, model: m.lastTurn?.model ?? "" } }));
       // Reload the finished history of the open chat. Another session's turn (a subagent's,
       // a task's) ends without opening that session here.
       if (ev.sessionId === getStore().activeSession) void openSession(ev.sessionId);
@@ -102,7 +101,7 @@ export function handleEvent(ev: AgentEvent) {
       onToolProgress(ev);
       break;
     case "approvalResolved": {
-      set({ approvals: getStore().approvals.filter((a) => a.requestId !== ev.requestId) });
+      changeApprovals((all) => all.filter((a) => a.requestId !== ev.requestId));
       void refreshState();
       break;
     }
@@ -111,10 +110,10 @@ export function handleEvent(ev: AgentEvent) {
       break;
     case "todoUpdated":
       // The agent wrote the list, or the daemon stored what the panel sent.
-      set({ todos: { ...getStore().todos, [ev.sessionId]: ev.items } });
+      setTodos(ev.sessionId, ev.items);
       break;
     case "taskUpdated":
-      set({ taskText: { ...getStore().taskText, [ev.sessionId]: ev.text } });
+      setTaskText(ev.sessionId, ev.text);
       break;
     case "contextUsage":
       // The ring of the composer and its card (context.md section 3): kept outside the store, per session.
@@ -128,18 +127,14 @@ export function handleEvent(ev: AgentEvent) {
       break;
     case "planUpdated":
       // The session entered or left plan mode (the agent, an approval, "Cancel plan").
-      set({ planning: { ...getStore().planning, [ev.sessionId]: ev.active } });
+      setPlanning(ev.sessionId, ev.active);
       break;
     case "sessionMetaChanged":
       applyMeta(ev.sessionId, ev.meta);
       break;
-    case "subagentUpdated": {
-      // A subagent of the session started, got a slot, ended or was stopped (agents.md section 3).
-      const mine = getStore().children[ev.sessionId] ?? [];
-      const child = { ...ev.child, status: ev.status };
-      set({ children: { ...getStore().children, [ev.sessionId]: mine.some((c) => c.id === child.id) ? mine.map((c) => (c.id === child.id ? child : c)) : [...mine, child] } });
+    case "subagentUpdated":
+      putChild(ev.sessionId, { ...ev.child, status: ev.status });
       break;
-    }
     case "backgroundTask":
       onBackgroundTask(ev.sessionId);
       break;
@@ -158,7 +153,7 @@ export function handleEvent(ev: AgentEvent) {
       break;
     case "screenWatchChanged":
       // Only the daemon says whether a watch runs: any state but `watching` is the end.
-      set({ watch: ev.watch && ev.watch.state === "watching" ? ev.watch : null });
+      watchChanged(ev.watch);
       break;
     case "trackerChanged":
       void refreshTracker();

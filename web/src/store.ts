@@ -6,13 +6,11 @@ import { api, ApiError, postPlan, putImagesNotice, putProject, putTodo, requestC
 import { skillsApi, type SkillView } from "./skillsApi";
 import { builtinOf, projectArg, researchArg, sideArg } from "./commands";
 import { readPrefs, type SidebarView } from "./components/sidebar/prefs";
-import { voice } from "./voice/controller";
 import { resolveView, type View } from "./nav";
 import * as picker from "./picker";
 import { notify } from "./components/toasts";
-import { noticeWhatsNew } from "./whatsNewNotice";
 import { quiet } from "./router/quiet";
-import { reuseMessages } from "./messages";
+import { changeApprovals, changeMeta, openSession, setPlanning, setTodos } from "./storeReads";
 import { forgetSession } from "./components/work/state";
 import type { Watch } from "./screenWatch";
 import { agentsApi, type ChildView, type SessionInfo, type SessionRow } from "./settings/subagents/api";
@@ -142,25 +140,7 @@ export function useStore(): Store {
 
 // ---------------------------------------------------------------- actions
 
-export async function refreshState() {
-  try {
-    const state = await api.get<StateView>("/api/state");
-    patch({ state, approvals: state.pendingApprovals, running: new Set(state.running) });
-    voice.setSettingsVolume(state.settings.voice?.volume ?? 100);
-    voice.setAudio(state.settings.voice?.audio);
-    void voice.syncDaemon();
-    noticeWhatsNew(state.whatsNew, () => showView("settings", "whats-new"));
-  } catch (e) {
-    notify(`state failed: ${String(e)}`);
-  }
-}
-
-/** Put settings into the state: what `settingsChanged` carries, or the answer of a save. */
-export function applySettings(settings: StateView["settings"]) {
-  if (store.state) patch({ state: { ...store.state, settings } });
-  voice.setSettingsVolume(settings.voice?.volume ?? 100);
-  voice.setAudio(settings.voice?.audio);
-}
+export { applySettings, loadTaskText, openSession, refreshState } from "./storeReads";
 
 export async function refreshSessions() {
   const { sessions } = await api.get<{ sessions: SessionRow[] }>("/api/sessions");
@@ -175,24 +155,6 @@ export async function refreshSessions() {
   if (!store.activeSession && sessions.length > 0) {
     quiet(() => void openSession(sessions[0].id));
   }
-}
-
-export async function openSession(id: string) {
-  patch({ activeSession: id });
-  const s = await api.get<{ meta: SessionInfo; messages: Message[] }>(`/api/sessions/${id}`);
-  // The session's todo list comes with its meta (plan-todo.md section 1), as does what
-  // tells the session of a subagent (agents.md section 6).
-  patch({ messages: { ...store.messages, [id]: reuseMessages(store.messages[id], s.messages) }, todos: { ...store.todos, [id]: s.meta.todo ?? [] }, planning: { ...store.planning, [id]: s.meta.planning ?? false }, metas: { ...store.metas, [id]: s.meta } });
-  // The children the daemon knows (a reload must not lose the running ones): its
-  // registry, not the events of before.
-  void agentsApi.children(id).then((r) => patch({ children: { ...store.children, [id]: r.children } }), () => {});
-  void loadTaskText(id);
-}
-
-/** The task file of a session (`GET /api/sessions/:id/task`); a session without one has the empty text. */
-export async function loadTaskText(id: string) {
-  const text = await api.get<{ text: string }>(`/api/sessions/${id}/task`).then((r) => r.text, () => "");
-  patch({ taskText: { ...store.taskText, [id]: text } });
 }
 
 /** A new session, in folder `project` when given (sidebar.md section 5.2); it opens in the chat. */
@@ -216,7 +178,8 @@ export async function refreshModels(force = false) {
 
 /** A session's meta as the daemon has it: the open one and its row (`sessionMetaChanged`, the answer of the model route). */
 export function applyMeta(id: string, meta: SessionMeta) {
-  patch({ metas: id in store.metas ? { ...store.metas, [id]: { ...store.metas[id], ...meta } } : store.metas, sessions: store.sessions.map((row) => (row.id === id ? { ...row, ...meta } : row)) });
+  changeMeta(id, (old) => ({ ...old, ...meta }));
+  patch({ sessions: store.sessions.map((row) => (row.id === id ? { ...row, ...meta } : row)) });
 }
 
 /** The composer showed "Images are sent to <provider>." in this conversation: the daemon keeps it in the meta, so a reload does not show it again. Quiet when it fails (the line then shows once more). */
@@ -247,7 +210,7 @@ export const closeSheet = () => patch({ sheet: null });
 export async function saveTodo(id: string, items: TodoItem[]) {
   try {
     const r = await putTodo(id, items);
-    patch({ todos: { ...store.todos, [id]: r.items } });
+    setTodos(id, r.items);
   } catch (e) {
     notify(`Todo list not saved: ${e instanceof Error ? e.message : String(e)}`);
     throw e;
@@ -269,7 +232,7 @@ export async function deleteSession(id: string) {
 export async function setPlan(id: string, active: boolean) {
   try {
     const r = await postPlan(id, active);
-    patch({ planning: { ...store.planning, [id]: r.planning } });
+    setPlanning(id, r.planning);
   } catch (e) {
     notify(`Plan not ${active ? "started" : "cancelled"}: ${e instanceof Error ? e.message : String(e)}`);
     throw e;
@@ -376,13 +339,13 @@ export async function stopSubagent(sessionId: string, childId: string) {
 /** Answer a card. `reason` is the text of the reason field of a plan card (plan-todo.md section 2). */
 export async function decideApproval(requestId: string, decision: "allowOnce" | "allowSession" | "allowAlways" | "deny", reason?: string) {
   await api.post(`/api/approvals/${requestId}`, reason ? { decision, reason } : { decision });
-  patch({ approvals: store.approvals.filter((a) => a.requestId !== requestId) });
+  changeApprovals((all) => all.filter((a) => a.requestId !== requestId));
 }
 
 /** Answer a question card (tools.md section 19b): `answer` is `{"<question>": label | [labels]}`. */
 export async function answerApproval(requestId: string, answer: Record<string, string | string[]>) {
   await api.post(`/api/approvals/${requestId}`, { decision: "answer", answer });
-  patch({ approvals: store.approvals.filter((a) => a.requestId !== requestId) });
+  changeApprovals((all) => all.filter((a) => a.requestId !== requestId));
 }
 
 export function setView(view: View) {

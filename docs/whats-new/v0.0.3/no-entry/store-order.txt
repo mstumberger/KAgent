@@ -1,0 +1,1 @@
+An answered approval card, the screen watch chip or a chat message no longer falls back to an older state when the daemon's answers arrive late.

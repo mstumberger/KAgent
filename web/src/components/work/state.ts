@@ -3,9 +3,8 @@
 // folded. A small store of its own; the events reach it through `onBackgroundTask`.
 import { useSyncExternalStore } from "react";
 import { api } from "../../api";
-import type { Message } from "../../api";
-import { getStore, patch, useStore } from "../../store";
-import type { SessionInfo } from "../../settings/subagents/api";
+import { getStore, useStore } from "../../store";
+import { readSession as readIntoStore } from "../../storeReads";
 import { notify } from "../toasts";
 
 export type SideKind = "subagent" | "plan" | "output" | "research";
@@ -150,9 +149,7 @@ export async function stopTask(task: BackgroundTaskView) {
 /** The first read of a child session for its tab: its messages and meta into the store, without opening it. */
 export async function readSession(id: string) {
   try {
-    const s = await api.get<{ meta: SessionInfo; messages: Message[] }>(`/api/sessions/${id}`);
-    const store = getStore();
-    patch({ messages: { ...store.messages, [id]: s.messages }, metas: { ...store.metas, [id]: s.meta } });
+    await readIntoStore(id);
   } catch (e) {
     notify(`Subagent not read: ${e instanceof Error ? e.message : String(e)}`);
   }

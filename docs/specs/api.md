@@ -159,6 +159,12 @@ D-Bus (KRunner): service `org.kagent.KRunner`, path `/runner`, interface
 - On connect the server sends `{"type":"hello","version":"x.y.z","pendingApprovals":[...]}`.
   A socket hears every event from the moment it is open: the daemon subscribes before it answers the upgrade, and what happens before
   `hello` is sent comes right after it.
+- The daemon stores a change before it sends its event, so the page puts the events that arrived during a GET over that GET's answer, and drops an
+  answer when a later GET of the same thing was answered first (`web/src/reads.ts`):
+  - `GET /api/state`: an older answer never brings back an answered card, removes a waiting one, or undoes a newer `turnStarted`, `turnFinished` or
+    `settingsChanged`.
+  - `GET /api/sessions/:id`, its `/task` and its `/subagents`: an older answer never removes a message, or undoes a newer todo list, plan flag, meta,
+    task text or subagent state.
 - Lagging client (broadcast `Lagged`): send `notice` level `warn` "events dropped,
   reload session" and continue.
 - Ping every 20 s; close after 60 s without pong.

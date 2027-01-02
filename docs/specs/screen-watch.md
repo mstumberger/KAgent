@@ -86,6 +86,8 @@ Tool `screen_watch` (group `desktop`):
   last note, looks, Stop). The widget shows the eye and the minutes. The chip is always
   visible while frames are being taken, in every view: the owner must never be watched
   without seeing it.
+  An answer of `GET /api/screen-watch` never undoes a `screenWatchChanged` that arrived
+  while it was on its way, nor the answer of a later read.
 - The kill switch (`POST /stop-all`) ends the watch. Quiet hours do not.
 
 ## 5. Load

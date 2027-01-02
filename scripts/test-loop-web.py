@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """agent-loop.md B.1 and C.1: the tool card labels the five result kinds, and a note of the daemon is dimmed. Also E.5:
 the block "Where it is" of the work panel (the task file of a running long turn, read-only), and G.2: the entry "Record for tests"
-of a conversation's menu, its dialog (what is stored, the switch, the export with and without the owner's own words).
+of a conversation's menu, its dialog (what is stored, the switch, the export with and without the owner's own words). And api.md section 4:
+an older answer never replaces newer state in the store (store_order_web.py).
 
 The mock and the page driver are picker_web_lib.py. A session of stored messages holds a tool result of each kind
 (ok, error, `not done`, `shown`, `partly done`) and a note message (`via: "note"`); the checks read the card labels and
@@ -12,6 +13,7 @@ import asyncio
 import json, sys
 import picker_web_lib as lib
 from picker_web_lib import Env, report
+from store_order_web import order_checks
 
 CFG = dict(sessions={"s1": {"title": "Results", "updatedAt": "2026-11-28T09:00:00Z"}})
 TASK = {"text": ""}
@@ -346,6 +348,7 @@ async def main():
         # Once, in the dark theme at 1200x820; the look and the width are measured in both themes and at 340x460 (factory.md section 11.6).
         await env.size(1200, 820)
         await checks(env, results, "dark", "1200x820")
+        await order_checks(env, results, "dark", "1200x820")
         await env.size(340, 460)
         await layout(env, results, "dark", "340x460")
         # The export of nothing is refused on purpose (404): the browser logs it.
