@@ -6,7 +6,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use kagent_core::permission::{ApprovalDecision, ApprovalRequest, ApprovalVia};
 use kagent_core::protocol::AgentEvent;
-use kagent_core::workflow::flow::{FlowStart, NodeState, CONTINUE};
+use kagent_core::workflow::flow::{FlowRun, FlowStart, NodeState, CONTINUE};
 use kagent_core::workflow::{Run, RunState};
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
@@ -129,4 +129,15 @@ async fn with_the_owner_there_a_card_waits_for_an_answer() {
     assert_eq!(ask(&runs, &events, &worker).await, None);
     assert_eq!(runs.engine.get(&id).unwrap().flow.unwrap().node("a").unwrap().state, NodeState::Running);
     runs.engine.stop_run(&id).await.unwrap();
+}
+
+#[test]
+fn telegrams_end_message_has_no_text_of_a_node() {
+    let mut run = super::tests::sample("/p", RunState::Failed, vec![]);
+    run.report = "- tests (check): failed\n    exit status 1 sk-printed-4711".into();
+    let text = |run: &Run| crate::bots::runs_tg::end_text(&crate::bots::runs_api::RunView::of(run));
+    assert!(text(&run).contains("sk-printed-4711"), "a workflow's report is sent as always");
+    let def = serde_json::from_value(json!({"name": "mine", "description": "d", "nodes": [{"id": "start", "kind": "start"}, {"id": "done", "kind": "end", "result": "ok"}], "edges": [{"from": "start", "to": "done", "on": "ok"}]})).unwrap();
+    run.flow = Some(FlowRun::new(def, true, chrono::Utc::now()));
+    assert!(text(&run).contains("the flow stands at `start`") && !text(&run).contains("sk-printed-4711"), "{}", text(&run));
 }

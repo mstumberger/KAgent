@@ -210,7 +210,7 @@ end of a check's output, the beginning of every other text), at most 32 fields, 
   `error`, the line of `workflow_status` and the title of a started run say what happened in the engine's own words: ``exit status 1``, ``the worker failed``,
   ``the run <id> it started is failed``. What a command printed, a worker or its provider said and why a started run ended stands in the node's `output` and,
   cut, in the fenced part of the report. In the text of a notice and of a title a value that is a number or true/false stands as it is; a text of a node is
-  `(see the run)`.
+  `(see the run)`. Telegram's end message has the count of the steps in place of a flow's report.
 - A value in a decision is compared and never run.
 
 **Fields of a worker.** When a later node names `nodes.<id>.fields.<name>`, the engine ends that worker's prompt with the names it needs and asks for one

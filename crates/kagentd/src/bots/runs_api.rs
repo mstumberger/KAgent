@@ -83,7 +83,8 @@ impl RunView {
                 })
                 .collect(),
             questions: run.questions.iter().map(|q| QuestionView { id: q.id.clone(), task: q.task.clone(), text: q.text.clone(), options: q.options.clone(), state: q.state }).collect(),
-            report: run.report.clone(),
+            // A flow's report quotes what its workers and commands said, and that does not leave the run (flows.md section 2.4).
+            report: if run.flow.is_some() { kagent_core::workflow::ladder_words::outcome(run) } else { run.report.clone() },
             ticket: run.ticket.clone(),
             rejections: run.rejections,
             created_at: run.created_at,
