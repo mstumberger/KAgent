@@ -39,7 +39,7 @@ pub async fn ws_handler(
     let paired = phone.is_some();
     let out = phone.map(|p| st.remote.clone().until_out(p.device, cut));
     let events = st.events.clone();
-    open(ws, &events, move || first_frames(&st), out, paired)
+    open(ws, &events, move || first_frames(&st, paired), out, paired)
 }
 
 /// The answer that opens the socket. Subscribed before it is given: what happens once the client has it, or while the first frames are
@@ -57,14 +57,21 @@ fn open(
 
 /// What a client gets before the events: version and the approvals that are pending, so a page that connects again catches up; then what of
 /// the owner's files cannot be read, because nobody was there when the daemon read them (notices.md section 9).
-fn first_frames(st: &AppState) -> Vec<String> {
+fn first_frames(st: &AppState, paired: bool) -> Vec<String> {
     let hello = json!({
         "type": "hello",
         "version": st.version,
         "pendingApprovals": st.agent.broker().pending(),
+        "pendingSecretRequests": secret_cards(st.secret_requests.pending(), paired),
     });
     let problems = st.problems();
     std::iter::once(hello.to_string()).chain(problems.iter().filter_map(|p| serde_json::to_string(&p.event()).ok())).collect()
+}
+
+/// The secret cards that wait, for a window that connects while one does (secret-request.md section 4): none for a paired phone, which
+/// never gets such a card.
+fn secret_cards(waiting: Vec<serde_json::Value>, paired: bool) -> Vec<serde_json::Value> {
+    if paired { Vec::new() } else { waiting }
 }
 
 /// The close code of a socket whose Paired device may not be here any more (remote.md section 10.1).
@@ -154,6 +161,13 @@ mod tests {
     use futures::StreamExt;
 
     use super::*;
+
+    #[test]
+    fn a_phones_socket_is_told_of_no_waiting_secret_card() {
+        let waiting = || vec![serde_json::json!({"sessionId": "s1", "id": "c1", "name": "shop-api", "reason": "x", "replace": false})];
+        assert_eq!(secret_cards(waiting(), false), waiting());
+        assert!(secret_cards(waiting(), true).is_empty());
+    }
 
     #[test]
     fn a_phones_socket_gets_the_switch_of_the_security_checks_only() {

@@ -112,6 +112,8 @@ async fn the_value_reaches_the_vault_and_the_model_gets_the_reference_only() {
     let typed = async {
         let (id, state) = card(&mut b.events).await;
         assert_eq!(state, "asked");
+        // A window that opens now is told of the card: its name and reason, never a value.
+        assert_eq!(b.requests.pending(), [json!({"sessionId": b.chat, "id": id, "name": "shop-api", "reason": "to read the orders", "replace": false})]);
         b.requests.answer(&id, VALUE.as_bytes()).unwrap();
         // The card answers once.
         assert_eq!(b.requests.answer(&id, VALUE.as_bytes()), Err(NO_CARD));
@@ -119,6 +121,7 @@ async fn the_value_reaches_the_vault_and_the_model_gets_the_reference_only() {
     let (out, ()) = tokio::join!(call, typed);
     let out = out.unwrap();
     assert_eq!((out.content.as_str(), out.is_error), ("stored: secret:shop-api", false));
+    assert!(b.requests.pending().is_empty());
     assert_eq!(b.vault.kept.lock().unwrap().get("shop-api").map(String::as_str), Some(VALUE));
     // No event, no audit line and no file of the daemon's holds it; the redactor knows it.
     let mut seen = String::new();
@@ -281,4 +284,21 @@ async fn what_may_not_get_a_secret_is_refused_before_any_card() {
     let out = CALL_SOURCE.scope(CallSource::Task, run(json!({"command": "true", "secret_env": env}), b.chat.clone())).await.unwrap();
     assert_eq!(out.content, AT_THE_WINDOW);
     assert!(b.events.try_recv().is_err(), "no card was raised for any of them");
+}
+
+#[test]
+fn a_piece_of_the_value_at_a_cut_of_the_output_is_masked_too() {
+    use super::run::masked;
+    let mark = "[secret:shop-api]";
+    assert_eq!(masked(&format!("a {VALUE} b {VALUE}"), "shop-api", VALUE), format!("a {mark} b {mark}"));
+    // The output was kept from its end: it starts in the middle of the value. Or it ends there.
+    let (tail, head) = (&VALUE[VALUE.len() - 7..], &VALUE[..5]);
+    assert_eq!(masked(&format!("{tail} and more"), "shop-api", VALUE), format!("{mark} and more"));
+    assert_eq!(masked(&format!("token={head}"), "shop-api", VALUE), format!("token={mark}"));
+    assert_eq!(masked(&format!("{tail} x {VALUE} y {head}"), "shop-api", VALUE), format!("{mark} x {mark} y {mark}"));
+    // A piece under four characters is left, and so is one in the middle of other text.
+    let short = &VALUE[..3];
+    assert_eq!(masked(&format!("id {short}"), "shop-api", VALUE), format!("id {short}"));
+    assert_eq!(masked(&format!("x{head}y"), "shop-api", VALUE), format!("x{head}y"));
+    assert_eq!(masked("", "shop-api", VALUE), "");
 }

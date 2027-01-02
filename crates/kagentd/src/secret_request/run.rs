@@ -55,6 +55,25 @@ fn var_ok(var: &str) -> Result<(), &'static str> {
     if steers { Err(BAD_VAR) } else { Ok(()) }
 }
 
+/// The shortest piece of a value at a cut that is masked; a shorter one tells next to nothing and would mask ordinary text.
+const PIECE: usize = 4;
+
+/// `text` with `[secret:<name>]` in place of the value, and in place of a piece of it at the start or the end of the text: an output is
+/// cut to its size before it gets here, and the cut can go through the value.
+pub fn masked(text: &str, name: &str, value: &str) -> String {
+    let mark = format!("[secret:{name}]");
+    let mut out = text.replace(value, &mark);
+    let ends: Vec<usize> = value.char_indices().map(|(i, _)| i).chain([value.len()]).collect();
+    // The longest end of the value the text starts with, and the longest start of it the text ends with.
+    if let Some(cut) = ends.iter().copied().find(|&i| value.len() - i >= PIECE && i > 0 && out.starts_with(&value[i..])) {
+        out.replace_range(..value.len() - cut, &mark);
+    }
+    if let Some(cut) = ends.iter().rev().copied().find(|&i| i >= PIECE && i < value.len() && out.ends_with(&value[..i])) {
+        out.replace_range(out.len() - cut.., &mark);
+    }
+    out
+}
+
 /// `(variable, secret name)` of one call.
 type Pairs = Vec<(String, String)>;
 
@@ -173,12 +192,13 @@ impl Tool for SecretRun {
         }
         let values: Vec<(String, String)> = pairs.iter().zip(&vars).map(|((_, name), (_, value))| (name.clone(), value.clone())).collect();
         let run_ctx = ToolContext { timeout: std::time::Duration::from_millis(LIMIT_MS), ..ctx.clone() };
-        let r = exec(&run_ctx, &["bash".to_string(), "-c".into(), command.to_string()]).cwd(Some(folder.display().to_string())).env_add(vars).run().await?;
-        // Masked here as well as by the agent's redactor: the value itself never leaves this call.
-        let mut out = r.render();
+        let mut r = exec(&run_ctx, &["bash".to_string(), "-c".into(), command.to_string()]).cwd(Some(folder.display().to_string())).env_add(vars).run().await?;
+        // Masked here as well as by the agent's redactor: the value itself never leaves this call. Each stream by itself and before it is
+        // put together: a long output is kept from its end, so a value at the cut is there only in part.
         for (name, value) in &values {
-            out = out.replace(value.as_str(), &format!("[secret:{name}]"));
+            (r.stdout, r.stderr) = (masked(&r.stdout, name, value), masked(&r.stderr, name, value));
         }
+        let out = r.render();
         Ok(if r.success() { ToolOutput::ok(out) } else { ToolOutput::error(out) })
     }
 }

@@ -17,6 +17,7 @@ import { onResume } from "./idle";
 import { onBackgroundTask } from "./components/work/state";
 import { onToolProgress } from "./rootProgress";
 import { onMediaJob } from "./mediaJobs";
+import { onSecretRequest, setSecretCards } from "./secretCards";
 import { appendMessage, changeApprovals, changeMeta, putChild, setPlanning, setRunning, setTaskText, setTodos } from "./storeReads";
 import { applyMeta, applySettings, getStore, openSession, patch, refreshModels, refreshSessions, refreshSkills, refreshState } from "./store";
 
@@ -31,6 +32,8 @@ export function handleEvent(ev: AgentEvent) {
       // would answer "already resolved or expired".
       set({ children: {} });
       changeApprovals(() => []);
+      // The secret cards that wait in the daemon now: a page loaded again gets them back, a restarted daemon has none.
+      setSecretCards(ev.pendingSecretRequests);
       void refreshSessions();
       void refreshState();
       break;
@@ -121,6 +124,9 @@ export function handleEvent(ev: AgentEvent) {
       break;
     case "sideAnswer":
       onSideAnswer(ev);
+      break;
+    case "secretRequest":
+      onSecretRequest(ev);
       break;
     case "researchUpdated":
       onResearch(ev);

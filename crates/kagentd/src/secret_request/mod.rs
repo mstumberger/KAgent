@@ -110,6 +110,8 @@ pub enum Asked {
 
 pub struct SecretRequests {
     waiting: Mutex<HashMap<String, oneshot::Sender<Value>>>,
+    /// The cards that wait, as their event says them: for a window that opens or loads again while one waits. Never a value.
+    asked: Mutex<HashMap<String, serde_json::Value>>,
     vault: Arc<dyn Vault>,
     events: broadcast::Sender<AgentEvent>,
     audit: Option<Arc<AuditLog>>,
@@ -118,7 +120,7 @@ pub struct SecretRequests {
 
 impl SecretRequests {
     pub fn new(vault: Arc<dyn Vault>, events: broadcast::Sender<AgentEvent>, audit: Option<Arc<AuditLog>>) -> Self {
-        Self { waiting: Mutex::default(), vault, events, audit, wait: WAIT }
+        Self { waiting: Mutex::default(), asked: Mutex::default(), vault, events, audit, wait: WAIT }
     }
 
     fn send(&self, session: &str, id: &str, name: &str, reason: &str, replace: bool, state: &str) {
@@ -148,6 +150,7 @@ impl SecretRequests {
         let id = uuid::Uuid::new_v4().simple().to_string();
         let (tx, rx) = oneshot::channel();
         self.waiting.lock().unwrap().insert(id.clone(), tx);
+        self.asked.lock().unwrap().insert(id.clone(), serde_json::json!({"sessionId": session, "id": id, "name": name, "reason": reason, "replace": replace}));
         self.send(session, &id, name, reason, replace, "asked");
         let value = tokio::select! {
             v = rx => v.ok(),
@@ -155,6 +158,7 @@ impl SecretRequests {
             () = cancel.cancelled() => None,
         };
         self.waiting.lock().unwrap().remove(&id);
+        self.asked.lock().unwrap().remove(&id);
         let out = match value {
             None => Asked::NotGiven,
             Some(value) => {
@@ -174,6 +178,14 @@ impl SecretRequests {
         };
         self.send(session, &id, name, reason, replace, "closed");
         out
+    }
+
+    /// The cards that wait for the owner now, each as its `secretRequest` event says it, without `state`. For the machine's own window
+    /// only (`ws.rs`): a paired phone never gets a card.
+    pub fn pending(&self) -> Vec<serde_json::Value> {
+        let mut cards: Vec<serde_json::Value> = self.asked.lock().unwrap().values().cloned().collect();
+        cards.sort_by_key(|c| c["id"].as_str().map(str::to_string));
+        cards
     }
 
     /// `POST /api/secret-request/:id`: the body is the value itself, as bytes.
