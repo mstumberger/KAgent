@@ -251,3 +251,32 @@ async fn the_server_may_not_send_more_than_was_asked_for() {
     once(&rig, &b, &watch()).await.unwrap();
     assert_eq!(decisions(&b), vec![(Word::InvalidMessage, "the headers cannot be read".into(), None)]);
 }
+
+/// After a long time off: more new messages than one line of a search answer holds (about 1100). The look does not fail on it
+/// for ever: it is one flood, passed over to the newest.
+#[tokio::test]
+async fn far_more_new_messages_than_one_answer_line_holds_do_not_stop_the_watch() {
+    let b = bench();
+    let rig = started(&b).await;
+    let mut last = 0;
+    for _ in 0..1500 {
+        last = deliver(&rig, friend);
+    }
+    let w = signed(Watch { policy: WatchPolicy { cooldown_sec: 0, max_per_day: 200 }, ..watch() });
+    once(&rig, &b, &w).await.unwrap();
+    assert_eq!(b.shelf.states.get(ID).unwrap().next, last + 1);
+    assert_eq!(decisions(&b).iter().filter(|d| d.0 == Word::TooMany).count(), 1);
+}
+
+/// Numbers of messages that were moved away lie between what was seen and the newest: the ranges that hold nothing are behind the
+/// watch after the look, and the message after them is read.
+#[tokio::test]
+async fn a_long_run_of_numbers_without_a_message_is_passed() {
+    let b = bench();
+    let rig = started(&b).await;
+    rig.lock().unwrap().uidnext += 20_000;
+    let last = deliver(&rig, friend);
+    let w = signed(Watch { policy: WatchPolicy { cooldown_sec: 0, max_per_day: 200 }, ..watch() });
+    once(&rig, &b, &w).await.unwrap();
+    assert_eq!((asked(&b).len(), b.shelf.states.get(ID).unwrap().next), (1, last + 1));
+}

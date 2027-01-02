@@ -10,7 +10,7 @@ import asyncio, sys
 from picker_web_lib import dd_set, dd_values, Env, calls, report
 from tickets_web_lib import CFG, HASH, ROWS
 from tickets_signals_web import aligning, signals, broken_record, worker_signals
-from tickets_desk_web import self_desk, desk
+from tickets_desk_web import self_desk, desk, desk_outside
 from tickets_autowork_web import autowork
 
 
@@ -226,6 +226,7 @@ async def main():
                 await desk(env, results, theme, w, h)
                 await self_desk(env, results, theme, w, h)
                 await autowork(env, results, theme, w, h)
+        await desk_outside(env, results)
         # The refusals the checks cause on purpose are logged by the browser as failed loads.
         errors = [e for e in env.page.errors if not ("/api/tickets" in e and ("status of 400" in e or "status of 409" in e))]
         results["no console errors"] = not errors

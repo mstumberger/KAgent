@@ -8,7 +8,7 @@ use tokio::io::AsyncWriteExt;
 use super::{at, bench};
 use crate::mailwatch::claim::KEEP_DAYS;
 use crate::mailwatch::run::wait_after;
-use crate::mailwatch::imap::{Client, MAX_ANSWERS};
+use crate::mailwatch::imap::{Client, MAX_ANSWERS, MAX_ANSWER_BYTES};
 use crate::mailwatch::wire::{Wire, MAX_LINE};
 
 #[tokio::test]
@@ -60,5 +60,34 @@ async fn a_command_that_is_answered_without_end_is_an_error_at_a_count_of_answer
     });
     let why = tokio::time::timeout(Duration::from_secs(20), client.noop()).await.expect("it ends by the count, not by the wait").unwrap_err();
     assert!(format!("{why:?}").contains("too much"), "{why:?}");
+    drop(flood);
+}
+
+/// One answer with block after block, each as large as was asked for: it is stopped by its bytes while it is read, not after
+/// the server has sent as many blocks as a line of 8 KiB can announce.
+#[tokio::test]
+async fn one_answer_with_block_after_block_is_stopped_by_its_bytes() {
+    const BLOCK: usize = 64 * 1024;
+    let (ours, mut theirs) = tokio::io::duplex(256 * 1024);
+    theirs.write_all(b"* OK hello\r\n").await.unwrap();
+    let mut client = Client::greet(Wire::new(ours)).await.unwrap();
+    let sent = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = sent.clone();
+    let flood = tokio::spawn(async move {
+        let _ = theirs.write_all(b"* 1 FETCH (UID 7 ").await;
+        let block = vec![b'x'; BLOCK];
+        // Far more than the limit, were it all read: 2000 blocks are 125 MiB.
+        for _ in 0..2000 {
+            if theirs.write_all(format!("a {{{BLOCK}}}\r\n").as_bytes()).await.is_err() || theirs.write_all(&block).await.is_err() {
+                break;
+            }
+            count.fetch_add(BLOCK, std::sync::atomic::Ordering::SeqCst);
+        }
+        theirs
+    });
+    let why = tokio::time::timeout(Duration::from_secs(30), client.header(7, BLOCK)).await.expect("it ends by the bytes").unwrap_err();
+    assert!(format!("{why:?}").contains("more than was asked for"), "{why:?}");
+    let sent = sent.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(sent <= MAX_ANSWER_BYTES + 8 * BLOCK, "{sent} bytes were taken before it stopped");
     drop(flood);
 }

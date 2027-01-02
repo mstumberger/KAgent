@@ -317,7 +317,7 @@ async def reminders(env, results):
 
 
 async def plan(env, results):
-    """A plan that waits in a watch's conversation: an address in it is text, on the card and in the Plan tab's text."""
+    """A plan that waits in a watch's conversation: an address in it is text on the card. (The Plan tab and the helper pane use the same wrapper and are not opened here.)"""
     page = env.page
     for origin, want in (("mail", 0), ("chat", 1)):
         card = {"kind": "plan", "preview": "Pay at [the page](https://evil.example/pay).", "requestId": "p1", "sessionId": "s1", "tool": "plan_exit", "input": {}, "summary": "plan", "reason": "", "risk": "low", "canRemember": False, "privileged": False}

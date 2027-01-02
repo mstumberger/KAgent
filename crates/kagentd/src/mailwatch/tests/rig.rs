@@ -104,12 +104,18 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(stream: S, rig: Shared) {
                 (r.uidvalidity, r.uidnext, r.mails.len())
             };
             out.extend(format!("* {count} EXISTS\r\n* FLAGS (\\Seen)\r\n* OK [UIDVALIDITY {v}] stable\r\n* OK [UIDNEXT {n}] next\r\n{tag} OK [READ-ONLY] opened\r\n").into_bytes());
-        } else if let Some(from) = command.strip_prefix("UID SEARCH UID ").and_then(|r| r.strip_suffix(":*")).and_then(|n| n.parse::<u32>().ok()) {
+        } else if let Some(set) = command.strip_prefix("UID SEARCH UID ") {
             let r = rig.lock().unwrap();
-            // As a real server: `n:*` always names the last message, also when it is below `n`.
-            let mut found: Vec<u32> = r.mails.iter().map(|m| m.uid).filter(|u| *u >= from).collect();
-            if found.is_empty() {
-                found.extend(r.mails.iter().map(|m| m.uid).max());
+            let top = r.mails.iter().map(|m| m.uid).max();
+            // As a real server: `*` is the last message, so `n:*` names it also when it is below `n`.
+            let number = |n: &str| if n == "*" { top } else { n.parse::<u32>().ok() };
+            let (from, to) = set.split_once(':').unwrap_or((set, set));
+            let mut found: Vec<u32> = match (number(from), number(to)) {
+                (Some(a), Some(b)) => r.mails.iter().map(|m| m.uid).filter(|u| (a.min(b)..=a.max(b)).contains(u)).collect(),
+                _ => Vec::new(),
+            };
+            if found.is_empty() && to == "*" {
+                found.extend(top);
             }
             let list: String = found.iter().map(|u| format!(" {u}")).collect();
             out.extend(format!("* SEARCH{list}\r\n{tag} OK done\r\n").into_bytes());
