@@ -143,6 +143,34 @@ A ticket with its plan. The build starts only after Go.
 
 The Runs view: every run of a workflow with its tasks and workers.
 
+![The ticket board](docs/images/tickets-board.png)
+
+The ticket board: every ticket of every project in a column per state.
+
+![The Time view](docs/images/time.png)
+
+The Time view: what the tracker recorded next to the worklog you plan. Jira is written only when you confirm.
+
+![The Alerts view](docs/images/alerts.png)
+
+Alerts: what the watchers found, with the cause, the evidence and a suggested next step.
+
+![System, Health check](docs/images/system-health.png)
+
+The health check groups what it found by cause. A fix runs only after you approve it; what needs root is shown as a command for you.
+
+![System, Disk](docs/images/system-disk.png)
+
+The Disk page: a map of the home folder, with its largest folders and files.
+
+![The Network view](docs/images/network.png)
+
+The Network view: threats on your own network as the router reports them. Every button asks first.
+
+![Settings, Security checks](docs/images/security-checks.png)
+
+Security checks of your own code folders, sites and servers: each finding says how sure it is and what to do.
+
 ![Subagents working on a task](docs/images/agents.png)
 
 A conversation with the work panel: a subagent is building a plugin, the task file tracks where it is, and the sidebar groups the conversation under its project folder.
@@ -155,7 +183,7 @@ The always-on-top widget, the same window in a compact layout.
 
 An error stays until closed; a recovery fades after a few seconds.
 
-The screenshots are taken from the real window against a mocked API with invented data: `scripts/take-screenshots.py`.
+The screenshots are taken from the real window against a mocked API with invented data: `scripts/take-screenshots.py` (with `--views` for the seven views from the ticket board to Security checks).
 
 ## Status
 
