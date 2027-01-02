@@ -83,6 +83,7 @@ local runtime are built or in review there; S39 is not built. What is planned be
 | `docs/specs/diff.md` | the diff view: the daemon's diff (journal changes, git ranges), `DiffView` (I2) |
 | `docs/specs/fork.md` | fork a conversation at a message, edit a sent message, the name dialog, forks under the original (v0.0.3) |
 | `docs/specs/session-goal.md` | session goal (v0.0.4, part G1 built: no window part yet): one objective of a conversation, the daemon starts the next turn until done, blocked or a limit; unattended rules, `goal_end`, restart |
+| `docs/specs/secret-request.md` | masked secret request (v0.0.4, spec only): the agent asks, the owner types into a masked card, the model gets a reference; keyring, use as an environment variable of one command |
 | `docs/specs/side-question.md` | side question (v0.0.4): a question about the open conversation, answered beside it: the request, what it must not touch, API, money, tests |
 | `docs/specs/steering.md` | see, correct and interrupt a running subagent; `agent_tell` (I3) |
 | `docs/specs/extension.md` | the browser extension (Brave/Chrome) and the capture API: pairing, capture keys, a page's text as a ticket, a conversation or a memory to review (X1-X3) |
