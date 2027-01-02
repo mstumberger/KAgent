@@ -90,4 +90,3 @@ export default function DraftPanel({ def, chosen, dirty, busy, serverError, work
     </aside>
   );
 }
-

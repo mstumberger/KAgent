@@ -75,4 +75,3 @@ export default function MapPanel({ panel, rows, triggers, hashes, mode, onClose,
     </aside>
   );
 }
-

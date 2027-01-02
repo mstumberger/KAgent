@@ -197,4 +197,3 @@ export default function WorkflowTab({ row, workers, onChanged, onShow, onEdit }:
     </div>
   );
 }
-

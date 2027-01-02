@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-const REMOVALS: [(&str, usize); 6] = [
+const REMOVALS: [(&str, usize); 7] = [
     // The temporary file of a saved approval.
     ("kagent-core/src/workflow/checks/approvals.rs", 1),
     // The scratch folder of a check's sandbox.
@@ -18,6 +18,8 @@ const REMOVALS: [(&str, usize); 6] = [
     ("kagent-core/src/workflow/scorecard/store.rs", 1),
     // A workflow definition's file, on the owner's Delete.
     ("kagentd/src/runs/defs.rs", 1),
+    // The layout file of a deleted workflow's canvas (`<config>/flows/layouts/`), never under a run's folder.
+    ("kagentd/src/runs/layout.rs", 1),
 ];
 
 const CALLS: [&str; 3] = ["remove_dir_all", "remove_dir(", "remove_file("];
