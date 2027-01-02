@@ -958,13 +958,19 @@ first. Not verified: only the head of each of those pages was read, no source co
   original (`backup/write.rs`; read in the library's source, not reproduced).
   `tickets list` and `tasks list` give the model a title that a mail, a captured page or a security check steered, without the
   outside mark the description has; `tasks list` also prints up to 80 characters of a task's `what` without a mark.
-  The shell check: a command whose first word is on `SIMPLE_RO` (`tools/shell.rs`: `env`, `awk` and others) counts as
-  read-only and is allowed in every mode, also in Ask, in read-only and in a turn nobody attends (`permission.rs`, "read-only
-  call"): `env touch x` runs with no card. It also does not see the writes of an interpreter or of `install`, `rsync`,
+  The shell's read-only check (`tools/shell.rs` `assess_read_only`; read, not run): a line without `;`, `&`, `<`, `>`,
+  backtick, line break or `$(`, whose every part between pipes starts with a word on `SIMPLE_RO` (`env`, `awk` and others)
+  or passes `constrained_ok`, counts as read-only and is allowed in every mode, also in Ask, in read-only and in a turn
+  nobody attends (`permission.rs`, "read-only call"): `env touch x` runs with no card. `constrained_ok` refuses `find` only
+  for the exact words `-delete`, `-exec`, `-ok`, `-fprint` (so `-execdir` passes) and `sed` only for `-i` and `--in-place`
+  (so `-i.bak` and `-ni` pass). The check also does not see the writes of an interpreter or of `install`, `rsync`,
   `curl -o`, `wget -O`, `tar -C`, `patch`, `touch`, `mkdir` into a protected folder: in Trusted and Full those run with no
   card (`specs/research.md` section 9).
-  A secret request: a Retry in the window of a turn that Telegram started counts as typed at the machine
-  (`specs/secret-request.md`); for the owner to decide.
+  A mailbox watch: deleting a watch does not unlock the keyring before it searches; a keyring that hides locked items would
+  answer "nothing to delete" and count as cleared (for the owner's real machine).
+  A secret request: a Retry in the window counts as typed at the machine, also for a turn that Telegram started or that took
+  in a Telegram message (`specs/secret-request.md`); for the owner to decide. The live voice sends the text its own model
+  wrote for `think` as the owner's message, which takes the mark of unattended work off (`live/brain.rs`); for the owner.
   A session goal: one own message of the owner takes the conversation's mark of unattended work off while a background command
   or a media job of a goal turn still runs (`specs/session-goal.md` section 6.3); for the owner to decide.
 - [ ] Kubernetes clusters (`specs/kubernetes.md`, security work): the owner lists clusters (k3s first), KAgent reads them through the owner's own kubectl.
