@@ -45,8 +45,16 @@
 .dg-panel .dg-field > span:first-child {
   color: var(--dim);
 }
-.dg-refused,
-.dg-confirm-failed {
+.dg-head-note {
+  flex: 1;
+  min-width: 0;
+  margin: 0 12px;
+  text-align: right;
+  font-size: 13px;
+  color: var(--dim);
+}
+.dg-head-note.dg-refused,
+.dg-refused {
   color: var(--bad);
 }
 .dg-confirm {

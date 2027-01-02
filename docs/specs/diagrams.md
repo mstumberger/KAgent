@@ -375,7 +375,9 @@ discards them.
 ### 13.4 Done
 
 "Done" shows the list of changes (13.5) with "Make these changes", "Keep editing" and "Cancel". With no change it says "Nothing changed." and
-sends nothing. Only "Make these changes" sends. A refusal of the daemon is shown and the editor stays open.
+sends nothing. Only "Make these changes" sends, and its buttons are off while the request is on its way, so it sends once. The editor closes
+only when the daemon accepted the edit. On a refusal it stays open with the edit intact and shows the daemon's sentence next to "Done". When
+the page already knows that no model can answer, the editor's header says so from the start; editing is not blocked.
 
 ### 13.5 The difference
 
@@ -407,8 +409,17 @@ The order: removed boxes (as they stood), renamed and changed boxes (as they sta
 marker (a fork keeps the markers of the original, so the session is said). `diagram` is the schema of `diagram_show` (13.1 included). The class
 for a paired phone is that of posting a message. The answer is that of posting a message: `{status: "started", turnId}` or `{status: "queued"}`.
 
+An edit is never lost to a turn that cannot start. A turn that has no model stores nothing (a plain message is lost the same way, and stays
+so), so the route asks first, before it looks at the diagram: would a turn of this conversation get to store its message? It refuses with 409
+and "not sent: " and the reason when no chat model is selected (neither the chat model nor a usable choice of the conversation), or when every
+model of its route is out (`routes.md` section 3). Nothing is stored and nothing starts.
+
+While a turn runs in the conversation the edit is queued, as a message is: the answer is `{status: "queued"}`, the running turn is told of it
+and stores it before its next model request; when that turn ends or is stopped first, the edit starts a turn of its own. The queue is held in
+memory, as for any message: a restart of the daemon before the edit is read drops it.
+
 The daemon:
-1. refuses the session of a subagent (409) and an unknown one (404);
+1. refuses the session of a subagent (409) and an unknown one (404), then a conversation where no turn can start (409, above);
 2. refuses a diagram that the conversation did not make (404): its stored messages must hold a successful `diagram_show` result with the
    marker;
 3. loads the stored original (404 when it is gone) and refuses one that is not a flow (400);

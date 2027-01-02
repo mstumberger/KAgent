@@ -10,6 +10,9 @@ CHAIN = dict(flow("Audio chain", [{"id": "a", "label": "Input", "kind": "start"}
 SESSIONS = {"editflow": [CHAIN]}
 REMOVED, ADDED = 'removed wire "Filter" -> "Output"', 'added wire "Input" -> "Output"'
 SENT = []
+# The next sends are refused with this sentence.
+REFUSE = []
+REFUSAL = "not sent: no chat model selected - pick one in Settings -> Models -> Model settings"
 
 
 def run(results, root):
@@ -39,6 +42,8 @@ def route(method, path, body):
     if method != "POST" or not path.startswith("/api/sessions/editflow/diagrams/"):
         return None
     SENT.append((path, body))
+    if REFUSE:
+        return (409, {"error": {"code": "refused", "message": REFUSE.pop()}})
     d = body["diagram"]
     message = {"role": "user", "content": "the daemon's text", "diagramEdit": {"of": "editflow/1", "changes": [{"text": REMOVED}, {"text": ADDED}],
                "diagram": dict(d, version=1)}}
@@ -152,8 +157,18 @@ async def edit(env, results, theme, t, cfg, no_sideways):
         await press(page, tool("undo"))
         await press(page, tool("undo"))
         await press(page, edit_button("done"))
+        REFUSE.append(REFUSAL)
         await press(page, edit_button("send"))
+        results[f"{t}: a refused Done keeps the editor open with the changes and says why next to Done"] = await page.js(
+            f"!document.querySelector('.dg-confirm') && document.querySelector('.dg-head [role=alert]').textContent === {json.dumps(REFUSAL)} && document.querySelectorAll('.dg-edit .react-flow__edge').length === 2") and len(SENT) == 1
+        await page.shot(f"edit-refused-{t.replace(' ', '-')}")
+        SENT.clear()
+        await press(page, edit_button("done"))
+        # Two clicks in one go: the button is off after the first.
+        off = await page.js(f"(async () => {{ const b = {edit_button('send')}; b.click(); await Promise.resolve(); const off = b.disabled; b.click(); return off; }})()")
         await page.until("!document.querySelector('.dg-edit')", "the editor closed")
+        await page.settle(0.4)
+        results[f"{t}: while it is sent the button is off, and a second click sends nothing"] = off and len(SENT) == 1
         path, body = SENT[0] if SENT else ("", {})
         d = body.get("diagram", {})
         results[f"{t}: one request goes, with the edited diagram and nothing else"] = (
@@ -183,6 +198,13 @@ async def edit(env, results, theme, t, cfg, no_sideways):
         await env.open(theme, path="chat/small", ready="figure[data-diagram]", **json.loads(json.dumps(small)))
         await page.until("document.querySelectorAll('figure[data-diagram]').length === 2", "the sequence")
         results[f"{t}: a sequence and a waterfall have no Edit, also when this conversation made them"] = await page.js("!document.querySelector('[data-edit=open]')")
+        # No model to answer: the editor says so at once and still edits.
+        none = json.loads(json.dumps(dict(cfg, default="", valid=False)))
+        await env.open(theme, path="chat/editflow", ready="figure[data-diagram]", **none)
+        await press(page, f"{fig('editflow')}.querySelector('[data-edit=open]')")
+        await page.until(f"{nodes_of()}.length === 3", "the editor")
+        results[f"{t}: without a chat model the editor says so before any change"] = await page.js("document.querySelector('.dg-head-note').textContent.startsWith('No chat model is selected') && !document.querySelector('.dg-edit [data-edit=done]').disabled")
+        await press(page, edit_button("cancel"))
         await env.size(700, 500)
         await env.open(theme, path="chat/editflow", ready="figure[data-diagram]", **json.loads(json.dumps(cfg)))
         await page.settle(0.5)

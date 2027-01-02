@@ -63,6 +63,10 @@ pub async fn edit(agent: &Arc<Agent>, diagrams: &Diagrams, session: &str, id: &s
     if meta.origin == SessionOrigin::Subagent {
         return Err(HttpError(StatusCode::CONFLICT, "conflict", "the session of a subagent is read-only: talk to the session that started it".into()));
     }
+    // Before anything else: a turn that cannot start would store nothing and the owner's edit would be gone.
+    if let Some(why) = agent.turn_refusal(session).await.map_err(internal)? {
+        return Err(HttpError(StatusCode::CONFLICT, "refused", format!("not sent: {why}")));
+    }
     if !made_it(&agent.messages(session).await.map_err(internal)?, source, n) {
         return Err(not_found("this conversation has no such diagram"));
     }

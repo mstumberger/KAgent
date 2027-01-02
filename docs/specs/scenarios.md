@@ -3000,8 +3000,11 @@ For this ticket also: 6. **[auto]** acknowledge, investigate and undo of a conta
    `scripts/fixtures/diagram-diff.json`.
 2. **[auto]** `cargo test -p kagentd diagrams::`: a diagram the conversation did not make, a diagram that is not a flow, a refused or unchanged
    edit and any extra field are refused and post nothing; the message for a fixture is exactly the text of 13.7; a label that says what to do or
-   holds a mark stays inside the data block.
+   holds a mark stays inside the data block. Without a chat model, or with every model of the route out, the edit is refused (409) and
+   nothing is stored or started; during a running turn it is queued and stored.
 3. **[auto]** `scripts/test-diagram-web.py`: Edit on a flow of an answer; a wire removed and one added; Done lists them; nothing changed sends
-   nothing; the message shows the drawing and the list, also after a reload; no Edit on a sequence diagram or a narrow window.
+   nothing; a refused Done keeps the editor open with the changes and the sentence; a second click while it is sent sends nothing; without a
+   model the editor says so; the message shows the drawing and the list, also after a reload; no Edit on a sequence diagram or a narrow
+   window.
 4. **[local model, the coordinator]** "Draw how X works in this project" gives a flow with `source`; one wire is changed and Done pressed: the
    model says which code it will change, asks as usual, and draws the diagram again.

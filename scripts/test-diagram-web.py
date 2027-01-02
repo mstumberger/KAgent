@@ -226,8 +226,9 @@ async def main():
                 # The editor is not offered on a narrow window, so it runs at the wide size only.
                 if w == 1280:
                     await diagram_edit_web.edit(env, results, theme, t, CFG, NO_SIDEWAYS)
-        # The missing diagram is a 404 by design, which the browser logs.
-        errors = [e for e in env.page.errors if not ("status of 404" in e and "/api/diagrams/hostile/5" in e)]
+        # The missing diagram is a 404 and the refused edit a 409 by design, which the browser logs.
+        errors = [e for e in env.page.errors if not ("status of 404" in e and "/api/diagrams/hostile/5" in e)
+                  and not ("status of 409" in e and "/api/sessions/editflow/diagrams/editflow.1/edit" in e)]
         results["no other console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

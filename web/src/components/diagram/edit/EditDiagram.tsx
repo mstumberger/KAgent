@@ -9,6 +9,7 @@ import { begin, canRedo, canUndo, push, redo, undo, type History } from "../../c
 import { place, tidied, type Places } from "../../canvas/positions";
 import { toCanvas, type CanvasEdge } from "../../canvas/toCanvas";
 import type { Flow } from "../data";
+import { useChoice } from "../../useChoice";
 import Changes from "./Changes";
 import { diagramDiff, type Change, type Drawn } from "./diff";
 import { addNode, addWire, remove, TOO_MANY_NODES, MAX_NODES, wireRefusal } from "./model";
@@ -42,6 +43,10 @@ export default function EditDiagram({ d, id, session, onClose }: Props) {
   const [asking, setAsking] = useState<Change[] | null>(null);
   const [failed, setFailed] = useState("");
   const [busy, setBusy] = useState(false);
+  // Two clicks before the buttons are disabled still send once.
+  const sending = useRef(false);
+  // The daemon refuses the edit without a model: said before the owner starts.
+  const { none: noModel } = useChoice(session);
   const root = useRef<HTMLDivElement>(null);
   const [before] = useState(() => document.activeElement as HTMLElement | null);
   const now = history.present;
@@ -104,6 +109,8 @@ export default function EditDiagram({ d, id, session, onClose }: Props) {
     onClose();
   };
   const send = async () => {
+    if (sending.current) return;
+    sending.current = true;
     setBusy(true);
     setFailed("");
     const diagram = { title: d.title, type: "flow", evidence: d.evidence, source: d.source, nodes: now.nodes, edges: now.edges };
@@ -112,14 +119,18 @@ export default function EditDiagram({ d, id, session, onClose }: Props) {
       kept.delete(key);
       onClose();
     } catch (e) {
+      // The editor stays with the edit; the reason stands next to "Done".
+      setAsking(null);
       setFailed(e instanceof Error ? e.message : String(e));
       setBusy(false);
+      sending.current = false;
     }
   };
   const keys = (e: KeyboardEvent<HTMLDivElement>) => {
     // The view is a portal: its keys are its own, not those of the figure under it in React's tree.
     e.stopPropagation();
     if (e.key !== "Escape" || typing(e.target)) return;
+    if (sending.current) return;
     if (asking) setAsking(null);
     // With a selection the canvas takes this Escape.
     else if (!chosen) onClose();
@@ -129,11 +140,18 @@ export default function EditDiagram({ d, id, session, onClose }: Props) {
     <div className="dg-edit" role="dialog" aria-modal="true" aria-label={`Edit ${d.title}`} ref={root} tabIndex={-1} onKeyDown={keys}>
       <div className="dg-head">
         <span className="dg-title">Edit: {d.title}</span>
+        {failed ? (
+          <span className="dg-head-note dg-refused" role="alert">
+            {failed}
+          </span>
+        ) : (
+          noModel && <span className="dg-head-note">No chat model is selected: pick one before "Done" can send (Settings, Models).</span>
+        )}
         <span className="dg-actions">
-          <button type="button" className="dg-button primary" data-edit="done" onClick={done}>
+          <button type="button" className="dg-button primary" data-edit="done" disabled={busy} onClick={done}>
             Done
           </button>
-          <button type="button" className="dg-button" data-edit="cancel" onClick={cancel}>
+          <button type="button" className="dg-button" data-edit="cancel" disabled={busy} onClick={cancel}>
             Cancel
           </button>
         </span>
@@ -142,7 +160,7 @@ export default function EditDiagram({ d, id, session, onClose }: Props) {
         <FlowCanvas canvasMode="edit" label={d.title} nodes={nodes} edges={made.edges} edit={actions} note={note} onChosen={onChosen} />
         <Panel d={now} chosen={chosen} onChange={edit} />
       </div>
-      {asking && <Changes changes={asking} failed={failed} busy={busy} onSend={() => void send()} onKeep={() => setAsking(null)} onCancel={cancel} />}
+      {asking && <Changes changes={asking} busy={busy} onSend={() => void send()} onKeep={() => setAsking(null)} onCancel={cancel} />}
     </div>,
     document.body,
   );

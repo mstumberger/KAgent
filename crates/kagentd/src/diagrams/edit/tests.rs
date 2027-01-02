@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
 
+use kagent_core::agent::routes::{Routes, Walk, WalkAsk};
 use kagent_core::agent::{AgentConfig, AgentDeps};
 use kagent_core::model::{ModelClient, ModelDelta, ModelRequest, ModelResponse};
 use kagent_core::permission::{PermissionBroker, PermissionEngine, PermissionMode};
@@ -52,6 +53,11 @@ fn result_of(session: &str, n: usize) -> Message {
 
 /// A conversation that made diagram 1 (the flow) and diagram 2 (a sequence).
 async fn rig() -> Rig {
+    rig_with("fake::test").await
+}
+
+/// `rig` with `model_ref` as the chat model.
+async fn rig_with(model_ref: &str) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let store = SessionStore::new(dir.path().join("sessions")).unwrap();
     let meta = store.create("Audio").await.unwrap();
@@ -62,7 +68,7 @@ async fn rig() -> Rig {
     }
     store.append(&meta.id, &[Message::user("draw it"), result_of(&meta.id, 1), result_of(&meta.id, 2), Message::assistant("here", vec![])]).await.unwrap();
     let (events, _rx) = broadcast::channel(16);
-    let cfg = AgentConfig { model_ref: "fake::test".into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
+    let cfg = AgentConfig { model_ref: model_ref.into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let agent = Agent::new(AgentDeps {
         services: None,
         hooks: None,
@@ -167,4 +173,41 @@ async fn a_fork_edits_the_diagram_it_took_along() {
     let fork = r.agent.store().fork(&r.id, "Copy", 3, false).await.unwrap();
     edit(&r.agent, &r.diagrams, &fork.id, &format!("{}.1", r.id), &json!({"diagram": edited()})).await.unwrap();
     assert_eq!(posted(&r, &fork.id).await.diagram_edit.unwrap().of, format!("{}/1", r.id));
+}
+
+struct Spent;
+
+impl Routes for Spent {
+    fn walk(&self, ask: &WalkAsk<'_>) -> Walk {
+        self.peek(ask)
+    }
+    fn peek(&self, _ask: &WalkAsk<'_>) -> Walk {
+        Walk { refuse: Some("every model is out of its limit".into()), ..Default::default() }
+    }
+    fn failed(&self, _: &str, _: &str, _: &str, _: &str, _: Option<&str>) {}
+    fn answered(&self, _: &str, _: &str, _: &str) {}
+}
+
+#[tokio::test]
+async fn an_edit_whose_turn_cannot_start_is_refused_and_nothing_is_stored_or_started() {
+    let none = rig_with("").await;
+    let spent = rig().await;
+    spent.agent.set_routes(Arc::new(Spent));
+    for (r, why) in [(none, "not sent: no chat model selected - pick one in Settings -> Models -> Model settings"), (spent, "not sent: every model is out of its limit")] {
+        let id = format!("{}.1", r.id);
+        assert_eq!(refused(&r, &r.id, &id, json!({"diagram": edited()})).await, (StatusCode::CONFLICT, why.to_string()));
+        assert!(!r.agent.is_running(&r.id).await);
+        assert_eq!(r.agent.store().load_messages(&r.id).await.unwrap().len(), 4);
+    }
+}
+
+#[tokio::test]
+async fn an_edit_sent_while_a_turn_runs_is_queued_and_stored_when_that_turn_is_over() {
+    let r = rig().await;
+    r.agent.send(&r.id, "work".into(), Via::Text).await.unwrap();
+    let said = edit(&r.agent, &r.diagrams, &r.id, &format!("{}.1", r.id), &json!({"diagram": edited()})).await.unwrap();
+    assert!(matches!(said, SendOutcome::Queued));
+    // The running turn never answers: the owner stops it, and the edit starts its own.
+    assert!(r.agent.cancel(&r.id).await);
+    assert_eq!(posted(&r, &r.id).await.diagram_edit.unwrap().changes.len(), 2);
 }
