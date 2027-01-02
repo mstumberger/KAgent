@@ -1,0 +1,1 @@
+Fixed on the page Mailboxes: Switch on and Switch off change only the switch, so one click never signs what another program wrote into a watch.

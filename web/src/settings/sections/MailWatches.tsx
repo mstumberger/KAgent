@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "../../api";
 import { events } from "../../events";
 import { list as listModels, type PickerModel } from "../../picker";
-import { emptyForm, formOf, notReady, type Checked, type Decision, type WatchForm as Form, type WatchView } from "../mailwatch/api";
+import { emptyForm, formOf, notReady, switchOf, type Checked, type Decision, type WatchForm as Form, type WatchView } from "../mailwatch/api";
 import SecretField from "../form/SecretField";
 import WatchForm from "../mailwatch/WatchForm";
 import type { SectionProps } from "../registry";
@@ -104,7 +104,7 @@ function Watch({ watch: w, models, busy, open, onOpen, run }: { watch: WatchView
           <b>{w.name}</b> <span className="hint">{w.account.user}</span>
         </div>
         <span className={`mw-state${w.enabled ? " on" : ""}`}>{w.enabled ? "On" : "Off"}</span>
-        <button type="button" disabled={busy || (!w.enabled && !!why)} title={!w.enabled ? why : undefined} onClick={() => void run(() => api.put(path, { ...formOf(w), enabled: !w.enabled }), "The watch could not be switched.")}>
+        <button type="button" disabled={busy || (!w.enabled && !!why)} title={!w.enabled ? why : undefined} onClick={() => void run(() => api.put(`${path}/enabled`, switchOf(w)), "The watch could not be switched.")}>
           {w.enabled ? "Switch off" : "Switch on"}
         </button>
         <button type="button" onClick={() => onOpen(!open)} aria-expanded={open}>
@@ -154,12 +154,14 @@ function Watch({ watch: w, models, busy, open, onOpen, run }: { watch: WatchView
             {waiting.map((r) => (
               <li key={r.hash}>
                 <span>
-                  {when(r.at)}: {r.state === "claimed" ? "claimed, never read" : "failed"}
-                  {r.reason ? ` (${r.reason})` : ""}
+                  {when(r.at)}: {r.reading ? "being read now" : r.state === "claimed" ? "claimed, never read" : "failed"}
+                  {r.reason && !r.reading ? ` (${r.reason})` : ""}
                 </span>
-                <button type="button" disabled={busy} onClick={() => void run(() => api.post(`${path}/receipts/${encodeURIComponent(r.hash)}/read`), "The message could not be read.")}>
-                  Read now
-                </button>
+                {!r.reading && (
+                  <button type="button" disabled={busy} onClick={() => void run(() => api.post(`${path}/receipts/${encodeURIComponent(r.hash)}/read`), "The message could not be read.")}>
+                    Read now
+                  </button>
+                )}
               </li>
             ))}
           </ul>

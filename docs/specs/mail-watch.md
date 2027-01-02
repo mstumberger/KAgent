@@ -253,7 +253,12 @@ there are. It shows no subject and no address. It passes when the login worked a
 Settings -> Workflows -> Triggers gets a second list, **Mailboxes**: name, the account's user, on or off, the last message read, a warning
 line (a bad signature, a refused password, a mismatch). The form: the fields of section 2 in words, the password field (write only), Check,
 per sender its tools as checkboxes with the sentence of each row of section 7, the model chooser (`chooser.md`) with the warning, what
-section 5 rule 4 says. Below: "Messages that were not read", "Claimed, never read" and "Failed" with Read now.
+section 5 rule 4 says. Below: "Messages that were not read", "Claimed, never read" and "Failed" with Read now; one that is being read
+says so and has no button.
+
+**Switch on and Switch off** use `/enabled` (section 2 rule 11), never the form: on sends the `revision` the page showed. Refused because the
+watch changed since: the daemon's words, and the watch as it is now, for the owner to decide again. A watch whose signature does not hold cannot
+be switched on here: the owner opens it, reads it and saves it, and only that signs it.
 
 ## 11. Files and protection
 
