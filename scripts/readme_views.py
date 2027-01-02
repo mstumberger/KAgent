@@ -1,5 +1,5 @@
 """The README's pictures of the views that had none (`take-screenshots.py --views`): Alerts, the ticket board, Time, System with its
-Health and Disk tabs, Network and Settings -> Security checks. Not a group of the showcase: the same scenes and stand-ins, taken at
+Health and Disk tabs, Network and Settings -> Security checks. Not part of the showcase (its folder holds only the scenes of Settings -> What's new): the same stand-ins, taken at
 1200x820 into docs/images/. Everything shown is invented (the owner is Alex, the projects are website and api-server)."""
 import json
 from picker_web_lib import ticket

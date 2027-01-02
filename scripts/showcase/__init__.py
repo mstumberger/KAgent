@@ -78,7 +78,7 @@ def quantize(src, dst):
 
 
 async def run(only=frozenset(), found=None, size=(W, H), out=OUT, max_bytes=MAX_BYTES):
-    """Take the scenes of the showcase, or `found` (the README's views, showcase/readme.py) at `size` into `out`."""
+    """Take the scenes of the showcase, or `found` (the README's views, readme_views.py) at `size` into `out`."""
     os.environ.setdefault("KAGENT_TEST_STUB", "1")
     import picker_web_lib as lib
     from picker_web_lib import FAKE_LIVE, Env, report

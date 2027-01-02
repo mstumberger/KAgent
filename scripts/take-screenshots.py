@@ -17,7 +17,7 @@ the stand-in of the daemon; KAGENT_SHOTS names a few).
 
     KAGENT_DIST=/tmp/kagent-dist python3 scripts/take-screenshots.py --views
 
-takes the README's pictures of the other views (scripts/showcase/readme.py: Alerts, the ticket board, Time, System with Health and Disk,
+takes the README's pictures of the other views (scripts/readme_views.py: Alerts, the ticket board, Time, System with Health and Disk,
 Network, Security checks) into docs/images/ at 1200x820, also against the stand-in: no daemon is built or started for them."""
 import tempfile
 import argparse, asyncio, base64, importlib.util, json, os, shutil, subprocess, sys
@@ -273,13 +273,12 @@ async def main():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--showcase", action="store_true", help="the pictures of Settings -> What's new instead of the README's")
-    parser.add_argument("--views", action="store_true", help="the README's pictures of the other views (showcase/readme.py), against the stand-in")
+    parser.add_argument("--views", action="store_true", help="the README's pictures of the other views (readme_views.py), against the stand-in")
     args = parser.parse_args()
     if args.showcase:
         import showcase
         sys.exit(asyncio.run(showcase.run(ONLY)))
     if args.views:
-        import showcase
-        from showcase import readme
-        sys.exit(asyncio.run(showcase.run(ONLY, found=readme.SCENES, size=(1200, 820), out=OUT, max_bytes=readme.MAX_BYTES)))
+        import showcase, readme_views
+        sys.exit(asyncio.run(showcase.run(ONLY, found=readme_views.SCENES, size=(1200, 820), out=OUT, max_bytes=readme_views.MAX_BYTES)))
     sys.exit(asyncio.run(main()))

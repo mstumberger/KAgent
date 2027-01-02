@@ -16,7 +16,7 @@ Areas: (a) product, (b) look, (c) offering. A run picks the top open item of the
   what is new). Was item 4. With it the one stale pointer left of item 2 (`docs/TODO.md`; `AGENTS.md` was already right on master).
 
 - [x] 2027-01-02, first run (b) README pictures of the views that had none: the ticket board, Time, Alerts, System (Health check and
-  Disk), Network and Settings -> Security checks (`scripts/take-screenshots.py --views`, scenes in `scripts/showcase/readme.py`,
+  Disk), Network and Settings -> Security checks (`scripts/take-screenshots.py --views`, scenes in `scripts/readme_views.py`,
   against the stand-in, no daemon build needed); two of them in the guide. Was item 1. The plain Security view (two cards of
   buttons) got no picture: Security checks and Network show more. Found on the way: the showcase of Settings -> What's new did not
   start any more (item 1 below).
