@@ -80,7 +80,10 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
     - A secret without the first line (saved before this rule) counts as none: the owner saves the password once more.
     - **Cleared with the watch.** Delete clears the password first; when it cannot be cleared the watch stays. A keyring that does not
       answer counts as "cannot be cleared" here (`TokenStore::clear_surely`; other features keep the plain `clear`, which only
-      warns): the password may still be in it. The way out when the keyring is gone for good: the page then offers "Delete the watch
+      warns): the password may still be in it. **The file is removed first in every case**, so no plain copy stays: on a machine
+      without a keyring the file is the whole secret, and there Delete and a change of server, port or user work. Only a password
+      that was in the keyring (no file was there) and a keyring that does not answer keep the watch; the message names the file it
+      looked for. The way out when the keyring is gone for good: the page then offers "Delete the watch
       anyway" (`DELETE /api/mail-watches/:id?leavePassword=true`), which deletes the watch, says in the audit log that its password
       may still be in the keyring, and tells the owner to remove that entry himself.
 11. **On and off by itself** (`switch.rs`): `PUT /api/mail-watches/:id/enabled`. It changes `enabled` and the signature, nothing else, so a
@@ -107,7 +110,9 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
   counted blocks (`{n}`), so no character of them can be read as part of a command.
 - `IDLE` when the server offers it, left and entered again every 25 minutes; else `NOOP` and a search every `pollSeconds`. While in `IDLE`
   a full look still runs every `pollSeconds` x 6, so a lost notice is found.
-- A line of the server is at most 8 KiB and a literal at most what was asked for (section 4); more ends the connection.
+- A line of the server is at most 8 KiB and a literal at most what was asked for (section 4); more ends the connection. The answers
+  to one command are at most 4096, and 4 MiB in all beside the blocks the command allows (`imap.rs` `MAX_ANSWERS`,
+  `MAX_ANSWER_BYTES`): a server that answers without end is an error at that count.
 - Reaching the server and the TLS handshake have 30 seconds together (`wire.rs` `CONNECT_MOST`): a server that takes the connection and
   then says nothing ends there, for a watch, a Check and Read now alike.
 - No answer for 60 seconds to a command, or 30 minutes of silence in `IDLE`: the connection is closed and made again.
@@ -115,6 +120,9 @@ NOTHING rule), `research.md` section 5 (outside text), `spend.md` section 4 and 
   password again. The third refusal stops it at once, without a wait, and `mailWatchChanged` is sent so an open page shows the warning.
   A watch that stopped this way follows its mailbox again when the owner saves the password, when a Check logs in (which sets the
   count back), and at On: a connection that has ended by itself does not count as one that runs (`service.rs` `follows`, `revive`).
+  A Check revives only a connection that is listed and has ended; a watch with none listed was stopped by the owner (also when
+  his Off could not be saved) and stays stopped. A revived watch was not switched on: it goes on from where it stood and reads
+  what came meanwhile.
   Every other failure waits 1, 2, 5, 15, then 30 minutes. A log line for a cause at most once an hour, without the user name.
 
 ## 4. Which messages
@@ -244,8 +252,11 @@ The first test that says no decides. Each is a decision with a fixed reason, cou
 - Shown as Markdown without HTML, images or widgets, and **links as plain text that cannot be clicked**: an address written from the mail's
   words is the one way left by which the owner's click could carry something out. Built in part M4: in a
   conversation of origin `mail` an address is drawn as text with the address in sight, and a widget or diagram line stays text,
-  a Mermaid fence (`diagrams.md` section 12) code (`components/outsideText.ts`). The window's Markdown draws no image at all (`markdownParse.tsx`).
-- `desktop`: a notification with the watch's name and the first 200 characters, as text. Every desktop notification of KAgent gets its
+  a Mermaid fence (`diagrams.md` section 12) code (`components/outsideText.ts`). The same holds for a plan's card and the Plan
+  tab of such a conversation and for the pane of a helper it started (`PlanCard.tsx`, `work/PlanPane.tsx`, `work/SubagentPane.tsx`). The window's Markdown draws no image at all (`markdownParse.tsx`).
+- `desktop`: a notification with the watch's name and the first 200 characters, as text. The one place that calls the
+  notification server directly (the notice of a waiting card, `appwin/card_notice/dbus.rs`) escapes its body with
+  `desktop_note::markup_text`: it names the card's tool, and a tool of an MCP server has a name its server chose. Every desktop notification of KAgent gets its
   arguments from one function (`kagent_core::desktop_note::argv`: the notifier, alerts, the `notify` tool, KRunner, the greeting), with
   `--` before the title: `&`, `<` and `>` of a body are escaped, since a notification server reads markup in a body, and each backslash
   is doubled, since `notify-send` turns `\74` into `<` and `\377` into a byte that loses the notification. The listening notice has a

@@ -15,6 +15,9 @@ pub const GONE: &str = "the message is not there any more";
 
 /// How long the server has for the answer to one command.
 pub const ANSWER: Duration = Duration::from_secs(60);
+/// The most answers one command is given before its own, and the most bytes of them in all beside the blocks the command allows.
+pub const MAX_ANSWERS: usize = 4096;
+pub const MAX_ANSWER_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
@@ -165,9 +168,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
     }
 
     async fn until(&mut self, tag: &str) -> Result<Vec<Answer>, Error> {
-        let mut all = Vec::new();
+        let (mut all, mut bytes) = (Vec::new(), 0usize);
         loop {
             let answer = self.answer().await?;
+            // A server that answers one command without end fills no memory: the answers of one command have a limit in all.
+            bytes += answer.text.len() + answer.blocks.iter().map(Vec::len).sum::<usize>();
+            if all.len() >= MAX_ANSWERS || bytes > MAX_ANSWER_BYTES + 2 * self.block_max {
+                return Err("the server answered one command with too much".into());
+            }
             if let Some(status) = answer.text.strip_prefix(tag).and_then(|rest| rest.strip_prefix(' ')) {
                 return match status.starts_with("OK") {
                     true => Ok(all),

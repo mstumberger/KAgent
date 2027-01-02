@@ -8,6 +8,7 @@ use tokio::io::AsyncWriteExt;
 use super::{at, bench};
 use crate::mailwatch::claim::KEEP_DAYS;
 use crate::mailwatch::run::wait_after;
+use crate::mailwatch::imap::{Client, MAX_ANSWERS};
 use crate::mailwatch::wire::{Wire, MAX_LINE};
 
 #[tokio::test]
@@ -41,4 +42,23 @@ fn a_receipt_goes_after_ninety_days_and_not_before() {
     assert_eq!(b.shelf.receipts.list(watch).len(), 1);
     assert_eq!((KEEP_DAYS, b.shelf.receipts.trim(claimed + chrono::Duration::days(KEEP_DAYS) + chrono::Duration::hours(1))), (90, 1));
     assert!(b.shelf.receipts.list(watch).is_empty());
+}
+
+/// A server that answers one command with lines without end is stopped at a count, long before the 60 s of an answer.
+#[tokio::test]
+async fn a_command_that_is_answered_without_end_is_an_error_at_a_count_of_answers() {
+    let (ours, mut theirs) = tokio::io::duplex(1024 * 1024);
+    theirs.write_all(b"* OK hello\r\n").await.unwrap();
+    let mut client = Client::greet(Wire::new(ours)).await.unwrap();
+    let flood = tokio::spawn(async move {
+        for n in 0..MAX_ANSWERS + 50 {
+            if theirs.write_all(format!("* {n} EXISTS\r\n").as_bytes()).await.is_err() {
+                break;
+            }
+        }
+        theirs
+    });
+    let why = tokio::time::timeout(Duration::from_secs(20), client.noop()).await.expect("it ends by the count, not by the wait").unwrap_err();
+    assert!(format!("{why:?}").contains("too much"), "{why:?}");
+    drop(flood);
 }

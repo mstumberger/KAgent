@@ -168,8 +168,13 @@ mod tests {
                 let path = entry.path();
                 if path.is_dir() {
                     walk(&path, found);
-                } else if path.extension().is_some_and(|e| e == "rs") && std::fs::read_to_string(&path).unwrap().contains(concat!("\"notify", "-send\"")) {
-                    found.push(path.to_string_lossy().to_string());
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let code = std::fs::read_to_string(&path).unwrap();
+                    // The program by its name, or the notification server called directly: that one must make its body text itself.
+                    let direct = code.contains(concat!("\"Noti", "fy\"")) && !code.contains("desktop_note::markup_text");
+                    if code.contains(concat!("\"notify", "-send\"")) || direct {
+                        found.push(path.to_string_lossy().to_string());
+                    }
                 }
             }
         }

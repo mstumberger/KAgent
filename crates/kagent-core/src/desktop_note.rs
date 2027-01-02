@@ -6,9 +6,14 @@
 //!
 //! So a body is escaped for both, in this order, and every caller builds its arguments here.
 
+/// `body` for a notification server that is called directly (D-Bus `Notify`): `&`, `<`, `>` as entities, so it is not read as markup.
+pub fn markup_text(body: &str) -> String {
+    body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
 /// `body` so that it arrives as the text it is: `&`, `<`, `>` as entities for the server, and each backslash doubled for `notify-send`.
 pub fn plain_body(body: &str) -> String {
-    body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('\\', "\\\\")
+    markup_text(body).replace('\\', "\\\\")
 }
 
 /// `notify-send` for one notification of KAgent's. `--` before the title: a title that starts with `-` is text, not an option

@@ -291,8 +291,9 @@ impl TokenStore {
         self.clear_in(Self::keyring, false).await
     }
 
-    /// As `clear`, but a keyring that does not answer is an error and nothing is removed: the secret may still be in it, so whoever
-    /// deletes what the secret belongs to is told (a mailbox watch, mail-watch.md section 2 rule 9).
+    /// As `clear`, but a keyring that does not answer is an error: the secret may still be in it, so whoever deletes what the secret
+    /// belongs to is told (a mailbox watch, mail-watch.md section 2 rule 9). The file that stands in for the keyring is removed
+    /// first in every case: on a machine without a keyring it is where the secret is, in plain text.
     pub async fn clear_surely(&self) -> anyhow::Result<()> {
         self.clear_in(Self::keyring, true).await
     }
@@ -309,12 +310,17 @@ impl TokenStore {
             Self::Keyring(_) | Self::KeyringOf { .. } => self.item(),
         };
         let Some(item) = item else { return Ok(()) };
+        // The file first: whatever the keyring says, no plain copy stays.
+        let had_file = item.file.exists();
+        remove_secret(&item.file)?;
         match reach().await {
             Some(ss) => delete(&ss, item.attrs()).await?,
-            None if surely => anyhow::bail!("the keyring does not answer: the {} secret may still be in it", item.kind),
+            // The secret was in the file, which is where it is kept when no keyring answers: it is gone.
+            None if surely && had_file => {}
+            None if surely => anyhow::bail!("the keyring does not answer: the {} secret may still be in it (no file {} was there)", item.kind, item.file.file_name().unwrap_or_default().to_string_lossy()),
             None => tracing::warn!("no Secret Service: the {} secret may still be in the keyring", item.kind),
         }
-        remove_secret(&item.file)
+        Ok(())
     }
 }
 
