@@ -7,6 +7,8 @@ interface Props {
   open: string[];
   active: string;
   running: ReadonlySet<string>;
+  /** Tabs that are graph flows: they say so. */
+  flows: ReadonlySet<string>;
   /** Tabs with changes that are not saved. */
   dirty: ReadonlySet<string>;
   onPick: (name: string) => void;
@@ -15,7 +17,7 @@ interface Props {
   onAdd: () => void;
 }
 
-export default function TabBar({ open, active, running, dirty, onPick, onClose, onMove, onAdd }: Props) {
+export default function TabBar({ open, active, running, flows, dirty, onPick, onClose, onMove, onAdd }: Props) {
   const dragged = useRef("");
   const keys = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -36,6 +38,7 @@ export default function TabBar({ open, active, running, dirty, onPick, onClose, 
         </>
       )}
       {name || "Map"}
+      {flows.has(name) && <span className="fl-tag">flow</span>}
       {dirty.has(name) && (
         <>
           <span className="fl-dirty" aria-hidden="true" />
@@ -77,7 +80,7 @@ export default function TabBar({ open, active, running, dirty, onPick, onClose, 
           </span>
         ))}
       </div>
-      <button type="button" className="fl-add" aria-label="Open a workflow" title="Open a workflow" onClick={onAdd}>
+      <button type="button" className="fl-add" aria-label="Open a workflow or a flow" title="Open a workflow or a flow" onClick={onAdd}>
         <Icon name="plus" size={14} />
       </button>
     </div>

@@ -1,4 +1,5 @@
-// Flows (docs/specs/flow-canvas.md): tabs along the top, the Map first, then the canvas of each open workflow. The active tab is the
+// Flows (docs/specs/flow-canvas.md): tabs along the top, the Map first, then the canvas of each open workflow or
+// graph flow. The active tab is the
 // address (`/flows/<name>`, shell.md section 2); the open tabs are kept in this browser profile.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { countRender } from "../../perfCount";
@@ -12,6 +13,7 @@ import "../../settings/workflows/workflows.css";
 import Chooser from "./Chooser";
 import { smallest } from "./draft";
 import { dropDraft, useDirty } from "./drafts";
+import FlowTab from "./FlowTab";
 import MapTab from "./MapTab";
 import Undrawn from "./Undrawn";
 import TabBar from "./TabBar";
@@ -41,8 +43,13 @@ export default function Flows() {
     if (id === null) setPlace(idOfTab(loadTabs().active));
   }, [id]);
 
-  if (made && data.list?.workflows.some((w) => w.name === made)) setMade("");
-  const known = useMemo(() => (data.list ? new Set([...data.list.workflows.map((w) => w.name), ...data.list.invalid.map((i) => stem(i.file))]) : null), [data.list]);
+  if (made && (data.list?.workflows.some((w) => w.name === made) || data.flows?.flows.some((f) => f.name === made))) setMade("");
+  // Only with both lists read is a name known to be gone.
+  const known = useMemo(
+    () => (data.list && data.flows ? new Set([...data.list.workflows.map((w) => w.name), ...data.flows.flows.map((f) => f.name), ...[...data.list.invalid, ...data.flows.invalid].map((i) => stem(i.file))]) : null),
+    [data.list, data.flows],
+  );
+  const flowNames = useMemo(() => new Set([...(data.flows?.flows.map((f) => f.name) ?? []), ...(data.flows?.invalid.map((i) => stem(i.file)) ?? [])]), [data.flows]);
   if (active && known?.has(active) && !open.includes(active)) setOpen([...open, active]);
 
   // A workflow that is not there any more closes its tab. A list that could not be read closes nothing.
@@ -50,7 +57,7 @@ export default function Flows() {
     if (!known) return;
     const gone = [...new Set([...open, ...(active ? [active] : [])])].filter((n) => !known.has(n) && n !== made);
     if (gone.length === 0) return;
-    setNote(`The workflow ${gone.join(", ")} no longer exists; its tab was closed.`);
+    setNote(`The workflow or flow ${gone.join(", ")} no longer exists; its tab was closed.`);
     setOpen((o) => o.filter((n) => known.has(n)));
     gone.forEach(dropDraft);
     if (gone.includes(active)) quiet(() => setPlace(MAP_ID));
@@ -79,12 +86,14 @@ export default function Flows() {
   const rows = data.list?.workflows;
   const row = active ? rows?.find((w) => w.name === active) : undefined;
   const broken = active ? data.list?.invalid.find((i) => stem(i.file) === active) : undefined;
+  const flow = active && !row ? data.flows?.flows.find((f) => f.name === active) : undefined;
+  const brokenFlow = active ? data.flows?.invalid.find((i) => stem(i.file) === active) : undefined;
   const edit = () => patch({ view: "settings", settingsSection: "workflows", placeId: active, placeSub: null });
   const create = async (name: string) => {
     await workflowsApi.create(smallest(name));
     showNew(name);
   };
-  /** A workflow just made: the list that names it is not read yet, and its tab is kept until it is. */
+  /** A workflow or flow just made: the list that names it is not read yet, and its tab is kept until it is. */
   const showNew = (name: string) => {
     setMade(name);
     data.retry();
@@ -93,14 +102,15 @@ export default function Flows() {
   return (
     <div className="flows">
       <div className="fl-top">
-        <TabBar open={open} active={active} running={data.running} dirty={dirty} onPick={pick} onClose={(n) => (dirty.has(n) ? setClosing(n) : close(n))} onMove={(a, b) => setOpen((o) => moveTab(o, a, b))} onAdd={() => setChoosing(true)} />
-        {choosing && <Chooser rows={rows ?? []} onPick={show} onClose={() => setChoosing(false)} onNew={create} />}
+        <TabBar open={open} active={active} running={data.running} flows={flowNames} dirty={dirty} onPick={pick} onClose={(n) => (dirty.has(n) ? setClosing(n) : close(n))} onMove={(a, b) => setOpen((o) => moveTab(o, a, b))} onAdd={() => setChoosing(true)} />
+        {choosing && <Chooser rows={rows ?? []} flows={data.flows?.flows ?? []} onPick={show} onClose={() => setChoosing(false)} onNew={create} />}
       </div>
       {note && (
         <div className="fl-line" role="status">
           {note} <button type="button" onClick={() => setNote("")}>Dismiss</button>
         </div>
       )}
+      {data.flowsError && <div className="fl-line" role="alert">The flows could not be read: {data.flowsError}</div>}
       <div className="fl-panel" id="fl-panel" role="tabpanel" aria-label={active || "Map"}>
         {data.error ? (
           <div className="fl-state" role="alert">
@@ -124,6 +134,10 @@ export default function Flows() {
           <Undrawn reason={broken.reason} />
         ) : row ? (
           <WorkflowTab key={row.name} row={row} workers={data.list.workers} onChanged={data.retry} onShow={showNew} onEdit={edit} />
+        ) : brokenFlow ? (
+          <Undrawn reason={brokenFlow.reason} what="flow" />
+        ) : flow ? (
+          <FlowTab key={flow.name} name={flow.name} listed={JSON.stringify(flow)} />
         ) : null}
       </div>
       {closing && <Confirm title={`Close ${closing}?`} body="The changes you did not save are lost." confirmLabel="Close" danger onCancel={() => setClosing("")} onConfirm={() => close(closing)} />}

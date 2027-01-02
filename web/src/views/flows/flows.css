@@ -228,3 +228,79 @@
   box-sizing: border-box;
   max-width: 100%;
 }
+/* A flow's tab (flow-canvas.md section 13). */
+.fl-tag {
+  font-size: 10.5px;
+  color: var(--dim);
+  border: 1px solid var(--rim);
+  border-radius: var(--radius-s);
+  padding: 0 4px;
+}
+.fl-form,
+.fl-run form,
+.fl-words {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fl-form input:not([type="checkbox"]),
+.fl-form textarea,
+.fl-run textarea,
+.fl-edit .ui-field input:not([type="checkbox"]) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+.fl-rule {
+  font-size: 11px;
+  color: var(--dim);
+  font-weight: normal;
+}
+.fl-row,
+.fl-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.fl-words .fl-row {
+  flex-wrap: nowrap;
+}
+.fl-params {
+  font-size: 12px;
+}
+.fl-params ul {
+  margin: 4px 0;
+  padding-left: 16px;
+}
+.fl-findings {
+  margin: 0 0 10px;
+  padding: 6px 8px 6px 22px;
+  border: 1px solid var(--bad);
+  border-radius: var(--radius-s);
+  font-size: 12.5px;
+}
+.fl-run {
+  margin-bottom: 12px;
+}
+.fl-budget {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--rim);
+  border-radius: var(--radius-s);
+  font-size: 12px;
+}
+.fl-budget label {
+  flex: 1;
+  min-width: 0;
+}
+.fl-budget input {
+  box-sizing: border-box;
+  width: 100%;
+}
+.fl-pick-new {
+  display: flex;
+  gap: 6px;
+}

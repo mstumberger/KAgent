@@ -235,7 +235,7 @@ shape and a mark tell start, end, decision and wait apart as well, never colour 
 with `max_rounds` is a back edge labelled `<outcome>, at most <n> rounds`; several edges from a node to itself are one line with the
 labels joined. A `for_each` has a dashed line "for each item" to the node it runs; that line is the node's field, not an edge.
 
-**Editing.** A box has one lower end per outcome of its kind (a `wait_owner`: per button), named at the end; a wire is drawn from an
+**Editing.** A box has one lower end per outcome of its kind (a `wait_owner`: per button), named at the end when there are several; a wire is drawn from an
 outcome to a node. One outcome has one edge: a new wire replaces it. A wire that closes a loop starts with `max_rounds: 3`. From the
 keyboard, `w` asks for the outcome first (when there are several) and then for the node. Selecting a wire edits its `max_rounds`.
 Deleting a node deletes its edges; the start is not deleted.

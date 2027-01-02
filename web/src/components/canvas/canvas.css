@@ -204,3 +204,15 @@
 .fl-canvas:focus {
   outline: none;
 }
+/* The outcome an end of a flow's box stands for (flow-canvas.md section 13). */
+.fl-port {
+  position: absolute;
+  top: calc(100% + 6px);
+  transform: translateX(-50%);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--dim);
+  pointer-events: none;
+}
