@@ -289,7 +289,7 @@ export default function Chat() {
           </>
         ) : (
         <>
-        <SidePanel session={s.activeSession} onMove={(q) => setText((t) => (t.trim() ? `${t}\n${q}` : q))} />
+        <SidePanel session={s.activeSession} outside={info?.origin === "mail"} onMove={(q) => setText((t) => (t.trim() ? `${t}\n${q}` : q))} />
         <ResearchSheet session={s.activeSession} />
         <UsageLine sessionId={s.activeSession} />
         <GoalStrip sessionId={s.activeSession} />

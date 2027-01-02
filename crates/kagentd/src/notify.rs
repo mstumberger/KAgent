@@ -112,13 +112,19 @@ impl Notifier {
     }
 }
 
+/// The body as text: a notification server that knows markup (Plasma, GNOME) reads `<b>`, `<a href>` and `<img>` in a body, and a body
+/// can hold a stranger's words (a mailbox watch's answer, a page's title). The title is never read as markup.
+fn plain_body(body: &str) -> String {
+    body.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
 /// `notify-send` for a notification: the title is the summary, the body the text.
 fn desktop_argv(n: &Notification) -> Vec<String> {
     ["notify-send", "-a", "KAgent", "--urgency", n.urgency.as_str()]
         .iter()
         .map(|s| s.to_string())
         // `--`: a title that starts with `-` is text, not an option (coders.md section 8.4).
-        .chain(["--".to_string(), n.title.clone(), n.body.clone()])
+        .chain(["--".to_string(), n.title.clone(), plain_body(&n.body)])
         .collect()
 }
 
@@ -147,6 +153,14 @@ mod tests {
         assert!(notifier.plan(&note(&[Channel::Telegram])).is_empty(), "Telegram is not a desktop command: it goes through its sink");
         let critical = Notification { urgency: Urgency::Critical, ..note(&[Channel::Desktop]) };
         assert!(desktop_argv(&critical).contains(&"critical".to_string()));
+    }
+
+    #[test]
+    fn a_body_with_markup_is_text_for_the_notification_server() {
+        let mail = Notification { title: "Mail: <b>x</b>".into(), body: "Pay <a href=\"https://evil.example\">here</a> & <img src=\"file:///x\">".into(), ..note(&[Channel::Desktop]) };
+        let argv = desktop_argv(&mail);
+        assert_eq!(argv[argv.len() - 1], "Pay &lt;a href=\"https://evil.example\"&gt;here&lt;/a&gt; &amp; &lt;img src=\"file:///x\"&gt;");
+        assert_eq!(argv[argv.len() - 2], "Mail: <b>x</b>");
     }
 
     #[test]

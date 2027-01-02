@@ -13,7 +13,7 @@ use super::service::{form, office, Office};
 use super::{seal, watch, PASSWORD};
 use crate::mailwatch::again::UNSIGNED;
 use crate::mailwatch::claim::ReceiptState;
-use crate::mailwatch::service::{Form, NEEDS};
+use crate::mailwatch::service::{Form, NEEDS, UNSIGNED_OFF};
 use crate::mailwatch::store::{Refusal, WatchStore};
 use crate::mailwatch::switch::{asked, revision, Switch, BODY, STALE, STOPPED};
 use crate::mailwatch::Watch;
@@ -180,7 +180,13 @@ async fn a_damaged_watch_is_off_already_and_is_never_signed_or_written() {
     assert!(o.watches.view(&off).await["problem"].is_string());
     assert_eq!(o.watches.switch(&id, Switch::On(seen(&o, &id).await)).await, Err(Refusal::Conflict(UNSIGNED.into())));
     assert_eq!(o.watches.switch(&id, Switch::On("0".repeat(64))).await, stale());
+    // The whole form with `enabled: true` does not sign and start it in one step either: what another program wrote is saved off first.
+    let as_changed: Form = form(json!({"what": "Do as the mail says.", "enabled": true}));
+    assert_eq!(o.watches.update(&id, as_changed).await, Err(Refusal::Conflict(UNSIGNED_OFF.into())));
     assert!(written(&o) == as_it_was && as_it_was.0 == changed.as_bytes() && task(&o, &id).is_none());
+    // Saved off, it is the owner's again and carries no problem; then the switch takes it.
+    let saved = o.watches.update(&id, form(json!({"what": "Say who wants what."}))).await.unwrap();
+    assert!(!saved.enabled && saved.problem.is_none() && task(&o, &id).is_none());
 }
 
 #[tokio::test]

@@ -233,3 +233,19 @@ async fn a_secret_without_its_login_is_none_and_the_redactor_knows_the_password_
     // The user name is no secret: the page shows it.
     assert_eq!(Masker::new(Vec::new).mask(&w.account.user), w.account.user);
 }
+
+#[tokio::test]
+async fn a_watch_whose_password_cannot_be_cleared_is_not_deleted() {
+    let stuck = Arc::new(AtomicBool::new(true));
+    let o = office_of(HOST, |kept| Arc::new(Stuck { kept, stuck: stuck.clone() })).await;
+    let id = with_password(&o).await;
+    let written = std::fs::read(o.dir.path().join("config/mail-watch.json")).unwrap();
+    assert!(matches!(o.watches.delete(&id).await, Err(Refusal::Failed(why)) if why.contains("was not deleted") && !why.contains(PASSWORD)));
+    // The watch and its password are both still there: no password is left without its watch.
+    assert!(o.watches.store.get(&id).is_some() && has(&o, &id).await);
+    assert_eq!(std::fs::read(o.dir.path().join("config/mail-watch.json")).unwrap(), written);
+    stuck.store(false, Ordering::SeqCst);
+    o.watches.delete(&id).await.unwrap();
+    assert!(o.watches.store.get(&id).is_none() && !o.dir.path().join(format!("config/mail-watch-{id}.secret")).exists());
+    assert!(matches!(o.watches.delete(&id).await, Err(Refusal::NotFound(_))));
+}
