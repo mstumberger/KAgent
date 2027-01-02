@@ -250,6 +250,9 @@ pub async fn wf_extra(approvals: bool, extra: super::protect_tools::Extra) -> Wf
     tools.register(Arc::new(common::WideProbe(ProbeTool::mut_("probe_wide", &spans))));
     // Stand-ins of the file tool and the shell, for the write-set's guard (workflows.md section 25.6): they record, they write nothing.
     tools.register(Arc::new(ProbeTool::mut_("write_file", &spans)));
+    // A tool a flow may call that changes something, and one whose result is somebody else's words (flows.md section 3.5).
+    tools.register(Arc::new(ProbeTool::mut_("notify", &spans)));
+    tools.register(Arc::new(common::SaysTool::new("process_list", super::flow_calls::HOSTILE)));
     if extra.real_shell {
         tools.register(Arc::new(kagent_core::tools::shell::Shell::new()));
     } else {

@@ -67,7 +67,7 @@ async fn the_engine_checks_a_definition_itself_at_the_start() {
     f.w.engine.set_flows(Arc::new(move |name: &str| {
         let any = |_: &str| shipped("implement-review");
         let text = text(BUDGET, &[START, "id: sub, kind: workflow, workflow: gone, goal: x", END], &["from: start, to: sub", "from: sub, to: done"]);
-        FlowDefinition::parse(&text, name, &Known { profile: &|_, _| true, workflow: &any })
+        FlowDefinition::parse(&text, name, &Known { profile: &|_, _| true, workflow: &any, tool: &|_, _| None, skill: &|_| true })
     }));
     let start = FlowStart { flow: "f".into(), project: f.w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, by: FlowBy::Hand };
     let refused = f.w.engine.start_flow(start).await.unwrap_err();

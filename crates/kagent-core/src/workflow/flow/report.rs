@@ -11,6 +11,8 @@ fn kind_word(node: &Node) -> &'static str {
         Node::Start { .. } => "start",
         Node::Workflow { .. } => "workflow",
         Node::Worker { .. } => "worker",
+        Node::Skill { .. } => "skill",
+        Node::Tool { .. } => "tool",
         Node::Check { .. } => "check",
         Node::Decision { .. } => "decision",
         Node::WaitOwner { .. } => "question to the owner",
@@ -33,6 +35,9 @@ impl FlowDefinition {
             .filter_map(|n| {
                 let what = match n {
                     Node::Worker { worker, model, .. } => format!("{}{}", worker.profile, model.as_deref().map(|m| format!(", {m}")).unwrap_or_default()),
+                    Node::Skill { worker, skill, model, .. } => format!("{skill} by {}{}", worker.profile, model.as_deref().map(|m| format!(", {m}")).unwrap_or_default()),
+                    // With its arguments: a yes is a yes to them too.
+                    Node::Tool { tool, args, .. } => format!("{tool} {}", cut(&serde_json::Value::Object(args.clone()).to_string(), 200)),
                     Node::Workflow { workflow, .. } => workflow.clone(),
                     Node::Check { argv, .. } => format!("`{}`", cut(&crate::workflow::checks::as_line(argv), 120)),
                     _ => return None,

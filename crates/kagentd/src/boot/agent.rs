@@ -205,6 +205,8 @@ pub(super) async fn start(paths: &paths::Paths, stores: &Stores, tools: &Tools, 
     let runs = runs::Runs::start(agent.clone(), workflow_access.clone(), subagents.profiles.clone(), coders.clone(), paths.data.join("runs"), paths.config.join("workflows"), settings_arc.read().unwrap().workflows_config().max_runs, settings_arc.read().unwrap().workflows_config().continue_after_limit, project_check);
     // A run belongs to its project: what the Brain and the conversation that started it receive of it follows the rule (routes.md 12.11).
     runs.engine.set_content_rules(content_rules.clone());
+    // The skills a flow's nodes may name (flows.md section 3.6).
+    runs.set_skills(skills.clone());
     // Pushing is the owner's switch, off by default (workflows.md section 30.3).
     runs.set_push(settings_arc.read().unwrap().workflows_config().push);
     runs.set_backtest_min_free_gb(settings_arc.read().unwrap().workflows_config().backtest.min_free_gb);

@@ -114,9 +114,10 @@ impl FlowRun {
     /// The tasks of the run: one per node that does work (flows.md section 2.8). The titles are words of the definition.
     pub fn tasks(&self) -> Vec<Task> {
         let titled = |n: &Node| match n {
-            Node::Worker { prompt, .. } => prompt.split_whitespace().collect::<Vec<_>>().join(" "),
+            Node::Worker { prompt, .. } | Node::Skill { prompt, .. } => prompt.split_whitespace().collect::<Vec<_>>().join(" "),
             Node::Check { argv, .. } => format!("run {}", crate::workflow::checks::as_line(argv)),
             Node::Workflow { workflow, .. } => format!("the workflow {workflow}"),
+            Node::Tool { tool, .. } => format!("the tool {tool}"),
             _ => String::new(),
         };
         self.definition.nodes.iter().filter(|n| n.works()).map(|n| Task::new(n.id(), crate::agent::children::cut(&titled(n), 120))).collect()

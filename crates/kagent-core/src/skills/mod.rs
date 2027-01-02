@@ -19,4 +19,4 @@ pub mod tool;
 pub use author::{plan_delete, plan_save, remove_skill, write_skill, DeletePlan, SavePlan};
 pub use library::{INDEX_NAMES_ONLY, SkillEntry, SkillLibrary, SkillRoot, SkillSource};
 pub use projects::{SkillGuard, SkillProjects};
-pub use tool::{LoadSkill, SkillCounter, SkillUsage};
+pub use tool::{expand_dirs, LoadSkill, SkillCounter, SkillUsage};

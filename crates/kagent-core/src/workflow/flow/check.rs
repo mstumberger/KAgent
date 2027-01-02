@@ -12,6 +12,11 @@ pub(super) fn shown(text: &str) -> String {
     text.chars().take(60).flat_map(char::escape_debug).collect()
 }
 
+/// A sentence of a check, on one line and not without end.
+pub(super) fn shown_line(text: &str) -> String {
+    text.chars().take(300).flat_map(char::escape_debug).collect()
+}
+
 fn at(node: &Node) -> String {
     format!("node `{}`", shown(node.id()))
 }
@@ -155,7 +160,7 @@ impl FlowDefinition {
 fn check_node(n: &Node, known: &Known, unlimited: bool) -> Result<(), String> {
     let at = at(n);
     if let Some((field, text)) = n.template() {
-        let max = if matches!(n, Node::Workflow { .. } | Node::Worker { .. }) { MAX_PROMPT_CHARS } else { MAX_TEXT_CHARS };
+        let max = if matches!(n, Node::Workflow { .. } | Node::Worker { .. } | Node::Skill { .. }) { MAX_PROMPT_CHARS } else { MAX_TEXT_CHARS };
         if text.trim().is_empty() || text.chars().count() > max {
             return Err(format!("{at}: `{field}` is 1 to {max} characters"));
         }
@@ -176,7 +181,7 @@ fn check_node(n: &Node, known: &Known, unlimited: bool) -> Result<(), String> {
                 return Err(format!("{at}: {}", no_budget(workflow)));
             }
         }
-        Node::Worker { worker, model, .. } => {
+        Node::Worker { worker, model, .. } | Node::Skill { worker, model, .. } => {
             if !(known.profile)(worker.kind, &worker.profile) {
                 let what = if worker.kind == Kind::Coder { "coding agent" } else { "subagent" };
                 return Err(format!("{at}: there is no {what} profile `{}`", shown(&worker.profile)));
@@ -185,6 +190,14 @@ fn check_node(n: &Node, known: &Known, unlimited: bool) -> Result<(), String> {
                 (Kind::Coder, Some(m)) => coder_model_problem(m).map_or(Ok(()), |why| Err(format!("{at}: {why}")))?,
                 (Kind::Subagent, Some(m)) if !valid_model_ref(m) => return Err(format!("{at}: '{}' is not a model ref (<providerId>::<modelId>)", shown(m))),
                 _ => {}
+            }
+            if let Some(skill) = n.skill().filter(|s| !(known.skill)(s)) {
+                return Err(format!("{at}: there is no skill `{}`", shown(skill)));
+            }
+        }
+        Node::Tool { tool, args, .. } => {
+            if let Some(why) = (known.tool)(tool, args) {
+                return Err(format!("{at}: {why}"));
             }
         }
         Node::Check { .. } => {

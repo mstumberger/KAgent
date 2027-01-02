@@ -41,6 +41,8 @@ mod backtests_tests;
 #[cfg(test)]
 mod compare_tests;
 #[cfg(test)]
+mod flow_kinds_tests;
+#[cfg(test)]
 mod flow_run_tests;
 #[cfg(test)]
 mod flows_tests;
@@ -151,7 +153,11 @@ impl Runs {
         // The owner's graph flows, read and checked again at each start (flows.md section 2.3).
         {
             let (hub, coders, dir) = (profiles.clone(), coders.clone(), dir.clone());
-            engine.set_flows(Arc::new(move |name: &str| flows::read(&dir, &|kind, p| known_profile(&hub, &coders, kind, p), name)));
+            let weak = Arc::downgrade(&engine);
+            engine.set_flows(Arc::new(move |name: &str| {
+                let engine = weak.upgrade().ok_or("KAgent is stopping")?;
+                flows::read(&dir, &|kind, p| known_profile(&hub, &coders, kind, p), &engine, name)
+            }));
         }
         // What is cut from a worker's first request before it is kept (workflows.md section 33.3).
         engine.set_prompt_filter(Arc::new(export::left_out::prompt));
@@ -184,6 +190,11 @@ impl Runs {
         access.attach(&engine);
         access.set_project_check(project_check);
         Arc::new(Self { engine, dir, profiles, coders, lock: std::sync::Mutex::new(()) })
+    }
+
+    /// The library a flow's skill nodes name skills of (flows.md section 3.6).
+    pub fn set_skills(&self, hub: Arc<crate::skills::SkillHub>) {
+        self.engine.set_skills(Arc::new(move |name: &str| hub.for_a_flow(name)));
     }
 
     #[cfg(test)]

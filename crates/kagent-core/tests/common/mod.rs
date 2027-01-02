@@ -185,6 +185,28 @@ impl Tool for ProbeTool {
     }
 }
 
+/// A tool that only reads, and answers with `text`.
+pub struct SaysTool {
+    contract: ToolContract,
+    text: &'static str,
+}
+
+impl SaysTool {
+    pub fn new(name: &str, text: &'static str) -> Self {
+        Self { contract: ToolContract::read_only(name, "says", json!({"type": "object", "properties": {"path": {"type": "string"}}})), text }
+    }
+}
+
+#[async_trait]
+impl Tool for SaysTool {
+    fn contract(&self) -> &ToolContract {
+        &self.contract
+    }
+    async fn call(&self, _input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
+        Ok(ToolOutput::ok(self.text))
+    }
+}
+
 /// A probe whose call is one a phone's owner signs (`CallAssessment::widens`); the machine itself is not asked in `full`.
 pub struct WideProbe(pub ProbeTool);
 

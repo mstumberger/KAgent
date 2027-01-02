@@ -91,6 +91,9 @@ impl Engine {
         if let Some(why) = def.not_started_by(req.by.start()) {
             return Err(EngineError::Invalid(why));
         }
+        if let Some(why) = self.skill_gone(&def, &req.project) {
+            return Err(EngineError::Invalid(why));
+        }
         let attended = req.by.attended();
         // What was approved for a run nobody watches; a schedule starts the flow as it is at its time.
         let (mut schedule, mut trigger, mut event, mut approved) = (None, None, None, None);
@@ -118,9 +121,18 @@ impl Engine {
         own.or_else(|| {
             def.nodes.iter().find_map(|n| match n {
                 Node::Workflow { workflow, .. } => self.worker_outside(&(self.definitions)(workflow).ok()?, limit),
+                Node::Tool { tool, .. } => self.tool_outside(n.id(), tool, limit),
                 _ => None,
             })
         })
+    }
+
+    /// A tool node is no way to a tool that the conversation does not have.
+    fn tool_outside(&self, id: &str, tool: &str, limit: &Authority) -> Option<String> {
+        let group = crate::tools::group_of(tool);
+        let has = limit.groups.as_ref().is_none_or(|g| g.contains(group)) && !limit.left_out.contains(group);
+        let writes = limit.read_only && self.agent.tools().get(tool).is_none_or(|t| !t.contract().read_only);
+        (!has || writes).then(|| format!("not started: the node '{id}' calls `{tool}`, which this conversation does not have"))
     }
 
     /// The rules of a definition, again at the start: a file may have changed, or a profile or workflow it names may be gone.
@@ -130,7 +142,7 @@ impl Engine {
             Kind::Coder => self.agent.coder_profile(name).is_some(),
         };
         let workflow = |name: &str| (self.definitions)(name).map_err(|_| format!("there is no workflow `{}`", super::check::shown(name)));
-        def.check(&Known { profile: &profile, workflow: &workflow }).map_err(EngineError::Invalid)
+        def.check(&Known { profile: &profile, workflow: &workflow, tool: &|name, args| self.flow_tool_problem(name, args, None), skill: &|name| self.flow_skill(name, None).is_some() }).map_err(EngineError::Invalid)
     }
 
     /// Refuse a start of a flow too many in an hour, counted from the runs, so a restart does not reset it. The two kinds of start are counted

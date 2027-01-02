@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 use crate::model::{ModelDelta, ModelOptions, ModelRequest};
 use crate::protocol::{AgentEvent, Message, ToolCall, Usage};
 mod base;
+mod cardless;
 pub mod behind;
 pub use base::Agent;
 mod send;

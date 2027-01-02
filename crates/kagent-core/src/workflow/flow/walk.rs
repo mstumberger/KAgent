@@ -150,7 +150,8 @@ impl Engine {
                 }
                 (Err(why), ..) | (_, Err(why), _) | (.., Err(why)) => Ran::broken(format!("the node `{id}`: {why}")),
             },
-            Node::Worker { id, prompt, .. } => self.worker_node(run, flow, id, prompt, cancel).await,
+            Node::Worker { id, prompt, .. } | Node::Skill { id, prompt, .. } => self.worker_node(run, flow, node, (id, prompt), cancel).await,
+            Node::Tool { id, tool, args } => self.tool_node(run, flow, id, (tool, args), cancel).await,
             Node::Check { id, .. } => self.check_node(run, flow, id, node, cancel).await,
             Node::Workflow { id, workflow, goal } => self.workflow_node(run, flow, (id, workflow, goal), entering, cancel).await,
         }

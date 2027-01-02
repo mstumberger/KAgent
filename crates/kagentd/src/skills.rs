@@ -100,6 +100,18 @@ impl SkillHub {
         self
     }
 
+    /// The text of a skill that is switched on and the project it carries, for a step of a flow (flows.md section 3.6). `None` too when the
+    /// project cannot be read: nobody knows then where the skill may be used.
+    pub fn for_a_flow(&self, name: &str) -> Option<kagent_core::workflow::flow::FlowSkill> {
+        let library = self.library.read().unwrap();
+        let entry = library.get(name).filter(|e| e.available())?;
+        let project = match &self.guard {
+            Some(guard) => guard.project_of(entry).ok()?,
+            None => None,
+        };
+        Some(kagent_core::workflow::flow::FlowSkill { body: kagent_core::skills::expand_dirs(&entry.body, &entry.dir), project })
+    }
+
     /// Every skill the library holds, the shadowed ones included: what "installed"
     /// and "name exists" mean for an import (skills.md sections 7 and 8).
     pub fn installed(&self) -> Vec<Installed> {

@@ -165,6 +165,8 @@ pub struct Engine {
     pub(super) prompt_filter: Mutex<Option<super::prompt_log::PromptFilter>>,
     /// The graph flows of the owner (flows.md section 2); none: none can be started.
     pub(super) flows: Mutex<Option<super::flow::FlowLookup>>,
+    /// The skills a flow's nodes may name (flows.md section 3.6); none: there are none.
+    pub(super) skills: Mutex<Option<super::flow::SkillLookup>>,
 }
 
 impl Engine {
@@ -194,6 +196,7 @@ impl Engine {
             pin_key: Mutex::new(None),
             prompt_filter: Mutex::new(None),
             flows: Mutex::new(None),
+            skills: Mutex::new(None),
             agent: agent.clone(),
             store: RunStore::new(dir),
             cells: Mutex::new(HashMap::new()),

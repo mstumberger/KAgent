@@ -10,7 +10,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use kagent_core::workflow::flow::{self, FlowDefinition, Known};
-use kagent_core::workflow::{shipped, Definition, Kind};
+use kagent_core::workflow::{shipped, Definition, Engine, Kind};
 use serde_json::{json, Value};
 
 use super::{InvalidWorkflow, Runs};
@@ -43,11 +43,12 @@ fn stems(dir: &Path) -> Vec<String> {
     out
 }
 
-/// What the rules of a flow are checked against: the profiles and the workflows that exist now.
+/// What the rules of a flow are checked against: the profiles, the workflows, the tools and the skills that exist now.
 struct World<'a> {
     dir: &'a Path,
     workflows: Vec<Definition>,
     profile: &'a dyn Fn(Kind, &str) -> bool,
+    engine: &'a Engine,
 }
 
 impl World<'_> {
@@ -63,7 +64,12 @@ impl World<'_> {
     }
 
     fn with<T>(&self, read: impl FnOnce(&Known) -> Result<T, String>) -> Result<T, String> {
-        read(&Known { profile: self.profile, workflow: &|name| self.workflow(name) })
+        read(&Known {
+            profile: self.profile,
+            workflow: &|name| self.workflow(name),
+            tool: &|tool, args| self.engine.flow_tool_problem(tool, args, None),
+            skill: &|name| self.engine.flow_skill(name, None).is_some(),
+        })
     }
 
     fn file(&self, stem: &str) -> Result<FlowDefinition, String> {
@@ -76,8 +82,8 @@ impl World<'_> {
 }
 
 /// The valid flows of `dir`, and the other files with their reasons.
-pub fn catalog(dir: &Path, workflows: Vec<Definition>, profile: &dyn Fn(Kind, &str) -> bool) -> (Vec<FlowDefinition>, Vec<InvalidWorkflow>) {
-    let world = World { dir, workflows, profile };
+pub fn catalog(dir: &Path, workflows: Vec<Definition>, profile: &dyn Fn(Kind, &str) -> bool, engine: &Engine) -> (Vec<FlowDefinition>, Vec<InvalidWorkflow>) {
+    let world = World { dir, workflows, profile, engine };
     let (mut ok, mut invalid) = (Vec::new(), Vec::new());
     for stem in stems(dir) {
         match world.file(&stem) {
@@ -92,14 +98,14 @@ pub fn catalog(dir: &Path, workflows: Vec<Definition>, profile: &dyn Fn(Kind, &s
 }
 
 /// The flow `name` for a start: the reason when there is none or its file is not valid.
-pub(super) fn read(workflows_dir: &Path, profile: &dyn Fn(Kind, &str) -> bool, name: &str) -> Result<FlowDefinition, String> {
+pub(super) fn read(workflows_dir: &Path, profile: &dyn Fn(Kind, &str) -> bool, engine: &Engine, name: &str) -> Result<FlowDefinition, String> {
     let dir = dir_of(workflows_dir);
     if flow::name_problem(name).is_some() || !dir.join(format!("{name}.yaml")).is_file() {
         let shown: String = name.chars().take(64).flat_map(char::escape_debug).collect();
         return Err(format!("no flow '{shown}'"));
     }
     let workflows = super::catalog(workflows_dir, profile).0.into_iter().map(|(d, _)| d).collect();
-    World { dir: &dir, workflows, profile }.file(name).map_err(|why| format!("no flow '{name}' (its file is not valid: {why})"))
+    World { dir: &dir, workflows, profile, engine }.file(name).map_err(|why| format!("no flow '{name}' (its file is not valid: {why})"))
 }
 
 impl Runs {
@@ -115,7 +121,7 @@ impl Runs {
     }
 
     pub fn flows(&self) -> (Vec<FlowDefinition>, Vec<InvalidWorkflow>) {
-        catalog(&dir_of(&self.dir), self.workflow_defs(), &*self.known())
+        catalog(&dir_of(&self.dir), self.workflow_defs(), &*self.known(), &self.engine)
     }
 
     /// One flow. A file that is not valid is a 404 that says why.
@@ -125,7 +131,7 @@ impl Runs {
             return Err(not_found(format!("no flow '{name}'")));
         }
         let (dir, known) = (dir_of(&self.dir), self.known());
-        World { dir: &dir, workflows: self.workflow_defs(), profile: &*known }.file(name).map_err(|why| not_found(format!("no flow '{name}' (its file is not valid: {why})")))
+        World { dir: &dir, workflows: self.workflow_defs(), profile: &*known, engine: &self.engine }.file(name).map_err(|why| not_found(format!("no flow '{name}' (its file is not valid: {why})")))
     }
 
     /// Whether a workflow of this name would take a flow's (the create and the duplicate of `defs.rs`).
@@ -139,7 +145,7 @@ impl Runs {
         }
         let object = body.as_object().filter(|o| o.len() == 1).and_then(|o| o.get("definition")).filter(|d| d.is_object()).ok_or_else(|| bad_request(SHAPE))?;
         let (dir, known) = (dir_of(&self.dir), self.known());
-        let world = World { dir: &dir, workflows: self.workflow_defs(), profile: &*known };
+        let world = World { dir: &dir, workflows: self.workflow_defs(), profile: &*known, engine: &self.engine };
         Ok(world.with(|k| FlowDefinition::from_json(object, k)))
     }
 
@@ -152,7 +158,7 @@ impl Runs {
     fn write_flow(&self, def: &FlowDefinition) -> Result<(), HttpError> {
         let text = flow::to_yaml(def).map_err(bad_request)?;
         let (dir, known) = (dir_of(&self.dir), self.known());
-        let world = World { dir: &dir, workflows: self.workflow_defs(), profile: &*known };
+        let world = World { dir: &dir, workflows: self.workflow_defs(), profile: &*known, engine: &self.engine };
         let back = world.with(|k| FlowDefinition::parse(&text, &def.name, k)).map_err(|e| internal(format!("the definition could not be written faithfully (nothing was written): {e}")))?;
         if &back != def {
             return Err(internal("the definition could not be written faithfully (nothing was written)".into()));

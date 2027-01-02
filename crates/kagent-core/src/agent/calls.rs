@@ -220,6 +220,10 @@ impl Agent {
         if caller.as_ref().is_some_and(|c| c.no_card) {
             return Err(format!("a research run raises no card ({reason})"));
         }
+        // The same for a step of a flow with nobody there, which waits for the owner instead (flows.md section 3.5).
+        if super::cardless::stops_here() {
+            return Err(super::cardless::NOBODY.into());
+        }
         let root_card = self.root_card(assessment, origin, rule_ask.is_some());
         let request = ApprovalRequest {
             request_id: uuid::Uuid::new_v4().to_string(),

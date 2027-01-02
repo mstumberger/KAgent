@@ -37,6 +37,8 @@ pub(super) struct Outcome {
 pub(super) struct Prompt {
     pub fresh: String,
     pub resume: Option<(String, String)>,
+    /// The text of the skill of a flow's node (flows.md section 3.6): part of a subagent's system prompt, the head of a coding agent's brief.
+    pub skill: Option<String>,
 }
 
 impl Engine {
@@ -70,6 +72,13 @@ impl Engine {
         if matches!(role, Role::Planner | Role::Reviewer) {
             if let Some(p) = profile.as_mut() {
                 p.read_only = true;
+            }
+        }
+        let mut prompt = prompt;
+        if let Some(skill) = prompt.skill.take() {
+            match profile.as_mut() {
+                Some(p) => p.prompt = format!("{}\n\n{skill}", p.prompt.trim_end()),
+                None => prompt.fresh = format!("{skill}\n\n---\n\n{}", prompt.fresh),
             }
         }
         // The model the owner picked for this role of the task wins over the step's (workflows.md section 17.6).

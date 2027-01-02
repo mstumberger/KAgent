@@ -406,7 +406,9 @@ One built-in tool with arguments that stand in the definition.
   the project's doors, protected files, root rules, the permission mode, the allow list and the audit all decide as they do there.
 - **Allowed**: it runs. **Would ask**: with the owner there the card goes up and a no fails the node; with nobody there no card exists at any moment, the tool does not run
   and the node is `held`. **Refused**: the node is `failed`.
-- Outcomes `ok`, `failed`. The output is the tool's result, capped as every output (2.4), and the field `status`, a word of the engine's.
+- Outcomes `ok`, `failed`. The output is the tool's result, capped as every output (2.4), and the field `status`, a word of the engine's (`ok`, `refused`, `error`, ...).
+- A call that the daemon's end interrupted is made again when the run goes on, as a check is.
+- An argument the tool does not have is refused too; a number is a whole one, as everywhere in the file.
 
 **The tools a flow never calls** (`flow/tools.rs`). Refused at save, and again by the walker before the call:
 
@@ -418,13 +420,16 @@ One built-in tool with arguments that stand in the definition.
 | group `memory` | it writes KAgent's memory, or reads what a project's rule keeps to the turns of some models |
 | group `skills` | it changes the skills, or loads one: a `skill` node names one |
 | `shell`, `terminal`, `input` | it runs any command: a `check` node runs one that the owner approved by its words |
+| `ack_alerts` | it silences KAgent's own alerts |
+| `message` | it types to another person in the owner's name |
+| `undo_change` | it can put back an older state of KAgent's own files |
 | `browser` | it acts in the owner's own browser, signed in as them |
 | `secret_request`, `secret_run` | it handles the owner's secrets |
 | `todo_*`, `plan_*`, `goal_end`, `ask_owner`, `tool_search`, `sessions`, `ui`, `widget_show`, `diagram_show`, `focus_context` | it belongs to the turn of a conversation |
 | `time`, `usage` | whether it may be read depends on the model that reads, and this call has none |
-| group `media` | it pays for a model that the flow's budget does not count |
+| group `media`, `screen` | it pays for a model that the flow's budget does not count |
 | every tool of an MCP server | it is not built in, and its meaning can change under the same name |
-| a tool of no known group | a new tool is decided on first |
+| a tool of no known group, and one of the groups `agent` and `desktop` that is not named as allowed | a new tool is decided on first |
 
 A file tool whose path is KAgent's own configuration, data, memory or a skill is refused the same way, at save and when it runs.
 Sentences: ``node `<x>`: a flow does not call `<tool>`: <why>`` ; ``node `<x>`: there is no tool `<tool>` `` ; ``node `<x>`: the arguments of a tool never hold `{{`: text of

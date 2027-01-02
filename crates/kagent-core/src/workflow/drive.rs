@@ -100,14 +100,14 @@ impl Engine {
         };
         let resume = run.planner_session.clone().zip(run.feedback.as_deref().map(prompts::rejected));
         let what = format!("Plan: {}", run.title);
-        let out = self.run_worker(id, "", Role::Planner, &what, Prompt { fresh: fresh.clone(), resume }, 0, cancel).await?;
+        let out = self.run_worker(id, "", Role::Planner, &what, Prompt { fresh: fresh.clone(), resume, skill: None }, 0, cancel).await?;
         let plan = match checked(&out.text) {
             Ok(p) => p,
             Err(problems) => {
                 let retry = prompts::plan_retry(&problems, sets);
                 // The repair pass is one request held to the plan's schema (no tools) where the provider can, and quotes the parser's error.
                 self.agent.constrain_child(&out.session, Some(super::team::schema_for(&run.definition)));
-                let again = self.run_worker(id, "", Role::Planner, &what, Prompt { fresh: format!("{fresh}\n{retry}"), resume: Some((out.session.clone(), retry)) }, 0, cancel).await;
+                let again = self.run_worker(id, "", Role::Planner, &what, Prompt { fresh: format!("{fresh}\n{retry}"), resume: Some((out.session.clone(), retry)), skill: None }, 0, cancel).await;
                 self.agent.constrain_child(&out.session, None);
                 let again = again?;
                 checked(&again.text).map_err(|p| Stop::Failed(format!("the planner did not return a valid plan: {}", p.lines().next().unwrap_or_default())))?

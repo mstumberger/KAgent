@@ -2,7 +2,7 @@
 //! run's definition.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::output::Scalar;
 use crate::workflow::budget::Budget;
@@ -88,6 +88,22 @@ pub enum Node {
         model: Option<String>,
         prompt: String,
     },
+    /// A worker that also has the text of one skill of the library (flows.md section 3.6).
+    Skill {
+        id: String,
+        worker: WorkerRef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        skill: String,
+        prompt: String,
+    },
+    /// One built-in tool with arguments that stand here (flows.md section 3.5).
+    Tool {
+        id: String,
+        tool: String,
+        #[serde(default, skip_serializing_if = "Map::is_empty")]
+        args: Map<String, Value>,
+    },
     Check {
         id: String,
         argv: Vec<String>,
@@ -122,7 +138,7 @@ pub enum Node {
 impl Node {
     pub fn id(&self) -> &str {
         match self {
-            Self::Start { id, .. } | Self::Workflow { id, .. } | Self::Worker { id, .. } | Self::Check { id, .. } | Self::Decision { id, .. } | Self::WaitOwner { id, .. } | Self::Notify { id, .. } | Self::End { id, .. } => id,
+            Self::Start { id, .. } | Self::Workflow { id, .. } | Self::Worker { id, .. } | Self::Skill { id, .. } | Self::Tool { id, .. } | Self::Check { id, .. } | Self::Decision { id, .. } | Self::WaitOwner { id, .. } | Self::Notify { id, .. } | Self::End { id, .. } => id,
         }
     }
 
@@ -130,17 +146,18 @@ impl Node {
     pub fn outcomes(&self) -> Vec<&str> {
         match self {
             Self::Start { .. } | Self::Notify { .. } => vec!["ok"],
-            Self::Workflow { .. } | Self::Worker { .. } | Self::Check { .. } => vec!["ok", "failed"],
+            Self::Workflow { .. } | Self::Worker { .. } | Self::Skill { .. } | Self::Tool { .. } | Self::Check { .. } => vec!["ok", "failed"],
             Self::Decision { .. } => vec!["yes", "no"],
             Self::WaitOwner { buttons, .. } => buttons.iter().map(String::as_str).collect(),
             Self::End { .. } => Vec::new(),
         }
     }
 
-    /// The fields its output has, whoever runs it; `None` for a worker, whose answer decides.
+    /// The fields its output has, whoever runs it; `None` for a worker and a skill node, whose answer decides.
     pub fn fields(&self) -> Option<&'static [&'static str]> {
         match self {
-            Self::Worker { .. } => None,
+            Self::Worker { .. } | Self::Skill { .. } => None,
+            Self::Tool { .. } => Some(&["status"]),
             Self::Workflow { .. } => Some(&["run", "state", "done", "total"]),
             Self::Check { .. } => Some(&["outcome", "exit_code", "seconds"]),
             Self::Decision { .. } => Some(&["answer"]),
@@ -153,8 +170,23 @@ impl Node {
     pub fn template(&self) -> Option<(&'static str, &str)> {
         match self {
             Self::Workflow { goal, .. } => Some(("goal", goal)),
-            Self::Worker { prompt, .. } => Some(("prompt", prompt)),
+            Self::Worker { prompt, .. } | Self::Skill { prompt, .. } => Some(("prompt", prompt)),
             Self::WaitOwner { text, .. } | Self::Notify { text, .. } => Some(("text", text)),
+            _ => None,
+        }
+    }
+
+    /// The worker of a node that runs one, and its model.
+    pub fn worker(&self) -> Option<(&WorkerRef, Option<&String>)> {
+        match self {
+            Self::Worker { worker, model, .. } | Self::Skill { worker, model, .. } => Some((worker, model.as_ref())),
+            _ => None,
+        }
+    }
+
+    pub fn skill(&self) -> Option<&str> {
+        match self {
+            Self::Skill { skill, .. } => Some(skill),
             _ => None,
         }
     }
@@ -169,7 +201,7 @@ impl Node {
 
     /// It does work of its own: it has a task in the run (flows.md section 2.8).
     pub fn works(&self) -> bool {
-        matches!(self, Self::Workflow { .. } | Self::Worker { .. } | Self::Check { .. })
+        matches!(self, Self::Workflow { .. } | Self::Worker { .. } | Self::Skill { .. } | Self::Tool { .. } | Self::Check { .. })
     }
 }
 
@@ -220,6 +252,10 @@ pub struct Known<'a> {
     pub profile: &'a dyn Fn(Kind, &str) -> bool,
     /// The workflow of a name, or why it cannot be a node (the end of the sentence: "there is no workflow `x`").
     pub workflow: &'a dyn Fn(&str) -> Result<Definition, String>,
+    /// What is wrong with a call of a tool with these arguments, as the end of a sentence (`Engine::flow_tool_problem`).
+    pub tool: &'a dyn Fn(&str, &Map<String, Value>) -> Option<String>,
+    /// Whether the library has the skill, switched on.
+    pub skill: &'a dyn Fn(&str) -> bool,
 }
 
 impl FlowDefinition {
@@ -293,15 +329,16 @@ impl FlowDefinition {
         out
     }
 
-    /// The pipeline definition of a flow's run (flows.md section 2.8): a step per worker node with the node's id, the commands of the check
+    /// The pipeline definition of a flow's run (flows.md section 2.8): a step per worker or skill node with the node's id, the commands of the check
     /// nodes (the same command once), the budget. Never saved as a workflow, and not one: a workflow has one implementer step.
     pub fn as_run_definition(&self) -> Definition {
-        let steps = self.nodes.iter().filter_map(|n| match n {
-            Node::Worker { id, worker, model, .. } => Some(Step {
-                id: id.clone(),
+        let steps = self.nodes.iter().filter_map(|n| {
+            let (worker, model) = n.worker()?;
+            Some(Step {
+                id: n.id().to_string(),
                 role: Role::Implementer,
                 worker: Some(worker.clone()),
-                model: model.clone(),
+                model: model.cloned(),
                 gate: None,
                 for_each: Some(ForEach::Task),
                 parallel: None,
@@ -315,8 +352,7 @@ impl FlowDefinition {
                 commit: None,
                 remote: None,
                 protect: Vec::new(),
-            }),
-            _ => None,
+            })
         });
         let mut checks: Vec<CheckCommand> = Vec::new();
         for c in self.nodes.iter().filter_map(Node::command) {

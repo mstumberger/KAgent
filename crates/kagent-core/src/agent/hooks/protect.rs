@@ -374,6 +374,15 @@ pub fn is_protected(path: &str) -> bool {
     forms(path, Path::new(".")).iter().any(|p| protected.holds(p))
 }
 
+/// Whether `path`, written in the folder `base`, is anything of KAgent's own: in its configuration or data folder, one of the protected files,
+/// a credential or a skill. For a call nobody looks at before it is made (flows.md section 3.5), so wider than `is_protected`.
+pub(crate) fn kagents_own(path: &str, base: &Path) -> bool {
+    let (config, data) = dirs();
+    let roots: Vec<PathBuf> = [config, data].iter().flat_map(|d| [Some(lexical(d)), std::fs::canonicalize(d).ok()]).flatten().collect();
+    let protected = protected();
+    forms(path, base).iter().any(|p| roots.iter().any(|r| p.starts_with(r)) || protected.holds(p) || protected.credential(p) || instructions::is_skill(&p.to_string_lossy()))
+}
+
 /// A path of a file tool in full, for a card.
 pub fn resolved(path: &str) -> PathBuf {
     resolve(path, Path::new("."))

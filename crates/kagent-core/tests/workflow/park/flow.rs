@@ -10,7 +10,7 @@ const FLOW: &str = "name: f\ndescription: d\nbudget:\n  run: {requests: 50}\nnod
 async fn a_parked_run_of_a_flow_waits_for_the_owner_after_a_restart() {
     let w = routed(Some("12:00:00")).await;
     let lookup = definitions(w.defs.clone());
-    w.engine.set_flows(Arc::new(move |name: &str| FlowDefinition::parse(FLOW, name, &Known { profile: &known_profile, workflow: &|n: &str| lookup(n) })));
+    w.engine.set_flows(Arc::new(move |name: &str| FlowDefinition::parse(FLOW, name, &Known { profile: &known_profile, workflow: &|n: &str| lookup(n), tool: &|_, _| None, skill: &|_| true })));
     w.model.script("Implement T1: g", vec![fail("429 quota exceeded"), say("T1 done after the reset")]);
     w.model.script("Review T1: g", vec![pass()]);
     let id = w.engine.start_flow(FlowStart { flow: "f".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, by: FlowBy::Hand }).await.unwrap().id;

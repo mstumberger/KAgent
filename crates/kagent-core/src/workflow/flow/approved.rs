@@ -25,6 +25,7 @@ impl Engine {
         let mut parts = self.workflow_parts(&def.as_run_definition());
         parts.remove(&format!("workflow/{}", def.name));
         parts.insert(format!("flow/{}", def.name), hash_of(def));
+        parts.extend(self.skill_parts(def));
         for n in &def.nodes {
             if let Node::Workflow { workflow, .. } = n {
                 match (self.definitions)(workflow) {

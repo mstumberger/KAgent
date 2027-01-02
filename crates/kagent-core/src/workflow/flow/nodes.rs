@@ -39,7 +39,7 @@ impl Engine {
         self.get(run_id).and_then(|r| r.flow).is_some_and(|f| f.now().is_some_and(|n| n.ask.is_some()))
     }
 
-    pub(super) async fn worker_node(self: &Arc<Self>, run: &Run, flow: &FlowRun, id: &str, prompt: &str, cancel: &CancellationToken) -> Ran {
+    pub(super) async fn worker_node(self: &Arc<Self>, run: &Run, flow: &FlowRun, node: &Node, (id, prompt): (&str, &str), cancel: &CancellationToken) -> Ran {
         let Some(task) = run.task(id).cloned() else { return Ran::broken(format!("the node `{id}` has no task")) };
         // The parks or the new attempt were used up.
         if task.state == TaskState::Failed {
@@ -56,13 +56,19 @@ impl Engine {
             Ok(text) => text,
             Err(why) => return Ran::broken(format!("the node `{id}`: {why}")),
         };
+        let skill = match node.skill().map(|s| self.skill_now(flow, s, &run.project)) {
+            None => None,
+            Some(Ok(Ok(text))) => Some(text),
+            Some(Ok(Err(changed))) => return if self.hold_node(&run.id, None, &changed) { Ran::Again } else { Ran::Gone },
+            Some(Err(gone)) => return Ran::failed(&gone),
+        };
         let restarted = task.workers.iter().any(|w| w.round == round);
         let fresh = brief(&asked, restarted, &flow.definition.fields_request(id)) + &prompts::event_block(run.event.as_ref());
         // After a limit or a raised budget the same session goes on with one line (workflows.md section 13.2).
         let last = task.workers.iter().rev().find(|w| w.attempt == task.attempt_n() && w.round == round).map(|w| w.session.clone());
         let line = task.resume_line.clone().or_else(|| task.after_limit.then(|| RESET_LINE.to_string()));
         let what = format!("Step {id} of {}", run.workflow);
-        let out = self.watched(run, id, &what, Prompt { fresh, resume: last.zip(line) }, round, cancel).await;
+        let out = self.watched(run, id, &what, Prompt { fresh, resume: last.zip(line), skill }, round, cancel).await;
         if self.held(&run.id) {
             return Ran::Again;
         }

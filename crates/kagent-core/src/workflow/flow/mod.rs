@@ -1,9 +1,11 @@
 //! Graph flows (flows.md section 2, security work): a second kind of definition beside the pipeline of `definition.rs`, a graph of nodes
 //! whose output is data for the nodes after it. The file (`definition.rs`, `emit.rs`), its rules (`check.rs`, `graph.rs`) and the references
-//! between nodes (`template.rs`, `output.rs`); then a run of one: where it stands (`state.rs`), the walker (`walk.rs`, `nodes.rs`), its start, its
-//! answers and what it does with nobody there (`control.rs`), what a trigger approves (`approved.rs`), its words (`report.rs`).
+//! between nodes (`template.rs`, `output.rs`); then a run of one: where it stands (`state.rs`), the walker (`walk.rs`, `nodes.rs`), a tool's call
+//! (`call.rs`) with the tools it may be (`tools.rs`), a skill's text (`skill.rs`), its start, its answers and what it does with nobody there
+//! (`control.rs`), what a trigger approves (`approved.rs`), its words (`report.rs`).
 
 mod approved;
+mod call;
 mod check;
 mod control;
 mod definition;
@@ -12,8 +14,10 @@ mod graph;
 mod nodes;
 mod output;
 mod report;
+mod skill;
 mod state;
 mod template;
+mod tools;
 mod walk;
 
 #[cfg(test)]
@@ -28,7 +32,9 @@ pub use emit::to_yaml;
 pub use output::{fields_of, Output, Scalar};
 pub use state::{Ask, AskKind, EdgeRun, FlowRun, NodeRun, NodeState, CONTINUE};
 pub(super) use state::settle;
+pub use skill::{FlowSkill, SkillLookup};
 pub use template::{Ref, Values};
+pub use tools::{denied as tool_denied, MAX_ARGS_BYTES};
 
 pub const MAX_NODES: usize = 40;
 pub const MAX_EDGES: usize = 60;

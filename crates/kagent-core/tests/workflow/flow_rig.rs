@@ -3,8 +3,10 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use kagent_core::permission::ToolOverride;
+use kagent_core::protocol::AgentEvent;
 use kagent_core::workflow::flow::{FlowBy, FlowDefinition, FlowStart, Known, NodeRun, NodeState};
-use kagent_core::workflow::{EngineError, Run};
+use kagent_core::workflow::{DefinitionLookup, EngineError, Run};
 
 use super::checks::chk;
 use super::rig::*;
@@ -23,10 +25,14 @@ pub async fn fl() -> Fl {
     let (texts, lookup) = (flows.clone(), definitions(w.defs.clone()));
     w.engine.set_flows(Arc::new(move |name: &str| {
         let text = texts.lock().unwrap().get(name).cloned().ok_or_else(|| format!("no flow '{name}'"))?;
-        let workflow = |n: &str| lookup(n);
-        FlowDefinition::parse(&text, name, &Known { profile: &known_profile, workflow: &workflow })
+        parsed(&text, name, &lookup)
     }));
     Fl { w, flows }
+}
+
+/// A flow as the rig reads it: any tool and any skill passes here, so that what refuses one in a test is the engine.
+pub fn parsed(text: &str, name: &str, lookup: &DefinitionLookup) -> Result<FlowDefinition, String> {
+    FlowDefinition::parse(text, name, &Known { profile: &known_profile, workflow: &|n: &str| lookup(n), tool: &|_, _| None, skill: &|_| true })
 }
 
 /// `nodes` and `edges` as lines without their dash.
@@ -62,7 +68,7 @@ impl Fl {
     /// The flow as its file says now.
     pub fn definition(&self) -> FlowDefinition {
         let (text, lookup) = (self.flows.lock().unwrap()["f"].clone(), definitions(self.w.defs.clone()));
-        FlowDefinition::parse(&text, "f", &Known { profile: &known_profile, workflow: &|n: &str| lookup(n) }).unwrap()
+        parsed(&text, "f", &lookup).unwrap()
     }
 
     pub async fn start(&self) -> Run {
@@ -76,6 +82,20 @@ impl Fl {
     pub async fn until_node(&self, id: &str, node: &str, state: NodeState) -> NodeRun {
         until_said(10, || format!("node {node} is {state:?}: {:?}", self.w.run(id)), || self.node(id, node).state == state).await;
         self.node(id, node)
+    }
+
+    /// A tool of the rig asks, or is refused, whatever the mode says.
+    pub fn tool_is(&self, tool: &str, how: ToolOverride) {
+        self.w.agent.permissions().set_overrides([(tool.to_string(), how)].into());
+    }
+
+    pub fn cards(&self) -> usize {
+        self.w.events.lock().unwrap().iter().filter(|e| matches!(e, AgentEvent::ApprovalRequested(_))).count()
+    }
+
+    /// How often a stand-in tool ran.
+    pub fn ran(&self, tool: &str) -> usize {
+        self.w.spans.lock().unwrap().entries.iter().filter(|(name, ..)| *name == tool).count()
     }
 
     /// The owner presses `button` of the question `node` asks now.
