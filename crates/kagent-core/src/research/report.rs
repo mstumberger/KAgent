@@ -105,10 +105,28 @@ pub fn has_address(word: &str) -> bool {
     w.contains("://") || w.contains("www.") || w.contains("mailto:") || w.contains("](")
 }
 
-/// The model's sentence: one line, every address in it taken out.
+/// The model's sentence: one line, every address in it taken out, and every citation mark it wrote itself (`[9]`, `[1, 2]`): the marks of a
+/// statement are its `claims`, written by the code.
 fn sentence(text: &str) -> String {
     let words = line(text, 1200);
-    words.split(' ').map(|w| if has_address(w) { "(address removed)" } else { w }).collect::<Vec<_>>().join(" ")
+    let plain = words.split(' ').map(|w| if has_address(w) { "(address removed)" } else { w }).collect::<Vec<_>>().join(" ");
+    let mut out = String::with_capacity(plain.len());
+    let mut rest = plain.as_str();
+    while let Some(at) = rest.find('[') {
+        let inside = rest[at + 1..].find(']').map(|end| &rest[at + 1..at + 1 + end]);
+        match inside.filter(|m| m.chars().any(|c| c.is_ascii_digit()) && m.chars().all(|c| c.is_ascii_digit() || matches!(c, ',' | ' '))) {
+            Some(mark) => {
+                out.push_str(rest[..at].trim_end());
+                rest = &rest[at + mark.len() + 2..];
+            }
+            None => {
+                out.push_str(&rest[..=at]);
+                rest = &rest[at + 1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out.trim().to_string()
 }
 
 /// The numbers written in `text`, each in one form: `1,250`, `1.250` and `1 250` are `1250`; `5,2` and `5.2` are `5.2`.
@@ -217,6 +235,22 @@ fn md(text: &str) -> String {
 pub const CHECKED: &str = "KAgent checked that each quote stands on its page. It did not check that the page is right.";
 
 impl Report {
+    /// Every text of the report through the daemon's redactor (section 5 rule 7): the question, the statements, the titles of the sections,
+    /// "Not verified", the claims with their quotes and the titles of the pages. The addresses stay: they are what was read.
+    pub fn redacted(mut self, redact: &dyn Fn(&str) -> String) -> Self {
+        let each = |texts: &mut dyn Iterator<Item = &mut String>| texts.for_each(|t| *t = redact(t));
+        each(&mut std::iter::once(&mut self.question));
+        each(&mut self.answer.iter_mut().chain(&mut self.disagree).map(|p| &mut p.text));
+        for s in &mut self.findings {
+            s.title = redact(&s.title);
+            each(&mut s.points.iter_mut().map(|p| &mut p.text));
+        }
+        each(&mut self.open.iter_mut());
+        each(&mut self.claims.iter_mut().flat_map(|c| [&mut c.text, &mut c.quote]));
+        each(&mut self.sources.iter_mut().map(|s| &mut s.title));
+        self
+    }
+
     /// The file of the button Save.
     pub fn markdown(&self) -> String {
         let point = |p: &Point| {

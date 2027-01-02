@@ -2,7 +2,7 @@
 """research.md sections 1 and 7: `/research`, the card and the report, in headless Chrome against a mocked API.
 
 The routes under /api/sessions/s1/research are this suite's; `researchUpdated` events come through the fake event socket. Checks: the sheet with
-its question, depths, sites and amount, and that nothing starts before Start; a refusal, an unknown price; the card's step, pages and cost, Stop, a
+its question, depths, sites and amount, and that nothing starts before Start; a refusal, an unknown price; the card's step, depth, pages and cost, Stop, a
 restart; the report's line in the conversation, its pane, a quote, a source; that what pages and models wrote is text. Dark and light, 1200x820 and
 700x500. Screenshots go to /tmp/kagent-research-shots/. Run from the repo root after a build of web/ (KAGENT_DIST, KAGENT_TEST_STUB as in
 test-context-web.py)."""
@@ -114,6 +114,7 @@ async def checks(env, results, t, size):
     await page.until(f"{CARD}.querySelector('.research-step').textContent === 'Reading'", "the step")
     text = await page.js(f"{CARD}.querySelector('.research-status').textContent")
     results[f"{k}: the card has the step, the pages and the cost"] = "7 of 15 pages" in text and "0.12 USD of at most 0.50 USD" in text
+    results[f"{k}: the card names the depth"] = await page.js(f"{CARD}.querySelector('.research-depth').textContent") == "normal"
     results[f"{k}: the card is in view"] = await page.js(f"{CARD}.getBoundingClientRect().bottom <= document.querySelector('.messages').getBoundingClientRect().bottom + 1")
     await page.shot(f"{t}-{size[0]}-card")
     await page.js(f"{CARD}.querySelector('.danger').click()")

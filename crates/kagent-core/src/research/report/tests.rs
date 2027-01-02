@@ -81,3 +81,14 @@ fn what_was_lost_is_said() {
     let empty = finish(Draft::default(), Gathered { question: "x".into(), ..Default::default() });
     assert!(empty.markdown().contains("Nothing was left open."));
 }
+
+/// The marks of a statement are its `claims`: one the model wrote into the sentence is no mark and no number of the sentence.
+#[test]
+fn a_citation_mark_in_a_sentence_is_taken_out() {
+    let r = finish(one(vec![point("It opened in 1932 [9] [1].", &[1]), point("[7] Old [1, 9], they say [x] of a[b] [ ].", &[2]), point("[9]", &[1])]), gathered());
+    assert_eq!(r.findings[0].points, [point("It opened in 1932.", &[1]), point("Old, they say [x] of a[b] [ ].", &[2])]);
+    assert!(!r.markdown().replace("1932", "").replace("1933", "").replace("1970", "").contains(['9', '7']), "{}", r.markdown());
+    assert!(!r.open.iter().any(|o| o.contains("a number that is not in the quoted words")), "{:?}", r.open);
+    let none = finish(one(vec![point("It is lovely [9].", &[9])]), gathered());
+    assert!(none.open.contains(&"No source: It is lovely.".into()), "{:?}", none.open);
+}
