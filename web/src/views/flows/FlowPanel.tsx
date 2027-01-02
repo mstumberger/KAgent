@@ -1,8 +1,9 @@
-// The side panel of a flow's tab (flow-canvas.md section 13): Discard and the form of what is selected.
+// The side panel of a flow's tab (flow-canvas.md section 13): Save, Check, Run, the findings, and the form of what is selected.
 import type { NodeKinds, FlowDefinition, Limits } from "./flowApi";
 import { setRounds } from "./flowEdit";
 import { onOf } from "./flowGraph";
 import NodeForm, { type Choices } from "./NodeForm";
+import RunFlow from "./RunFlow";
 
 interface Props {
   def: FlowDefinition;
@@ -10,11 +11,20 @@ interface Props {
   kinds: NodeKinds;
   choices: Choices;
   dirty: boolean;
+  busy: boolean;
+  badJson: boolean;
   raw: Record<string, string>;
+  /** What the daemon found or refused, and the node it names ("" when none). */
+  finding: string;
+  findingNode: string;
+  /** Checked and nothing found. */
+  checked: boolean;
   onRaw: (key: string, text: string | null) => void;
   onChange: (def: FlowDefinition) => void;
   onField: (id: string, field: string, value: unknown) => void;
   onRename: (old: string, id: string) => void;
+  onCheck: () => void;
+  onSave: () => void;
   onDiscard: () => void;
 }
 
@@ -49,23 +59,37 @@ function Budgets({ def, onChange }: { def: FlowDefinition; onChange: Props["onCh
 }
 
 export default function FlowPanel(p: Props) {
-  const { def, chosen } = p;
+  const { def, chosen, finding, findingNode } = p;
   const node = chosen && "node" in chosen ? def.nodes.find((n) => n.id === chosen.node) : undefined;
   const index = chosen && "edge" in chosen ? chosen.edge : -1;
   const edge = def.edges[index];
   return (
     <aside className="fl-side fl-edit" aria-label="Details">
       <div className="row fl-save">
-        <button type="button" data-tool="discard" disabled={!p.dirty} onClick={p.onDiscard}>
+        <button type="button" className="primary" data-tool="save" disabled={!p.dirty || p.busy || p.badJson} onClick={p.onSave}>
+          Save
+        </button>
+        <button type="button" data-tool="check" disabled={p.busy || p.badJson} onClick={p.onCheck}>
+          Check
+        </button>
+        <button type="button" data-tool="discard" disabled={!p.dirty || p.busy} onClick={p.onDiscard}>
           Discard
         </button>
         <span className="hint" role="status">
-          {p.dirty ? "Unsaved changes" : "No changes"}
+          {p.dirty ? "Unsaved changes" : "Saved"}
         </span>
       </div>
+      {p.checked && <p role="status" data-checked>The check found nothing.</p>}
+      {finding && (
+        <ul className="fl-findings" aria-label="Findings" role="alert">
+          <li data-finding={findingNode}>{finding}</li>
+        </ul>
+      )}
+      <RunFlow name={def.name} dirty={p.dirty} />
       <h3>{node ? `Node ${node.id}` : edge ? "Wire" : def.name}</h3>
       {node ? (
         <>
+          {node.id === findingNode && finding && <p className="ui-inline-bad" data-node-finding>{finding}</p>}
           <NodeForm key={node.id} def={def} node={node} kinds={p.kinds} choices={p.choices} raw={p.raw} onRaw={p.onRaw} onField={p.onField} onRename={p.onRename} />
         </>
       ) : edge ? (

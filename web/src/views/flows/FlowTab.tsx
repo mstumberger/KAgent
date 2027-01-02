@@ -1,4 +1,4 @@
-// The tab of one graph flow (flow-canvas.md section 13): its definition as a draft on the canvas.
+// The tab of one graph flow (flow-canvas.md section 13): its definition as a draft on the canvas. Nothing is live until Save.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import FlowCanvas, { type CanvasMode, type Editing } from "../../components/canvas/FlowCanvas";
 import { canRedo, canUndo, push, redo, undo, type History } from "../../components/canvas/history";
@@ -7,6 +7,7 @@ import { toCanvas, type CanvasEdge } from "../../components/canvas/toCanvas";
 import type { Workers } from "../../settings/workflows/api";
 import { adopt, isDirty, setDraft, useDraft, type Snapshot } from "./drafts";
 import { flowsApi, type FlowDefinition, type NodeKinds } from "./flowApi";
+import { nodeOfFinding } from "./flowCheck";
 import { addable, addNode, removeFlow, renameNode, setField, wire, wireRule } from "./flowEdit";
 import { flowPicture, type FlowPicture } from "./flowGraph";
 import FlowPanel from "./FlowPanel";
@@ -28,6 +29,7 @@ interface Props {
   listed: string;
   workflows: string[];
   workers: Workers;
+  onChanged: () => void;
 }
 
 function useLoaded(name: string, listed: string) {
@@ -57,14 +59,18 @@ function useLoaded(name: string, listed: string) {
   return { loaded, error };
 }
 
-export default function FlowTab({ name, listed, workflows, workers }: Props) {
+export default function FlowTab({ name, listed, workflows, workers, onChanged }: Props) {
   const { loaded, error } = useLoaded(name, listed);
   const draft = useDraft<FlowDefinition>(name);
   const choices = useFlowChoices();
   const [chosen, setChosen] = useState<{ node: string } | { edge: number } | null>(null);
   const [note, setNote] = useState("");
+  /** What the daemon found or refused, until the draft changes. */
+  const [finding, setFinding] = useState("");
+  const [checked, setChecked] = useState(false);
   /** Texts of JSON fields as typed, by `node field`: one that is no object is not in the draft, and Save is off. */
   const [raw, setRaw] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
   const good = useRef<FlowPicture | null>(null);
 
   const def = draft?.history.present.def;
@@ -74,7 +80,11 @@ export default function FlowTab({ name, listed, workflows, workers }: Props) {
   if (picture && !("error" in picture)) good.current = picture;
   const drawn = picture && !("error" in picture) ? picture : good.current;
   const made = useMemo(() => (drawn ? toCanvas(drawn.flow, { nodes: drawn.ports, edges: drawn.from }) : null), [drawn]);
-  const nodes = useMemo(() => (made ? place(made.nodes, places ?? {}) : []), [made, places]);
+  const marked = finding && def ? nodeOfFinding(finding, def) : "";
+  const nodes = useMemo(
+    () => (made ? place(made.nodes, places ?? {}).map((n) => (n.id === marked ? { ...n, className: "fl-bad", data: { ...n.data, error: `Finding: ${finding}` }, ariaLabel: `${n.ariaLabel}. Finding: ${finding}` } : n)) : []),
+    [made, places, marked, finding],
+  );
 
   const change = useCallback(
     (next: (h: History<Snapshot<FlowDefinition>>) => History<Snapshot<FlowDefinition>>) => {
@@ -82,6 +92,8 @@ export default function FlowTab({ name, listed, workflows, workers }: Props) {
       const history = next(draft.history);
       if (history === draft.history) return;
       setDraft(name, { ...draft, history });
+      setFinding("");
+      setChecked(false);
       if (JSON.stringify(history.present.places) !== JSON.stringify(draft.history.present.places)) keep({ flow: name }, history.present.places, setNote);
     },
     [draft, name],
@@ -130,12 +142,46 @@ export default function FlowTab({ name, listed, workflows, workers }: Props) {
     },
   };
 
+  const badJson = Object.entries(raw).some(([key, text]) => def.nodes.some((n) => key.startsWith(`${n.id} `)) && !isObjectText(text));
+  /** The daemon's finding, or "" when it has none. */
+  const check = async () => {
+    const answer = await flowsApi.check(name, def);
+    return answer.ok ? "" : (answer.problem ?? "The flow is refused.");
+  };
+  const act = async (what: () => Promise<void>) => {
+    setBusy(true);
+    setFinding("");
+    setChecked(false);
+    try {
+      await what();
+    } catch (e) {
+      setFinding(why(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const onCheck = () =>
+    void act(async () => {
+      const problem = await check();
+      setFinding(problem);
+      setChecked(!problem);
+    });
+  const onSave = () =>
+    void act(async () => {
+      const problem = await check();
+      if (problem) return setFinding(problem);
+      await flowsApi.replace(name, def);
+      setDraft(name, { saved: def, history: push(draft.history, { def, places }) });
+      onChanged();
+    });
+
   return (
     <div className="fl-page">
       {loaded.layoutError && <div className="fl-line" role="alert">The places of the boxes could not be read, so nothing is moved: {loaded.layoutError}</div>}
       <div className="fl-split">
         <FlowCanvas canvasMode={mode} label={name} nodes={nodes} edges={made.edges} edit={actions} note={(picture && "error" in picture ? picture.error : "") || note} onChosen={onChosen} />
-        <FlowPanel def={def} chosen={chosen} kinds={loaded.kinds} choices={{ ...choices, workflows, workers }} dirty={isDirty(draft)} raw={raw}
+        <FlowPanel def={def} chosen={chosen} kinds={loaded.kinds} choices={{ ...choices, workflows, workers }} dirty={isDirty(draft)} busy={busy} badJson={badJson} raw={raw}
+          finding={finding} findingNode={marked} checked={checked}
           onRaw={(key, text) => setRaw((r) => {
             const next = { ...r };
             if (text === null) delete next[key];
@@ -154,11 +200,21 @@ export default function FlowTab({ name, listed, workflows, workers }: Props) {
             edit(renameNode(def, old, id, loaded.kinds.kinds), next);
             setChosen({ node: id });
           }}
-          onDiscard={() => {
+          onCheck={onCheck} onSave={onSave} onDiscard={() => {
             setRaw({});
             change((h) => push(h, { def: draft.saved, places }));
           }} />
       </div>
     </div>
   );
+}
+
+function isObjectText(text: string): boolean {
+  if (text.trim() === "") return true;
+  try {
+    const v: unknown = JSON.parse(text);
+    return typeof v === "object" && v !== null && !Array.isArray(v);
+  } catch {
+    return false;
+  }
 }

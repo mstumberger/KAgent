@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """The Flows section (flow-canvas.md): the menu entry, the Map, the tabs, the canvas of a workflow and its side panel, the links to
-and from Settings -> Workflows, what can be moved, wired and saved, and the empty and error states, in headless Chrome against the
+and from Settings -> Workflows, what can be moved, wired and saved, the graph flows (a tab, its palette and forms, check, save, run), and
+the empty and error states, in headless Chrome against the
 mocked API. The pure functions (scripts/flows_unit.mjs, run with node) are counted with them.
 
 The mock and the page driver are picker_web_lib.py; this suite answers the workflows, the triggers and the runs itself (its `ROUTES`
 hook). The shipped definitions are scripts/fixtures/flows-shipped-workflows.json; the suite first checks that the test daemon answers
-exactly them. Screenshots go to /tmp/kagent-flows-shots/. Run from the repo root with KAGENT_DIST set to a build of web/. Nothing
+exactly them, and that its node kinds are scripts/fixtures/flows-node-kinds.json. Screenshots go to /tmp/kagent-flows-shots/. Run from the repo root with KAGENT_DIST set to a build of web/. Nothing
 real is touched."""
 import asyncio, json, os, re, subprocess, sys, tempfile, time
 import picker_web_lib as lib
@@ -13,6 +14,13 @@ from picker_web_lib import Env, report
 
 ROOT = os.getcwd()
 SHIPPED = json.load(open(f"{ROOT}/scripts/fixtures/flows-shipped-workflows.json"))
+KINDS = json.load(open(f"{ROOT}/scripts/fixtures/flows-node-kinds.json"))
+TOOLS = [{"name": "read_file", "description": "Read a file. <b>not markup</b>", "schema": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string", "description": "The file."}}}}]
+IMPLEMENTER = {"kind": "subagent", "profile": "implementer"}
+FLOW = {"name": "fix", "description": "Fix and check.", "budget": {"run": {"requests": 400}},
+        "nodes": [{"id": "start", "kind": "start"}, {"id": "build", "kind": "worker", "worker": IMPLEMENTER, "prompt": "Fix {{input.goal}}"},
+                  {"id": "tests", "kind": "check", "argv": ["./test.sh"], "timeout": 900}, {"id": "done", "kind": "end", "result": "ok"}],
+        "edges": [{"from": "start", "to": "build"}, {"from": "build", "to": "tests"}, {"from": "tests", "to": "done"}, {"from": "tests", "to": "build", "on": "failed", "max_rounds": 3}]}
 SCHEDULE = {"id": "task_wf_nightly", "enabled": True, "scheduleText": "every day at 02:00", "goal": "g", "project": "/home/me/app", "nextRun": None, "problem": None, "runs": []}
 MINE = {"name": "nightly", "description": "My nightly check.", "shipped": False, "checks": [], "budget": {}, "schedule": SCHEDULE,
         "steps": [{"id": "review", "role": "reviewer", "worker": {"kind": "subagent", "profile": "reviewer"}, "model": "anthropic::claude-x"},
@@ -34,7 +42,8 @@ S = {}
 def fresh(**kw):
     S.clear()
     S.update(workflows=SHIPPED + [MINE, BROKEN], invalid=[{"file": "typo.yaml", "reason": "steps[0].worker.profile: no profile 'ghost'"}], triggers=TRIGGERS, runs=[], fail=False, triggers_fail=False,
-             layouts={}, calls=[], refuse="", layout_fail=False, permission="ask", slow_triggers=0)
+             layouts={}, calls=[], refuse="", layout_fail=False, permission="ask", slow_triggers=0, flows={}, flow_invalid=[], flows_fail=False,
+             flow_problem="", flow_refuse="", run_refuse="")
     S.update(kw)
 
 
@@ -116,6 +125,43 @@ def triggers(method, path, body):
     return 200, next(t for t in S["triggers"] if t["id"] == tid)
 
 
+def flows_route(method, path, body):
+    """The graph flow routes (flows.md sections 2.9 and 3.9), over S."""
+    said = lambda code, message: (code, {"error": {"code": "invalid_input", "message": message}})
+    if path == "/api/projects":
+        return 200, {"projects": [{"path": "/home/me/app", "name": "app"}]}
+    if path == "/api/skills" and method == "GET":
+        return 200, {"skills": [{"name": "notes", "enabled": True, "shadowed": False}]}
+    if path == "/api/flows" and method == "GET":
+        rows = [{"name": n, "description": d["description"], "nodes": len(d["nodes"]), "edges": len(d["edges"]), "budget": d.get("budget", {})} for n, d in S["flows"].items()]
+        return said(500, "the folder is gone") if S["flows_fail"] else (200, {"flows": rows, "invalid": S["flow_invalid"]})
+    if path == "/api/flows/node-kinds":
+        return 200, {"kinds": KINDS, "tools": TOOLS, "limits": {"nodes": 40, "maxRounds": 10}}
+    if path == "/api/flows" and method == "POST":
+        S["calls"].append((method, path, body))
+        S["flows"] = dict(S["flows"], **{body["definition"]["name"]: body["definition"]})
+        return 201, {"name": body["definition"]["name"]}
+    m = re.fullmatch(r"/api/flows/([^/]+)(?:/(layout|check|run))?", path)
+    if not m or path == "/api/flows/map/layout":
+        return None
+    name, part = m.groups()
+    if part == "layout":
+        return layouts(method, name, body)
+    if method != "GET":
+        S["calls"].append((method, path, body))
+    if part == "check":
+        return 200, {"ok": False, "problem": S["flow_problem"]} if S["flow_problem"] else {"ok": True}
+    if part == "run":
+        return said(400, S["run_refuse"]) if S["run_refuse"] else (201, {"id": "run_flow"})
+    if name not in S["flows"]:
+        return missing()
+    if method == "PUT":
+        if S["flow_refuse"]:
+            return said(400, S["flow_refuse"])
+        S["flows"] = dict(S["flows"], **{name: body["definition"]})
+    return 200, {"name": name, "definition": S["flows"][name], "yaml": ""}
+
+
 def route(method, path, body):
     down = {"error": {"code": "unavailable", "message": "the daemon is not reachable"}}
     if path == "/api/workflows" and method == "GET":
@@ -125,7 +171,7 @@ def route(method, path, body):
         return triggers(method, path, body)
     if path == "/api/runs" and method == "GET":
         return 200, {"runs": S["runs"]}
-    return definitions(method, path, body)
+    return flows_route(method, path, body) or definitions(method, path, body)
 
 
 NODES = "[...document.querySelectorAll('.flows .react-flow__node')].map((n) => n.dataset.id).sort()"
@@ -628,6 +674,193 @@ async def light_and_narrow(env, results):
     await page.shot("workflow-700")
 
 
+NODE_TEXT = lambda i: f"{NODE(i)}.textContent"
+FLOW_EDGES = "[...document.querySelectorAll('.fl-edge')].map((e) => e.textContent).sort()"
+FIELD = lambda label: f".fl-side [aria-label=\"{label}\"]"
+FLOW_DIRTY = "!!document.querySelector('.fl-tabs [data-tab=fix] .fl-dirty')"
+PORT = lambda node, on: f"{NODE(node)}.querySelector('.react-flow__handle-bottom[data-handleid=\"{on}\"]')"
+PUTS = lambda: [c for c in S["calls"] if c[0] == "PUT" and c[1] == "/api/flows/fix"]
+
+
+async def setv(page, sel, value):
+    await page.js(f"""(() => {{ const i = document.querySelector({json.dumps(sel)}); const proto = i instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      i.focus(); Object.getOwnPropertyDescriptor(proto, 'value').set.call(i, {json.dumps(value)}); i.dispatchEvent(new Event('input', {{ bubbles: true }})); }})()""")
+    await page.settle(0.3)
+
+
+async def choose(page, label, text):
+    """Pick `text` in a themed select of the side panel, with the mouse."""
+    await press(page, *await point(page, f"document.querySelector({json.dumps(FIELD(label))})"))
+    option = f"[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.startsWith({json.dumps(text)}))"
+    await page.until(f"!!{option}", f"the option {text}")
+    await page.js(f"{option}.scrollIntoView({{ block: 'nearest' }})")
+    await press(page, *await point(page, option))
+
+
+async def select_node(page, node):
+    await page.js(f"{NODE(node)}.click()")
+    await page.until(f"!!document.querySelector('.fl-form[data-node=\"{node}\"]')", f"the form of {node}")
+
+
+async def flow_drawn(env, results):
+    page = env.page
+    await env.size(1500, 950)
+    await flows(env, flows={"fix": FLOW})
+    await page.click(".fl-add")
+    await page.until("!!document.querySelector('.fl-chooser [data-pick=fix]')", "the flow in the chooser")
+    results["the chooser lists a flow and marks it"] = "Flow" in await page.js("document.querySelector('.fl-chooser [data-pick=fix] .fl-pick-kind').textContent")
+    await page.click(".fl-chooser [data-pick=fix]")
+    await page.until(f"location.pathname === '/flows/fix' && !!{NODE('build')}", "the flow's tab")
+    await page.settle(1.0)
+    results["a flow has a tab that says it is one, at /flows/<name>"] = await page.js(f"document.querySelector('{TAB('fix')} .fl-tag').textContent") == "flow"
+    results["a box for each node, with its kind in words"] = await page.js(NODES) == ["build", "done", "start", "tests"] and "Worker · implementer" in await page.js(NODE_TEXT("build")) and "Check" in await page.js(NODE_TEXT("tests"))
+    labels = await page.js("[...document.querySelectorAll('.flows .react-flow__edge')].map((e) => e.getAttribute('aria-label')).sort()")
+    results["edges say their outcome, a back edge its rounds"] = labels == ["build to tests: ok", "start to build: ok", "tests to build: failed, at most 3 rounds", "tests to done: ok"] and await page.js(BACKS) == 1 and await page.js("document.querySelectorAll('.fl-edge .dg-edge-label').length") == 4
+    results["the ends of a box are named by outcome"] = await page.js(f"[...{NODE('tests')}.querySelectorAll('.fl-port')].map((p) => p.textContent)") == ["ok", "failed"]
+    results["the palette is the kinds the daemon lists"] = await page.js("[...document.querySelectorAll('.fl-palette [data-add]')].map((b) => b.dataset.add)") == [k["kind"] for k in KINDS]
+    results["a second start cannot be added"] = await page.js("document.querySelector('.fl-palette [data-add=start]').disabled")
+    await page.shot("flow-dark")
+
+
+async def flow_edit(env, results):
+    page = env.page
+    await env.size(1500, 950)
+    await flows(env, path="flows/fix", flows={"fix": FLOW})
+    await page.click(".fl-palette [data-add=notify]")
+    await page.until(f"!!{NODE('notify')}", "the new node")
+    results["a node of a kind is added from the palette, unsaved"] = await page.js(FLOW_DIRTY) and not PUTS()
+    await select_node(page, "notify")
+    results["its form has the fields of its kind, with their rules"] = await page.js("[...document.querySelectorAll('.fl-form [data-field]')].map((d) => d.dataset.field)") == ["id", "text"] and "Required, 1 to 500" in await page.js("document.querySelector('.fl-form [data-field=text]').textContent")
+    results["a required field that is empty says so"] = await page.js("document.querySelector('[data-problem=text]')?.textContent") == "Required."
+    await setv(page, FIELD("text"), "It is <b>done</b>")
+    results["the typed text is kept and shown as text"] = await page.js(f"document.querySelector('{FIELD('text')}').value") == "It is <b>done</b>" and await page.js("!document.querySelector('[data-problem=text]') && !document.querySelector('.flows b')")
+    # wire from an outcome end by dragging, then on to the end from the keyboard
+    a = await point(page, PORT("build", "failed"))
+    b = await point(page, f"{NODE('notify')}.querySelector('.react-flow__handle-top')")
+    await drag(page, a[0], a[1], b[0] - a[0], b[1] - a[1])
+    await page.until("!!document.querySelector('.react-flow__edge[aria-label^=\"build to notify: failed\"]')", "the dragged wire")
+    results["a wire is drawn from an outcome to a node"] = True
+    await key_wire(page, "notify", "done")
+    results["a box with one outcome is wired from the keyboard to a target"] = await page.js("!!document.querySelector('.react-flow__edge[aria-label^=\"notify to done\"]')")
+    # keyboard only: add from the palette, choose the outcome, then the target
+    await page.js("document.querySelector('.fl-palette [data-add=decision]').focus()")
+    await page.key("Enter", "Enter", 13, text="\r")
+    await page.until(f"!!{NODE('decision')}", "added by keyboard")
+    await page.settle(0.5)
+    await page.js(f"{NODE('decision')}.focus()")
+    await page.key(" ", "Space", 32, text=" ")
+    await page.until("!document.querySelector('[data-tool=wire]').disabled", "selected")
+    await page.key("w", "KeyW", 87, text="w")
+    await page.until("!!document.querySelector('.fl-wirepick [data-target=yes]')", "the outcomes")
+    results["the keyboard asks for the outcome first"] = await page.js("[...document.querySelectorAll('.fl-wirepick [data-target]')].map((b) => b.dataset.target)") == ["yes", "no"]
+    await page.key("ArrowDown", "ArrowDown", 40)
+    await page.key("Enter", "Enter", 13, text="\r")
+    await page.until("!!document.querySelector('.fl-wirepick [data-target=done]')", "the targets")
+    await page.js("document.querySelector('.fl-wirepick [data-target=done]').focus()")
+    await page.key("Enter", "Enter", 13, text="\r")
+    await page.until("!!document.querySelector('.react-flow__edge[aria-label^=\"decision to done: no\"]')", "the keyboard wire")
+    results["a node is added and wired with the keyboard only"] = True
+    await select_node(page, "decision")
+    await choose(page, "op", "gt")
+    await setv(page, FIELD("field"), "nodes.tests.fields.exit_code")
+    await choose(page, "value type", "number")
+    await setv(page, FIELD("value"), "4")
+    await select_node(page, "build")
+    await choose(page, "worker", "subagent reviewer")
+    results["a worker is picked from the profiles"] = await page.js(f"document.querySelector('{FIELD('worker')}').value") == "subagent:reviewer"
+    await page.js(f"{NODE('decision')}.focus()")
+    await page.key(" ", "Space", 32, text=" ")
+    # a finding of the daemon stands on its node
+    S["flow_problem"] = "node `notify`: `text` is 1 to 500 characters"
+    await page.click("[data-tool=check]")
+    await page.until("!!document.querySelector('.react-flow__node.fl-bad')", "the finding on the node")
+    results["a finding is shown on its node and listed"] = await page.js(f"{NODE('notify')}.classList.contains('fl-bad') && {NODE_TEXT('notify')}.includes('Finding: ')") and await page.js("document.querySelector('.fl-findings li').dataset.finding") == "notify"
+    await select_node(page, "notify")
+    results["and in the node's form"] = await page.js("document.querySelector('[data-node-finding]')?.textContent.startsWith('node `notify`')")
+    await page.click("[data-tool=save]")
+    await page.settle(0.6)
+    results["with a finding nothing is written"] = not PUTS() and await page.js(FLOW_DIRTY)
+    S["flow_problem"] = ""
+    S["flow_refuse"] = "node `notify`: the daemon says no"
+    await page.click("[data-tool=save]")
+    await page.until("document.querySelector('.fl-findings')?.textContent.includes('the daemon says no')", "the refusal")
+    results["a refused save keeps the draft and shows the daemon's sentence"] = await page.js(FLOW_DIRTY) and await page.js(f"!!{NODE('notify')} && !!{NODE('decision')}")
+    S["flow_refuse"] = ""
+    await page.click("[data-tool=save]")
+    await page.until(f"!{FLOW_DIRTY}", "saved")
+    want = dict(FLOW, nodes=[FLOW["nodes"][0], dict(FLOW["nodes"][1], worker={"kind": "subagent", "profile": "reviewer"}), *FLOW["nodes"][2:],
+                             {"id": "notify", "kind": "notify", "text": "It is <b>done</b>"}, {"id": "decision", "kind": "decision", "field": "nodes.tests.fields.exit_code", "op": "gt", "value": 4}],
+                edges=[*FLOW["edges"], {"from": "build", "to": "notify", "on": "failed"}, {"from": "notify", "to": "done"}, {"from": "decision", "to": "done", "on": "no"}])
+    sent_definition = PUTS()[-1][2]
+    results["a good save sends exactly the definition"] = sent_definition == {"definition": want}
+    if sent_definition != {"definition": want}:
+        print("SENT", json.dumps(sent_definition))
+    checks = [c[1] for c in S["calls"] if c[0] in ("PUT", "POST") and c[1].startswith("/api/flows/fix") and not c[1].endswith("/layout")]
+    results["a save checks first"] = checks[-2:] == ["/api/flows/fix/check", "/api/flows/fix"]
+    # delete, and the JSON of a tool
+    await page.click(".fl-palette [data-add=tool]")
+    await page.until(f"!!{NODE('tool')}", "a tool node")
+    await select_node(page, "tool")
+    await choose(page, "tool", "read_file")
+    results["a tool comes with its parameters, as text"] = "path" in await page.js("document.querySelector('.fl-params').textContent") and await page.js("document.querySelector('.fl-params').textContent.includes('Missing: path.') && !document.querySelector('.fl-params b')")
+    await setv(page, FIELD("args"), "{\"path\": ")
+    results["arguments that are no JSON object keep Save off"] = await page.js("document.querySelector('[data-tool=save]').disabled")
+    await setv(page, FIELD("args"), "{\"path\": \"/tmp/a\"}")
+    results["a JSON object is taken"] = await page.js("!document.querySelector('[data-tool=save]').disabled && !document.querySelector('.fl-params .ui-inline-bad')")
+    await page.js(f"{NODE('tool')}.focus()")
+    await page.key("Delete", "Delete", 46)
+    await page.until(f"!{NODE('tool')}", "deleted")
+    await page.key("z", "KeyZ", 90, 2)
+    await page.until(f"!!{NODE('tool')}", "undo")
+    results["a node is deleted and brought back"] = True
+    await page.click("[data-tool=discard]")
+    await page.until(f"!{NODE('tool')} && !{FLOW_DIRTY}", "the saved one")
+    await page.shot("flow-edit-dark")
+
+
+async def flow_run(env, results):
+    page = env.page
+    await flows(env, path="flows/fix", flows={"fix": FLOW}, run_refuse="node `w`: neither the flow nor the workflow `plan-only` has a run budget (budget.run), and a run that a flow starts needs one")
+    await page.click("[data-tool=run]")
+    await page.until("!!document.querySelector('.fl-run textarea')", "the run form")
+    await page.until("document.querySelector('.fl-run [aria-label=Project]').value === '/home/me/app'", "the project")
+    await setv(page, ".fl-run textarea", "fix the bug")
+    await page.click(".fl-run button[type=submit]")
+    await page.until("!!document.querySelector('[data-error=run]')", "the refusal")
+    results["a run the daemon refuses shows its sentence"] = "has a run budget" in await page.js("document.querySelector('[data-error=run]').textContent")
+    S["run_refuse"] = ""
+    await page.click(".fl-run button[type=submit]")
+    await page.until("!!document.querySelector('[data-open-run=run_flow]')", "the link")
+    results["Run sends the goal and the project"] = S["calls"][-1] == ("POST", "/api/flows/fix/run", {"project": "/home/me/app", "goal": "fix the bug"})
+    await select_node(page, "build")
+    await setv(page, FIELD("prompt"), "another")
+    results["an unsaved flow is not run"] = await page.js("document.querySelector('[data-tool=run]').disabled")
+    await page.click("[data-tool=discard]")
+    await page.click("[data-open-run=run_flow]")
+    await page.until("location.pathname === '/runs/run_flow'", "the run")
+    results["the answer links to the run"] = True
+
+
+async def flow_new_and_states(env, results):
+    page = env.page
+    await flows(env)
+    await page.click(".fl-add")
+    await page.click_text_when(".fl-chooser", "button", "New flow", "the name")
+    await page.until("!!document.querySelector('.fl-chooser input[placeholder=my-flow]')", "the name field")
+    await page.send("Input.insertText", text="Bad Name")
+    await page.click(".fl-chooser button[type=submit]")
+    results["a new flow's name follows the rule"] = await page.js("!!document.querySelector('.fl-chooser [data-error=new]')")
+    await setv(page, ".fl-chooser input[placeholder=my-flow]", "fresh")
+    await page.click(".fl-chooser button[type=submit]")
+    await page.until(f"location.pathname === '/flows/fresh' && !!{NODE('end')}", "the new flow")
+    made = next(c for c in S["calls"] if c[0] == "POST" and c[1] == "/api/flows")[2]["definition"]
+    results["New flow creates a start and an end"] = made == {"name": "fresh", "description": "A new flow.", "nodes": [{"id": "start", "kind": "start"}, {"id": "end", "kind": "end", "result": "ok"}], "edges": [{"from": "start", "to": "end"}]}
+    await flows(env, path="flows/odd", ready=".fl-state", flow_invalid=[{"file": "odd.yaml", "reason": "a flow has exactly one start node, not 2"}])
+    results["a flow file the daemon does not use says the reason"] = await page.js("document.querySelector('.fl-state').innerText.includes('exactly one start node, not 2')")
+    await flows(env, flows_fail=True)
+    results["flows that cannot be read say why and leave the rest"] = await page.js("document.querySelector('.flows').innerText.includes('The flows could not be read: the folder is gone')")
+
+
 async def main():
     results = {}
     unit = subprocess.run(["node", os.path.join(ROOT, "scripts", "flows_unit.mjs")], capture_output=True, text=True, timeout=60)
@@ -642,6 +875,8 @@ async def main():
         if not lib.STUB["on"]:
             status, data, _ = lib.daemon("GET", "/api/workflows")
             results["the fixture is what the daemon answers for the shipped workflows"] = status == 200 and json.loads(data)["workflows"] == SHIPPED
+            status, data, _ = lib.daemon("GET", "/api/flows/node-kinds")
+            results["the fixture is what the daemon answers for the node kinds"] = status == 200 and json.loads(data)["kinds"] == KINDS
         await menu_and_map(env, results)
         await first_view(env, results)
         await shipped(env, results)
@@ -651,10 +886,16 @@ async def main():
         await links(env, results)
         await running_and_gone(env, results)
         await states(env, results)
+        await flow_drawn(env, results)
+        await flow_edit(env, results)
+        await flow_run(env, results)
+        await flow_new_and_states(env, results)
         await light_and_narrow(env, results)
         # The browser logs the refusals the suite provokes (the unreachable daemon, the triggers that fail).
         errors = [e for e in env.page.errors if not ("status of 503" in e and "/api/workflows" in e) and not ("status of 500" in e and ("/api/triggers" in e or "/review-only/layout" in e))
-                  and not ("status of 400" in e and e.endswith("/api/workflows/mine"))]
+                  and not ("status of 400" in e and (e.endswith("/api/workflows/mine") or e.endswith("/api/flows/fix") or e.endswith("/api/flows/fix/run")))
+                  and not ("status of 500" in e and e.endswith("/api/flows"))
+                  and not ("status of 404" in e and e.endswith("/api/runs/run_flow"))]
         results["no console errors"] = not errors
         if errors:
             print("ERRORS", errors[:5])

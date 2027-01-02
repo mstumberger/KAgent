@@ -143,7 +143,7 @@ export default function Flows() {
         ) : brokenFlow ? (
           <Undrawn reason={brokenFlow.reason} what="flow" />
         ) : flow ? (
-          <FlowTab key={flow.name} name={flow.name} listed={JSON.stringify(flow)} workflows={data.list.workflows.map((w) => w.name)} workers={data.list.workers} />
+          <FlowTab key={flow.name} name={flow.name} listed={JSON.stringify(flow)} workflows={data.list.workflows.map((w) => w.name)} workers={data.list.workers} onChanged={data.retry} />
         ) : null}
       </div>
       {closing && <Confirm title={`Close ${closing}?`} body="The changes you did not save are lost." confirmLabel="Close" danger onCancel={() => setClosing("")} onConfirm={() => close(closing)} />}
