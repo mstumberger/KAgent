@@ -94,7 +94,7 @@ async fn working(attended: bool) -> (Arc<Runs>, tempfile::TempDir, broadcast::Se
     let runner: Arc<dyn TaskRunner> = Arc::new(AgentRunner { agent: runs.engine.agent().clone(), runs: Some(runs.engine.clone()), keeper: None, events: events.clone() });
     follow_cards(runner, runs.engine.clone());
     let id = runs.engine.start_flow(FlowStart { flow: "mine".into(), project: p, goal: "g".into(), origin_session: None, attended }).await.unwrap().id;
-    until("the worker", || runs.engine.get(&id).unwrap().tasks[0].workers.first().is_some()).await;
+    until("the worker", || !runs.engine.get(&id).unwrap().tasks[0].workers.is_empty()).await;
     let worker = runs.engine.get(&id).unwrap().tasks[0].workers[0].session.clone();
     (runs, dir, events, id, worker)
 }

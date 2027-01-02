@@ -171,7 +171,7 @@ impl Engine {
         let text = format!("{why}, and nobody was there to be asked. Continue starts this step again with you there.");
         let held = self.modify(id, |run| {
             let (working, flow) = (run.state == RunState::Working, run.flow.as_mut());
-            let Some(flow) = flow.filter(|f| working && !f.may_ask()) else { return None };
+            let flow = flow.filter(|f| working && !f.may_ask())?;
             let current = flow.current.clone();
             let n = flow.node_mut(&current)?;
             // A run that an earlier round started has no say about this one.

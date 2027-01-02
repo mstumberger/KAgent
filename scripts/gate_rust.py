@@ -24,6 +24,7 @@ READ = [
     ("docs/whats-new/list.json", "crates/kagentd/src/whats_new/mod.rs", "compiled into the daemon (include_str!)"),
     ("docs/WHATS-NEW.md", "crates/kagent-core/tests/whats_new.rs", "a test reads it"),
     ("docs/specs/alerts.md", "crates/kagentd/src/watch/ack/tests.rs", "a test compares the code with it (include_str!)"),
+    ("docs/specs/flows.md", "crates/kagent-core/src/workflow/flow/check_tests.rs", "a test checks the example of it"),
     ("docs/specs/pr-readiness.md", "crates/kagentd/src/readiness/gh_tests.rs", "a test compares the code with it (include_str!)"),
     ("docs/specs/remote.md", "crates/kagent-core/src/remote/tests.rs", "a test compares the code with it (include_str!)"),
     ("docs/specs/remote-vectors.json", "crates/kagentd/src/remote/tests_vectors.rs", "a test reads it"),
