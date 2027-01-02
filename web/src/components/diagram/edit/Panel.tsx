@@ -1,6 +1,7 @@
 // The panel beside the editing canvas: the selected box's label, kind and group, or the selected wire's label and kind. A typed value is
 // taken on Enter or when the field is left; a refused one changes nothing and says why.
 import { useState } from "react";
+import Select from "../../../settings/Select";
 import type { EdgeKind, NodeKind } from "../flow/types";
 import type { Drawn } from "./diff";
 import { changeNode, changeWire, EDGE_KINDS, NODE_KINDS } from "./model";
@@ -33,18 +34,19 @@ function Field({ name, value, onTake }: { name: string; value: string; onTake: (
   );
 }
 
+// A div, not a label: a click on a row of the list inside a label would open the list again.
 function Kind<K extends string>({ value, kinds, onPick }: { value: K; kinds: readonly K[]; onPick: (k: K) => void }) {
   return (
-    <label>
+    <div className="dg-field">
       <span>Kind</span>
-      <select name="kind" value={value} onChange={(e) => onPick(e.target.value as K)}>
+      <Select aria-label="Kind" value={value} onChange={(e) => onPick(e.target.value as K)}>
         {kinds.map((k) => (
           <option key={k} value={k}>
             {k}
           </option>
         ))}
-      </select>
-    </label>
+      </Select>
+    </div>
   );
 }
 

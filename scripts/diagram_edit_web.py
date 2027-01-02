@@ -138,10 +138,17 @@ async def edit(env, results, theme, t, cfg, no_sideways):
         await type_in(page, label, "x" * 61)
         results[f"{t}: a name the schema refuses is not taken, with the reason"] = await page.js("document.querySelector('.dg-panel .dg-refused').textContent === 'Label: 61 characters, at most 60.'") and await page.js(f"!!{node('New box')}")
         await type_in(page, label, "Meter")
+        # The trigger opens on a key (a scripted click has no pointer).
+        await page.js("document.querySelector('.dg-panel .dd-trigger').focus()")
+        await page.key("Enter", "Enter", 13, text="\r")
+        await page.settle(0.4)
+        await press(page, "document.querySelector('.dg-panel [role=option][data-value=decision]')")
+        results[f"{t}: a kind is picked from the themed list, which then closes"] = await page.js("document.querySelector('.dg-panel .dd-trigger').value === 'decision' && !document.querySelector('.dg-panel [role=listbox]')")
         await press(page, edit_button("done"))
         said = await page.js("[...document.querySelectorAll('.dg-confirm .dg-changes > li')].map(li => li.textContent)")
-        results[f"{t}: a box added and named is listed"] = said == ['added node "Meter"', REMOVED, ADDED]
+        results[f"{t}: a box added and named is listed"] = said == ['added node "Meter" (kind decision)', REMOVED, ADDED]
         await press(page, edit_button("keep"))
+        await press(page, tool("undo"))
         await press(page, tool("undo"))
         await press(page, tool("undo"))
         await press(page, edit_button("done"))

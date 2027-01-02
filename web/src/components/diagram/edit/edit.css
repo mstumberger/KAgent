@@ -34,13 +34,15 @@
   margin: 0 0 8px;
   font-size: 15px;
 }
-.dg-panel label {
+.dg-panel label,
+.dg-panel .dg-field {
   display: flex;
   flex-direction: column;
   gap: 3px;
   margin-bottom: 10px;
 }
-.dg-panel label > span:first-child {
+.dg-panel label > span:first-child,
+.dg-panel .dg-field > span:first-child {
   color: var(--dim);
 }
 .dg-refused,
