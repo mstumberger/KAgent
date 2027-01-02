@@ -71,3 +71,50 @@ async fn a_goal_turn_that_ends_after_the_owners_resume_does_not_pause_the_goal_a
     r.goals.resume(&r.session, None).await.unwrap();
     assert_eq!(until(&r, |g| g.state != GoalState::Active && !g.in_turn).await.state, GoalState::Done, "the work went on and ended by itself");
 }
+
+/// What only the owner may confirm, and what runs only where he is (a paid media job), is refused in a goal turn before any card,
+/// in every mode: the turn is sent as a task's.
+#[tokio::test]
+async fn a_goal_turn_runs_no_call_that_needs_the_owner_there() {
+    for (mode, tool) in [(PermissionMode::Full, "owner_only"), (PermissionMode::Ask, "owner_only"), (PermissionMode::Full, "paid_job"), (PermissionMode::Ask, "paid_job")] {
+        let r = rig_in(mode, vec![Step::Call(tool, json!({})), Step::Call("goal_end", json!({"outcome": "blocked", "reason": "needs the owner"}))]).await;
+        r.goals.set(&r.session, "Do what only the owner may", None).await.unwrap();
+        until(&r, state(GoalState::Blocked)).await;
+        assert_eq!(r.ran.load(Ordering::SeqCst), 0, "{mode:?} {tool}");
+        let results: Vec<String> = r.agent.messages(&r.session).await.unwrap().into_iter().filter(|m| m.role == Role::Tool).map(|m| m.content).collect();
+        assert!(results[0].starts_with("not executed:") && results[0].contains("a task or schedule"), "{mode:?} {tool} {results:?}");
+        assert!(r.agent.broker().pending().is_empty(), "no card was raised");
+    }
+}
+
+/// Every request costs more than the line at which the owner is asked.
+struct Dear;
+
+impl kagent_core::agent::spend::Spend for Dear {
+    fn caps(&self) -> kagent_core::agent::spend::rules::Caps {
+        kagent_core::agent::spend::rules::Caps { currency: "USD".into(), ask_per_request: Some(1), per_conversation_per_day: None, per_day: None }
+    }
+    fn price(&self, _: &str) -> kagent_core::agent::spend::Priced {
+        kagent_core::agent::spend::Priced::Input(1_000_000_000)
+    }
+    fn spent(&self, _: &str) -> kagent_core::agent::spend::rules::Spent {
+        Default::default()
+    }
+    fn answered(&self, _: &str, _: &str, _: &kagent_core::protocol::Usage) -> kagent_core::agent::spend::Charge {
+        kagent_core::agent::spend::Charge { micro: Some(7), currency: "USD".into(), estimated: true }
+    }
+}
+
+/// At the line where the owner would be asked about the cost, a goal turn ends: no card, no request to the model, and the goal is paused.
+#[tokio::test]
+async fn at_a_spend_line_a_goal_turn_ends_without_a_card_and_the_goal_is_paused() {
+    let r = rig(vec![]).await;
+    r.agent.set_spend(Arc::new(Dear));
+    r.goals.set(&r.session, "Sort the photos", None).await.unwrap();
+    let goal = until(&r, state(GoalState::Paused)).await;
+    assert_eq!(goal.reason.as_deref(), Some(FAILED));
+    assert_eq!(r.model.1.load(Ordering::SeqCst), 0, "nothing was sent to the model");
+    assert!(r.agent.broker().pending().is_empty(), "no card was raised");
+    let said: Vec<String> = r.agent.messages(&r.session).await.unwrap().into_iter().map(|m| m.content).collect();
+    assert!(said.iter().any(|m| m.contains("nobody can answer here")), "{said:?}");
+}

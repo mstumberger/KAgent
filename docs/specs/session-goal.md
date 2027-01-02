@@ -166,9 +166,11 @@ and remove, without the goal's text; a fork has no goal. Unattended work (`goal/
 `crates/kagent-core/src/permission/tests.rs`, `crates/kagent-core/tests/subagents/unattended.rs` with a real subagent): in `full` and
 `trusted` a call that `ask` would ask about is denied; a destructive call inside the project folder is not run unasked; work for later
 is denied; a child of such a turn asks after the turn, and so does the turn its report starts; a child the owner started is judged by
-the mode; a turn that ends after the owner's Resume does not pause the goal again. Not tested: a spend cap and the request limit as
-the cause of a failed goal turn (any failed turn pauses), the route reserve, owner-only tools and paid media in a goal turn, a coding
-agent's run started by a goal turn (marked at the same place as a subagent, `children/coder.rs`).
+the mode; a turn that ends after the owner's Resume does not pause the goal again; a call only the owner may confirm and one that
+runs only where he is (as a paid media job) are refused before any card, in `full` and `ask`; at the spend line where the owner
+would be asked the turn ends with no card and no request, and the goal is paused. Not tested: the request limit as the cause of a
+failed goal turn (any failed turn pauses), the route reserve, a real paid media job (the refusal is tested on a tool of its kind), a
+coding agent's run started by a goal turn (marked at the same place as a subagent, `children/coder.rs`).
 
 ## 14. Parts
 

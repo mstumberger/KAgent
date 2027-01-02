@@ -27,7 +27,7 @@ pub(super) enum Step {
 }
 
 /// Answers its steps in order, then plain text for ever.
-pub(super) struct Script(pub(super) Mutex<Vec<Step>>, AtomicUsize);
+pub(super) struct Script(pub(super) Mutex<Vec<Step>>, pub(super) AtomicUsize);
 
 #[async_trait]
 impl ModelClient for Script {
@@ -49,8 +49,18 @@ impl ModelClient for Script {
     }
 }
 
-/// A tool that changes something, so a card is asked for it; it counts its runs. With `true`: one that starts work for later, as `tasks`.
-struct Danger(ToolContract, Arc<AtomicUsize>, bool);
+/// What a fake tool is like: one that starts work for later (as `tasks`), one only the owner, present, may confirm, one that runs
+/// only where the owner is (as a paid media job).
+#[derive(Clone, Copy, PartialEq)]
+enum Like {
+    Plain,
+    Later,
+    OwnerOnly,
+    AttendedOnly,
+}
+
+/// A tool that changes something, so a card is asked for it; it counts its runs.
+struct Danger(ToolContract, Arc<AtomicUsize>, Like);
 
 #[async_trait]
 impl Tool for Danger {
@@ -60,7 +70,12 @@ impl Tool for Danger {
 
     fn assess(&self, _input: &Value) -> kagent_core::tool::CallAssessment {
         let a = kagent_core::tool::CallAssessment::from_contract(&self.0, self.0.name.clone(), self.0.name.clone());
-        if self.2 { a.widening() } else { a }
+        match self.2 {
+            Like::Plain => a,
+            Like::Later => a.widening(),
+            Like::OwnerOnly => kagent_core::tool::CallAssessment { owner_only: true, ..a },
+            Like::AttendedOnly => kagent_core::tool::CallAssessment { attended_only: true, ..a },
+        }
     }
 
     async fn call(&self, _input: Value, _ctx: ToolContext) -> anyhow::Result<ToolOutput> {
@@ -91,13 +106,16 @@ pub(super) async fn rig_in(mode: PermissionMode, steps: Vec<Step>) -> Rig {
     let ran = Arc::new(AtomicUsize::new(0));
     let mut registry = ToolRegistry::new();
     registry.register(Arc::new(GoalEnd::new(access.clone())));
-    registry.register(Arc::new(Danger(ToolContract::read_only("danger", "changes something", json!({"type": "object"})).mutating(SideEffect::System, Risk::High), ran.clone(), false)));
+    registry.register(Arc::new(Danger(ToolContract::read_only("danger", "changes something", json!({"type": "object"})).mutating(SideEffect::System, Risk::High), ran.clone(), Like::Plain)));
+    for (name, like) in [("owner_only", Like::OwnerOnly), ("paid_job", Like::AttendedOnly)] {
+        registry.register(Arc::new(Danger(ToolContract::read_only(name, "only with the owner there", json!({"type": "object"})).mutating(SideEffect::System, Risk::High), ran.clone(), like)));
+    }
     // As the file tool: destructive, and confined to a project folder when its path is inside.
-    registry.register(Arc::new(Danger(ToolContract::read_only("write_file", "overwrites a file", json!({"type": "object"})).mutating(SideEffect::Workspace, Risk::High).destructive(), ran.clone(), false)));
+    registry.register(Arc::new(Danger(ToolContract::read_only("write_file", "overwrites a file", json!({"type": "object"})).mutating(SideEffect::Workspace, Risk::High).destructive(), ran.clone(), Like::Plain)));
     // As `tasks`: it asks nobody by itself and leaves work that runs later.
     let mut later = ToolContract::read_only("later", "adds work that runs later", json!({"type": "object"})).mutating(SideEffect::Workspace, Risk::Low);
     later.needs_approval = false;
-    registry.register(Arc::new(Danger(later, ran.clone(), true)));
+    registry.register(Arc::new(Danger(later, ran.clone(), Like::Later)));
     let (events, keep) = broadcast::channel(256);
     let cfg = AgentConfig { model_ref: "p::m".into(), system_prompt: Default::default(), session_prompt: Default::default(), max_iterations: 4, options: Default::default(), privilege: Default::default(), context_tokens: 0, fallback_model_ref: String::new(), fallback_context_tokens: 0, fallback_max_output: None };
     let model = Arc::new(Script(Mutex::new(steps), AtomicUsize::new(0)));
