@@ -38,6 +38,9 @@ impl Drop for Permit {
 /// Asked before each model request of a session: `Ok` with a permit to send it, or why it must not be sent (workflows.md section 17.3).
 pub type RequestGate = Arc<dyn Fn(&str) -> Result<Permit, String> + Send + Sync>;
 
+/// Whether a session works for a flow with nobody there (flows.md section 2.7).
+pub type NobodyThere = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 /// A tool call of a session started: the session, the tool, a hash of the tool and its input, and the file it names with whether it changes it.
 pub type CallTap = Arc<dyn Fn(&str, &str, u64, Option<(String, bool)>) + Send + Sync>;
 
@@ -60,6 +63,7 @@ pub(crate) struct TapSlot {
     log: Mutex<Option<RequestLog>>,
     usage: Mutex<Option<UsageTap>>,
     gate: Mutex<Option<RequestGate>>,
+    nobody: Mutex<Option<NobodyThere>>,
     call: Mutex<Option<CallTap>>,
     stream: Mutex<Option<StreamTap>>,
 }
@@ -82,6 +86,17 @@ impl Agent {
     /// The one gate before the model requests of every session (the workflow engine's).
     pub fn set_request_gate(&self, gate: RequestGate) {
         *self.tap.gate.lock().unwrap() = Some(gate);
+    }
+
+    /// Who knows whether a session works with nobody there (the workflow engine).
+    pub fn set_nobody_there(&self, nobody: NobodyThere) {
+        *self.tap.nobody.lock().unwrap() = Some(nobody);
+    }
+
+    /// A call of `session_id` is made with nobody there: of a tool node, or of a worker of a flow nobody watches or anything below it.
+    pub(super) fn nobody_there(&self, session_id: &str) -> bool {
+        let nobody = self.tap.nobody.lock().unwrap().clone();
+        super::cardless::nobody_there() || nobody.is_some_and(|nobody| nobody(session_id))
     }
 
     /// The one listener of the requests as sent (the workflow engine's).

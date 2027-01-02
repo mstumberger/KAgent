@@ -101,16 +101,22 @@ async fn a_trigger_starts_only_the_flow_and_the_workflows_that_were_approved() {
 
 #[tokio::test]
 async fn a_workflow_that_changed_while_the_run_goes_holds_the_node() {
+    for scheduled in [false, true] {
+        changed_while_it_goes(scheduled).await;
+    }
+}
+
+async fn changed_while_it_goes(scheduled: bool) {
     let f = fl().await;
     asks_first(&f);
-    let id = f.start_by(by_trigger(&f, approved(&f), 1), None).await.unwrap().id;
+    let id = if scheduled { f.try_start(false, None).await } else { f.start_by(by_trigger(&f, approved(&f), 1), None).await }.unwrap().id;
     f.until_node(&id, "ask", NodeState::NeedsOwner).await;
     let whole = f.w.defs.lock().unwrap()["chk"].clone();
     f.w.defs.lock().unwrap().insert("chk".into(), whole.replace("sh, ok.sh", "sh, other.sh"));
     f.press(&id, "ask", "Go").unwrap();
     let held = f.until_node(&id, "sub", NodeState::NeedsOwner).await.ask.unwrap();
     assert_eq!(held.kind, AskKind::Held);
-    assert!(held.text.starts_with("the workflow chk or a profile of it changed since you approved the start of this flow, and nobody was there"), "{}", held.text);
+    assert!(held.text.starts_with("the workflow chk or a profile of it is not the one this flow was started with, and nobody was there"), "{}", held.text);
     assert!(sub_of(&f, &id).is_none());
     // The owner is there now and decides for this one.
     f.press(&id, "sub", CONTINUE).unwrap();

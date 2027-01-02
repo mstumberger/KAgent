@@ -274,7 +274,8 @@ A `workflow` node is `needs_owner` without an `ask` while the run it started nee
    - An approval card of a worker, of anything below it or of the run a `workflow` node started: answered with no at once (audit origin `rule`, as `triggers.md`
      section 2 rule 7), the worker is stopped, and the node is `held`. This is stricter than a trigger's run, which goes on without the call.
    - A question of a worker that goes to the owner, and a started workflow whose checks are not approved: `held`.
-   - Root and every other action that asks each time ends in such a card, so it never runs unattended.
+   - Root and every other action that asks each time never runs unattended, **in `full` mode too**, where such a call (a router block, a network quarantine, a calendar
+     change) needs no card while somebody is there: a worker's ends in such a card, and a tool node is held without one (3.5).
    - Spending: the sessions of a run have the origin `run`, so the spend guard treats each worker as unattended whatever `attended` says (`spend.md`
      section 4), and their calls keep to the reserve (`routes.md` section 6.2).
 4. **Budgets.** `budget.run` covers the workers of the flow and, when it has ended, what a started run used; `budget.task` each worker node, all its rounds
@@ -370,9 +371,11 @@ A trigger (`triggers.md`) names a workflow **or** a flow: `workflow: ""` with `f
 file without `flow` loads as it did and its signature holds. Every rule of `triggers.md` is the same code for both. What differs:
 
 - **The approval** covers the flow's definition (`flow/<name>`), the profiles of its worker and skill nodes, of each `workflow` node the workflow and the profiles of its workers
-  (`workflow/<name>`, `subagent/<p>`, `coder/<p>`), of each `skill` node the text of the skill (`skill/<name>`), the project's sandbox policy and the push setting. A
-  change of any of them starts nothing until the owner saves the trigger again. The run keeps the approved parts: when a workflow, a profile of it or a skill changed
-  **while the run goes**, the node that would use it is held.
+  (`workflow/<name>`, `subagent/<p>`, `coder/<p>`), of each `skill` node the skill (`skill/<name>`: its text, and the names and contents of every file of its folder), the project's sandbox policy and the push setting. A
+  change of any of them starts nothing until the owner saves the trigger again. The run keeps the approved parts: when a workflow, a profile of it or a skill is another
+  **while the run goes**, the node that would use it is held. A start by a schedule, and one by the chat with nobody there, keeps the parts as they are at that start, for the same rule.
+- **The files of a skill** are hashed up to 500 files and folders and 8 MB in all. Above that, or with a link to a folder, a pipe or a file that cannot be read, nobody can say what they
+  are, so with nobody there the node is held; with the owner there it runs. A script that writes into the skill's own folder (a cache) changes it as well.
 - **`onApproval`** is `deny` and nothing else: a flow stops where it would ask and waits there for the owner, so `wait` is a 400. The cards of a flow's run are
   answered by rule 3 of 2.7 and never by the trigger's.
 - **The event** stands, as the fenced block of `triggers.md` section 6, after the brief of every worker and skill node, and goes to the runs its `workflow` nodes start.
@@ -406,7 +409,7 @@ One built-in tool with arguments that stand in the definition.
 
 - It runs through `Agent::execute_call`, the entry every call of a model goes through, in the session and project of the run: the switches of tool groups, hooks,
   the project's doors, protected files, root rules, the permission mode, the allow list and the audit all decide as they do there.
-- **Allowed**: it runs. **Would ask**: with the owner there the card goes up and a no fails the node; with nobody there no card exists at any moment, the tool does not run
+- **Allowed**: it runs. **Would ask** (with nobody there also every call that asks each time, whatever the mode): with the owner there the card goes up and a no fails the node; with nobody there no card exists at any moment, the tool does not run
   and the node is `held`. **Refused**: the node is `failed`.
 - Outcomes `ok`, `failed`. The output is the tool's result, capped as every output (2.4), and the field `status`, a word of the engine's (`ok`, `refused`, `error`, ...).
 - A call that the daemon's end interrupted is made again when the run goes on, as a check is.

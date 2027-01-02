@@ -71,6 +71,10 @@ impl Engine {
                 None => Ok(Permit::none()),
             }
         }));
+        self.agent.set_nobody_there(Arc::new({
+            let weak = weak.clone();
+            move |session| weak.upgrade().is_some_and(|engine| engine.works_unattended(session))
+        }));
         self.agent.set_stream_tap(Arc::new({
             let weak = weak.clone();
             move |session, streamed| {

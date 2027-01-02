@@ -252,6 +252,10 @@ pub async fn wf_extra(approvals: bool, extra: super::protect_tools::Extra) -> Wf
     tools.register(Arc::new(ProbeTool::mut_("write_file", &spans)));
     // A tool a flow may call that changes something, and one whose result is somebody else's words (flows.md section 3.5).
     tools.register(Arc::new(ProbeTool::mut_("notify", &spans)));
+    // One that asks every time without `full_asks`, as the real one of that name.
+    let mut change = ProbeTool::mut_("calendar_change", &spans);
+    change.contract.always_ask = true;
+    tools.register(Arc::new(change));
     tools.register(Arc::new(common::SaysTool::new("process_list", super::flow_calls::HOSTILE)));
     if extra.real_shell {
         tools.register(Arc::new(kagent_core::tools::shell::Shell::new()));

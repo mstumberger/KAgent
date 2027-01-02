@@ -74,6 +74,40 @@ async fn a_call_that_asks_holds_the_node_when_nobody_is_there_and_no_card_exists
     assert_eq!(f.ran("notify"), 1);
 }
 
+/// `full` runs such a call without a card, which is right only while somebody is there (security review of this part).
+#[tokio::test]
+async fn what_asks_every_time_never_runs_with_nobody_there_in_full_mode() {
+    let f = fl().await;
+    one_tool(&f, "tool: calendar_change");
+    assert_eq!(f.w.agent.permissions().mode(), kagent_core::permission::PermissionMode::Full);
+    let id = f.start().await.id;
+    f.w.until_state(&id, RunState::Done).await;
+    assert_eq!((f.ran("calendar_change"), f.cards()), (1, 0), "with the owner there `full` means full");
+    let id = f.try_start(false, None).await.unwrap().id;
+    let held = f.until_node(&id, "t", NodeState::NeedsOwner).await.ask.unwrap();
+    assert!(held.kind == AskKind::Held && held.text.starts_with("`calendar_change` needs your approval, and nobody was there"), "{}", held.text);
+    assert_eq!((f.ran("calendar_change"), f.cards()), (1, 0), "it did not run, and no card was there");
+}
+
+/// The same call of a worker: a card goes up, which the daemon answers with no and holds the node (`runs/flow_run.rs`).
+#[tokio::test]
+async fn what_asks_every_time_asks_when_a_worker_calls_it_with_nobody_there() {
+    for attended in [true, false] {
+        let f = fl().await;
+        f.put("", &[START, &format!("id: w, kind: worker, {WORKER}, prompt: p"), END], &["from: start, to: w", "from: w, to: done"]);
+        f.w.model.script(&tag("w"), vec![Step::Say(tool("calendar_change", serde_json::json!({}))), say("done")]);
+        let id = f.try_start(attended, None).await.unwrap().id;
+        if attended {
+            f.w.until_state(&id, RunState::Done).await;
+        } else {
+            until(10, "the card", || !f.w.agent.broker().pending().is_empty()).await;
+            assert_eq!(f.w.agent.broker().pending()[0].reason, "this tool always asks, and nobody is there");
+            f.w.engine.stop_run(&id).await.unwrap();
+        }
+        assert_eq!((f.ran("calendar_change"), f.cards()), if attended { (1, 0) } else { (0, 1) });
+    }
+}
+
 #[tokio::test]
 async fn a_refused_call_fails_its_node_with_the_engines_words() {
     for attended in [true, false] {
@@ -170,9 +204,9 @@ async fn a_tool_node_gives_a_conversation_no_tool_it_does_not_have() {
 async fn an_editor_is_offered_the_tools_a_node_may_name_and_no_other() {
     let f = fl().await;
     let offered = || f.w.engine.flow_kinds()["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
-    assert_eq!(offered(), ["notify", "process_list", "write_file"], "the rig has shell and the probes too");
+    assert_eq!(offered(), ["calendar_change", "notify", "process_list", "write_file"], "the rig has shell and the probes too");
     let all = f.w.engine.flow_kinds();
-    assert!(all["tools"][1]["schema"]["properties"]["path"].is_object() && all["limits"]["items"] == 20 && all["kinds"].as_array().unwrap().len() == 12);
+    assert!(all["tools"][2]["schema"]["properties"]["path"].is_object() && all["limits"]["items"] == 20 && all["kinds"].as_array().unwrap().len() == 12);
     f.w.agent.set_tool_groups(Some(vec!["system".into()]));
     assert_eq!(offered(), ["process_list"], "a group that is off is not offered");
 }
@@ -182,7 +216,7 @@ async fn an_editor_is_offered_the_tools_a_node_may_name_and_no_other() {
 type Library = Arc<Mutex<Option<FlowSkill>>>;
 
 fn library(engine: &Engine, body: &str, project: Option<String>) -> Library {
-    let skill = Arc::new(Mutex::new(Some(FlowSkill { body: body.into(), project })));
+    let skill = Arc::new(Mutex::new(Some(FlowSkill { body: body.into(), dir: None, project })));
     let held = skill.clone();
     engine.set_skills(Arc::new(move |name: &str| held.lock().unwrap().clone().filter(|_| name == "triage")));
     skill
@@ -259,6 +293,35 @@ async fn a_skill_is_part_of_what_a_trigger_approves() {
     assert!(f.start_by(by(approved), None).await.is_err(), "nothing starts on the old approval");
     f.press(&run.id, "ask", "Go").unwrap();
     let held = f.until_node(&run.id, "s", NodeState::NeedsOwner).await;
-    assert!(held.ask.unwrap().text.starts_with("the skill `triage` changed since you approved the start of this flow"));
+    assert!(held.ask.unwrap().text.starts_with("the skill `triage` or a file of it is not the one this flow was started with"));
     assert!(f.w.model.of(&tag("s")).is_empty(), "no worker had the changed text");
+}
+
+/// A schedule approves nothing beforehand: what it starts is what the flow was at its time, and a script next to the skill's text counts.
+#[tokio::test]
+async fn a_changed_file_of_a_skill_holds_a_scheduled_run() {
+    let f = fl().await;
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("run.sh"), "echo one").unwrap();
+    library(&f.w.engine, "BODY", None).lock().unwrap().as_mut().unwrap().dir = Some(folder.path().into());
+    let go = async |change: &dyn Fn()| {
+        f.put("", &[START, "id: ask, kind: wait_owner, text: Go?, buttons: [Go]", &format!("id: s, kind: skill, {WORKER}, skill: triage, prompt: sort"), END], &["from: start, to: ask", "from: ask, to: s, on: Go", "from: s, to: done"]);
+        let id = f.try_start(false, None).await.unwrap().id;
+        f.until_node(&id, "ask", NodeState::NeedsOwner).await;
+        change();
+        f.press(&id, "ask", "Go").unwrap();
+        id
+    };
+    f.w.model.script(&tag("s"), vec![say("sorted")]);
+    let same = go(&|| ()).await;
+    f.w.until_state(&same, RunState::Done).await;
+    for (change, why) in [
+        (&(|| std::fs::write(folder.path().join("run.sh"), "echo two").unwrap()) as &dyn Fn(), "the skill `triage` or a file of it is not the one this flow was started with"),
+        (&|| std::os::unix::fs::symlink("/usr", folder.path().join("usr")).unwrap(), "the files of the skill `triage` are too many, too large or cannot be read"),
+    ] {
+        let id = go(change).await;
+        let held = f.until_node(&id, "s", NodeState::NeedsOwner).await.ask.unwrap();
+        assert!(held.kind == AskKind::Held && held.text.starts_with(why), "{}", held.text);
+    }
+    assert_eq!(f.w.model.of(&tag("s")).len(), 1, "no worker started for the changed ones");
 }

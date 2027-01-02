@@ -24,6 +24,11 @@ pub(super) fn stops_here() -> bool {
     WOULD_ASK.try_with(|asked| asked.store(true, Ordering::SeqCst)).is_ok()
 }
 
+/// Is a call made with nobody there? Unlike `stops_here` it says nothing to the caller.
+pub(super) fn nobody_there() -> bool {
+    WOULD_ASK.try_with(|_| ()).is_ok()
+}
+
 impl Agent {
     /// `execute_call` in `session_id` with nobody there: the same checks in the same order, as a call of a task. The last value: it did not
     /// run because it would have asked.

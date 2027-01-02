@@ -4,6 +4,7 @@
 //!
 //! - `frontmatter`: `parse` and `unfold_scalar`.
 //! - `file`: writing a `SKILL.md`, new or changed.
+//! - `files`: the files of a skill's folder as one hash.
 //! - `library`: the roots, `SkillEntry`, `SkillLibrary` (scan, refresh, index).
 //! - `tool`: the `load_skill` tool and the usage counter.
 //! - `author`: the `skill_save` and `skill_delete` tools, and the checks of the API.
@@ -11,6 +12,7 @@
 
 pub mod author;
 pub mod file;
+pub mod files;
 pub mod frontmatter;
 pub mod library;
 pub mod projects;

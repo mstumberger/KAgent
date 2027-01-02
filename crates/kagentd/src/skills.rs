@@ -100,7 +100,7 @@ impl SkillHub {
         self
     }
 
-    /// The text of a skill that is switched on and the project it carries, for a step of a flow (flows.md section 3.6). `None` too when the
+    /// The text of a skill that is switched on, its folder and the project it carries, for a step of a flow (flows.md section 3.6). `None` too when the
     /// project cannot be read: nobody knows then where the skill may be used.
     pub fn for_a_flow(&self, name: &str) -> Option<kagent_core::workflow::flow::FlowSkill> {
         let library = self.library.read().unwrap();
@@ -109,7 +109,7 @@ impl SkillHub {
             Some(guard) => guard.project_of(entry).ok()?,
             None => None,
         };
-        Some(kagent_core::workflow::flow::FlowSkill { body: kagent_core::skills::expand_dirs(&entry.body, &entry.dir), project })
+        Some(kagent_core::workflow::flow::FlowSkill { body: kagent_core::skills::expand_dirs(&entry.body, &entry.dir), dir: Some(entry.dir.clone()), project })
     }
 
     /// Every skill the library holds, the shadowed ones included: what "installed"

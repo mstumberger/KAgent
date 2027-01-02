@@ -95,7 +95,7 @@ impl Engine {
             return Err(EngineError::Invalid(why));
         }
         let attended = req.by.attended();
-        // What was approved for a run nobody watches; a schedule starts the flow as it is at its time.
+        // What was approved for a run nobody watches; a schedule starts the flow as it is at its time, and it stays that.
         let (mut schedule, mut trigger, mut event, mut approved) = (None, None, None, None);
         match req.by {
             FlowBy::Hand => {}
@@ -105,7 +105,10 @@ impl Engine {
                 }
                 approved = (!attended).then(|| self.flow_parts(&def));
             }
-            FlowBy::Schedule(task) => schedule = Some(task),
+            FlowBy::Schedule(task) => {
+                approved = Some(self.flow_parts(&def));
+                schedule = Some(task);
+            }
             FlowBy::Trigger(t) => {
                 approved = Some(t.0.approved.parts.clone());
                 (trigger, event) = (Some(t.0), Some(t.1));
@@ -219,6 +222,11 @@ impl Engine {
     pub fn unattended_flow_of(&self, run_session: &str) -> Option<String> {
         let run = self.list(None).into_iter().find(|r| r.run_session == run_session)?;
         self.unattended_parent(&run).map(|_| run.id)
+    }
+
+    /// Whether `session` is a worker, or below one, of an unattended flow or of a run such a flow started.
+    pub(in crate::workflow) fn works_unattended(&self, session: &str) -> bool {
+        self.owner_of(session).and_then(|(run, ..)| self.get(&run)).is_some_and(|run| self.unattended_parent(&run).is_some())
     }
 
     /// The flow's run whose node of now may not ask, for `run` itself or the run that started it.
