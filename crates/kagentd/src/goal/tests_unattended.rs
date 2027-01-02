@@ -118,3 +118,42 @@ async fn at_a_spend_line_a_goal_turn_ends_without_a_card_and_the_goal_is_paused(
     let said: Vec<String> = r.agent.messages(&r.session).await.unwrap().into_iter().map(|m| m.content).collect();
     assert!(said.iter().any(|m| m.contains("nobody can answer here")), "{said:?}");
 }
+
+/// A Pause that came after the turn was counted and before it ran cancelled nothing: the driver reads the goal again once the turn
+/// has started and cancels it.
+#[tokio::test]
+async fn a_goal_turn_that_started_for_a_goal_paused_meanwhile_is_cancelled() {
+    let r = rig(vec![Step::Hold]).await;
+    r.goals.set(&r.session, "Sort the photos", None).await.unwrap();
+    held(&r).await;
+    let acts = r.goals.acts_on(&r.session);
+    r.goals.cancel_unwanted(&r.session, acts).await;
+    assert!(r.agent.is_running(&r.session).await, "a turn of the active goal runs on");
+    // As such a Pause leaves it: the goal paused, the turn not cancelled.
+    r.agent.change_goal(&r.session, |at| at.as_mut().is_some_and(|g| { g.end(GoalState::Paused, BY_OWNER, chrono::Utc::now()); true })).await.unwrap();
+    r.goals.cancel_unwanted(&r.session, acts).await;
+    tokio::time::timeout(std::time::Duration::from_secs(10), r.agent.wait_idle(&r.session)).await.expect("the turn was cancelled");
+    assert_eq!(until(&r, |g| !g.in_turn).await.reason.as_deref(), Some(BY_OWNER));
+}
+
+/// The driver denies the cards of work nobody attends, not a card of the owner's own turn or of a child he started.
+#[tokio::test]
+async fn a_card_of_work_the_owner_attends_is_not_denied_by_the_driver() {
+    let r = rig(vec![Step::Call("danger", json!({}))]).await;
+    r.agent.send(&r.session, "do it for me".into(), Via::Text).await.unwrap();
+    for _ in 0..2000 {
+        if !r.agent.broker().pending().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert_eq!(r.agent.broker().pending().len(), 1);
+    r.goals.deny_waiting(&r.session);
+    assert_eq!(r.agent.broker().pending().len(), 1, "his card waits for him");
+    r.agent.permissions().set_unattended(&r.session, true);
+    r.goals.deny_waiting(&r.session);
+    assert!(r.agent.broker().pending().is_empty(), "the card of a turn nobody attends is denied");
+    r.agent.permissions().set_unattended(&r.session, false);
+    r.agent.wait_idle(&r.session).await;
+    assert_eq!(r.ran.load(Ordering::SeqCst), 0);
+}

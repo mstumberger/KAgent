@@ -65,8 +65,13 @@ impl Agent {
     /// read last (agent-loop.md I.2). Whether the task note was given.
     pub(crate) async fn turn_opening(&self, session_id: &str, state: &super::state::SessionState, input: &super::state::TurnInput) -> anyhow::Result<bool> {
         self.mark_place(session_id, input.via);
-        // A report of a child that unattended work started does not bring the owner back (permission/unattended.rs).
-        self.permissions.turn_starts(session_id, input.via == Via::Agent);
+        // What unattended work left running does not bring the owner back when it reports (permission/unattended.rs).
+        let by = match input.via {
+            Via::Agent => crate::permission::TurnBy::Report,
+            Via::Text | Via::Voice | Via::Telegram => crate::permission::TurnBy::Owner,
+            Via::Task | Via::Watch | Via::Note => crate::permission::TurnBy::Other,
+        };
+        self.permissions.turn_starts(session_id, by);
         self.conduct.places.1.lock().unwrap().insert(session_id.to_string(), started_by(input));
         Ok(!input.resume && self.task_note_before(session_id, state, &input.text, input.via).await?)
     }

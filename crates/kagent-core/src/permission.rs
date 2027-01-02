@@ -327,7 +327,7 @@ mod broker;
 pub use broker::{needs_step_up, AgentAsk, ApprovalDecision, ApprovalKind, ApprovalRequest, ApprovalVia, PermissionBroker};
 
 mod unattended;
-pub use unattended::STARTS_LATER;
+pub use unattended::{TurnBy, STARTS_LATER};
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

@@ -57,7 +57,7 @@ impl Agent {
         // Telegram is the owner writing: only a root or an owner-only call is refused there (an `attended_only` one is asked as usual).
         let strict = a.root_action || a.owner_only;
         if a.root_action {
-            if let RootConfirm::Refused(why) = root_confirmation(self.permissions.mode(), origin) {
+            if let RootConfirm::Refused(why) = root_confirmation(self.permissions.mode_for(session_id), origin) {
                 return Some(why);
             }
         }

@@ -79,12 +79,24 @@ The owner's words are in the history, so the next goal turn reads them.
    owner would have been asked about. What `ask` allows without a card (a read, a remembered rule of the owner's, an override `allow`)
    runs as it does there; `read-only` stays `read-only`. Every reader of the mode that decides about a call asks the engine's
    `mode_for(session)`, also the rule of full control that runs a destructive call inside the project folder without a card
-   (`full-control.md` section 2.1): it does not hold in a goal turn. (`permission/unattended.rs`.) What goes with it:
+   (`full-control.md` section 2.1): it does not hold in a goal turn. (`permission/unattended.rs`.) One reader is left out and named
+   here: the card of a root action says whether a spoken yes answers it (`root_card`), from the mode alone; a root action is
+   refused in a goal turn before any card, so that card never goes up there. What goes with it:
    - **A conversation a goal turn started** (a subagent, a coding agent's run) is marked when it is made and stays judged as in `ask`
      to its end, also after the goal turn is over. A card it raises after the goal turn waits for the owner like any card. A child
-     the owner's own turn started is judged by the mode, also while a goal turn runs.
-   - **The turn that the report of such a child starts** in the goal's conversation is judged as in `ask` too; its cards wait for
-     the owner. The owner's next own turn there is judged by the mode again.
+     the owner's own turn started is judged by the mode, also while a goal turn runs, and **its card is not denied by the driver**:
+     the driver denies only the cards of work nobody attends. The mark of a child is not taken off while the daemon runs (its
+     conversation is not used again). A coding agent's run that a goal turn started is marked the same way, but the coding agent
+     itself acts under its own profile (`coders.md`): the mark limits KAgent's calls in that conversation, not what the tool does
+     inside its box.
+   - **Every turn that is not the owner's own, after a goal turn ran in the conversation**, is judged as in `ask` too, until his
+     next own turn there: the turn that the report of a child starts, the turn that a background command or a local media job
+     wakes when it ends (nothing records who started those, so the conversation is marked), and a goal turn that failed and that
+     the owner tries again (Retry goes on with the turn as it was; it does not make it his). Cards of such a turn wait for the
+     owner. This also marks the report of a child the owner started himself when a goal turn ran since: the safe side. The owner's
+     next own turn there is judged by the mode again.
+   - **A Pause, a Remove or Stop all between the counting of a turn and its start** found no turn to cancel: the driver reads the
+     goal again once the turn has started and cancels it when the goal is not the active one it started for.
    - **Work for later**: a call that starts or changes work that runs later without this turn (`tasks` add, update, run, resume; a
      skill written; a conversation moved) asks in a goal turn in every mode, so it is denied: a task has a conversation of its own
      that nothing marks. The marks are in memory only: after a restart no goal turn runs (section 9) and no child is alive.
@@ -168,7 +180,11 @@ and remove, without the goal's text; a fork has no goal. Unattended work (`goal/
 is denied; a child of such a turn asks after the turn, and so does the turn its report starts; a child the owner started is judged by
 the mode; a turn that ends after the owner's Resume does not pause the goal again; a call only the owner may confirm and one that
 runs only where he is (as a paid media job) are refused before any card, in `full` and `ask`; at the spend line where the owner
-would be asked the turn ends with no card and no request, and the goal is paused. Not tested: the request limit as the cause of a
+would be asked the turn ends with no card and no request, and the goal is paused; the turn that a background command of a goal turn
+wakes asks in `full` (`crates/kagent-core/tests/background.rs`, a real command); a turn started for a goal paused meanwhile is
+cancelled; a card of the owner's own turn is not denied by the driver. Not tested: that `set` and `resume` take their change back
+when the Stop mark cannot be cleared (no store that fails is at hand); the `widens` flag of the real `tasks` tool is tested in
+`remote/tests_tools.rs`, not through a goal turn; a local media job as what wakes the turn (the same path as a background command); the request limit as the cause of a
 failed goal turn (any failed turn pauses), the route reserve, a real paid media job (the refusal is tested on a tool of its kind), a
 coding agent's run started by a goal turn (marked at the same place as a subagent, `children/coder.rs`).
 

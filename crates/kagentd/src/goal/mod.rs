@@ -305,7 +305,10 @@ impl Goals {
             let started = self.agent.send_idle(session, kagent_core::goal::turn_text(&goal), Via::Task).await;
             // `None`: the owner's own turn got there first, so this one did not start.
             let status = match started {
-                Ok(Some((_, handle))) => Some(self.watch(session, handle, cards).await),
+                Ok(Some((_, handle))) => {
+                    self.cancel_unwanted(session, acts).await;
+                    Some(self.watch(session, handle, cards).await)
+                }
                 Ok(None) => None,
                 Err(e) => {
                     tracing::warn!(session, "a goal turn could not start: {e:#}");
@@ -346,7 +349,15 @@ impl Goals {
         }
     }
 
-    /// Until the goal turn ends: every card of this conversation or from below it is denied at once.
+    /// The goal turn has started. A Pause, a Remove or Stop all that came after the turn was counted and before it ran found no turn
+    /// to cancel: the goal is read again, and the turn is cancelled when the goal is not the active one it was started for.
+    async fn cancel_unwanted(&self, session: &str, acts: u64) {
+        if self.acts_on(session) != acts || !self.now(session).await.is_some_and(|g| g.active()) {
+            self.agent.cancel(session).await;
+        }
+    }
+
+    /// Until the goal turn ends: every card of the goal turn, or of a conversation it started, is denied at once.
     async fn watch(&self, session: &str, handle: kagent_core::agent::TurnHandle, mut cards: broadcast::Receiver<AgentEvent>) -> TurnStatus {
         let mut end = Box::pin(handle.wait());
         loop {
@@ -371,7 +382,12 @@ impl Goals {
         }
     }
 
+    /// Only a card of work nobody attends: the goal turn's own, or one of a conversation that such a turn started. A card of a child
+    /// the owner's own turn started waits for him, also while a goal turn runs.
     fn deny(&self, session: &str, card: &ApprovalRequest) {
+        if !self.agent.permissions().is_unattended(&card.session_id) {
+            return;
+        }
         let mut at = card.session_id.clone();
         for _ in 0..MAX_DEPTH {
             if at == session {

@@ -234,7 +234,7 @@ async fn a_failed_turn_pauses_the_goal() {
 async fn the_owner_pauses_resumes_and_removes() {
     let r = rig(vec![Step::Hold]).await;
     r.goals.set(&r.session, "Sort the photos", None).await.unwrap();
-    until(&r, |g| g.in_turn).await;
+    held(&r).await;
     assert!(r.agent.is_running(&r.session).await);
     let paused = r.goals.pause_by_owner(&r.session).await.unwrap();
     assert_eq!((paused.state, paused.reason.as_deref()), (GoalState::Paused, Some(BY_OWNER)));
@@ -346,7 +346,7 @@ async fn a_new_goal_after_the_owners_stop_runs_its_turns() {
     // Stop, Remove, a new goal: setting it is his word that the work goes on, as his Resume is.
     let r = rig(vec![Step::Hold]).await;
     r.goals.set(&r.session, "Sort the photos", None).await.unwrap();
-    until(&r, |g| g.in_turn).await;
+    held(&r).await;
     r.agent.stop_by_owner(&r.session).await;
     assert_eq!(until(&r, state(GoalState::Paused)).await.reason.as_deref(), Some(STOPPED));
     r.goals.remove(&r.session).await.unwrap();

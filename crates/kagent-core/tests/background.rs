@@ -120,3 +120,28 @@ async fn the_kill_switch_says_killed_and_tells_no_session() {
     let stored = w.store.load_messages(&w.session).await.unwrap();
     assert!(!stored.iter().any(|m| m.role == Role::User && m.content.contains("finished")), "a killed task tells nobody");
 }
+
+/// A command that a turn nobody attends left running wakes a turn when it ends: that turn is judged as in `ask` too, in full control
+/// (session-goal.md section 6.3). The owner's own next turn is judged by the mode again.
+#[tokio::test]
+async fn the_turn_that_a_background_command_of_unattended_work_wakes_asks_in_full_control() {
+    let change = |id: &str| ModelResponse { tool_calls: vec![ToolCall { id: id.into(), name: "shell".into(), input: json!({"command": "touch made-by-the-woken-turn"}) }], ..Default::default() };
+    let mut w = world(vec![shell_call("ls"), say("started"), change("call_woken"), say("it was denied"), change("call_mine"), say("done")]).await;
+    let engine = w.agent.permissions().clone();
+    engine.set_unattended(&w.session, true);
+    let SendOutcome::Started { handle, .. } = w.agent.send(&w.session, "work on the goal".into(), kagent_core::protocol::Via::Task).await.unwrap() else { panic!("a turn starts") };
+    assert_eq!(handle.wait().await.status, TurnStatus::Completed);
+    engine.set_unattended(&w.session, false);
+    wait_event(&mut w.events, 10, |e| task_event(e, "done")).await;
+    // The woken turn wants to change something: a card, where full control alone would have run it.
+    let card = wait_event(&mut w.events, 10, |e| matches!(e, AgentEvent::ApprovalRequested(c) if c.tool == "shell")).await;
+    let AgentEvent::ApprovalRequested(card) = card else { unreachable!() };
+    assert!(engine.is_unattended(&w.session));
+    w.agent.broker().resolve(&card.request_id, kagent_core::permission::ApprovalDecision::Deny { reason: Some("not without the owner".into()) }, kagent_core::permission::ApprovalVia::Rule);
+    w.agent.wait_idle(&w.session).await;
+    let denied = w.store.load_messages(&w.session).await.unwrap().into_iter().filter(|m| m.role == Role::Tool).any(|m| m.content.contains("not without the owner"));
+    assert!(denied, "the change of the woken turn did not run");
+    let SendOutcome::Started { handle, .. } = w.agent.send(&w.session, "now I am here".into(), Default::default()).await.unwrap() else { panic!("a turn starts") };
+    assert_eq!(handle.wait().await.status, TurnStatus::Completed);
+    assert!(!engine.is_unattended(&w.session) && w.agent.broker().pending().is_empty(), "the owner's own turn runs it unasked");
+}

@@ -3,7 +3,12 @@
 //! - the conversation whose goal turn runs now, set by the goal's driver for the length of that turn;
 //! - a conversation that was started by unattended work (a subagent, a coding agent's run): marked when it is made and for as long as the
 //!   daemon runs, so it stays judged this way after the turn that started it has ended;
-//! - a conversation whose running turn was started by the report of such a child.
+//! - a conversation whose running turn is not the owner's own and started after unattended work ran there: what such work left running
+//!   (a child, a background command, a media job) wakes it, or the owner's Retry goes on with a goal turn that failed. Until the
+//!   owner's next own turn in that conversation, every such turn is unattended too.
+//!
+//! A child's mark is never taken off while the daemon runs (its conversation is not reused); the marks are lost at a restart, where
+//! no goal turn runs and no child is alive.
 //!
 //! Every reader of the permission mode that decides about a call asks `mode_for`, never `mode`.
 
@@ -18,8 +23,21 @@ pub(super) struct Marks {
     turns: std::collections::HashSet<String>,
     /// A conversation started by unattended work, with the conversation that started it.
     born: std::collections::HashMap<String, String>,
-    /// The conversations whose running turn a report of such a child started.
+    /// The conversations whose running turn is not the owner's and started after unattended work ran there.
     reports: std::collections::HashSet<String>,
+    /// The conversations where unattended work ran since the owner's last own turn.
+    since: std::collections::HashSet<String>,
+}
+
+/// What starts a turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnBy {
+    /// The owner: his message, his voice.
+    Owner,
+    /// Something that reports back to the conversation: a child, a background command, a media job (`Via::Agent`).
+    Report,
+    /// A task, a schedule, a watch, a turn that is tried again and was none of the owner's.
+    Other,
 }
 
 impl PermissionEngine {
@@ -28,8 +46,11 @@ impl PermissionEngine {
         let mut marks = self.unattended.write().unwrap();
         if unattended {
             marks.turns.insert(session_id.to_string());
+            marks.since.insert(session_id.to_string());
         } else {
+            // The turn ended: between turns nothing runs, and the next turn is marked anew when it starts.
             marks.turns.remove(session_id);
+            marks.reports.remove(session_id);
         }
     }
 
@@ -41,11 +62,17 @@ impl PermissionEngine {
         }
     }
 
-    /// A turn of `session_id` starts. `by_report`: a report of a child started it. Such a turn is unattended when a child of this
-    /// conversation was started by unattended work; any other turn takes that mark off.
-    pub fn turn_starts(&self, session_id: &str, by_report: bool) {
+    /// A turn of `session_id` starts. One that is not the owner's own is unattended when unattended work ran in this conversation since
+    /// his last own turn: what such work left running (a child, a background command, a media job) does not bring the owner back when
+    /// it ends, and a goal turn he tries again stays a goal turn. So is the turn a report starts in a conversation that unattended
+    /// work started a child of. The owner's own turn takes that off.
+    pub fn turn_starts(&self, session_id: &str, by: TurnBy) {
         let mut marks = self.unattended.write().unwrap();
-        if by_report && marks.born.values().any(|parent| parent == session_id) {
+        if by == TurnBy::Owner {
+            marks.since.remove(session_id);
+        }
+        let after = by != TurnBy::Owner && marks.since.contains(session_id);
+        if after || (by == TurnBy::Report && marks.born.values().any(|parent| parent == session_id)) {
             marks.reports.insert(session_id.to_string());
         } else {
             marks.reports.remove(session_id);
