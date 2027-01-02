@@ -10,6 +10,10 @@ const { definitionToFlow } = await load("views/flows/definitionToFlow.ts");
 const { mapToFlow, schedulesOf } = await load("views/flows/mapToFlow.ts");
 const { parseTabs, closeTab, moveTab, idOfTab, tabOfId } = await load("views/flows/tabs.ts");
 const { layoutFlow } = await load("components/diagram/flow/layout.ts");
+const H = await load("components/canvas/history.ts");
+const P = await load("components/canvas/positions.ts");
+const K = await load("components/canvas/keys.ts");
+const D = await load("views/flows/draft.ts");
 
 // `GET /api/workflows` of a fresh daemon, the shipped definitions; the suite checks that it is what the daemon answers today.
 const shipped = JSON.parse(readFileSync(new URL("fixtures/flows-shipped-workflows.json", import.meta.url), "utf8"));
@@ -98,5 +102,56 @@ check("stored tabs that are not tabs are ignored", [parseTabs("nonsense"), parse
 check("closing a tab goes to its left neighbour", [closeTab(["a", "b", "c"], "b"), closeTab(["a", "b"], "a")], [{ open: ["a", "c"], next: "a" }, { open: ["b"], next: "" }]);
 check("a tab moves to where it is dropped", [moveTab(["a", "b", "c"], "c", "a"), moveTab(["a", "b", "c"], "a", "c"), moveTab(["a"], "z", "a")], [["c", "a", "b"], ["b", "c", "a"], ["a"]]);
 check("the Map has an address no workflow can have", [idOfTab(""), tabOfId(".map"), tabOfId("a"), tabOfId(null)], [".map", "", "a", null]);
+
+// Undo and redo (flow-canvas.md section 9).
+let h = H.begin({ n: 0 });
+check("history: nothing to undo or redo at the start", [H.canUndo(h), H.canRedo(h)], [false, false]);
+h = H.push(H.push(h, { n: 1 }), { n: 2 });
+check("history: the same snapshot is no change", H.push(h, { n: 2 }), h);
+check("history: undo twice, redo once", H.redo(H.undo(H.undo(h))).present, { n: 1 });
+check("history: a change after an undo drops what was undone", [H.canRedo(H.push(H.undo(h), { n: 5 })), H.push(H.undo(h), { n: 5 }).past], [false, [{ n: 0 }, { n: 1 }]]);
+check("history: undo at the start changes nothing", H.undo(H.begin({ n: 0 })).present, { n: 0 });
+let long = H.begin(0);
+for (let i = 1; i <= 150; i++) long = H.push(long, i);
+check("history: at most 100 steps back", [long.past.length, long.past[0]], [H.LIMIT, 50]);
+
+// Places (section 10).
+const boxes = [{ id: "a", position: { x: 0, y: 0 } }, { id: "b", position: { x: 10.4, y: 20 } }];
+check("a kept place wins, the rest stay where the layout put them", P.place(boxes, { a: { x: 5, y: 6 }, gone: { x: 1, y: 1 } }).map((n) => n.position), [{ x: 5, y: 6 }, { x: 10.4, y: 20 }]);
+check("Tidy writes the layout's places, rounded", P.tidied(boxes), { a: { x: 0, y: 0 }, b: { x: 10, y: 20 } });
+check("only what really moved is a move", P.movedFrom(boxes, { a: { x: 0.2, y: 0 }, b: { x: 30.6, y: 20 }, z: { x: 1, y: 1 } }), { b: { x: 31, y: 20 } });
+
+// Keys and the keyboard wire.
+const key = (k, more = {}) => ({ key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...more });
+check("keys: undo, redo, delete, wire", [K.commandOf(key("z", { ctrlKey: true }), false), K.commandOf(key("Z", { ctrlKey: true, shiftKey: true }), false), K.commandOf(key("Delete"), false), K.commandOf(key("Backspace"), false), K.commandOf(key("w"), false), K.commandOf(key("w", { ctrlKey: true }), false)], ["undo", "redo", "delete", "delete", "wire", null]);
+check("keys: what is typed in a field is the field's", [K.commandOf(key("Delete"), true), K.commandOf(key("z", { ctrlKey: true }), true)], [null, null]);
+check("a keyboard wire goes to any other box", K.wireTargets(boxes, "a").map((n) => n.id), ["b"]);
+
+// What drawing does to a definition (section 11).
+const full = def("plan-implement-review");
+const roles = (d) => d.steps.map((s) => s.do ?? s.role);
+const noBack = D.remove(full, [], [{ source: "step:review", target: "step:build" }]);
+check("deleting the back wire removes on_changes", [noBack.refused, noBack.def.steps[2].on_changes], ["", null]);
+check("the back wire can be drawn from the reviewer to the implementer only", [D.wireRule(noBack.def, "step:review", "step:build"), D.wireRule(noBack.def, "step:build", "step:review"), D.wireRule(noBack.def, "step:plan", "step:build"), D.wireRule(noBack.def, "start", "end")], [null, D.FIXED_WIRE, D.FIXED_WIRE, D.FIXED_WIRE]);
+check("there is one back wire", D.wireRule(full, "step:review", "step:build"), "review already sends changes back to build: delete that wire first.");
+check("drawing it sets on_changes", D.wire(noBack.def, "step:review", "step:build").steps[2].on_changes, { back_to: "build", max_rounds: 3, then: "owner" });
+check("a refused wire changes nothing", D.wire(noBack.def, "step:plan", "step:build"), noBack.def);
+check("its rounds are 1 to 5", [D.setRounds(full, 2, 5).steps[2].on_changes.max_rounds, D.setRounds(full, 2, 6), D.setRounds(full, 2, 0)], [5, full, full]);
+const noGate = D.remove(full, ["gate:plan"], []).def;
+check("deleting the approval removes the gate, by node or by wire", [noGate.steps[0].gate, D.remove(full, [], [{ source: "step:plan", target: "gate:plan" }]).def.steps[0].gate, D.remove(full, [], [{ source: "gate:plan", target: "step:build" }]).def.steps[0].gate], [null, null, null]);
+check("the palette puts the approval back", [D.addable(noGate).map((a) => a.id), D.add(noGate, "gate").steps[0].gate], [["do:push", "do:pull_request", "gate"], "owner"]);
+check("every other wire is fixed and says so", [D.remove(full, [], [{ source: "step:build", target: "step:review" }]).refused, D.remove(full, [], [{ source: "step:build", target: "step:review" }]).def], [D.FIXED_WIRE, full]);
+check("start and end stay", [D.remove(full, ["start", "end"], []).refused, D.remove(full, ["start"], []).def], ["The start and the end of a run cannot be deleted.", full]);
+const noBuild = D.remove(full, ["step:build"], []).def;
+check("a step that goes takes the back wire that named it", [roles(noBuild), noBuild.steps[1].on_changes], [["planner", "reviewer", "summary"], null]);
+check("the last step stays", D.remove(D.smallest("x"), ["step:wrap"], []), { def: D.smallest("x"), refused: "A workflow has at least one step." });
+check("the smallest definition offers every role and do step", D.addable(D.smallest("x")).map((a) => a.id), ["role:planner", "role:implementer", "role:reviewer", "do:push", "do:pull_request"]);
+let built = D.smallest("x");
+for (const item of ["role:reviewer", "do:pull_request", "role:planner", "do:push", "role:implementer"]) built = D.add(built, item);
+check("each step is added at its place in the order", roles(built), ["planner", "implementer", "reviewer", "push", "pull_request", "summary"]);
+check("a used role is not offered again, and its item does nothing", [D.addable(built), D.add(built, "role:planner")], [[], built]);
+check("other fields of the definition are kept", D.add({ ...D.smallest("x"), checks: [{ name: "c", argv: ["true"] }], team: [1] }, "role:planner").team, [1]);
+const renamed = D.setStep(full, 1, { ...full.steps[1], id: "make" });
+check("renaming the implementer takes the back wire along", renamed.steps[2].on_changes.back_to, "make");
 
 process.exit(failed ? 1 : 0);

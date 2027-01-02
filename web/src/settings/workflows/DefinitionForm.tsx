@@ -2,7 +2,7 @@
 // daemon validates it and its sentence is shown under the step it names, or above the form.
 import { useState, type FormEvent } from "react";
 import type { PickerModel } from "../../picker";
-import { NAME_RULE, checkOfError, freeRoles, insertAt, newStep, stepOfError, type Definition, type Role, type Step, type Workers } from "./api";
+import { NAME_RULE, checkOfError, freeRoles, insertAt, newStep, renamed, stepOfError, type Definition, type Role, type Step, type Workers } from "./api";
 import ChecksEditor from "./ChecksEditor";
 import StepCard from "./StepCard";
 
@@ -17,12 +17,6 @@ interface Props {
   serverError?: string;
   onSave: (def: Definition) => void;
   onCancel: () => void;
-}
-
-/** The ids of a definition's steps may be renamed: the reviewer's `back_to` follows. */
-function renamed(steps: Step[], i: number, next: Step): Step[] {
-  const before = steps[i].id;
-  return steps.map((s, j) => (j === i ? next : s.on_changes?.back_to === before && next.id !== before ? { ...s, on_changes: { ...s.on_changes, back_to: next.id } } : s));
 }
 
 export default function DefinitionForm({ initial, isNew, workers, models, busy, serverError, onSave, onCancel }: Props) {

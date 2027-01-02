@@ -293,6 +293,12 @@ export function insertAt(steps: Step[], role: Role): number {
   return i < 0 ? steps.length : i;
 }
 
+/** The ids of a definition's steps may be renamed: the reviewer's `back_to` follows. */
+export function renamed(steps: Step[], i: number, next: Step): Step[] {
+  const before = steps[i].id;
+  return steps.map((s, j) => (j === i ? next : s.on_changes?.back_to === before && next.id !== before ? { ...s, on_changes: { ...s.on_changes, back_to: next.id } } : s));
+}
+
 /** A check number in a daemon sentence (`checks[1].argv...`), -1 for the list (`checks: at most 8`), null when it is not about checks. */
 export function checkOfError(message: string): number | null {
   const m = /^checks(?:\[(\d+)\])?/.exec(message);
