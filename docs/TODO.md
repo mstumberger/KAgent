@@ -921,7 +921,7 @@ first. Not verified: only the head of each of those pages was read, no source co
   and proof checks, the claim, the decisions; the reader, its answer in a conversation of its own, the owner's routes, the
   password, Check, Read now; (M3) the reader's six tools with their limits. (M4) the page Settings -> Mailboxes with every field of the watch, links as text in a watch's conversation, Open and Delete under what a reading made. Not verified: any real
   mail server, a real model as the reader, the page against the real daemon.
-- [ ] Session goal: one objective per conversation; after each turn another one starts until the goal is done or blocked, it survives a
+- [x] Session goal: one objective per conversation; after each turn another one starts until the goal is done or blocked, it survives a
   restart and runs under the spend caps and the rules of unattended work (`specs/spend.md`). (`specs/session-goal.md`)
   Built (part G1): the stored goal, the driver, the tool `goal_end`, the four routes, the restart; the window (part G2): `/goal` (with `--turns N`) and the
   goal above the composer with Pause, Resume (ten more turns at the limit) and Remove. Not verified: a real model, the window against the real daemon.
@@ -932,12 +932,19 @@ first. Not verified: only the head of each of those pages was read, no source co
   `secret_run` (a command gets a secret as an environment variable, a card at every call) and the refusal of commands that read the
   keyring; the window's card and Settings -> Secrets (S3). Not built: KeePassXC (S4). Not verified: the real keyring, the
   window against the real daemon.
-- [ ] Side question: a question about the running conversation answered next to the turn, without entering the history and without
+- [x] Side question: a question about the running conversation answered next to the turn, without entering the history and without
   disturbing the turn. (`docs/tools/btw.md`)
-- [ ] Deep research: a tool or skill over the existing web search, fetch and reader that returns a report from several sources with
+  Built (`specs/side-question.md`): `/btw` in the composer, the panel, the price first for a paid model, Stop, the routes. Not built:
+  follow-up questions, a side question by voice or Telegram, one that may read files. Not verified: a real provider's cache, a real model.
+- [x] Deep research: a tool or skill over the existing web search, fetch and reader that returns a report from several sources with
   citations, exact quotes and a list of what could not be verified, with limits on domains and spend. (`docs/tools/deep-research.md`)
-- [ ] Backup command: one command that backs up every store of KAgent (config, data, memory, tickets, time files) with a check of the
+  Built (`specs/research.md`): `/research`, the card with depth and cost, the steps, the check of every quote by code, the report with
+  "Not verified", Save. Not built: PDFs, pages behind a login, the owner's own files as sources, follow-up questions to a report. Not
+  verified: how often a small local model copies a quote exactly, a real search engine.
+- [x] Backup command: one command that backs up every store of KAgent (config, data, memory, tickets, time files) with a check of the
   archive and retention; today only a backup per migration. (`docs/cli/backup.md`)
+  Built (`specs/backup.md`): `kagentd backup` with `--dry-run`, `--to`, `--with-keys`, `list`, `verify`, `restore --into`, the retention.
+  Not verified: KWallet, a large data folder, `gpg` 2.4 (`specs/backup.md` section 12).
 - [ ] Kubernetes clusters (`specs/kubernetes.md`, security work): the owner lists clusters (k3s first), KAgent reads them through the owner's own kubectl.
   Built (KB1): `settings.kube`, the `kube` tool with its fixed table of reads, the redaction, the shell guard for raw cluster commands (class L), the
   kubeconfig files on the token guard's list. Not built: `diagnose`, changes with undo, the Settings page, the Clusters view, the reads for the
