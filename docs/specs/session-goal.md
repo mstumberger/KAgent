@@ -107,7 +107,8 @@ The owner's words are in the history, so the next goal turn reads them.
      (`afterUnattended`), because something outlives a restart: a local media job that ends and wakes a turn, a goal turn the
      restart cut that the owner tries again. Both are judged as in `ask`. It is also set by a turn that is unattended through a
      child alone (the owner's message came between the goal turn and the child's report), so what that turn leaves and its
-     Retry are covered too. A fork carries it. The other marks are in memory only: after a restart no goal turn runs
+     Retry are covered too. A fork carries it, and a fork whose copied
+     messages end in a turn a task or a report started is marked whatever the original says now. The other marks are in memory only: after a restart no goal turn runs
      (section 9) and no child is alive. The field is in the meta that `GET /api/sessions/:id` returns (`api.md` section 21).
    - **Whose turn is the owner's own.** Only a turn that is sent as his own message (`TurnOpts::by_owner`: the window's message,
      Telegram, his voice) takes the conversation's mark off. A comment on a diff, a captured page and every other text that
@@ -203,8 +204,8 @@ wakes asks in `full` (`crates/kagent-core/tests/background.rs`, a real command);
 cancelled (the function; that the driver calls it right after the start is read from the code by a test); a card of the owner's own
 turn is not denied by the driver; the driver takes off only its own mark; after a restart the turn a report wakes is unattended
 (the stored mark); a turn marked through a child alone marks the conversation again; a root action in a goal turn raises no
-card; a turn tried again, and any text nobody marked as the owner's message, is not his. Not tested: that a fork carries the
-mark; that `set` and `resume` take their change back
+card; a turn tried again, and any text nobody marked as the owner's message, is not his; a fork is marked by
+the turn it ends in. Not tested: that `set` and `resume` take their change back
 when the Stop mark cannot be cleared (no store that fails is at hand); the `widens` flag of the real `tasks` tool is tested in
 `remote/tests_tools.rs`, not through a goal turn; a local media job as what wakes the turn (the same path as a background command); the request limit as the cause of a
 failed goal turn (any failed turn pauses), the route reserve, a real paid media job (the refusal is tested on a tool of its kind), a
