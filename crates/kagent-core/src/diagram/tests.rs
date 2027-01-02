@@ -159,7 +159,7 @@ fn ids_kinds_and_references() {
 #[test]
 fn unknown_fields_and_fields_of_the_other_type() {
     let extra = seq(json!({ "colour": "red" }));
-    assert_eq!(lines(&extra), ["\"colour\": unknown field; a diagram has title, type, evidence and the fields of its type"]);
+    assert_eq!(lines(&extra), ["\"colour\": unknown field; a diagram has title, type, evidence, source and the fields of its type"]);
     assert_eq!(lines(&seq(json!({ "unit": "ms" }))), ["unit: belongs to a waterfall; this is a sequence (actors, messages)"]);
     let mut w = falls(json!([{"id": "a", "name": "a", "start": 0, "end": 1}]));
     w["messages"] = json!([]);
@@ -256,4 +256,36 @@ fn not_an_object() {
     for v in [json!("x"), json!([]), json!(null)] {
         assert!(refused(&v).contains("must be an object"), "{v}");
     }
+}
+
+#[test]
+fn a_source_says_files_and_workflows_and_is_left_out_when_empty() {
+    let source = json!([{"file": "crates/a.rs", "symbol": "run"}, {"file": "web/b.ts"}, {"workflow": "ship"}]);
+    let back = serde_json::to_value(ok(&seq(json!({ "source": source })))).unwrap();
+    assert_eq!(back["source"], source);
+    assert_eq!(serde_json::to_value(ok(&seq(json!({ "source": source.to_string() })))).unwrap()["source"], source, "a JSON text");
+    for none in [json!({}), json!({"source": []}), json!({"source": null})] {
+        assert!(serde_json::to_value(ok(&seq(none))).unwrap().get("source").is_none());
+    }
+    ok(&seq(json!({"source": vec![json!({"file": "f".repeat(200), "symbol": "s".repeat(80)}); 12]})));
+    ok(&seq(json!({"source": [{"workflow": "w".repeat(80)}, {"file": "a..b/..c"}]})));
+}
+
+#[test]
+fn a_source_outside_the_project_or_of_the_wrong_shape_is_refused() {
+    let one = |v: Value| lines(&seq(json!({ "source": [v] })));
+    for file in ["/etc/passwd", "~/a", "../a", "a/../b", "a/..", "a\\b"] {
+        let said = one(json!({ "file": file }));
+        assert_eq!(said, [format!("source[0].file: {} must be a path relative to the project, with no .. and no \\", super::fields::quoted(file))]);
+    }
+    let either = "source[0]: takes either file (with an optional symbol) or workflow".to_string();
+    assert_eq!(one(json!({})), std::slice::from_ref(&either));
+    assert_eq!(one(json!({"file": "a", "workflow": "b"})), std::slice::from_ref(&either));
+    assert_eq!(one(json!({"workflow": "b", "symbol": "c"})), ["source[0].symbol: belongs to a file, not to a workflow"]);
+    assert_eq!(one(json!({"url": "x", "file": "a"})), ["source[0].url: unknown field; known: file, symbol, workflow"]);
+    assert_eq!(one(json!({"file": "f".repeat(201)})), ["source[0].file: 201 characters, at most 200"]);
+    assert_eq!(one(json!({"file": "a", "symbol": "s".repeat(81)})), ["source[0].symbol: 81 characters, at most 80"]);
+    assert_eq!(one(json!({"workflow": "w".repeat(81)})), ["source[0].workflow: 81 characters, at most 80"]);
+    assert_eq!(lines(&seq(json!({"source": vec![json!({"file": "a"}); 13]}))), ["source: 13 items, from 0 to 12"]);
+    assert_eq!(lines(&seq(json!({"source": "a.rs"}))), ["source: must be a list, or a JSON text holding one"]);
 }
