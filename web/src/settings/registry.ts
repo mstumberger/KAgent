@@ -54,6 +54,7 @@ import Telegram from "./sections/Telegram";
 import TelegramNotices from "./sections/TelegramNotices";
 import TelegramVoice from "./sections/TelegramVoice";
 import HomeAssistant from "./sections/HomeAssistant";
+import AgentSecrets from "./sections/AgentSecrets";
 import CalendarSection from "./sections/Calendar";
 import CalendarPlaces from "./sections/CalendarPlaces";
 import MorningReport from "./sections/MorningReport";
@@ -769,6 +770,15 @@ export const SECTIONS: Section[] = [
     keywords: ["home assistant", "smart home", "lights", "heating", "thermostat", "lock", "alarm", "garage", "blinds", "token", "hass", "dom", "luči"],
     icon: "box",
     component: HomeAssistant,
+  },
+  {
+    id: "agent-secrets",
+    title: "Secrets",
+    group: "Agent",
+    description: "Passwords and tokens you typed for the agent on a card. They are kept in this machine's keyring; here are their names, and you can delete them.",
+    keywords: ["secret", "password", "token", "keyring", "api key", "credential", "geslo"],
+    icon: "shield",
+    component: AgentSecrets,
   },
 ];
 
