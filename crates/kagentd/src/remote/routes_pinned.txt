@@ -104,4 +104,6 @@ pass GET /flows
 pass GET /flows/{name}
 pass GET /flows/node-kinds
 pass POST /flows/{name}/check
+pass GET /flows/{name}/layout
+stepUp PUT /flows/{name}/layout
 pass GET /flows/{name}/schedule

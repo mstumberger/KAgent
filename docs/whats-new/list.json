@@ -918,6 +918,20 @@
      "notTried": true
     },
     {
+     "id": "flow-draw",
+     "area": "Workflows and coding agents",
+     "title": "Flows: draw a flow",
+     "text": "A flow, a graph of steps, can now be drawn in Flows: add boxes, fill each one's form and wire one outcome to the next step. Check and Save show what KAgent finds on the box it is about, and Run starts the flow.",
+     "steps": [
+      "Press Flows, then the plus sign and New flow, and give it a name.",
+      "Add a box from the list on the left, select it and fill in its form.",
+      "Draw a wire from an outcome at the lower end of a box to the next one.",
+      "Press Save, then Run, and type the goal."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "flow-starts",
      "area": "Workflows and coding agents",
      "title": "Flows that start by themselves",

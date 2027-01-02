@@ -86,3 +86,23 @@ async fn delete_takes_the_layout_duplicate_copies_it_and_a_new_name_starts_clean
     runs.create(&own("fresh")).unwrap();
     assert!(!file("fresh").exists(), "a layout left under the name is not the new workflow's");
 }
+
+#[tokio::test]
+async fn a_flow_keeps_places_under_its_name_and_they_go_with_it() {
+    let (runs, dir) = rig().await;
+    let flow = json!({"definition": {"name": "mine", "description": "Mine.", "nodes": [{"id": "start", "kind": "start"}, {"id": "end", "kind": "end", "result": "ok"}], "edges": [{"from": "start", "to": "end"}]}});
+    let file = dir.path().join("flows/layouts/mine.json");
+    assert_eq!(refused(runs.flow_layout("mine")).0, StatusCode::NOT_FOUND);
+    assert_eq!(refused(runs.put_flow_layout("mine", &one())).0, StatusCode::NOT_FOUND);
+    assert_eq!(refused(runs.put_flow_layout("../escape", &one())).0, StatusCode::BAD_REQUEST);
+    assert!(!file.exists(), "a refused write leaves nothing");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, serde_json::to_vec(&one()).unwrap()).unwrap();
+    runs.create_flow(&flow).unwrap();
+    assert!(!file.exists(), "a layout left under the name is not the new flow's");
+    assert_eq!(shown(runs.flow_layout("mine").unwrap()), json!({"version": 1, "nodes": {}}));
+    runs.put_flow_layout("mine", &one()).unwrap();
+    assert_eq!(runs.flow_layout("mine").unwrap().nodes.len(), 1);
+    runs.remove_flow("mine").unwrap();
+    assert!(!file.exists(), "the places go with the flow");
+}

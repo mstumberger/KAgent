@@ -1,6 +1,7 @@
 // The canvas's own node and edge (flow-canvas.md section 3): the shapes, classes and marks of the diagrams of answers
 // (diagram.css), drawn by us inside the library's boxes. The constants `nodeTypes` and `edgeTypes` live here, outside components.
-import { BaseEdge, getSmoothStepPath, Handle, Position, useInternalNode, type EdgeProps, type NodeProps } from "@xyflow/react";
+import { Fragment, useEffect } from "react";
+import { BaseEdge, getSmoothStepPath, Handle, Position, useInternalNode, useUpdateNodeInternals, type EdgeProps, type NodeProps } from "@xyflow/react";
 import { LINE } from "../diagram/text";
 import { CORNER, LABEL, NODE } from "../diagram/flow/sizes";
 import type { EdgeKind, NodeBox, NodeKind, Point } from "../diagram/flow/types";
@@ -35,8 +36,14 @@ function Words({ box }: { box: NodeBox }) {
   );
 }
 
-function FlowNodeBox({ data, selected, isConnectable }: NodeProps<CanvasNode>) {
-  const { box, kind, tone, error } = data;
+function FlowNodeBox({ id, data, selected, isConnectable }: NodeProps<CanvasNode>) {
+  const { box, kind, tone, error, ports } = data;
+  // The library measures the ends once; when the outcomes change they are measured again.
+  const measure = useUpdateNodeInternals();
+  const ends = JSON.stringify(ports ?? null);
+  useEffect(() => {
+    measure(id);
+  }, [id, ends, measure]);
   return (
     <>
       <Handle type="target" position={Position.Top} isConnectable={isConnectable} />
@@ -48,7 +55,19 @@ function FlowNodeBox({ data, selected, isConnectable }: NodeProps<CanvasNode>) {
           <Words box={box} />
         </g>
       </svg>
-      <Handle type="source" position={Position.Bottom} isConnectable={isConnectable} />
+      {ports ? (
+        ports.map((port, i) => {
+          const left = `${((i + 1) * 100) / (ports.length + 1)}%`;
+          return (
+            <Fragment key={port}>
+              <Handle type="source" id={port} position={Position.Bottom} isConnectable={isConnectable} style={{ left }} title={port} aria-label={`Wire from ${port}`} />
+              {isConnectable && ports.length > 1 && <span className="fl-port" data-port={port} style={{ left, maxWidth: Math.max(40, box.w / ports.length) }}>{port}</span>}
+            </Fragment>
+          );
+        })
+      ) : (
+        <Handle type="source" position={Position.Bottom} isConnectable={isConnectable} />
+      )}
       {error ? <div className="fl-nodeerr">{error}</div> : null}
     </>
   );

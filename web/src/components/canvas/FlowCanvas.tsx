@@ -27,8 +27,9 @@ export type CanvasMode = "view" | "edit";
 /** What the owner may do here; what is not given cannot be done. */
 export interface Editing {
   /** Why this wire is refused, or null when it may be drawn. */
-  rule?: (source: string, target: string) => string | null;
-  onWire?: (source: string, target: string) => void;
+  rule?: (source: string, target: string, port?: string) => string | null;
+  /** `port`: the outcome the wire leaves on, on a box with several ends. */
+  onWire?: (source: string, target: string, port?: string) => void;
   onRemove?: (nodes: string[], edges: CanvasEdge[]) => void;
   onMove?: (moved: Places) => void;
   onTidy?: () => void;
@@ -66,6 +67,8 @@ export default function FlowCanvas({ canvasMode, nodes, edges, label, edit, note
   const [picked, setPicked] = useState<{ nodes: string[]; edges: string[] }>({ nodes: [], edges: [] });
   const [refused, setRefused] = useState("");
   const [wiring, setWiring] = useState("");
+  /** The outcome chosen from the keyboard, before the target. */
+  const [port, setPort] = useState("");
   const flow = useRef<ReactFlowInstance<CanvasNode, CanvasEdge> | null>(null);
   const box = useRef<HTMLDivElement>(null);
   // Tidy makes another picture, so it is fitted again; a frame later, when the new places are in the library.
@@ -120,15 +123,15 @@ export default function FlowCanvas({ canvasMode, nodes, edges, label, edit, note
     onChosen?.(node, edge);
   }, [picked, onChosen]);
 
-  const wire = (source: string, target: string) => {
-    const why = can.rule?.(source, target) ?? null;
+  const wire = (source: string, target: string, from?: string) => {
+    const why = can.rule?.(source, target, from) ?? null;
     setRefused(why ?? "");
-    if (!why) can.onWire?.(source, target);
+    if (!why) can.onWire?.(source, target, from);
   };
   const connectEnd: OnConnectEnd = (_, s) => {
     if (s.isValid || !s.fromNode || !s.toNode || s.fromNode.id === s.toNode.id) return;
     const [from, to] = s.fromHandle?.type === "target" ? [s.toNode.id, s.fromNode.id] : [s.fromNode.id, s.toNode.id];
-    setRefused(can.rule?.(from, to) ?? WHY_ENDS);
+    setRefused(can.rule?.(from, to, (s.fromHandle?.type === "target" ? s.toHandle?.id : s.fromHandle?.id) ?? undefined) ?? WHY_ENDS);
   };
   const remove = () => {
     if (!can.onRemove || picked.nodes.length + picked.edges.length === 0) return;
@@ -144,7 +147,11 @@ export default function FlowCanvas({ canvasMode, nodes, edges, label, edit, note
     setTidies((n) => n + 1);
   };
   const startWire = () => {
-    if (can.onWire && picked.nodes.length === 1) setWiring(picked.nodes[0]);
+    if (!can.onWire || picked.nodes.length !== 1) return;
+    const ports = shown.find((n) => n.id === picked.nodes[0])?.data.ports;
+    if (ports?.length === 0) return setRefused(can.rule?.(picked.nodes[0], "") ?? WHY_ENDS);
+    setPort(ports?.length === 1 ? ports[0] : "");
+    setWiring(picked.nodes[0]);
   };
   const endWire = () => {
     setWiring("");
@@ -173,6 +180,7 @@ export default function FlowCanvas({ canvasMode, nodes, edges, label, edit, note
   const onDouble = useCallback((_: MouseEvent, n: CanvasNode) => onOpen?.(n.id), [onOpen]);
   const source = shown.find((n) => n.id === wiring);
   const words = refused || note || "";
+  const asked = source?.data.ports && !port ? source.data.ports : undefined;
 
   return (
     <div className="fl-work" data-mode={canvasMode} onKeyDown={onKeys}>
@@ -205,8 +213,8 @@ export default function FlowCanvas({ canvasMode, nodes, edges, label, edit, note
             onSelectionChange={onSelectionChange}
             onNodeDoubleClick={onDouble}
             onNodeClick={() => setRefused("")}
-            isValidConnection={(c) => !can.rule || can.rule(c.source, c.target) === null}
-            onConnect={(c) => wire(c.source, c.target)}
+            isValidConnection={(c) => !can.rule || can.rule(c.source, c.target, c.sourceHandle ?? undefined) === null}
+            onConnect={(c) => wire(c.source, c.target, c.sourceHandle ?? undefined)}
             onConnectStart={() => setRefused("")}
             onConnectEnd={connectEnd}
             nodesDraggable={!!can.onMove}
@@ -227,13 +235,15 @@ export default function FlowCanvas({ canvasMode, nodes, edges, label, edit, note
             <MiniMap pannable zoomable />
           </ReactFlow>
         </div>
-        {source && (
+        {source && asked && <WirePicker key="port" from={`${nameOf(source)} on`} targets={asked.map((p) => ({ id: p, name: p }))} onPick={setPort} onClose={endWire} />}
+        {source && !asked && (
           <WirePicker
-            from={nameOf(source)}
-            targets={wireTargets(shown, source.id, can.rule).map((n) => ({ id: n.id, name: nameOf(n) }))}
+            key="target"
+            from={port ? `${nameOf(source)} (${port})` : nameOf(source)}
+            targets={wireTargets(shown, source.id, can.rule && ((a, b) => can.rule!(a, b, port || undefined))).map((n) => ({ id: n.id, name: nameOf(n) }))}
             onPick={(to) => {
               endWire();
-              wire(source.id, to);
+              wire(source.id, to, port || undefined);
             }}
             onClose={endWire}
           />

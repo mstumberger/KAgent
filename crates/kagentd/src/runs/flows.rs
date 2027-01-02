@@ -179,6 +179,7 @@ impl Runs {
             return Err(conflict(format!("a flow named '{}' exists already: choose another name, or edit it", def.name)));
         }
         self.write_flow(&def)?;
+        self.drop_layout(&def.name);
         Ok(def)
     }
 
@@ -215,7 +216,9 @@ impl Runs {
     pub fn remove_flow(&self, name: &str) -> Result<(), HttpError> {
         let path = self.flow_path(name)?;
         let _guard = self.lock.lock().unwrap();
-        std::fs::remove_file(path).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { not_found(format!("no flow '{name}'")) } else { internal(format!("the file cannot be removed: {e}")) })
+        std::fs::remove_file(path).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { not_found(format!("no flow '{name}'")) } else { internal(format!("the file cannot be removed: {e}")) })?;
+        self.drop_layout(name);
+        Ok(())
     }
 
     pub fn flows_json(&self) -> Value {

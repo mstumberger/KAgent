@@ -57,7 +57,7 @@ async fn an_agent_token_has_no_route_to_a_flow() {
     let (_, b) = r.post(&t, "/api/agent/call", json!({"tool": "read_file", "input": {"path": format!("{home}/flows/mine.yaml")}})).await;
     assert_eq!(b["error"]["code"], "refused", "{b}");
     assert_eq!(r.ran("write_file"), 0);
-    for path in ["flows", "flows/mine", "flows/mine/check", "flows/mine/run", "flows/mine/schedule", "runs/run_x/nodes/ask/answer"] {
+    for path in ["flows", "flows/mine", "flows/mine/check", "flows/mine/layout", "flows/mine/run", "flows/mine/schedule", "runs/run_x/nodes/ask/answer"] {
         for method in [reqwest::Method::GET, reqwest::Method::POST, reqwest::Method::PUT, reqwest::Method::DELETE] {
             let res = r.req(method.clone(), &format!("/api/agent/{path}"), &t).json(&json!({"definition": {}})).send().await.unwrap();
             assert_eq!(res.status(), 404, "{method} {path}");

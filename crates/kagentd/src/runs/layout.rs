@@ -1,5 +1,5 @@
-//! Where the boxes of the Flows canvas stand (flow-canvas.md section 10): `<config>/flows/layouts/<name>.json` for a workflow and
-//! `.map.json` for the Map, beside the definitions and never inside them. Only a picture: a file that cannot be read counts as none.
+//! Where the boxes of the Flows canvas stand (flow-canvas.md section 10): `<config>/flows/layouts/<name>.json` for a workflow or a flow (they never
+//! share a name) and `.map.json` for the Map, beside the definitions and never inside them. Only a picture: a file that cannot be read counts as none.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -113,6 +113,19 @@ impl Runs {
         self.write_layout(name, body)
     }
 
+    /// GET `/api/flows/:name/layout`.
+    pub fn flow_layout(&self, name: &str) -> Result<Layout, HttpError> {
+        self.flow(name)?;
+        Ok(self.read_layout(name))
+    }
+
+    /// PUT `/api/flows/:name/layout`.
+    pub fn put_flow_layout(&self, name: &str, body: &Value) -> Result<Layout, HttpError> {
+        let _guard = self.lock.lock().unwrap();
+        self.flow(name)?;
+        self.write_layout(name, body)
+    }
+
     pub fn map_layout(&self) -> Layout {
         self.read_layout(MAP)
     }
@@ -151,6 +164,14 @@ pub async fn get(State(st): State<Arc<AppState>>, Path(name): Path<String>) -> A
 
 pub async fn put(State(st): State<Arc<AppState>>, Path(name): Path<String>, Json(body): Json<Value>) -> ApiResult<Json<Layout>> {
     Ok(Json(st.runs.put_layout(&name, &body)?))
+}
+
+pub async fn flow_get(State(st): State<Arc<AppState>>, Path(name): Path<String>) -> ApiResult<Json<Layout>> {
+    Ok(Json(st.runs.flow_layout(&name)?))
+}
+
+pub async fn flow_put(State(st): State<Arc<AppState>>, Path(name): Path<String>, Json(body): Json<Value>) -> ApiResult<Json<Layout>> {
+    Ok(Json(st.runs.put_flow_layout(&name, &body)?))
 }
 
 pub async fn map_get(State(st): State<Arc<AppState>>) -> Json<Layout> {

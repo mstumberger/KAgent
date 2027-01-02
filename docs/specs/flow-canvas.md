@@ -2,7 +2,8 @@
 
 Status: parts F1, F2a and F2 of the flow work (owner, 2027-01-02). F1 and F2a are the pictures (sections 1 to 8); F2 is editing by
 drawing (sections 9 to 12): boxes are moved, wires drawn and deleted, and that changes what KAgent already has (workflow definitions,
-schedules, triggers). It adds no new kind of step. Graph-shaped flows, new step kinds and the state of a live run on the canvas come later.
+schedules, triggers). It adds no new kind of step. Part F3c (section 13) draws and edits the graph flows of `flows.md` section 2; the
+state of a live run on the canvas comes later.
 
 Code: `web/src/views/flows/` (the view, the tabs, the two pure functions), `web/src/components/canvas/` (the canvas). Read with
 `workflows.md` (definitions and schedules), `triggers.md` (event triggers), `diagrams.md` section 9 (the layout and the look) and
@@ -161,6 +162,8 @@ All words of a workflow, a schedule and a trigger are set as text.
   `<config>/flows/layouts/.map.json` for the Map (`config.md` section 17), written at once on every move, Tidy, undo and redo.
 - `{"version": 1, "nodes": {"<node id>": {"x": 0, "y": 0}}}`: unknown fields are refused, at most 200 nodes, ids of 1 to 200
   characters without control characters, x and y finite and within -100000 to 100000. The name follows the rule of workflow names.
+- A flow's places are in the same folder, under its name (a flow and a workflow never share one): `GET` and `PUT /api/flows/:name/layout`,
+  404 for a flow that is not there or not valid. Deleting a flow deletes them; creating one removes what was left over under its name.
 - A node without a stored place, or a stored place of a node that is gone, falls back to the automatic layout. No file: all automatic.
 - Shipped workflows have positions too: a layout is not a definition.
 - Deleting a workflow deletes its layout; duplicating copies it; creating a workflow removes a layout left over under its name.
@@ -216,3 +219,58 @@ each drops a node that is not saved yet, to be wired to one workflow.
   other (a -> b -> a)."
 - Undo of a deleted trigger makes it again with the hash of the workflow as it was when it was deleted (the daemon refuses another one,
   409); it is switched on again only when it was on, nothing had changed since its approval, and the permission mode is the same.
+
+## 13. A flow tab
+
+A graph flow (`flows.md` section 2) is a tab like a workflow: same tab bar, same address `/flows/<name>` (the two never share a name),
+same canvas, drafts, undo, Tidy and positions. The daemon's checks are the only judge; what the page checks is a help.
+
+**Finding one.** The chooser behind "+" lists the flows after the workflows, each marked "Flow", and has "New flow" beside "New
+workflow": a name (the rule of workflow names), then `POST /api/flows` with `{name, description: "A new flow.", nodes: [start, end
+(result ok)], edges: [start to end]}`, and its tab. A flow's tab says "flow" after its name. A file in `invalid` shows the daemon's
+reason. When the list of flows cannot be read a line says why and no tab closes. The Map does not draw flows.
+
+**What is drawn.** One box per node: its id, and under it its kind in words (and the profile, workflow, skill or tool it names). The
+shape and a mark tell start, end, decision and wait apart as well, never colour alone. Every edge carries its outcome as a label; an edge
+with `max_rounds` is a back edge labelled `<outcome>, at most <n> rounds`; several edges from a node to itself are one line with the
+labels joined. A `for_each` has a dashed line "for each item" to the node it runs; that line is the node's field, not an edge.
+
+**Editing.** A box has one lower end per outcome of its kind (a `wait_owner`: per button), named at the end when there are several; a wire is drawn from an
+outcome to a node. One outcome has one edge: a new wire replaces it. A wire that closes a loop starts with `max_rounds: 3`. From the
+keyboard, `w` asks for the outcome first (when there are several) and then for the node. Selecting a wire edits its `max_rounds`.
+Deleting a node deletes its edges; the start is not deleted.
+
+**The palette** is the kinds of `GET /api/flows/node-kinds`, in its order; no kind and no field is listed in the page. A new node has the
+id of its kind (`-2`, `-3` when taken) and only what its fields need to be there. A second start says why it cannot be added.
+
+**The form** of the selected node is made from the `fields` of its kind:
+
+| `type` | Control | Kept as |
+|---|---|---|
+| `id` | a text field, applied on Enter or on leaving it; renaming also changes the edges, the `node` fields and the references that name it, and its place | text |
+| `text`, `template` | a field; a template is a text area with the references listed | text |
+| `words` | one field per entry, with add and remove | list of texts |
+| `number` | a number field | number; empty: the field is left out |
+| `object` | a JSON text area with a parse check; while it is not a JSON object Save is off | object; empty: left out |
+| `choice`, `choices` | a select, check boxes, of `values` | text, list |
+| `reference` | a field that suggests the references to the fields of other nodes | text |
+| `value` | its type (text, number, true or false) and the value | that type |
+| `worker` | a select of the subagent profiles and coding agents | `{kind, profile}` |
+| `model` | the model chooser (`chooser.md`); for a coding agent its own model name | text; empty: left out |
+| `workflow`, `skill`, `tool`, `node` | a select of the workflows, the skills that are on, the route's `tools`, the other nodes | text |
+
+A tool's arguments come with the list of the chosen tool's parameters from its schema (name, type, required, description). `required`,
+`min` and `max` are shown and the field says when it breaks one. With nothing selected the panel holds the description and the budgets
+of the run and of a task.
+
+**Findings.** "Check" sends `POST /api/flows/:name/check`. The finding is listed in the panel and, when its sentence names a node (or an
+edge), that box has a badge and the sentence, and its form shows it. A change clears it. The route answers the first problem only.
+
+**Save** checks first; with a finding nothing is written. Else `PUT /api/flows/:name` with the whole draft. A refusal keeps the draft
+and shows the daemon's sentence.
+
+**Run** (off while the tab is unsaved) asks for a goal and a project and sends `POST /api/flows/:name/run`. The answer gives "Open run"
+(the Runs view). A refusal is shown in the daemon's words. Schedules are not edited here: a workflow tab has no schedule control either.
+
+Tests: `scripts/flows_unit.mjs` (the picture and the changes, every kind of `scripts/fixtures/flows-node-kinds.json`, which the suite
+checks against the daemon) and `scripts/test-flows-web.py`.
