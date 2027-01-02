@@ -38,6 +38,15 @@ struct Seen {
     target: Option<String>,
 }
 
+/// Whether the archive's link name and the list's lead to the same place: as text, or part by part without the `//` and `.` the archive
+/// library drops from a long name. `..` and a leading `/` count. Restore takes the list's text, never the archive's.
+fn same_target(a: &Option<String>, b: &Option<String>) -> bool {
+    fn lexical(t: &str) -> (bool, Vec<&str>) {
+        (t.starts_with('/'), t.split('/').filter(|p| !p.is_empty() && *p != ".").collect())
+    }
+    a == b || matches!((a, b), (Some(a), Some(b)) if lexical(a) == lexical(b))
+}
+
 /// Read all of it and compare. `Err`: what is wrong, at most 20 lines.
 pub fn verify(from: &mut Source, stop: &Stop) -> Result<Manifest, Vec<String>> {
     let one = |e: String| vec![e];
@@ -95,7 +104,7 @@ pub fn verify(from: &mut Source, stop: &Stop) -> Result<Manifest, Vec<String>> {
     for f in &manifest.files {
         match seen.remove(&f.path) {
             None => wrong.push(format!("{}: is missing", f.path)),
-            Some(s) if s.kind != f.kind || s.size != f.size || s.sha256 != f.sha256 || s.target != f.target => wrong.push(format!("{}: is not what was saved", f.path)),
+            Some(s) if s.kind != f.kind || s.size != f.size || s.sha256 != f.sha256 || !same_target(&s.target, &f.target) => wrong.push(format!("{}: is not what was saved", f.path)),
             Some(_) => {}
         }
     }

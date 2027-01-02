@@ -67,7 +67,13 @@ fn one<W: Write>(tar: &mut tar::Builder<W>, item: &Item, lists: &mut Lists, work
     if let Kind::Link(target) = &item.kind {
         let mut h = header(0, 0o777, item.mtime);
         h.set_entry_type(tar::EntryType::Symlink);
-        tar.append_link(&mut h, &item.path, target)?;
+        // As written: `append_link` drops `//` and `.` parts. A name that does not fit the header field needs its long-name entry.
+        if target.len() <= h.as_old().linkname.len() {
+            h.set_link_name_literal(target)?;
+            tar.append_data(&mut h, &item.path, std::io::empty())?;
+        } else {
+            tar.append_link(&mut h, &item.path, target)?;
+        }
         return Ok(Some(Entry { path: item.path.clone(), kind: EntryKind::Link, size: 0, mode: 0o777, sha256: String::new(), target: Some(target.clone()) }));
     }
     let content = match take(item, work, stop)? {

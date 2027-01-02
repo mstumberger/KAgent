@@ -170,3 +170,45 @@ fn the_check_of_a_backup_refuses_a_name_that_restore_would_refuse() {
     let why = verified(&bad).unwrap_err().join("; ");
     assert!(why.contains("it could not be restored"), "{why}");
 }
+
+/// The archive library rewrites a link's name part by part (`//` and `.` parts are dropped): what was saved is still what was there.
+#[test]
+fn a_link_whose_target_has_a_double_slash_or_a_dot_part_is_backed_up_and_restored_as_written() {
+    let h = Home::new();
+    let targets = [
+        "/made//up".to_string(),
+        "./a/./b".to_string(),
+        "a//b/../c".to_string(),
+        // 150 bytes: it stays over 100 bytes without its `//`.
+        format!("/made//{}", "a".repeat(143)),
+        // 102 bytes that are 99 without `//` and `/.`: the library writes the shorter one.
+        format!("/made//./{}", "b".repeat(93)),
+    ];
+    std::fs::create_dir_all(h.paths.config.join("skills")).unwrap();
+    for (n, to) in targets.iter().enumerate() {
+        symlink(to, h.paths.config.join(format!("skills/link-{n}"))).unwrap();
+    }
+    let made = h.make().expect("the backup passes its own check");
+    assert!(verified(&made.file).is_ok());
+    let r = restore(&h.paths, &made.file, &h.dir.path().join("back"), None, &Stop(&GO)).unwrap();
+    for (n, to) in targets.iter().enumerate() {
+        let got = std::fs::read_link(r.into.join(format!("config/skills/link-{n}"))).unwrap();
+        assert_eq!(got.as_os_str(), OsStr::new(to), "link {n}");
+    }
+}
+
+/// Only `//` and `.` parts are let pass: a link name that leads elsewhere than the list says is still a bad backup.
+#[test]
+fn a_link_that_leads_elsewhere_in_the_archive_is_still_wrong() {
+    use super::tests_restore::{archive_saying, link};
+    let h = Home::new();
+    let listed = |in_archive: &str, in_list: &str| {
+        let file = archive_saying(&h, 1, &[link("config/way", in_archive)], |list| list["files"][0]["target"] = in_list.into());
+        verified(&file).map(|_| ()).map_err(|why| why.join("; "))
+    };
+    assert_eq!(listed("/made/up", "/made//./up"), Ok(()));
+    for (in_archive, in_list) in [("/other/place", "/made/up"), ("made/up", "/made/up"), ("/made/up", "/made/x/../up"), ("/made/up", "/made/up/more")] {
+        let why = listed(in_archive, in_list).expect_err(in_list);
+        assert!(why.contains("config/way: is not what was saved"), "{in_archive} for {in_list}: {why}");
+    }
+}
