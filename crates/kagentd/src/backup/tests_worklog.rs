@@ -255,12 +255,14 @@ fn the_mark_of_a_watchs_password_is_not_a_key_to_enter_again() {
     let h = Home::new();
     h.put("config/mail-watch-w1.secret", "me\npw");
     h.put("config/mail-watch-w1-kept.secret", "file");
+    // Only that one name: another secret that happens to end the same way is a key.
+    h.put("config/other-kept.secret", "a key");
     let made = h.make().unwrap();
     let said = report::made(&made);
-    assert!(said.contains("mail-watch-w1.secret") && !said.contains("kept.secret"), "{said}");
+    assert!(said.contains("mail-watch-w1.secret") && said.contains("other-kept.secret") && !said.contains("w1-kept.secret"), "{said}");
     let r = restore(&h.paths, &made.file, &h.dir.path().join("back"), None, &Stop(&GO)).unwrap();
     let said = report::restored(&r, &h.paths);
-    assert!(said.contains("mail-watch-w1.secret") && !said.contains("kept.secret"), "{said}");
+    assert!(said.contains("mail-watch-w1.secret") && !said.contains("w1-kept.secret"), "{said}");
 }
 
 /// The tracker reads day files through a linked folder of any name: the hours behind one are named. A link that holds no day file is not.

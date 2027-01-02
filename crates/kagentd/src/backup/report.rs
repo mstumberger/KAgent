@@ -55,7 +55,8 @@ fn names(title: &str, names: &[String]) -> String {
 /// The keys a backup without keys leaves out. A mailbox watch's mark of where its password was kept is left out with them and
 /// is no key: nothing is to be entered again for it (the watch writes it anew when it reads its password).
 fn keys(lists: &Lists) -> Vec<String> {
-    let key = |l: &&Left| l.why.starts_with(A_KEY) && !l.path.ends_with("-kept.secret");
+    let mark = |path: &str| path.strip_prefix("config/mail-watch-").is_some_and(|rest| rest.ends_with("-kept.secret") && !rest.contains('/'));
+    let key = |l: &&Left| l.why.starts_with(A_KEY) && !mark(&l.path);
     lists.left_out.iter().filter(key).map(|l| l.path.clone()).chain(lists.blanked.iter().map(|b| format!("the keys in {b}"))).collect()
 }
 
