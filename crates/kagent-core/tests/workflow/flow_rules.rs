@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use kagent_core::workflow::flow::{FlowDefinition, FlowStart, Known, NodeState};
+use kagent_core::workflow::flow::{FlowDefinition, FlowBy, FlowStart, Known, NodeState};
 use kagent_core::workflow::{EngineError, RunState, TaskState};
 
 use super::checks::{approve, script};
@@ -69,7 +69,7 @@ async fn the_engine_checks_a_definition_itself_at_the_start() {
         let text = text(BUDGET, &[START, "id: sub, kind: workflow, workflow: gone, goal: x", END], &["from: start, to: sub", "from: sub, to: done"]);
         FlowDefinition::parse(&text, name, &Known { profile: &|_, _| true, workflow: &any })
     }));
-    let start = FlowStart { flow: "f".into(), project: f.w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, attended: true };
+    let start = FlowStart { flow: "f".into(), project: f.w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, by: FlowBy::Hand };
     let refused = f.w.engine.start_flow(start).await.unwrap_err();
     assert!(matches!(&refused, EngineError::Invalid(m) if m == "node `sub`: there is no workflow `gone`"), "{refused}");
     assert!(f.w.engine.list(None).is_empty());

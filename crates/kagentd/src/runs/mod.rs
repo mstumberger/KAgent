@@ -51,6 +51,8 @@ mod defs_tests;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]
+mod schedule_flow_tests;
+#[cfg(test)]
 mod schedule_tests;
 #[cfg(test)]
 mod scorecard_tests;

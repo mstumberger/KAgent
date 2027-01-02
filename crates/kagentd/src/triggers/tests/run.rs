@@ -27,7 +27,7 @@ pub(super) fn on_source(t: &Triggers, runs: &Arc<Runs>, project: &str, source: S
 }
 
 fn make(t: &Triggers, runs: &Arc<Runs>, workflow: &str, project: &str, source: Source) -> String {
-    let now = EngineStarter(runs.clone()).approval(workflow, project).unwrap();
+    let now = EngineStarter(runs.clone()).approval(Target::Workflow(workflow), project).unwrap();
     let made = t.store.create(Trigger { workflow: workflow.into(), definition_hash: now.hash, approved: now.parts, project: project.into(), ..trigger(source) }).unwrap();
     t.store.replace(Trigger { enabled: true, ..made.clone() }).unwrap();
     made.id
@@ -174,7 +174,7 @@ async fn a_changed_profile_ends_the_approval_until_the_owner_approves_again() {
         t.update(&id, &serde_json::json!({"enabled": enabled})).await.unwrap();
     }
     assert_eq!(t.store.get(&id).unwrap().approved, first.approved);
-    let now = engine.approval("look", &first.project).unwrap();
+    let now = engine.approval(Target::Workflow("look"), &first.project).unwrap();
     assert_eq!(now.shown, runs.engine.workflow_hash(&runs.usable("look").unwrap()), "what the list shows");
     t.update(&id, &serde_json::json!({"definitionHash": now.shown})).await.unwrap();
     assert!(t.view(&t.store.get(&id).unwrap())["changed"].is_null());
@@ -228,7 +228,7 @@ async fn a_changed_sandbox_push_setting_or_wider_mode_ends_the_approval() {
         t.update(&id, &serde_json::json!({"enabled": enabled})).await.unwrap();
     }
     says(Word::PermissionWider, "wider than 'ask'").await;
-    t.update(&id, &serde_json::json!({"definitionHash": engine.approval("plan-only", &first.project).unwrap().shown})).await.unwrap();
+    t.update(&id, &serde_json::json!({"definitionHash": engine.approval(Target::Workflow("plan-only"), &first.project).unwrap().shown})).await.unwrap();
     assert_eq!(t.store.get(&id).unwrap().permission_mode, PermissionMode::Full);
     mode(PermissionMode::Ask);
     t.run_ended(&ended("run_0000002e", None)).await;

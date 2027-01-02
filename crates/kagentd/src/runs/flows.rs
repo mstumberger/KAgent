@@ -14,6 +14,7 @@ use kagent_core::workflow::{shipped, Definition, Kind};
 use serde_json::{json, Value};
 
 use super::{InvalidWorkflow, Runs};
+use crate::tasks::store::Target;
 use crate::server::{bad_request, not_found, ApiResult, HttpError};
 use crate::AppState;
 
@@ -248,5 +249,6 @@ pub async fn check(State(st): State<Arc<AppState>>, UrlPath(name): UrlPath<Strin
 
 pub async fn delete(State(st): State<Arc<AppState>>, UrlPath(name): UrlPath<String>) -> ApiResult<Response> {
     st.runs.remove_flow(&name)?;
+    st.runs.drop_schedule(&st.tasks, Target::Flow(&name));
     Ok(StatusCode::NO_CONTENT.into_response())
 }

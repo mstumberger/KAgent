@@ -57,7 +57,7 @@ impl Engine {
             Err(why) => return Ran::broken(format!("the node `{id}`: {why}")),
         };
         let restarted = task.workers.iter().any(|w| w.round == round);
-        let fresh = brief(&asked, restarted, &flow.definition.fields_request(id));
+        let fresh = brief(&asked, restarted, &flow.definition.fields_request(id)) + &prompts::event_block(run.event.as_ref());
         // After a limit or a raised budget the same session goes on with one line (workflows.md section 13.2).
         let last = task.workers.iter().rev().find(|w| w.attempt == task.attempt_n() && w.round == round).map(|w| w.session.clone());
         let line = task.resume_line.clone().or_else(|| task.after_limit.then(|| RESET_LINE.to_string()));
@@ -229,8 +229,8 @@ impl Engine {
             Err(why) => return Ran::broken(format!("the node `{id}`: {why}")),
         };
         let attended = flow.may_ask();
-        let parent = Parent { run: run.id.clone(), node: id.into(), title, cap: left_of(run), words: run.words.clone() };
-        let req = StartRequest { workflow: workflow.into(), project: run.project.clone(), goal, origin_session: run.origin_session.clone(), ticket: None, models: Default::default(), schedule: None, attended, desk: false, trigger: None, event: None };
+        let parent = Parent { run: run.id.clone(), node: id.into(), title, cap: left_of(run), words: run.words.clone(), approved: flow.approved.clone().filter(|_| !attended) };
+        let req = StartRequest { workflow: workflow.into(), project: run.project.clone(), goal, origin_session: run.origin_session.clone(), ticket: None, models: Default::default(), schedule: None, attended, desk: false, trigger: None, event: run.event.clone() };
         match Box::pin(self.start_inner_on(req, None, None, None, None, Extra::Sub(Box::new(parent)))).await {
             Ok(sub) => {
                 let kept = self.modify_if(&run.id, Some(cancel), |r| r.flow.as_mut().and_then(|f| f.node_mut(id)).map(|n| n.run = Some(sub.id.clone())));

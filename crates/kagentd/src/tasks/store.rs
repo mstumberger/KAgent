@@ -38,6 +38,7 @@ pub use builtin::Builtin;
 use record::from_stored;
 pub use error::TaskError;
 pub use record::{RunStatus, SessionPolicy, Task, TaskInput, TaskRun, What, WorkflowJob};
+pub use workflow::Target;
 pub(crate) use record::chars;
 
 /// How many runs a task remembers.

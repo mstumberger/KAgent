@@ -183,6 +183,7 @@
 /flows/{name} | GET | PUT DELETE
 /flows/{name}/check | POST |
 /flows/{name}/run |  | POST
+/flows/{name}/schedule | GET | PUT DELETE
 /runs/{id}/nodes/{node}/answer |  | POST
 /runs | GET |
 /runs/{id} | GET |

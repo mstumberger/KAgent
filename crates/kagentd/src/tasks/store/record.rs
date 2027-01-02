@@ -141,12 +141,15 @@ pub struct Task {
     pub queued_slot: Option<DateTime<Local>>,
 }
 
-/// The workflow a scheduled task starts and in which folder.
+/// The workflow or flow a scheduled task starts and in which folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowJob {
     pub name: String,
     pub project: String,
+    /// It is a graph flow (flows.md section 3.2), not a workflow.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flow: bool,
 }
 
 fn default_deliver() -> Vec<String> {

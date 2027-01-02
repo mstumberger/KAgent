@@ -4,11 +4,12 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Utc};
 
-use super::definition::{FlowDefinition, Known};
+use super::definition::{FlowDefinition, Known, StartBy};
 use super::output::Output;
 use super::state::{Ask, AskKind, NodeState, CONTINUE};
 use crate::workflow::definition::Kind;
-use crate::workflow::engine::{Engine, EngineError, Extra, StartRequest};
+use crate::workflow::engine::{Engine, EngineError, Extra, StartRequest, TriggerStart};
+use crate::workflow::event::Event;
 use crate::workflow::model::{QuestionState, Run, RunState, TaskState};
 
 /// The flow a name stands for.
@@ -18,14 +19,37 @@ pub type FlowLookup = Arc<dyn Fn(&str) -> Result<FlowDefinition, String> + Send 
 pub const MAX_STARTS_BY_HAND: usize = 20;
 pub const MAX_STARTS_UNATTENDED: usize = 3;
 
+/// What starts a flow (flows.md section 3.1). Whether the owner is there follows from it and is said nowhere else.
+pub enum FlowBy {
+    /// The route of flows.md section 2.9: the owner's hand.
+    Hand,
+    /// The schedule with this task id.
+    Schedule(String),
+    /// A trigger, with what the owner approved, and the event it starts from.
+    Trigger(Box<(TriggerStart, Event)>),
+}
+
+impl FlowBy {
+    fn start(&self) -> StartBy {
+        match self {
+            Self::Hand => StartBy::Hand,
+            Self::Schedule(_) => StartBy::Schedule,
+            Self::Trigger(_) => StartBy::Trigger,
+        }
+    }
+
+    fn attended(&self) -> bool {
+        matches!(self, Self::Hand)
+    }
+}
+
 pub struct FlowStart {
     pub flow: String,
     pub project: String,
     pub goal: String,
     /// The conversation it is filed under, and told about.
     pub origin_session: Option<String>,
-    /// The owner started it by hand. Only the route of flows.md section 2.9 says so.
-    pub attended: bool,
+    pub by: FlowBy,
 }
 
 /// When the next start is allowed, when the hour before `now` has `max` of them.
@@ -54,7 +78,17 @@ impl Engine {
         let lookup = self.flows.lock().unwrap().clone().ok_or_else(|| EngineError::Invalid("there are no flows in this process".into()))?;
         let def = lookup(&req.flow).map_err(EngineError::NotFound)?;
         self.check_flow(&def)?;
-        let start = StartRequest { workflow: def.name.clone(), project: req.project, goal: req.goal, origin_session: req.origin_session, ticket: None, models: Default::default(), schedule: None, attended: req.attended, desk: false, trigger: None, event: None };
+        // Said at the save of the schedule or the trigger too; the file may have changed since.
+        if let Some(why) = def.not_started_by(req.by.start()) {
+            return Err(EngineError::Invalid(why));
+        }
+        let attended = req.by.attended();
+        let (schedule, trigger, event) = match req.by {
+            FlowBy::Hand => (None, None, None),
+            FlowBy::Schedule(task) => (Some(task), None, None),
+            FlowBy::Trigger(t) => (None, Some(t.0), Some(t.1)),
+        };
+        let start = StartRequest { workflow: def.name.clone(), project: req.project, goal: req.goal, origin_session: req.origin_session, ticket: None, models: Default::default(), schedule, attended, desk: false, trigger, event };
         self.start_inner_on(start, None, None, None, None, Extra::Flow(Box::new(def))).await
     }
 

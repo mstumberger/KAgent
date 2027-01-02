@@ -25,6 +25,8 @@ pub(in crate::workflow) struct Parent {
     pub cap: super::super::budget::Limits,
     /// The devices that wrote into the flow's run: what they said can stand in the goal.
     pub words: Vec<remote::RemoteOrigin>,
+    /// What the owner approved with the trigger of the flow.
+    pub approved: Option<std::collections::BTreeMap<String, String>>,
 }
 
 impl Engine {
@@ -139,13 +141,20 @@ impl Engine {
         // A trigger starts the definition and the profiles the owner approved, under the settings of the approval, and no others
         // (triggers.md section 2, rule 4): tested here on the definition that runs and on the profiles recorded for the run.
         if let Some(t) = &req.trigger {
-            let now = self.approval(&def, req.project.trim());
+            let now = match &flow {
+                Some(f) => self.flow_approval(f, req.project.trim()),
+                None => self.approval(&def, req.project.trim()),
+            };
             if now.hash != t.approved.hash || !now.covers(&pins) {
                 return Err(EngineError::Invalid(now.changed_since(&t.approved.parts)));
             }
             if let Some(why) = super::super::approval::wider(self.agent.permissions().mode(), t.mode) {
                 return Err(EngineError::Invalid(why));
             }
+        }
+        // The same for what a flow of a trigger starts later (flows.md section 3.3): a conflict, which holds the node.
+        if let Some(why) = parent.as_ref().and_then(|p| p.approved.as_ref()).and_then(|a| self.changed_in_flow(&def, &pins, a)) {
+            return Err(EngineError::Conflict(why));
         }
         let attended = req.attended;
         let goal = req.goal.trim().to_string();
@@ -211,6 +220,7 @@ impl Engine {
         };
         let id = format!("run_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
         let pins = self.signed_pins(pins, &super::super::pins::Signed { id: &id, workflow: &def.name, project: &project, goal: &goal });
+        let approved = req.trigger.as_ref().map(|t| t.approved.parts.clone());
         let mut run = Run {
             id,
             workflow: def.name.clone(),
@@ -273,7 +283,8 @@ impl Engine {
             }
         }
         if let Some(f) = flow {
-            let flow = super::super::flow::FlowRun::new(f, attended, now);
+            let mut flow = super::super::flow::FlowRun::new(f, attended, now);
+            flow.approved = approved;
             run.plan_summary = String::new();
             run.tasks = flow.tasks();
             run.flow = Some(flow);

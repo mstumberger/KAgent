@@ -36,6 +36,33 @@ pub enum EndResult {
     Failed,
 }
 
+/// Who may start a flow (flows.md section 3.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartBy {
+    Hand,
+    Schedule,
+    Trigger,
+}
+
+impl StartBy {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Hand => "hand",
+            Self::Schedule => "schedule",
+            Self::Trigger => "trigger",
+        }
+    }
+}
+
+fn by_hand() -> Vec<StartBy> {
+    vec![StartBy::Hand]
+}
+
+fn is_by_hand(by: &[StartBy]) -> bool {
+    by == [StartBy::Hand]
+}
+
 fn default_timeout() -> u32 {
     DEFAULT_TIMEOUT
 }
@@ -46,6 +73,8 @@ fn default_timeout() -> u32 {
 pub enum Node {
     Start {
         id: String,
+        #[serde(default = "by_hand", skip_serializing_if = "is_by_hand")]
+        by: Vec<StartBy>,
     },
     Workflow {
         id: String,
@@ -93,7 +122,7 @@ pub enum Node {
 impl Node {
     pub fn id(&self) -> &str {
         match self {
-            Self::Start { id } | Self::Workflow { id, .. } | Self::Worker { id, .. } | Self::Check { id, .. } | Self::Decision { id, .. } | Self::WaitOwner { id, .. } | Self::Notify { id, .. } | Self::End { id, .. } => id,
+            Self::Start { id, .. } | Self::Workflow { id, .. } | Self::Worker { id, .. } | Self::Check { id, .. } | Self::Decision { id, .. } | Self::WaitOwner { id, .. } | Self::Notify { id, .. } | Self::End { id, .. } => id,
         }
     }
 
@@ -233,6 +262,17 @@ impl FlowDefinition {
 
     pub fn start(&self) -> Option<&Node> {
         self.nodes.iter().find(|n| matches!(n, Node::Start { .. }))
+    }
+
+    /// Why `by` does not start this flow (flows.md section 3.1).
+    pub fn not_started_by(&self, by: StartBy) -> Option<String> {
+        let Some(Node::Start { by: allowed, .. }) = self.start() else { return Some("the flow has no start node".into()) };
+        let who = match by {
+            StartBy::Hand => "hand",
+            StartBy::Schedule => "a schedule",
+            StartBy::Trigger => "a trigger",
+        };
+        (!allowed.contains(&by)).then(|| format!("the flow `{}` is not started by {who}: its start node allows {}", super::check::shown(&self.name), allowed.iter().map(|b| b.word()).collect::<Vec<_>>().join(", ")))
     }
 
     /// The edge that leaves `from` on `on`.

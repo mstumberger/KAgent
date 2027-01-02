@@ -10,6 +10,7 @@ use kagent_core::audit::{AuditKind, AuditLog};
 use kagent_core::permission::PermissionMode;
 use kagent_core::workflow::approval::{wider, Approval};
 use kagent_core::workflow::event::Event;
+use kagent_core::workflow::Run;
 use serde_json::json;
 use tokio::sync::Notify;
 
@@ -19,6 +20,7 @@ use super::seal::Seal;
 use super::state::{Mismatch, Queued, States};
 use super::store::{TriggerError, TriggerStore};
 use super::{filter, Trigger, MAX_DEPTH};
+use crate::tasks::store::Target;
 use crate::tasks::store::policy::{decide, Due, Last, Tick, Word};
 
 const CHAIN: &str = "it comes from a chain of 3 runs that triggers started, or from a run KAgent no longer has: the chain ends here";
@@ -39,15 +41,17 @@ pub struct Started {
 /// The engine as the triggers see it.
 #[async_trait]
 pub trait RunStarter: Send + Sync {
-    /// The workflow, the profiles of its workers and the settings that decide its power in `project` now, or why it cannot run.
-    fn approval(&self, workflow: &str, project: &str) -> Result<Approval, String>;
+    /// The workflow or flow, the profiles of its workers and the settings that decide its power in `project` now, or why it cannot run.
+    fn approval(&self, target: Target, project: &str) -> Result<Approval, String>;
     /// The permission mode now.
     fn mode(&self) -> PermissionMode;
-    /// Start the trigger's workflow, unattended, only when what the owner approved still holds. An error: no run was made.
+    /// Start the trigger's workflow or flow, unattended, only when what the owner approved still holds. An error: no run was made.
     async fn start(&self, trigger: &Trigger, event: &Event, depth: u32) -> Result<String, String>;
     /// The depth of the run that pushed the branch or the commit of a pull request (0: none did, or one no trigger started). `None`: the
     /// branch is one of a run that is not here.
     fn pushed_by(&self, branch: &str, commit: &str) -> Option<u32>;
+    /// How deep a run stands in a chain of triggers (0: no trigger began it).
+    fn depth(&self, run: &Run) -> u32;
     /// The runs of a trigger.
     fn runs(&self, trigger: &str) -> Vec<Started>;
 }
@@ -279,7 +283,7 @@ impl Triggers {
 
     /// What would run is what the owner approved (triggers.md section 2, rule 4). The engine tests it again at the start.
     pub(super) fn still_approved(&self, t: &Trigger) -> Result<(), (Word, String)> {
-        match self.starter.approval(&t.workflow, &t.project) {
+        match self.starter.approval(t.target(), &t.project) {
             Ok(now) if now.hash == t.definition_hash => wider(self.starter.mode(), t.permission_mode).map_or(Ok(()), |why| Err((Word::PermissionWider, why))),
             Ok(now) => Err((Word::DefinitionChanged, now.changed_since(&t.approved))),
             Err(why) => Err((Word::NotUsable, why)),

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use kagent_core::workflow::flow::{FlowDefinition, FlowStart, Known, NodeRun, NodeState};
+use kagent_core::workflow::flow::{FlowBy, FlowDefinition, FlowStart, Known, NodeRun, NodeState};
 use kagent_core::workflow::{EngineError, Run};
 
 use super::checks::chk;
@@ -46,7 +46,23 @@ impl Fl {
     }
 
     pub async fn try_start(&self, attended: bool, origin: Option<&str>) -> Result<Run, EngineError> {
-        self.w.engine.start_flow(FlowStart { flow: "f".into(), project: self.w.project.to_string_lossy().to_string(), goal: "build it".into(), origin_session: origin.map(str::to_string), attended }).await
+        // With nobody there a schedule starts it, and its start node has to allow that.
+        if !attended {
+            if let Some(text) = self.flows.lock().unwrap().get_mut("f").filter(|t| !t.contains("kind: start, by:")) {
+                *text = text.replacen("kind: start", "kind: start, by: [hand, schedule]", 1);
+            }
+        }
+        self.start_by(if attended { FlowBy::Hand } else { FlowBy::Schedule("task_fl_f".into()) }, origin).await
+    }
+
+    pub async fn start_by(&self, by: FlowBy, origin: Option<&str>) -> Result<Run, EngineError> {
+        self.w.engine.start_flow(FlowStart { flow: "f".into(), project: self.w.project.to_string_lossy().to_string(), goal: "build it".into(), origin_session: origin.map(str::to_string), by }).await
+    }
+
+    /// The flow as its file says now.
+    pub fn definition(&self) -> FlowDefinition {
+        let (text, lookup) = (self.flows.lock().unwrap()["f"].clone(), definitions(self.w.defs.clone()));
+        FlowDefinition::parse(&text, "f", &Known { profile: &known_profile, workflow: &|n: &str| lookup(n) }).unwrap()
     }
 
     pub async fn start(&self) -> Run {

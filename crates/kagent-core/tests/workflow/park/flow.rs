@@ -1,6 +1,6 @@
 //! A flow's started run that is parked, over a restart (flows.md section 2.5): it is paused with its flow, and no timer of it starts again.
 
-use kagent_core::workflow::flow::{FlowDefinition, FlowStart, Known};
+use kagent_core::workflow::flow::{FlowBy, FlowDefinition, FlowStart, Known};
 
 use super::*;
 
@@ -13,7 +13,7 @@ async fn a_parked_run_of_a_flow_waits_for_the_owner_after_a_restart() {
     w.engine.set_flows(Arc::new(move |name: &str| FlowDefinition::parse(FLOW, name, &Known { profile: &known_profile, workflow: &|n: &str| lookup(n) })));
     w.model.script("Implement T1: g", vec![fail("429 quota exceeded"), say("T1 done after the reset")]);
     w.model.script("Review T1: g", vec![pass()]);
-    let id = w.engine.start_flow(FlowStart { flow: "f".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, attended: true }).await.unwrap().id;
+    let id = w.engine.start_flow(FlowStart { flow: "f".into(), project: w.project.to_string_lossy().to_string(), goal: "g".into(), origin_session: None, by: FlowBy::Hand }).await.unwrap().id;
     let sub = || w.engine.list(None).into_iter().find(|r| r.parent_run.as_deref() == Some(&id));
     until(10, "the started run is parked", || sub().is_some_and(|r| r.state == RunState::Parked)).await;
     let sub = sub().unwrap().id;

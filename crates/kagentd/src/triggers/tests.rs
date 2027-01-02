@@ -14,12 +14,14 @@ use super::fire::{Fired, RunStarter, Started, Triggers};
 use super::seal::Seal;
 use super::{Source, Trigger, TriggerPolicy};
 use crate::tasks::store::policy::Word;
+use crate::tasks::store::Target;
 
 mod cards;
 mod chain;
 mod claim;
 mod filter;
 mod fire;
+mod flow;
 mod github;
 mod http;
 mod loops;
@@ -72,7 +74,7 @@ struct Fake {
 
 #[async_trait]
 impl RunStarter for Fake {
-    fn approval(&self, _workflow: &str, _project: &str) -> Result<Approval, String> {
+    fn approval(&self, _target: Target, _project: &str) -> Result<Approval, String> {
         play(&self.at_look);
         self.now_is.lock().unwrap().clone()
     }
@@ -106,6 +108,10 @@ impl RunStarter for Fake {
 
     fn pushed_by(&self, _branch: &str, _commit: &str) -> Option<u32> {
         *self.pushed_by.lock().unwrap()
+    }
+
+    fn depth(&self, run: &kagent_core::workflow::Run) -> u32 {
+        run.trigger.as_ref().map_or(0, |t| t.depth)
     }
 
     fn runs(&self, _trigger: &str) -> Vec<Started> {
@@ -190,7 +196,7 @@ fn after_run() -> Source {
 /// No pause and runs that end at once: what a test does not ask about does not stop an event.
 fn trigger(source: Source) -> Trigger {
     let policy = TriggerPolicy { cooldown_sec: 0, ..Default::default() };
-    Trigger { id: String::new(), name: "look".into(), enabled: false, workflow: "plan-only".into(), definition_hash: HASH.into(), approved: seen(HASH).parts, permission_mode: PermissionMode::Ask, project: "/tmp".into(), goal: "Look at it.".into(), source, policy, on_approval: Default::default(), mac: String::new(), problem: None }
+    Trigger { id: String::new(), name: "look".into(), enabled: false, workflow: "plan-only".into(), flow: None, definition_hash: HASH.into(), approved: seen(HASH).parts, permission_mode: PermissionMode::Ask, project: "/tmp".into(), goal: "Look at it.".into(), source, policy, on_approval: Default::default(), mac: String::new(), problem: None }
 }
 
 /// Pull request 7 with a commit made of `c`.

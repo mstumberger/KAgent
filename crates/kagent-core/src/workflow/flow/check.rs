@@ -216,7 +216,12 @@ fn check_node(n: &Node, known: &Known, unlimited: bool) -> Result<(), String> {
                 return Err(format!("{at}: a button is 1 to {MAX_BUTTON_CHARS} characters, and each one once"));
             }
         }
-        Node::Start { .. } | Node::Notify { .. } | Node::End { .. } => {}
+        Node::Start { by, .. } => {
+            if by.is_empty() || by.iter().enumerate().any(|(i, b)| by[..i].contains(b)) {
+                return Err(format!("{at}: `by` is one or more of hand, schedule, trigger, each once"));
+            }
+        }
+        Node::Notify { .. } | Node::End { .. } => {}
     }
     Ok(())
 }

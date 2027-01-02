@@ -350,7 +350,7 @@ meant. `hand` is the route of 2.9 and the tool of 3.4.
 | a start that is not in the list | ``the flow `<name>` is not started by <hand, a schedule, a trigger>: its start node allows <hand, schedule>`` |
 
 The second is said when a schedule or a trigger is saved (400) and again by the one function that starts a flow, on the definition it starts, so a flow whose
-list was shortened later starts nothing. A schedule then records a failed run with it, a trigger the decision `refused` or `definition_changed`.
+list was shortened later starts nothing. A schedule then records a failed run with it, a trigger the decision `not_usable`.
 
 A run a schedule or a trigger started has `attended: false`: 2.7 rule 3 decides what would ask, 3 starts an hour of the flow with nobody there are counted for both
 together, the spend guard and the reserve treat its workers as unattended work (`spend.md` section 4, `routes.md` section 6.2), and a node that is held raises

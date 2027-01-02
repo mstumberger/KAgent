@@ -6,7 +6,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use kagent_core::permission::{ApprovalDecision, ApprovalRequest, ApprovalVia};
 use kagent_core::protocol::AgentEvent;
-use kagent_core::workflow::flow::{FlowRun, FlowStart, NodeState, CONTINUE};
+use kagent_core::workflow::flow::{FlowBy, FlowRun, FlowStart, NodeState, CONTINUE};
 use kagent_core::workflow::{Run, RunState};
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
@@ -95,11 +95,11 @@ fn card(session: &str) -> ApprovalRequest {
 async fn working(attended: bool) -> (Arc<Runs>, tempfile::TempDir, broadcast::Sender<AgentEvent>, String, String) {
     let (runs, dir) = rig_with(Arc::new(Hang)).await;
     let p = folder(&dir);
-    put(&runs, json!([{"id": "start", "kind": "start"}, {"id": "a", "kind": "worker", "worker": {"kind": "subagent", "profile": "implementer"}, "prompt": "one"}, {"id": "done", "kind": "end", "result": "ok"}]), json!([{"from": "start", "to": "a"}, {"from": "a", "to": "done"}]));
+    put(&runs, json!([{"id": "start", "kind": "start", "by": ["hand", "schedule"]}, {"id": "a", "kind": "worker", "worker": {"kind": "subagent", "profile": "implementer"}, "prompt": "one"}, {"id": "done", "kind": "end", "result": "ok"}]), json!([{"from": "start", "to": "a"}, {"from": "a", "to": "done"}]));
     let (events, _) = broadcast::channel(64);
     let runner: Arc<dyn TaskRunner> = Arc::new(AgentRunner { agent: runs.engine.agent().clone(), runs: Some(runs.engine.clone()), keeper: None, events: events.clone() });
     follow_cards(runner, runs.engine.clone());
-    let id = runs.engine.start_flow(FlowStart { flow: "mine".into(), project: p, goal: "g".into(), origin_session: None, attended }).await.unwrap().id;
+    let id = runs.engine.start_flow(FlowStart { flow: "mine".into(), project: p, goal: "g".into(), origin_session: None, by: if attended { FlowBy::Hand } else { FlowBy::Schedule("task_fl_mine".into()) } }).await.unwrap().id;
     until("the worker", || !runs.engine.get(&id).unwrap().tasks[0].workers.is_empty()).await;
     let worker = runs.engine.get(&id).unwrap().tasks[0].workers[0].session.clone();
     (runs, dir, events, id, worker)

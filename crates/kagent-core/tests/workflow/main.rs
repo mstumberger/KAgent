@@ -35,6 +35,7 @@ mod flow_fence;
 mod flow_guard;
 mod flow_rig;
 mod flow_rules;
+mod flow_starts;
 mod foreign;
 mod ladder;
 mod mailbox;

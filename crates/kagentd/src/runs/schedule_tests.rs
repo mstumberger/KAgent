@@ -13,13 +13,13 @@ use super::tests::{rig, rig_with, Hang};
 use super::Starter;
 use crate::tasks::runner::{Deliverer, Runner, TaskRunner, TurnEnd};
 use crate::tasks::store::policy::Word;
-use crate::tasks::store::{RunStatus, SessionPolicy, TaskStore};
+use crate::tasks::store::{RunStatus, SessionPolicy, Target, TaskStore};
 
-fn now() -> DateTime<Local> {
+pub(super) fn now() -> DateTime<Local> {
     Local.with_ymd_and_hms(2026, 11, 23, 10, 0, 0).unwrap()
 }
 
-fn store(dir: &std::path::Path) -> Arc<TaskStore> {
+pub(super) fn store(dir: &std::path::Path) -> Arc<TaskStore> {
     TaskStore::load(dir, broadcast::channel(64).0, Default::default())
 }
 
@@ -68,20 +68,24 @@ impl Deliverer for Silent {
     }
 }
 
-fn runner(store: &Arc<TaskStore>, runs: &Arc<super::Runs>) -> Arc<Runner> {
+pub(super) fn runner(store: &Arc<TaskStore>, runs: &Arc<super::Runs>) -> Arc<Runner> {
     Arc::new(Runner { store: store.clone(), runner: Arc::new(Never(broadcast::channel(4).0)), deliver: Arc::new(Silent), now: Arc::new(now), checks: None, workflows: Some(Arc::new(Starter::new(runs.clone()))), self_job: None })
 }
 
-fn body(project: &std::path::Path) -> Value {
+pub(super) fn body(project: &std::path::Path) -> Value {
     json!({"schedule": "weekdays 08:30", "goal": "Check the dependencies and report.", "project": project.to_string_lossy()})
 }
 
 async fn go(runner: &Arc<Runner>, store: &Arc<TaskStore>, name: &str) -> (RunStatus, String) {
-    store.request_run(&format!("task_wf_{name}")).unwrap();
+    go_task(runner, store, &format!("task_wf_{name}")).await
+}
+
+pub(super) async fn go_task(runner: &Arc<Runner>, store: &Arc<TaskStore>, id: &str) -> (RunStatus, String) {
+    store.request_run(id).unwrap();
     for task in store.claim(now(), 4) {
         runner.run(&task, Duration::from_secs(60)).await;
     }
-    let t = store.get(&format!("task_wf_{name}")).unwrap();
+    let t = store.get(id).unwrap();
     (t.last_status.unwrap(), t.last_result.unwrap_or_default())
 }
 
@@ -91,34 +95,34 @@ async fn a_schedule_is_made_changed_shown_and_removed_with_its_definition() {
     let tasks = store(dir.path());
     let project = dir.path().join("proj");
     std::fs::create_dir_all(&project).unwrap();
-    assert!(runs.put_schedule(&tasks, "plan-only", &body(&project)).await.unwrap(), "made");
+    assert!(runs.put_schedule(&tasks, Target::Workflow("plan-only"), &body(&project)).await.unwrap(), "made");
     let t = tasks.get("task_wf_plan-only").unwrap();
     assert_eq!((t.kind.as_str(), t.title.as_str(), t.what.as_str(), t.enabled, t.schedule_text().as_str()), ("workflow", "Workflow: plan-only", "Check the dependencies and report.", true, "weekdays at 08:30"));
     assert_eq!(t.workflow.unwrap().project, std::fs::canonicalize(&project).unwrap().to_string_lossy());
     let mut again = body(&project);
     again["schedule"] = json!("every monday 09:00");
     again["enabled"] = json!(false);
-    assert!(!runs.put_schedule(&tasks, "plan-only", &again).await.unwrap(), "changed, not made again");
+    assert!(!runs.put_schedule(&tasks, Target::Workflow("plan-only"), &again).await.unwrap(), "changed, not made again");
     assert_eq!(tasks.list().len(), 1);
     // The page sends back the text it was shown: the schedule stays as it is.
     let mut same = body(&project);
     same["schedule"] = json!("mon at 09:00");
     same["goal"] = json!("A new goal.");
-    runs.put_schedule(&tasks, "plan-only", &same).await.unwrap();
+    runs.put_schedule(&tasks, Target::Workflow("plan-only"), &same).await.unwrap();
     assert_eq!(tasks.get("task_wf_plan-only").unwrap().what, "A new goal.");
     let t = tasks.get("task_wf_plan-only").unwrap();
     assert_eq!((t.schedule_text().as_str(), t.enabled), ("mon at 09:00", false));
-    let shown = runs.schedule_summary(&tasks, "plan-only");
+    let shown = runs.schedule_summary(&tasks, Target::Workflow("plan-only"));
     assert_eq!((shown["enabled"].clone(), shown["scheduleText"].clone(), shown["problem"].clone(), shown["runs"].clone()), (json!(false), json!("mon at 09:00"), Value::Null, json!([])));
-    assert_eq!(runs.schedule_summary(&tasks, "plan-only")["goal"], "A new goal.");
-    assert_eq!(runs.schedule_summary(&tasks, "review-only"), Value::Null);
+    assert_eq!(runs.schedule_summary(&tasks, Target::Workflow("plan-only"))["goal"], "A new goal.");
+    assert_eq!(runs.schedule_summary(&tasks, Target::Workflow("review-only")), Value::Null);
     // The list of workflows carries it.
     assert_eq!(super::http::workflows_json(&runs, &tasks)["workflows"].as_array().unwrap().iter().find(|w| w["name"] == "plan-only").unwrap()["schedule"]["id"], "task_wf_plan-only");
     // Deleting the definition takes the schedule with it; a shipped one is deleted by nobody.
     runs.duplicate("plan-only", &json!({"name": "mine"})).unwrap();
-    runs.put_schedule(&tasks, "mine", &body(&project)).await.unwrap();
+    runs.put_schedule(&tasks, Target::Workflow("mine"), &body(&project)).await.unwrap();
     runs.remove("mine").unwrap();
-    runs.drop_schedule(&tasks, "mine");
+    runs.drop_schedule(&tasks, Target::Workflow("mine"));
     assert!(tasks.get("task_wf_mine").is_none() && tasks.get("task_wf_plan-only").is_some());
 }
 
@@ -146,7 +150,7 @@ async fn a_schedule_that_makes_no_sense_is_refused_with_the_reason_and_nothing_i
         (body(&project), "ghost", "the workflow 'ghost' is not usable: it was deleted"),
         (body(&project), "../x", "name: lower case letters"),
     ] {
-        let err = runs.put_schedule(&tasks, name, &b).await;
+        let err = runs.put_schedule(&tasks, Target::Workflow(name), &b).await;
         let crate::server::HttpError(status, _, msg) = err.unwrap_err();
         assert!(status == axum::http::StatusCode::BAD_REQUEST && msg.contains(needle), "{b}: {msg}");
     }
@@ -160,7 +164,7 @@ async fn the_tasks_page_and_the_tool_change_only_the_switch_of_a_workflow_schedu
     let tasks = store(dir.path());
     let project = dir.path().join("proj");
     std::fs::create_dir_all(&project).unwrap();
-    runs.put_schedule(&tasks, "plan-only", &body(&project)).await.unwrap();
+    runs.put_schedule(&tasks, Target::Workflow("plan-only"), &body(&project)).await.unwrap();
     let id = "task_wf_plan-only";
     // The Tasks routes: the switch yes, the rest no; the kind cannot be made by hand.
     for patch in [json!({"what": "rm -rf"}), json!({"schedule": "every 5m"}), json!({"title": "x"}), json!({"kind": "agent"}), json!({"timeoutMin": 5})] {
@@ -198,7 +202,7 @@ async fn a_scheduled_run_starts_without_a_conversation_skips_while_one_goes_and_
     let tasks = store(dir.path());
     let project = dir.path().join("proj");
     std::fs::create_dir_all(&project).unwrap();
-    runs.put_schedule(&tasks, "plan-only", &body(&project)).await.unwrap();
+    runs.put_schedule(&tasks, Target::Workflow("plan-only"), &body(&project)).await.unwrap();
     let runner = runner(&tasks, &runs);
     let (status, result) = go(&runner, &tasks, "plan-only").await;
     assert_eq!(status, RunStatus::Ok);
@@ -206,7 +210,7 @@ async fn a_scheduled_run_starts_without_a_conversation_skips_while_one_goes_and_
     let run = runs.engine.get(&id).unwrap();
     assert_eq!((run.schedule.as_deref(), run.origin_session.clone(), run.goal.as_str(), run.workflow.as_str()), (Some("task_wf_plan-only"), None, "Check the dependencies and report.", "plan-only"));
     // The schedule's page: the last run with a link and the run's state now.
-    let shown = runs.schedule_summary(&tasks, "plan-only");
+    let shown = runs.schedule_summary(&tasks, Target::Workflow("plan-only"));
     assert_eq!((shown["runs"][0]["runId"].clone(), shown["runs"][0]["runState"].clone()), (json!(id), json!("planning")), "{shown}");
     // Still going: this time is skipped, and the record says so; no second run exists.
     let (status, result) = go(&runner, &tasks, "plan-only").await;
@@ -230,7 +234,7 @@ async fn a_schedule_whose_definition_is_gone_or_invalid_or_whose_folder_is_gone_
     let project = dir.path().join("proj");
     std::fs::create_dir_all(&project).unwrap();
     runs.duplicate("plan-only", &json!({"name": "mine"})).unwrap();
-    runs.put_schedule(&tasks, "mine", &body(&project)).await.unwrap();
+    runs.put_schedule(&tasks, Target::Workflow("mine"), &body(&project)).await.unwrap();
     let runner = runner(&tasks, &runs);
     // Invalid on disk.
     let file = dir.path().join("workflows/mine.yaml");
@@ -239,7 +243,7 @@ async fn a_schedule_whose_definition_is_gone_or_invalid_or_whose_folder_is_gone_
     let (status, result) = go(&runner, &tasks, "mine").await;
     assert_eq!(status, RunStatus::Failed);
     assert!(result.starts_with("the workflow 'mine' is not usable: steps[0]: unknown variant `boss`"), "{result}");
-    assert!(runs.schedule_summary(&tasks, "mine")["problem"].as_str().unwrap().contains("unknown variant `boss`"));
+    assert!(runs.schedule_summary(&tasks, Target::Workflow("mine"))["problem"].as_str().unwrap().contains("unknown variant `boss`"));
     // Deleted on disk.
     std::fs::remove_file(&file).unwrap();
     let (status, result) = go(&runner, &tasks, "mine").await;
@@ -259,7 +263,7 @@ async fn the_limit_of_active_runs_applies_to_a_scheduled_run() {
     let project = dir.path().join("proj");
     std::fs::create_dir_all(&project).unwrap();
     for name in ["plan-only", "review-only", "implement-review"] {
-        runs.put_schedule(&tasks, name, &body(&project)).await.unwrap();
+        runs.put_schedule(&tasks, Target::Workflow(name), &body(&project)).await.unwrap();
     }
     let runner = runner(&tasks, &runs);
     let mut results = Vec::new();
@@ -283,7 +287,7 @@ async fn a_scheduled_run_with_check_commands_not_approved_does_not_start() {
     std::fs::create_dir_all(dir.path().join("workflows")).unwrap();
     let text = "name: chk\ndescription: d\nsteps:\n  - id: build\n    role: implementer\n    for_each: task\n    worker: {kind: subagent, profile: implementer}\nchecks:\n  - name: unit\n    argv: [make, test]\n";
     std::fs::write(dir.path().join("workflows/chk.yaml"), text).unwrap();
-    runs.put_schedule(&tasks, "chk", &body(&project)).await.unwrap();
+    runs.put_schedule(&tasks, Target::Workflow("chk"), &body(&project)).await.unwrap();
     let (status, result) = go(&runner(&tasks, &runs), &tasks, "chk").await;
     assert!(status == RunStatus::Failed && result.contains("not approved for this project"), "{result}");
     assert!(runs.engine.list(None).is_empty(), "no run was made");
@@ -296,7 +300,7 @@ async fn a_scheduled_time_that_starts_nothing_is_a_decision() {
     let tasks = store(dir.path());
     let project = dir.path().join("proj");
     std::fs::create_dir_all(&project).unwrap();
-    runs.put_schedule(&tasks, "plan-only", &body(&project)).await.unwrap();
+    runs.put_schedule(&tasks, Target::Workflow("plan-only"), &body(&project)).await.unwrap();
     let runner = runner(&tasks, &runs);
     let id = "task_wf_plan-only";
     // The times of the schedule, taken one after another from its `nextRun`.
@@ -315,7 +319,7 @@ async fn a_scheduled_time_that_starts_nothing_is_a_decision() {
     assert_eq!(t.decisions.len(), 1);
     assert_eq!(t.decisions[0].decision, Word::Overlap);
     assert_eq!(t.decisions[0].run.as_deref(), Some(runs.engine.list(None)[0].id.as_str()));
-    let shown = runs.schedule_summary(&tasks, "plan-only");
+    let shown = runs.schedule_summary(&tasks, Target::Workflow("plan-only"));
     assert_eq!((shown["decisions"][0]["decision"].clone(), shown["policy"]["missed"].clone()), (json!("overlap"), json!("skip")));
     for r in runs.engine.list(None) {
         let _ = runs.engine.stop_run(&r.id).await;
@@ -330,7 +334,7 @@ async fn a_deleted_definition_is_a_not_usable_decision_and_maxruns_a_refused_one
     std::fs::create_dir_all(&project).unwrap();
     runs.duplicate("plan-only", &json!({"name": "mine"})).unwrap();
     for name in ["plan-only", "review-only", "implement-review", "mine"] {
-        runs.put_schedule(&tasks, name, &body(&project)).await.unwrap();
+        runs.put_schedule(&tasks, Target::Workflow(name), &body(&project)).await.unwrap();
     }
     std::fs::remove_file(dir.path().join("workflows/mine.yaml")).unwrap();
     let runner = runner(&tasks, &runs);
@@ -358,14 +362,14 @@ async fn the_put_takes_a_policy_keeps_it_when_left_out_and_refuses_an_unknown_ke
     std::fs::create_dir_all(&project).unwrap();
     let mut with = body(&project);
     with["policy"] = json!({"missed": "catch_up_one", "cooldownSec": 600});
-    runs.put_schedule(&tasks, "plan-only", &with).await.unwrap();
-    runs.put_schedule(&tasks, "plan-only", &body(&project)).await.unwrap();
-    let policy = runs.schedule_summary(&tasks, "plan-only")["policy"].clone();
+    runs.put_schedule(&tasks, Target::Workflow("plan-only"), &with).await.unwrap();
+    runs.put_schedule(&tasks, Target::Workflow("plan-only"), &body(&project)).await.unwrap();
+    let policy = runs.schedule_summary(&tasks, Target::Workflow("plan-only"))["policy"].clone();
     assert_eq!((policy["missed"].clone(), policy["cooldownSec"].clone()), (json!("catch_up_one"), json!(600)));
     for (bad, needle) in [(json!({"nope": 1}), "unknown field `nope`"), (json!({"cooldownSec": 604801}), "cooldownSec must be between")] {
         let mut b = body(&project);
         b["policy"] = bad;
-        let crate::server::HttpError(status, _, msg) = runs.put_schedule(&tasks, "plan-only", &b).await.unwrap_err();
+        let crate::server::HttpError(status, _, msg) = runs.put_schedule(&tasks, Target::Workflow("plan-only"), &b).await.unwrap_err();
         assert!(status == axum::http::StatusCode::BAD_REQUEST && msg.contains(needle), "{msg}");
     }
 }

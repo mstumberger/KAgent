@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::Runs;
+use crate::tasks::store::Target;
 use crate::server::{bad_request, ApiResult, HttpError};
 use crate::AppState;
 
@@ -46,14 +47,14 @@ pub fn workflows_json(runs: &Runs, tasks: &crate::tasks::TaskStore) -> Value {
     let (defs, invalid) = runs.workflows();
     let rows: Vec<Value> = defs
         .iter()
-        .map(|(d, shipped)| json!({"name": d.name, "description": d.description, "shipped": shipped, "steps": d.steps, "checks": d.checks, "budget": d.budget, "schedule": runs.schedule_summary(tasks, &d.name)}))
+        .map(|(d, shipped)| json!({"name": d.name, "description": d.description, "shipped": shipped, "steps": d.steps, "checks": d.checks, "budget": d.budget, "schedule": runs.schedule_summary(tasks, Target::Workflow(&d.name))}))
         .collect();
     json!({"workflows": rows, "invalid": invalid, "workers": runs.workers()})
 }
 
 pub fn workflow_json(runs: &Runs, tasks: &crate::tasks::TaskStore, name: &str) -> Result<Value, HttpError> {
     let (d, shipped) = runs.definition(name)?;
-    Ok(json!({"name": d.name, "shipped": shipped, "definition": d, "yaml": runs.yaml(name), "schedule": runs.schedule_summary(tasks, name)}))
+    Ok(json!({"name": d.name, "shipped": shipped, "definition": d, "yaml": runs.yaml(name), "schedule": runs.schedule_summary(tasks, Target::Workflow(name))}))
 }
 
 #[derive(Debug, Deserialize)]
@@ -313,7 +314,7 @@ pub async fn workflow_duplicate(State(st): State<Arc<AppState>>, Path(name): Pat
 
 pub async fn workflow_delete(State(st): State<Arc<AppState>>, Path(name): Path<String>) -> ApiResult<Response> {
     st.runs.remove(&name)?;
-    st.runs.drop_schedule(&st.tasks, &name);
+    st.runs.drop_schedule(&st.tasks, Target::Workflow(&name));
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

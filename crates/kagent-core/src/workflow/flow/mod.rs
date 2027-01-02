@@ -1,8 +1,9 @@
 //! Graph flows (flows.md section 2, security work): a second kind of definition beside the pipeline of `definition.rs`, a graph of nodes
 //! whose output is data for the nodes after it. The file (`definition.rs`, `emit.rs`), its rules (`check.rs`, `graph.rs`) and the references
 //! between nodes (`template.rs`, `output.rs`); then a run of one: where it stands (`state.rs`), the walker (`walk.rs`, `nodes.rs`), its start, its
-//! answers and what it does with nobody there (`control.rs`), its words (`report.rs`).
+//! answers and what it does with nobody there (`control.rs`), what a trigger approves (`approved.rs`), its words (`report.rs`).
 
+mod approved;
 mod check;
 mod control;
 mod definition;
@@ -18,10 +19,10 @@ mod walk;
 #[cfg(test)]
 mod check_tests;
 
-pub use control::{FlowLookup, FlowStart, MAX_STARTS_BY_HAND, MAX_STARTS_UNATTENDED};
+pub use control::{FlowBy, FlowLookup, FlowStart, MAX_STARTS_BY_HAND, MAX_STARTS_UNATTENDED};
 pub(super) use check::no_budget;
 pub(super) use control::not_for_a_flow;
-pub use definition::{Edge, EndResult, FlowDefinition, Known, Node, Op};
+pub use definition::{Edge, EndResult, FlowDefinition, Known, Node, Op, StartBy};
 pub use check::name_problem;
 pub use emit::to_yaml;
 pub use output::{fields_of, Output, Scalar};

@@ -90,6 +90,9 @@ pub struct FlowRun {
     pub attended: bool,
     /// The definition as it was when the run started.
     pub definition: FlowDefinition,
+    /// The parts the owner approved with the trigger that started the run (flows.md section 3.3): what the run uses later is compared with them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved: Option<BTreeMap<String, String>>,
     /// The node of now.
     pub current: String,
     pub nodes: Vec<NodeRun>,
@@ -103,7 +106,7 @@ impl FlowRun {
         let nodes = definition.nodes.iter().map(blank).collect();
         let edges = definition.edges.iter().filter(|e| e.max_rounds.is_some()).map(|e| EdgeRun { from: e.from.clone(), to: e.to.clone(), on: e.on.clone(), rounds: 0 }).collect();
         let current = definition.start().map(|n| n.id().to_string()).unwrap_or_default();
-        let mut flow = Self { attended, definition, current: current.clone(), nodes, edges };
+        let mut flow = Self { attended, definition, approved: None, current: current.clone(), nodes, edges };
         flow.enter(&current, now);
         flow
     }
@@ -257,7 +260,7 @@ mod tests {
             name: "f".into(),
             description: "d".into(),
             budget: Default::default(),
-            nodes: vec![Node::Start { id: "s".into() }, check, Node::Notify { id: "n".into(), text: "x".into() }, Node::End { id: "e".into(), result: EndResult::Ok }],
+            nodes: vec![Node::Start { id: "s".into(), by: vec![super::super::StartBy::Hand] }, check, Node::Notify { id: "n".into(), text: "x".into() }, Node::End { id: "e".into(), result: EndResult::Ok }],
             edges: vec![edge("s", "t", "ok", None), edge("t", "e", "ok", None), edge("t", "n", "failed", Some(2)), edge("n", "t", "ok", None)],
         };
         FlowRun::new(def, true, Utc::now())

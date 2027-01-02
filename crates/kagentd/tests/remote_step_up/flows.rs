@@ -51,7 +51,7 @@ async fn a_phone_reads_flows_and_writes_starts_and_answers_none_without_its_sign
     let s = Stage::up().await;
     let a = Paired::new(&s).await;
     let id = s.started().await;
-    for path in ["/api/flows", "/api/flows/mine", &format!("/api/runs/{id}")] {
+    for path in ["/api/flows", "/api/flows/mine", "/api/flows/mine/schedule", &format!("/api/runs/{id}")] {
         assert_eq!(a.ask(&format!("GET {path}"), "", b"").await.status, 200, "{path}");
     }
     assert_eq!(a.ask("POST /api/flows/mine/check", JSON, flow().to_string().as_bytes()).await.status, 200, "it writes nothing");
@@ -64,6 +64,8 @@ async fn a_phone_reads_flows_and_writes_starts_and_answers_none_without_its_sign
         ("PUT", "/api/flows/mine", flow()),
         ("DELETE", "/api/flows/mine", json!({})),
         ("POST", "/api/flows/mine/run", json!({"project": s.daemon.home.path().join(PROJECT), "goal": "g"})),
+        ("PUT", "/api/flows/mine/schedule", json!({"schedule": "weekdays 08:30", "goal": "g", "project": s.daemon.home.path().join(PROJECT)})),
+        ("DELETE", "/api/flows/mine/schedule", json!({})),
         ("POST", &answer, json!({"button": "Go", "since": since})),
     ] {
         assert_eq!(a.ask(&format!("{method} {path}"), JSON, body.to_string().as_bytes()).await.code(), (403, "step_up_required".into()), "{method} {path}");
@@ -79,7 +81,7 @@ async fn a_phone_reads_flows_and_writes_starts_and_answers_none_without_its_sign
     assert_eq!(taken.status, 200, "{}", taken.json());
 }
 
-/// Nothing starts a flow with nobody there yet, so the run on the disk is made one while the daemon is down. What the boot wires is the real thing.
+/// The run on the disk is made one nobody watches while the daemon is down, instead of waiting for a schedule. What the boot wires is the real thing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_daemon_denies_the_card_of_a_flow_nobody_watches_and_holds_its_node() {
     let model = Model::new().await;

@@ -17,7 +17,7 @@ const PUSH: &str = "setting/push";
 pub struct Approval {
     /// The SHA-256 of `parts`.
     pub hash: String,
-    /// `workflow/<name>`, `subagent/<profile>`, `coder/<profile>` and the two settings with the hash of each; an empty one: there is no such
+    /// `workflow/<name>`, `flow/<name>` of a graph flow, `subagent/<profile>`, `coder/<profile>` and the two settings with the hash of each; an empty one: there is no such
     /// profile.
     pub parts: BTreeMap<String, String>,
     /// The hash of the workflow and its profiles alone (`Engine::workflow_hash`): what the owner's page showed.
@@ -47,6 +47,7 @@ impl Approval {
         if [SANDBOX, PUSH].iter().any(|k| !approved.contains_key(*k)) {
             return "the approval of this trigger does not cover the project's sandbox and the push setting: open it and save it again".into();
         }
+        let flow = self.parts.keys().any(|k| k.starts_with("flow/"));
         let changed: Vec<String> = self
             .parts
             .iter()
@@ -56,11 +57,13 @@ impl Approval {
                 Some(("coder", name)) => format!("the coding agent profile '{name}'"),
                 _ if k == SANDBOX => "the project's sandbox settings".into(),
                 _ if k == PUSH => "the push setting".into(),
+                Some(("workflow", name)) if flow => format!("the workflow '{name}'"),
+                Some(("flow", _)) => "the flow".into(),
                 _ => "the workflow".into(),
             })
             .rev()
             .collect();
-        let what = if changed.is_empty() { "the workflow or a profile of it".into() } else { changed.join(" and ") };
+        let what = if changed.is_empty() { format!("the {} or a profile of it", if flow { "flow" } else { "workflow" }) } else { changed.join(" and ") };
         format!("{what} changed since you approved this trigger: open it and save it again")
     }
 
@@ -78,7 +81,10 @@ impl Engine {
 
     /// `def`, the profiles of its workers, the sandbox policy of `project` and the push setting as they are now.
     pub fn approval(&self, def: &Definition, project: &str) -> Approval {
-        let mut parts = self.workflow_parts(def);
+        self.with_settings(self.workflow_parts(def), project)
+    }
+
+    pub(super) fn with_settings(&self, mut parts: BTreeMap<String, String>, project: &str) -> Approval {
         let shown = hash_of(&parts);
         // The path the run will have: the policies are kept under it.
         let project = std::fs::canonicalize(project).map_or_else(|_| project.to_string(), |p| p.to_string_lossy().to_string());
@@ -88,7 +94,7 @@ impl Engine {
         Approval { hash: hash_of(&parts), parts, shown }
     }
 
-    fn workflow_parts(&self, def: &Definition) -> BTreeMap<String, String> {
+    pub(super) fn workflow_parts(&self, def: &Definition) -> BTreeMap<String, String> {
         let mut workers = workers_of(def);
         // Who a team's members review with (`review_worker`), whether or not its program is there now: a missing one is no change.
         for m in &def.team {
