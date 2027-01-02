@@ -79,6 +79,11 @@ async fn bench(off: bool) -> Bench {
     Bench { run, broker, requests, tool, vault, events, sessions, chat, dir }
 }
 
+/// The run tool by itself, for the table of every changing tool (`remote/tests_every_tool.rs`): it is only assessed there.
+pub(crate) async fn run_tool() -> super::run::SecretRun {
+    bench(false).await.run
+}
+
 fn ctx(session: &str) -> ToolContext {
     ToolContext { session_id: session.into(), ..ToolContext::standalone(Duration::from_secs(5), 10_000) }
 }
