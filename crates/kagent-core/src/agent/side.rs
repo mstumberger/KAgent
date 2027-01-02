@@ -245,6 +245,9 @@ impl Agent {
 
     /// The caps and the ask line (side-question.md section 5). `accept`: the price the owner said yes to.
     fn side_spend(&self, ctx: &SpendCtx, session_id: &str, model: &str, tokens: u64, accept: Option<i64>) -> Result<(), SideError> {
+        // Whatever comes of this question, a price said for an earlier one is no longer the one the owner sees: it is not left behind
+        // for a later "no" to be recorded against (a model without a price, a cap that stops).
+        self.side.offered.lock().unwrap().remove(session_id);
         let Priced::Input(per_m) = ctx.source.price(model) else { return Ok(()) };
         let (caps, estimate) = (ctx.source.caps(), rules::input_cost(tokens, per_m));
         let spent = ctx.source.spent(&ctx.conversation);
@@ -259,7 +262,6 @@ impl Agent {
             }
             Verdict::Send | Verdict::Wrap(_) => {}
         }
-        self.side.offered.lock().unwrap().remove(session_id);
         // Sent because the owner said yes: recorded like the card's answer.
         if judge(None) == Verdict::Ask {
             self.side_answered(session_id, &Offered { model: model.into(), tokens, estimate, currency: caps.currency }, "allowOnce");

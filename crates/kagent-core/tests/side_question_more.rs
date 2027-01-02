@@ -284,3 +284,37 @@ async fn the_owners_answer_to_the_price_is_in_the_audit_log_yes_or_no() {
     assert!(!r.agent.side_decline(&r.session));
     assert_eq!(r.approvals().len(), 2);
 }
+
+/// Every model is free here.
+struct Free;
+
+impl Spend for Free {
+    fn caps(&self) -> Caps {
+        Caps { currency: "USD".into(), ask_per_request: Some(1), per_conversation_per_day: None, per_day: None }
+    }
+    fn price(&self, _: &str) -> Priced {
+        Priced::Free
+    }
+    fn spent(&self, _: &str) -> Spent {
+        Spent::default()
+    }
+    fn answered(&self, _: &str, _: &str, _: &Usage) -> Charge {
+        Charge { micro: None, currency: "USD".into(), estimated: false }
+    }
+}
+
+#[tokio::test]
+async fn a_price_that_was_said_does_not_outlive_a_question_that_needed_none() {
+    let model = ScriptedModel::new(vec![say("hi"), say("beside")]);
+    let mut r = rig(Arc::new(model.clone())).await;
+    r.turn("hello").await;
+    r.agent.set_spend(Arc::new(Prices { ask: Some(1) }));
+    assert!(matches!(r.ask("a dear one", None).await, Err(SideError::Cost { .. })));
+    // The model has no price now (the owner chose a local one): the next question is sent without asking.
+    r.agent.set_spend(Arc::new(Free));
+    r.ask("a free one", None).await.unwrap();
+    assert_eq!(r.events().await.last().unwrap().1, "beside");
+    // The old price is gone with it: closing the panel records no "no" to a price nobody sees.
+    assert!(!r.agent.side_decline(&r.session));
+    assert!(r.approvals().is_empty(), "{:?}", r.approvals());
+}
