@@ -130,3 +130,24 @@ async fn a_fork_of_any_other_conversation_is_a_chat() {
         assert_eq!(store.fork(&src.id, "f", 0, false).await.unwrap().origin, SessionOrigin::Chat, "{origin:?}");
     }
 }
+
+/// A fork can be tried again, so it carries whether its last turn was attended: the original's mark as it is now, and, for a fork
+/// at an earlier message, what the copied messages end in.
+#[test]
+fn a_fork_is_marked_by_the_originals_mark_and_by_the_turn_it_ends_in() {
+    let mut src = SessionMeta::new("s".into(), "t", SessionOrigin::Chat, None, Utc::now());
+    assert!(!fork_meta(&src, "f".into(), "fork", 0, 0).after_unattended);
+    src.after_unattended = true;
+    assert!(fork_meta(&src, "f".into(), "fork", 0, 0).after_unattended);
+    // A goal turn, then the owner types: the original is not marked now, and a fork at the goal turn's message still is.
+    let mut goal = user("go on with the goal");
+    goal.via = Via::Task;
+    let mut note = user("a note of the daemon");
+    note.via = Via::Note;
+    let m = vec![user("q1"), assistant("a"), goal, assistant("worked"), note, user("my own"), assistant("ok")];
+    assert!(ends_unattended(&m[..4]) && ends_unattended(&m[..5]), "a note starts no turn");
+    assert!(!ends_unattended(&m[..2]) && !ends_unattended(&m) && !ends_unattended(&[]));
+    let mut report = user("the child's report");
+    report.via = Via::Agent;
+    assert!(ends_unattended(&[user("q"), assistant("a"), report]));
+}

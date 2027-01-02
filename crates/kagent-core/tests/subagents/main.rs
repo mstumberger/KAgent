@@ -19,6 +19,7 @@ mod steer;
 mod tools;
 mod boxes;
 mod contract;
+mod unattended;
 mod worker;
 mod words;
 

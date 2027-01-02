@@ -126,6 +126,7 @@ impl Agent {
         let text = coder_job_text(&digest, prompt, &memory);
         let job = CoderJob { id: id.clone(), parent: req.parent.clone(), title: description.into(), profile: req.profile, project: folder, text, model: req.model.filter(|m| !m.trim().is_empty()), sandbox: None, resume };
         let child = Child { parent: req.parent.clone(), view, job: Job { model_ref: String::new(), max_iterations: 1, block: String::new(), text: None, fixed_return: super::brief::wants_report(prompt), decisions: false, watched: false, contract: None }, started: None, end: watch::channel(None).0, last_emit: None, interrupted: false, coder: Some(job), watch: Default::default(), rows: Default::default(), remote: crate::audit::remote::current() };
+        self.permissions.child_starts(&child.parent, &id);
         let (run_now, view) = self.children.insert(child);
         if run_now {
             self.launch_coder(&id).await;

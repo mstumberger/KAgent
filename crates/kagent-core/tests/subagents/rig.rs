@@ -279,7 +279,9 @@ pub async fn until(secs: u64, what: &str, mut pred: impl FnMut() -> bool) {
 
 /// Send `text` as the owner and wait for the turn.
 pub async fn turn(r: &Rig, text: &str) -> TurnResult {
-    match r.agent.send(&r.session, text.into(), Via::Text).await.unwrap() {
+    // The owner's own message, as the window sends it.
+    let mine = kagent_core::agent::TurnOpts { by_owner: true, ..Default::default() };
+    match r.agent.send_with(&r.session, text.into(), Via::Text, mine).await.unwrap() {
         SendOutcome::Started { handle, .. } => handle.wait().await,
         SendOutcome::Queued => panic!("nothing runs, so the input starts a turn"),
     }

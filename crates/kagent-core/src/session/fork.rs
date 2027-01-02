@@ -49,6 +49,13 @@ pub fn copied(messages: &[Message], index: usize, edit: bool) -> Result<usize, F
 /// The meta of the fork of `src`: what is carried (folder, model, effort, a summary that fits) and nothing of the state of the
 /// original (todo list, plan, pin, task, counters). `title` is already checked by the caller. A fork is a chat, but the copy of a
 /// mailbox watch's conversation stays `Mail`: it holds the same text from outside, and what guards against it hangs on the origin.
+/// Whether the copied messages end in a turn nobody attended: the last message that started a turn is a task's or a report's,
+/// not the owner's. The original's mark says what is true there now; a fork at an earlier message is judged by what it holds.
+pub fn ends_unattended(copied: &[Message]) -> bool {
+    let started = copied.iter().rev().find(|m| m.role == Role::User && m.via != Via::Note);
+    matches!(started.map(|m| m.via), Some(Via::Task | Via::Agent))
+}
+
 pub fn fork_meta(src: &SessionMeta, id: String, title: &str, index: usize, copied: usize) -> SessionMeta {
     let origin = if src.origin == SessionOrigin::Mail { SessionOrigin::Mail } else { SessionOrigin::Chat };
     let mut meta = SessionMeta::new(id, title, origin, None, Utc::now());
@@ -57,6 +64,8 @@ pub fn fork_meta(src: &SessionMeta, id: String, title: &str, index: usize, copie
     meta.model = src.model.clone();
     meta.reasoning_level = src.reasoning_level.clone();
     meta.project = src.project.clone();
+    // A fork at a goal turn's message can be tried again: it stays work nobody attends until the owner's own turn there.
+    meta.after_unattended = src.after_unattended;
     meta.imported = src.imported.clone();
     meta.context_off = src.context_off.clone();
     if src.summary_upto.is_some_and(|upto| upto <= copied) {
@@ -86,7 +95,8 @@ impl SessionStore {
         let src = self.meta(from).await?;
         let messages = self.load_messages(from).await.map_err(ForkError::Io)?;
         let count = copied(&messages, index, edit)?;
-        let meta = fork_meta(&src, uuid::Uuid::new_v4().to_string(), title, index, count);
+        let mut meta = fork_meta(&src, uuid::Uuid::new_v4().to_string(), title, index, count);
+        meta.after_unattended |= ends_unattended(&messages[..count]);
         let made: anyhow::Result<()> = async {
             tokio::fs::write(self.log_path(&meta.id), b"").await?;
             self.append(&meta.id, &messages[..count]).await?;

@@ -116,6 +116,10 @@ pub struct SessionMeta {
     /// The owner switched on "Record for tests" for this conversation (agent-loop.md G.2).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub record_for_tests: bool,
+    /// Work nobody attends ran here since the owner's last own turn (session-goal.md section 6.3): kept so that it holds after a
+    /// restart.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub after_unattended: bool,
     /// How the last turn ended (api.md section 21); `None` until a turn has run. Not a message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_turn: Option<last_turn::LastTurn>,
@@ -170,6 +174,7 @@ impl SessionMeta {
             renamed: false,
             task: None,
             record_for_tests: false,
+            after_unattended: false,
             last_turn: None,
             tokens: None,
             forked_from: None,

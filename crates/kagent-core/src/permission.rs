@@ -94,9 +94,12 @@ pub struct PermissionEngine {
     /// with the session's meta, as it does the session rules; the plan step of `evaluate`
     /// reads it, so no mode, rule or override gets past it.
     planning: RwLock<HashSet<String>>,
+    /// Work nobody attends (`unattended.rs`): judged as in `ask` whatever the mode is.
+    unattended: RwLock<unattended::Marks>,
     /// The allow list of commands of the shell tool (allow-list.md): set by the daemon from its store.
     allow: crate::allowlist::AllowListState,
 }
+
 
 impl PermissionEngine {
     pub fn new(mode: PermissionMode, rules: Vec<AllowRule>) -> Self {
@@ -106,6 +109,7 @@ impl PermissionEngine {
             rules: RwLock::new(rules),
             session_rules: RwLock::new(HashMap::new()),
             planning: RwLock::new(HashSet::new()),
+            unattended: Default::default(),
             allow: Default::default(),
         }
     }
@@ -217,7 +221,8 @@ impl PermissionEngine {
             }
             return Decision::Allow { reason: "read-only call".into() };
         }
-        let mode = self.mode();
+        // Unattended work is judged as in `ask`: `trusted` and `full` let nothing through there that would have asked the owner.
+        let mode = self.mode_for(session_id);
         if mode == PermissionMode::ReadOnly {
             return Decision::Deny {
                 reason: "KAgent is in read-only mode; switch the permission mode to run this".into(),
@@ -226,6 +231,10 @@ impl PermissionEngine {
         // Plan mode (plan-todo.md section 2): before anything that could allow the call.
         if let Some(reason) = crate::plan::plan_denial(self.is_planning(session_id), tool, call) {
             return Decision::Deny { reason: reason.into() };
+        }
+        // What starts or changes work that runs later (a task, a skill) would leave unattended work for a conversation nobody marked.
+        if call.widens && self.is_unattended(session_id) {
+            return Decision::Ask { reason: STARTS_LATER.into() };
         }
         // Asked in every mode, `full` included, before the destructive check and every override or rule (`full::asks_every_time`).
         if let Some(reason) = full::asks_every_time(call) {
@@ -317,7 +326,11 @@ pub use root::{is_guard, root_confirmation, RootConfirm, GUARD_TOOLS, ROOT_VOICE
 mod broker;
 pub use broker::{needs_step_up, AgentAsk, ApprovalDecision, ApprovalKind, ApprovalRequest, ApprovalVia, PermissionBroker};
 
+mod unattended;
+pub use unattended::{TurnBy, STARTS_LATER};
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_listed;
+#[cfg(test)]
+mod tests_unattended;
