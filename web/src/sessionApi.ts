@@ -19,6 +19,18 @@ export interface LastTurn {
   paused?: boolean;
 }
 
+/** The goal of a conversation (session-goal.md section 3). */
+export interface Goal {
+  text: string;
+  state: "active" | "paused" | "done" | "blocked";
+  turns: number;
+  maxTurns: number;
+  inTurn?: boolean;
+  reason?: string | null;
+  setAt: string;
+  endedAt?: string | null;
+}
+
 export interface SessionMeta {
   id: string;
   title: string;
@@ -54,6 +66,8 @@ export interface SessionMeta {
   imported?: { source: string; sourceId: string; label: string; messages: number; importedAt: string } | null;
   /** The conversation this one was forked from (fork.md section 2): its id, its title then, and the message index of the fork. */
   forkedFrom?: { session: string; title: string; messageIndex: number } | null;
+  /** The goal the daemon works towards in this conversation, or none (session-goal.md). */
+  goal?: Goal | null;
 }
 
 /** One item of a session's todo list (api.md section 6). */

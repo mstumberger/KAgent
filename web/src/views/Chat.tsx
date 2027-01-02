@@ -33,6 +33,8 @@ import { notify } from "../components/toasts";
 import { cancelSession, getStore, openSession, rememberImagesNotice, sendMessage, setPlan, setView, takeComposerDraft, useStore } from "../store";
 import Icon from "../components/Icon";
 import UsageLine from "../components/UsageLine";
+import GoalStrip from "../components/GoalStrip";
+import { goalCommand } from "../goalCommand";
 import WaitingLine from "../components/WaitingLine";
 import TurnEnd from "../components/TurnEnd";
 import { endsWithAnswer } from "../components/turnAnswer";
@@ -287,6 +289,7 @@ export default function Chat() {
         <SidePanel session={s.activeSession} onMove={(q) => setText((t) => (t.trim() ? `${t}\n${q}` : q))} />
         <ResearchSheet session={s.activeSession} />
         <UsageLine sessionId={s.activeSession} />
+        <GoalStrip sessionId={s.activeSession} />
         <form
           className="composer"
           onSubmit={(e) => {
@@ -313,6 +316,8 @@ export default function Chat() {
               setText("");
               return;
             }
+            // A goal is no message (session-goal.md section 14).
+            if (s.activeSession && goalCommand(s.activeSession, text)) return setText("");
             if (editing && editing.session === s.activeSession) {
               // The images and PDFs of the composer belong to this conversation: they cannot go with an edit.
               if (pics.items.length > 0 || docs.items.length > 0) notify("An edit sends text only: remove the attachments first.");

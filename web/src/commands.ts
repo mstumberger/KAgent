@@ -18,6 +18,7 @@ export const BUILTIN_COMMANDS: SlashCommand[] = [
   { name: "compact", description: "Summarize the conversation so far" },
   { name: "project", description: "Attach a folder to this conversation; alone, it detaches" },
   { name: "btw", description: "Ask about this conversation without disturbing the work" },
+  { name: "goal", description: "Set a goal: KAgent keeps working in this conversation until it is done, blocked or at its limit" },
   { name: "research", description: "Search the web, read several pages and write a report with checked quotes" },
   { name: "plan", description: "Plan first: the agent researches and shows a plan before anything changes" },
 ];

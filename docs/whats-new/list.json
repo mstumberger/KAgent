@@ -351,6 +351,19 @@
      "notTried": true
     },
     {
+     "id": "session-goal",
+     "area": "Chat and conversations",
+     "title": "Give a conversation a goal and KAgent keeps working on it",
+     "text": "Type /goal and what you want done. After each turn KAgent starts the next one by itself until it says the goal is done or blocked, or it reaches its limit of turns (10 unless changed). It runs under your spend limits and cannot answer approval cards for you.",
+     "steps": [
+      "In a chat type /goal and the goal, for example: /goal get the tests green.",
+      "Watch the strip above the message box: it shows the goal, its state and the turn count.",
+      "Press Pause to stop the turns, Resume to go on, Remove to drop the goal."
+     ],
+     "pictures": [],
+     "notTried": true
+    },
+    {
      "id": "side-question",
      "area": "Chat and conversations",
      "title": "Ask a side question while the work goes on",

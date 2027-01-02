@@ -147,7 +147,10 @@ card of a subagent of a goal turn.
 
 - **G1** (built): the stored goal and `goal_end` (`kagent-core/src/goal.rs`, `agent/goal.rs`), the driver and the owner's acts
   (`kagentd/src/goal/mod.rs`), the routes (`goal/http.rs`), the audit records, the restart (after the port is bound, `server.rs`).
-- **G2**: the window: `/goal <text>`, the goal above the composer with its state, count, Pause, Resume and Remove.
+- **G2** (built): the window. `/goal <text>` in the composer sets the goal and is never a message (`web/src/goalCommand.ts`); the strip
+  above the composer shows the text, the state, the reason and the count from the conversation's meta, with Pause, Resume (not at the
+  limit) and Remove (`web/src/components/GoalStrip.tsx`). Suite: `scripts/test-goal-web.py`. Not built: a field for the limit of turns
+  (the default is used; the route takes `maxTurns`). Not tested: the window against the real daemon and a real model.
 
 ## 15. Open
 

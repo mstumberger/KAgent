@@ -923,8 +923,8 @@ first. Not verified: only the head of each of those pages was read, no source co
   mail server, a real model as the reader.
 - [ ] Session goal: one objective per conversation; after each turn another one starts until the goal is done or blocked, it survives a
   restart and runs under the spend caps and the rules of unattended work (`specs/spend.md`). (`specs/session-goal.md`)
-  Built (part G1): the stored goal, the driver, the tool `goal_end`, the four routes, the restart. Not built: the window (`/goal` and the
-  goal above the composer; a goal is set through the routes only). Not verified: a real model.
+  Built (part G1): the stored goal, the driver, the tool `goal_end`, the four routes, the restart; the window (part G2): `/goal` and the
+  goal above the composer with Pause, Resume and Remove. Not verified: a real model, the window against the real daemon.
 - [ ] Masked secret request: a tool by which the agent asks for a secret, the owner types it into a masked card and the model gets only a
   reference, never the value; generalises the PDF password card (`specs/ocr.md` 12.10). References into the keyring, then KeePassXC
   (security work). (`specs/secret-request.md`)

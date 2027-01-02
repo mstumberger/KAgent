@@ -1,0 +1,47 @@
+// The goal of a conversation above the composer (session-goal.md section 14): its text, state and count, with Pause, Resume and Remove.
+// The daemon holds the goal and starts the turns; the strip only shows the conversation's meta and calls the four routes.
+import { useState } from "react";
+import { api } from "../api";
+import { failed } from "../goalCommand";
+import type { Goal } from "../sessionApi";
+import { useStore } from "../store";
+import "./goal.css";
+
+const STATE: Record<Goal["state"], string> = { active: "Working", paused: "Paused", done: "Done", blocked: "Blocked" };
+
+export default function GoalStrip({ sessionId }: { sessionId: string | null }) {
+  const goal = useStore().metas[sessionId ?? ""]?.goal;
+  const [busy, setBusy] = useState(false);
+  if (!sessionId || !goal) return null;
+  const path = `/api/sessions/${encodeURIComponent(sessionId)}/goal`;
+  const run = (call: Promise<unknown>) => {
+    setBusy(true);
+    void call.catch(failed).finally(() => setBusy(false));
+  };
+  const atLimit = goal.turns >= goal.maxTurns;
+  return (
+    <div className={`goal-strip goal-${goal.state}`} role="status" aria-label="Goal" data-testid="goal-strip">
+      <span className="goal-state">{STATE[goal.state]}</span>
+      <span className="goal-text" title={goal.text}>
+        {goal.text}
+        {goal.reason ? <span className="goal-reason"> - {goal.reason}</span> : null}
+      </span>
+      <span className="goal-count">
+        turn {goal.turns} of {goal.maxTurns}
+      </span>
+      {goal.state === "active" && (
+        <button type="button" disabled={busy} onClick={() => run(api.post(`${path}/pause`))}>
+          Pause
+        </button>
+      )}
+      {goal.state === "paused" && (
+        <button type="button" disabled={busy || atLimit} title={atLimit ? "The goal reached its limit of turns. Set it again to go on." : undefined} onClick={() => run(api.post(`${path}/resume`))}>
+          Resume
+        </button>
+      )}
+      <button type="button" disabled={busy} onClick={() => run(api.del(path))}>
+        Remove
+      </button>
+    </div>
+  );
+}

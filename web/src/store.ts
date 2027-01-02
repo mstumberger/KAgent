@@ -250,6 +250,7 @@ export async function sendMessage(text: string, plan = false, images: string[] =
   if (sideArg(line) !== null) throw new Error("/btw works in the composer of the chat.");
   // The composer of the chat opens the sheet before it comes here; anywhere else it must not become a message (research.md).
   if (researchArg(line) !== null) throw new Error("/research works in the composer of the chat.");
+  if (/^\/goal(\s|$)/.test(line)) throw new Error("/goal works in the composer of the chat.");
   const id = store.activeSession;
   if (!id || (!line && images.length === 0 && documents.length === 0)) return;
   // The session of a subagent is read-only (agents.md section 6); the daemon refuses too.
