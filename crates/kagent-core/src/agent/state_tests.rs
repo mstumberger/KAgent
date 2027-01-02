@@ -49,7 +49,7 @@ fn settle_hands_the_queue_to_a_new_turn_without_an_idle_gap() {
         images: Vec::new(),
         resume: false,
         after_limit: false,
-        by_owner: false,
+        by_owner: false, diagram_edit: None,
         remote: None, words: None,
     };
     let s = state();
@@ -78,7 +78,7 @@ fn settle_hands_the_queue_to_a_new_turn_without_an_idle_gap() {
 #[test]
 fn an_idle_session_starts_a_new_turn() {
     let s = state();
-    let one = TurnInput { text: "one".into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false, after_limit: false, by_owner: false, remote: None, words: None };
+    let one = TurnInput { text: "one".into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false, after_limit: false, by_owner: false, diagram_edit: None, remote: None, words: None };
     let Taken::Turn(_) = s.take(&one) else { panic!() };
     assert!(s.settle(TurnResult::failed("done")).is_none());
     assert!(s.is_idle());

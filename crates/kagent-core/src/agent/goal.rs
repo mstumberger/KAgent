@@ -47,7 +47,7 @@ impl Agent {
     /// Start a turn only when none runs: the text is never queued into a running turn. `None`: one runs.
     pub async fn send_idle(self: &Arc<Self>, session_id: &str, text: String, via: Via) -> anyhow::Result<Option<(String, TurnHandle)>> {
         let state = self.state(session_id).await?;
-        let input = TurnInput { text, via, system_suffix: None, images: Vec::new(), resume: false, after_limit: false, by_owner: false, remote: None, words: None };
+        let input = TurnInput { text, via, system_suffix: None, images: Vec::new(), resume: false, after_limit: false, by_owner: false, diagram_edit: None, remote: None, words: None };
         match state.take_idle(&input) {
             Some(Taken::Turn(cancel)) => {
                 let turn_id = uuid::Uuid::new_v4().to_string();

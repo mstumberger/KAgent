@@ -98,6 +98,20 @@ pub struct Message {
     /// The images of a user message, at most 4 (vision.md section 1); empty is left out of the file.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<ImageRef>,
+    /// A flow the owner edited (diagrams.md section 13.7): for the page, which draws it; never sent to a model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diagram_edit: Option<Box<DiagramEdit>>,
+}
+
+/// What the page draws of the message of an edited diagram: which one it was, the changes and the edited drawing as the store
+/// holds one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagramEdit {
+    /// `<session>/<n>` of the original.
+    pub of: String,
+    pub changes: Vec<crate::diagram::Change>,
+    pub diagram: Value,
 }
 
 fn is_false(v: &bool) -> bool {
@@ -135,6 +149,10 @@ impl Message {
         self.images = images;
         self
     }
+    pub fn with_diagram_edit(mut self, edit: Option<Box<DiagramEdit>>) -> Self {
+        self.diagram_edit = edit;
+        self
+    }
     pub fn with_via(mut self, via: Via) -> Self {
         self.via = via;
         self
@@ -151,6 +169,7 @@ impl Message {
             provider_state: None,
             reasoning: None,
             images: Vec::new(),
+            diagram_edit: None,
         }
     }
 }

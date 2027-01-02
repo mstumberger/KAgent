@@ -193,7 +193,7 @@ async fn retry_is_refused_while_a_turn_runs() {
 async fn a_stop_before_the_turn_began_still_pauses() {
     let r = rig(vec![]).await;
     let state = r.agent.state(&r.session).await.unwrap();
-    let input = super::state::TurnInput { text: "q".into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false, after_limit: false, by_owner: false, remote: None, words: None };
+    let input = super::state::TurnInput { text: "q".into(), via: Via::Text, system_suffix: None, images: Vec::new(), resume: false, after_limit: false, by_owner: false, diagram_edit: None, remote: None, words: None };
     let super::state::Taken::Turn(_token) = state.take(&input) else { panic!("idle") };
     assert!(r.agent.stop_by_owner(&r.session).await, "the turn holds its token");
     r.agent.turn_began(&r.session, "t1", &state, false).await;

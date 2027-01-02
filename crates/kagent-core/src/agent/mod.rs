@@ -149,7 +149,7 @@ impl Agent {
             if let Some(recorder) = self.recording_on(state).await {
                 recorder.turn(session_id, &input.text, input.via);
             }
-            self.push_messages(session_id, state, vec![Message::user(input.text).with_via(input.via).with_images(images)]).await?;
+            self.push_messages(session_id, state, vec![Message::user(input.text).with_via(input.via).with_images(images).with_diagram_edit(input.diagram_edit)]).await?;
         }
         // The memories recalled for this message, as a stored note after it (memory.md section 2): not in the system text.
         self.recall_note(session_id, state).await?;
@@ -179,7 +179,7 @@ impl Agent {
                 // A queued message that names a skill adds its block from this request on.
                 late.push_str(queued.system_suffix.as_deref().unwrap_or_default());
                 let images = self.describe_for_brain(session_id, &config.model_ref, queued.images, cancel).await?;
-                steering.push(Message::user(queued.text).with_via(queued.via).with_images(images));
+                steering.push(Message::user(queued.text).with_via(queued.via).with_images(images).with_diagram_edit(queued.diagram_edit));
             }
             self.push_messages(session_id, state, steering).await?;
             config.session_prompt.push("suffix", &late);
