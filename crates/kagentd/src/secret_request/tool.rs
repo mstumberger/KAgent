@@ -25,7 +25,7 @@ struct Args {
 }
 
 /// Without what hides or reorders text and without line breaks, at most `max` characters; `None` when nothing is left.
-fn one_line(text: &str, max: usize) -> Option<String> {
+pub fn one_line(text: &str, max: usize) -> Option<String> {
     let line: String = text.chars().map(|c| if c.is_whitespace() { ' ' } else { c }).filter(|c| !kagent_core::workflow::worktree::hides(*c) && !c.is_control()).collect();
     let line: String = line.trim().chars().take(max).collect();
     (!line.is_empty()).then_some(line)
@@ -52,13 +52,14 @@ impl SecretRequestTool {
         Self { contract, requests, sessions }
     }
 
-    /// Only a turn the owner started at the window, in a top conversation that began as a chat (enforced here, whatever was declared).
-    async fn at_the_window(&self, session: &str) -> bool {
-        let attended = !matches!(current_source(), CallSource::Task | CallSource::Subagent);
-        let local = kagent_core::audit::remote::words().is_none();
-        let chat = matches!(self.sessions.meta(session).await, Ok(m) if m.origin == SessionOrigin::Chat && m.parent.is_none());
-        attended && local && chat && !kagent_core::content_rule::unscoped()
-    }
+}
+
+/// Only a turn the owner started at the window, in a top conversation that began as a chat (enforced in the tools, whatever was declared).
+pub async fn at_the_window(sessions: &SessionStore, session: &str) -> bool {
+    let attended = !matches!(current_source(), CallSource::Task | CallSource::Subagent);
+    let local = kagent_core::audit::remote::words().is_none();
+    let chat = matches!(sessions.meta(session).await, Ok(m) if m.origin == SessionOrigin::Chat && m.parent.is_none());
+    attended && local && chat && !kagent_core::content_rule::unscoped()
 }
 
 #[async_trait]
@@ -74,7 +75,7 @@ impl Tool for SecretRequestTool {
     async fn call(&self, input: Value, ctx: ToolContext) -> anyhow::Result<ToolOutput> {
         let Ok(args) = serde_json::from_value::<Args>(input) else { return Ok(ToolOutput::error(BAD_INPUT)) };
         let Some(reason) = one_line(&args.reason, 200).filter(|_| name_ok(&args.name)) else { return Ok(ToolOutput::error(BAD_INPUT)) };
-        if !self.at_the_window(&ctx.session_id).await {
+        if !at_the_window(&self.sessions, &ctx.session_id).await {
             return Ok(ToolOutput::error(AT_THE_WINDOW));
         }
         Ok(match self.requests.ask(&ctx.session_id, &args.name, &reason, &ctx.cancel).await {

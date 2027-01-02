@@ -69,7 +69,7 @@ pub fn door_of(name: &str, input: &Value) -> Option<Door> {
         "screen" | "screen_watch" => Screen("what is on the screen"),
         "windows" | "focus_context" => Screen("the titles of the windows on the screen"),
         "read_file" | "list_dir" | "search_files" | "edit_file" => Files,
-        "shell" | "terminal" | "input" | "clipboard" => Unbounded,
+        "shell" | "secret_run" | "terminal" | "input" | "clipboard" => Unbounded,
         _ => return None,
     })
 }

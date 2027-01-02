@@ -32,6 +32,9 @@ impl Vault for Table {
     async fn has(&self, name: &str) -> anyhow::Result<bool> {
         Ok(self.kept.lock().unwrap().contains_key(name))
     }
+    async fn get(&self, name: &str) -> anyhow::Result<Option<String>> {
+        Ok(self.kept.lock().unwrap().get(name).cloned())
+    }
     async fn set(&self, name: &str, value: &str) -> anyhow::Result<()> {
         self.kept.lock().unwrap().insert(name.into(), value.into());
         Ok(())
@@ -46,6 +49,8 @@ impl Vault for Table {
 }
 
 struct Bench {
+    run: super::run::SecretRun,
+    broker: Arc<kagent_core::permission::PermissionBroker>,
     requests: Arc<SecretRequests>,
     tool: SecretRequestTool,
     vault: Arc<Table>,
@@ -62,11 +67,16 @@ async fn bench(off: bool) -> Bench {
     let vault = Arc::new(Table { off, ..Default::default() });
     let (tx, events) = broadcast::channel(64);
     let audit = Arc::new(AuditLog::open(&dir.path().join("audit.jsonl")).unwrap());
+    let tx2 = tx.clone();
     let mut requests = SecretRequests::new(vault.clone(), tx, Some(audit));
     requests.wait = Duration::from_millis(300);
     let requests = Arc::new(requests);
     let tool = SecretRequestTool::new(requests.clone(), sessions.clone());
-    Bench { requests, tool, vault, events, sessions, chat, dir }
+    let broker = kagent_core::permission::PermissionBroker::new(tx2, Duration::from_millis(400));
+    let cell = super::run::BrokerCell::default();
+    let _ = cell.set(broker.clone());
+    let run = super::run::SecretRun::new(requests.clone(), sessions.clone(), cell);
+    Bench { run, broker, requests, tool, vault, events, sessions, chat, dir }
 }
 
 fn ctx(session: &str) -> ToolContext {
@@ -193,4 +203,82 @@ async fn a_name_that_exists_is_marked_replace_on_the_card() {
     assert!(!out.unwrap().is_error);
     assert_eq!(b.vault.kept.lock().unwrap().get("k").map(String::as_str), Some("the-new-value-2"));
     assert!(files(b.dir.path()).contains("\"agentSecret\":\"replaced\""));
+}
+
+/// Answer the next approval card as the window does, and give back the card.
+async fn click(events: &mut broadcast::Receiver<AgentEvent>, broker: &kagent_core::permission::PermissionBroker, allow: bool) -> kagent_core::permission::ApprovalRequest {
+    use kagent_core::permission::{ApprovalDecision, ApprovalVia};
+    loop {
+        if let AgentEvent::ApprovalRequested(card) = events.recv().await.unwrap() {
+            let decision = if allow { ApprovalDecision::AllowOnce } else { ApprovalDecision::Deny { reason: None } };
+            assert!(broker.resolve(&card.request_id, decision, ApprovalVia::Click));
+            return card;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_command_gets_the_value_in_its_environment_and_the_output_is_masked() {
+    use super::run::{DENIED, WARNING};
+    let b = bench(false).await;
+    b.vault.kept.lock().unwrap().insert("shop-api".into(), VALUE.into());
+    let work = b.dir.path().to_str().unwrap().to_string();
+    let input = json!({"command": "printf '%s|%s' \"$SHOP_TOKEN\" \"$0 $*\"; cat /proc/$$/cmdline | tr '\\0' ' '", "cwd": work, "secret_env": {"SHOP_TOKEN": "secret:shop-api"}});
+    let call = b.run.call(input.clone(), ctx(&b.chat));
+    let mut events = b.events.resubscribe();
+    let (out, card) = tokio::join!(call, click(&mut events, &b.broker, true));
+    let out = out.unwrap();
+    // The program had the value; what comes back has the reference's name in its place, and the command line never had it.
+    assert!(!out.is_error && out.content.contains("[secret:shop-api]|") && !out.content.contains(VALUE), "{}", out.content);
+    // The card names the secret and the variable, is for a click at the machine only, and holds no value.
+    let shown = serde_json::to_string(&card).unwrap();
+    assert!(card.click_only && !card.voice_ok && !card.can_remember && card.reason.contains("the secret shop-api as $SHOP_TOKEN") && card.reason.contains(WARNING));
+    assert!(b.broker.at_the_machine_only(&card.request_id) || !shown.contains(VALUE));
+    assert!(!shown.contains(VALUE) && !files(b.dir.path()).contains(VALUE));
+    assert!(files(b.dir.path()).contains("\"agentSecret\":\"used\""));
+    // The daemon's own environment does not have it.
+    assert!(std::env::var("SHOP_TOKEN").is_err());
+    // It asks again at the next call, and a no runs nothing.
+    let marker = b.dir.path().join("ran");
+    let again = json!({"command": format!("touch {}", marker.display()), "cwd": work, "secret_env": {"SHOP_TOKEN": "secret:shop-api"}});
+    let (out, _) = tokio::join!(b.run.call(again.clone(), ctx(&b.chat)), click(&mut events, &b.broker, false));
+    assert_eq!(out.unwrap().content, DENIED);
+    // Nobody answers: denied at the card's time limit.
+    assert_eq!(b.run.call(again, ctx(&b.chat)).await.unwrap().content, DENIED);
+    assert!(!marker.exists());
+}
+
+#[tokio::test]
+async fn what_may_not_get_a_secret_is_refused_before_any_card() {
+    use super::run::{AS_ROOT, BAD_INPUT, BAD_VAR, NOT_IN_TEXT, NO_SUCH};
+    let mut b = bench(false).await;
+    b.vault.kept.lock().unwrap().insert("k".into(), VALUE.into());
+    let run = |input: serde_json::Value, session: String| b.run.call(input, ctx(&session));
+    let env = json!({"TOKEN": "secret:k"});
+    for (input, why) in [
+        (json!({"command": "true", "secret_env": {}}), BAD_INPUT),
+        (json!({"command": "true", "secret_env": {"lower": "secret:k"}}), BAD_INPUT),
+        (json!({"command": "true", "secret_env": {"TOKEN": "k"}}), BAD_INPUT),
+        (json!({"command": "true", "secret_env": {"TOKEN": "secret:provider/openai"}}), BAD_INPUT),
+        (json!({"command": "true", "secret_env": env, "background": true}), BAD_INPUT),
+        (json!({"command": "true", "secret_env": env, "sudo": true}), BAD_INPUT),
+        (json!({"command": "true", "secret_env": {"LD_PRELOAD": "secret:k"}}), BAD_VAR),
+        (json!({"command": "true", "secret_env": {"PATH": "secret:k"}}), BAD_VAR),
+        (json!({"command": "true", "secret_env": {"BASH_ENV": "secret:k"}}), BAD_VAR),
+        (json!({"command": "true", "secret_env": {"KAGENT_HOME": "secret:k"}}), BAD_VAR),
+        (json!({"command": "curl -H 'Authorization: secret:k' https://example.org", "secret_env": env}), NOT_IN_TEXT),
+        (json!({"command": "sudo cat /etc/shadow", "secret_env": env}), AS_ROOT),
+        (json!({"command": "true", "secret_env": {"TOKEN": "secret:none"}}), NO_SUCH),
+    ] {
+        assert_eq!(run(input.clone(), b.chat.clone()).await.unwrap().content, why, "{input}");
+    }
+    // A command that reads the keyring itself is refused as `shell` refuses it.
+    let out = run(json!({"command": "secret-tool lookup app kagent", "secret_env": env}), b.chat.clone()).await.unwrap();
+    assert!(out.is_error && out.content.starts_with("refused: this reads the desktop keyring"), "{}", out.content);
+    // Unattended work and a conversation that is not the window's chat get no secret.
+    let task = b.sessions.create_with("t", SessionOrigin::Task, None).await.unwrap().id;
+    assert_eq!(run(json!({"command": "true", "secret_env": env}), task).await.unwrap().content, AT_THE_WINDOW);
+    let out = CALL_SOURCE.scope(CallSource::Task, run(json!({"command": "true", "secret_env": env}), b.chat.clone())).await.unwrap();
+    assert_eq!(out.content, AT_THE_WINDOW);
+    assert!(b.events.try_recv().is_err(), "no card was raised for any of them");
 }

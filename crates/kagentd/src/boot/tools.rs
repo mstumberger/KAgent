@@ -260,6 +260,10 @@ pub(super) async fn register(paths: &paths::Paths, stores: &Stores, mut settings
     let engine = Arc::new(PermissionEngine::new(settings.permission_mode, settings.rules.clone()));
     allow_store.attach(engine.clone());
     let broker = PermissionBroker::new(events.clone(), std::time::Duration::from_secs(settings.approval_timeout_sec));
+    // A command that gets a stored secret (secret-request.md section 6): its card is its own, at the machine only.
+    let secret_broker = crate::secret_request::run::BrokerCell::default();
+    let _ = secret_broker.set(broker.clone());
+    registry.register(Arc::new(crate::secret_request::run::SecretRun::new(secret_requests.clone(), SessionStore::new(paths.sessions())?, secret_broker)));
     let store = SessionStore::new(paths.sessions())?;
 
     engine.set_overrides(settings::parse_overrides(&settings.tool_overrides, &[]));
