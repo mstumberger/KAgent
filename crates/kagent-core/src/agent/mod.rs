@@ -176,6 +176,7 @@ impl Agent {
             let mut steering: Vec<Message> = Vec::new();
             for queued in queued {
                 pause.queued(state, &queued);
+                self.took_in(session_id, &queued);
                 // A queued message that names a skill adds its block from this request on.
                 late.push_str(queued.system_suffix.as_deref().unwrap_or_default());
                 let images = self.describe_for_brain(session_id, &config.model_ref, queued.images, cancel).await?;

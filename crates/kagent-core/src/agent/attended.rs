@@ -31,6 +31,9 @@ pub const ALERT_TASK: &str = "[Starting task of this alert session]";
 /// Every turn nobody marked as the owner's (`TurnOpts::by_owner`): a captured page, a comment on a diff, KRunner, whatever comes next.
 const NOT_THE_OWNERS: &str = "a turn that no message of the owner started";
 
+/// A turn the owner typed that then read a message he did not type at the machine.
+const TOOK_IN: &str = "a turn that took in a message the owner did not type at the machine";
+
 /// What started a turn with this input; `None` only for the owner's own message. Not on this list is refused, never allowed.
 fn started_by(input: &super::state::TurnInput) -> Option<&'static str> {
     match input.via {
@@ -97,6 +100,15 @@ impl Agent {
         }
         self.conduct.places.1.lock().unwrap().insert(session_id.to_string(), started_by(input));
         Ok(!input.resume && self.task_note_before(session_id, state, &input.text, input.via).await?)
+    }
+
+    /// The running turn of `session_id` reads an input that was queued into it. One that the owner did not type at the machine
+    /// (Telegram, a paired phone, his voice, a comment on a diff) makes the rest of the turn no longer his own typed turn: what
+    /// is offered only there (a card for a secret) is not offered after it.
+    pub(crate) fn took_in(&self, session_id: &str, input: &super::state::TurnInput) {
+        if !(input.by_owner && input.via == Via::Text && input.remote.is_none()) {
+            self.conduct.places.1.lock().unwrap().insert(session_id.to_string(), Some(TOOK_IN));
+        }
     }
 
     /// A turn of `session_id` starts with an input that came `via`.

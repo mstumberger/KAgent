@@ -23,7 +23,7 @@ async fn a_second_request_of_a_conversation_is_refused_while_one_waits() {
     assert!(b.events.try_recv().is_err(), "no event of a second card");
     for n in 0..8 {
         let (r, other) = (b.requests.clone(), format!("other-{n}"));
-        tokio::spawn(async move { r.ask(&other, "one", "why", &CancellationToken::new()).await });
+        tokio::spawn(async move { r.ask(&other, &format!("name-{n}"), "why", &CancellationToken::new()).await });
         card(&mut b.events).await;
     }
     let listed: Vec<String> = b.requests.pending().iter().map(|c| c["sessionId"].as_str().unwrap().to_string()).collect();
@@ -53,6 +53,27 @@ async fn a_value_the_keyring_does_not_give_back_is_not_stored() {
     b.requests.answer(&id, VALUE.as_bytes()).unwrap();
     assert_eq!(asked.await.unwrap(), Asked::Failed);
     assert_eq!(card(&mut b.events).await.1, "failed");
+    // The keyring was told to store it, so it may hold it: the record says so.
+    let log = std::fs::read_to_string(b.dir.path().join("audit.jsonl")).unwrap_or_default();
+    assert!(log.contains("stored, not confirmed") && !log.contains(VALUE), "{log}");
+}
+
+/// Two conversations that ask for one name: the second gets no card, which would not say that it replaces.
+#[tokio::test]
+async fn a_name_that_waits_is_not_asked_for_in_another_conversation() {
+    let mut b = bench_waiting(false, Duration::from_secs(60)).await;
+    let r = b.requests.clone();
+    tokio::spawn(async move { r.ask("one", "shop-api", "why", &CancellationToken::new()).await });
+    card(&mut b.events).await;
+    assert_eq!(b.requests.ask("two", "shop-api", "why", &CancellationToken::new()).await, Asked::Busy);
+}
+
+/// The name is in the keyring's label, and the call has time for the owner and for the keyring's store.
+#[test]
+fn the_label_names_the_secret_and_the_call_outlasts_the_store() {
+    assert_eq!(item("shop-api", "v").label, "KAgent secret for the agent: shop-api");
+    assert_ne!(item("a", "v").label, item("b", "v").label);
+    assert_eq!(super::tool::limit_ms(WAIT), (300 + 120 + 30) * 1000);
 }
 
 /// A keyring that waits to be unlocked does not hold the typed value for ever.

@@ -15,8 +15,8 @@ pub const AT_THE_WINDOW: &str = "refused: a secret is asked for only in a conver
 pub const BAD_INPUT: &str = "refused: give name (1 to 40 characters of a-z, 0-9, - and _) and reason (one line, at most 200 characters), nothing else";
 pub const NOT_GIVEN: &str = "not given: the owner dismissed the card or did not answer it. Do not ask for the secret in the chat.";
 pub const NO_KEYRING: &str = "refused: this machine has no keyring that answers, and a secret is kept nowhere else";
-pub const FAILED: &str = "not stored: the keyring refused it";
-pub const BUSY: &str = "not asked: another secret request of this conversation waits for the owner. One at a time: ask again when that one has ended";
+pub const FAILED: &str = "not stored: the keyring refused it or did not confirm it";
+pub const BUSY: &str = "not asked: another secret request waits for the owner, of this conversation or for this name. One at a time: ask again when that one has ended";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -55,9 +55,10 @@ impl SecretRequestTool {
 
 }
 
-/// The limit of a call: the wait for the owner and half a minute for the keyring.
+/// The limit of a call: the wait for the owner, the time the keyring has to store, and half a minute. So the call is not cut,
+/// and the conversation's slot not given to another card, while a store still runs.
 pub fn limit_ms(wait: std::time::Duration) -> u64 {
-    u64::try_from(wait.as_millis()).unwrap_or(u64::MAX).saturating_add(30_000)
+    u64::try_from((wait + super::STORE_WAIT).as_millis()).unwrap_or(u64::MAX).saturating_add(30_000)
 }
 
 /// Only a turn the owner started at the window, in a top conversation that began as a chat (enforced in the tools, whatever was declared).

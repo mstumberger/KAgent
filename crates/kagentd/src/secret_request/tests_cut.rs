@@ -18,16 +18,17 @@ use super::tests::{bench, bench_waiting, card, VALUE};
 use super::tool::NOT_GIVEN;
 use super::{NO_CARD, WAIT};
 
-/// Asks for the secret once, then answers in words.
-struct AsksOnce(std::sync::atomic::AtomicUsize);
+/// Asks for the secret as many times as its second field says, then answers in words.
+struct AsksOnce(std::sync::atomic::AtomicUsize, usize);
 
 #[async_trait]
 impl ModelClient for AsksOnce {
     async fn complete(&self, _r: ModelRequest, _d: mpsc::UnboundedSender<ModelDelta>, _c: CancellationToken) -> anyhow::Result<ModelResponse> {
-        if self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
+        let n = self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if n >= self.1 {
             return Ok(ModelResponse { text: "ok".into(), ..Default::default() });
         }
-        let call = ToolCall { id: "c".into(), name: "secret_request".into(), input: json!({"name": "shop-api", "reason": "to read the orders"}) };
+        let call = ToolCall { id: format!("c{n}"), name: "secret_request".into(), input: json!({"name": "shop-api", "reason": "to read the orders"}) };
         Ok(ModelResponse { tool_calls: vec![call], ..Default::default() })
     }
 }
@@ -45,6 +46,10 @@ fn states(events: &mut broadcast::Receiver<AgentEvent>) -> Vec<String> {
 
 /// An agent whose model asks for the secret, with the daemon's tool.
 fn agent_of(b: &super::tests::Bench) -> Arc<Agent> {
+    agent_asking(b, 1)
+}
+
+fn agent_asking(b: &super::tests::Bench, times: usize) -> Arc<Agent> {
     let mut registry = ToolRegistry::new();
     registry.register(Arc::new(super::tool::SecretRequestTool::new(b.requests.clone(), b.sessions.clone())));
     let (events, _) = broadcast::channel(64);
@@ -53,7 +58,7 @@ fn agent_of(b: &super::tests::Bench) -> Arc<Agent> {
         services: None,
         hooks: None,
         audit: None,
-        model: Arc::new(AsksOnce(Default::default())),
+        model: Arc::new(AsksOnce(Default::default(), times)),
         tools: Arc::new(registry),
         permissions: Arc::new(PermissionEngine::new(PermissionMode::Ask, vec![])),
         broker: PermissionBroker::new(events.clone(), Duration::from_secs(5)),
@@ -103,6 +108,22 @@ async fn a_turn_from_telegram_or_one_the_owner_did_not_start_gets_no_card_in_a_c
     }
 }
 
+/// A message from Telegram that is queued into a turn the owner typed is read by that turn: from then on the turn gets no card.
+#[tokio::test]
+async fn a_typed_turn_that_took_in_a_message_from_telegram_gets_no_more_card() {
+    let mut b = bench_waiting(false, Duration::from_secs(60)).await;
+    let agent = agent_asking(&b, 2);
+    agent.send_with(&b.chat, "get the key".into(), Via::Text, owners()).await.unwrap();
+    let (id, state) = card(&mut b.events).await;
+    assert_eq!(state, "asked", "the typed turn gets its card");
+    // While the card waits, a message comes from Telegram and is queued into the turn.
+    agent.send_with(&b.chat, "ask me for another one".into(), Via::Telegram, owners()).await.unwrap();
+    b.requests.dismiss(&id).unwrap();
+    tokio::time::timeout(Duration::from_secs(10), agent.wait_idle(&b.chat)).await.expect("no second card waits");
+    assert_eq!(answered(&agent, &b.chat).await, [NOT_GIVEN, super::tool::AT_THE_WINDOW]);
+    assert_eq!(states(&mut b.events), ["closed"]);
+}
+
 /// The owner's Stop of the turn, through the agent: the card is taken down, and a value typed after it is refused.
 #[tokio::test]
 async fn the_owners_stop_of_the_turn_takes_the_card_down() {
@@ -144,7 +165,8 @@ async fn a_call_that_is_dropped_takes_its_card_down_and_a_value_typed_after_that
 async fn the_limit_of_the_call_is_above_the_wait_for_the_owner_whatever_the_model_names() {
     let b = bench(false).await;
     let a = b.tool.assess(&json!({"name": "shop-api", "reason": "r", "timeout_ms": 1}));
-    assert_eq!(a.timeout_ms, Some(30_300));
+    // The bench's wait of 300 ms, the keyring's 120 s to store, and 30 s.
+    assert_eq!(a.timeout_ms, Some(150_300));
     assert!(super::tool::limit_ms(WAIT) > u64::try_from(WAIT.as_millis()).unwrap());
 }
 

@@ -72,7 +72,8 @@ pub trait Vault: Send + Sync {
 pub struct Keyring;
 
 fn item(name: &str, value: &str) -> Kept {
-    Kept { kind: KIND.into(), id: name.into(), label: LABEL.into(), value: value.into() }
+    // The name is in the label too: a keyring that replaced an entry by its label would else put one secret over another.
+    Kept { kind: KIND.into(), id: name.into(), label: format!("{LABEL}: {name}"), value: value.into() }
 }
 
 #[async_trait]
@@ -121,7 +122,7 @@ pub enum Asked {
 }
 
 /// How long the keyring may take to store a typed value (it can wait to be unlocked): as a backup's keyring calls.
-const STORE_WAIT: Duration = Duration::from_secs(120);
+pub(super) const STORE_WAIT: Duration = Duration::from_secs(120);
 
 /// A card that waits. Dropped, it is no longer waited for and the window is told to close it.
 struct Card<'a> {
@@ -213,7 +214,8 @@ impl SecretRequests {
             // One card a conversation: a second one (two calls of one answer of the model run side by side) could take the rest of
             // what the owner types for the first, under another name. Checked and put in one step.
             let mut asked = self.asked.lock().unwrap();
-            if asked.values().any(|(_, card)| card["sessionId"] == session) {
+            // Nor two cards for one name, in whatever conversations: the second would not say that it replaces.
+            if asked.values().any(|(_, card)| card["sessionId"] == session || card["name"] == name) {
                 return Asked::Busy;
             }
             let order = self.order.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -243,8 +245,11 @@ impl SecretRequests {
                 let stored = tokio::spawn(async move {
                     // A keyring that waits to be unlocked does not hold the value for ever, and what it says it stored is read back:
                         // an entry that another item's label or attributes took would be found here, not at the first use.
+                    // Whether the keyring was told to store it: from then on it may hold the value, whatever the read-back says.
+                    let sent = std::sync::atomic::AtomicBool::new(false);
                     let kept = async {
                         vault.set(&name, &value.0).await?;
+                        sent.store(true, std::sync::atomic::Ordering::SeqCst);
                         match vault.get(&name).await? {
                             Some(now) if now == value.0 => Ok(()),
                             _ => anyhow::bail!("the keyring does not give back what was stored"),
@@ -258,6 +263,10 @@ impl SecretRequests {
                         }
                         Err(e) => {
                             tracing::warn!("a secret could not be stored in the keyring: {e:#}");
+                            if sent.load(std::sync::atomic::Ordering::SeqCst) {
+                                // The keyring took it and could not be read back: it may hold the new value, and the record says so.
+                                Self::write_note(audit.as_deref(), &session, "stored, not confirmed", &name);
+                            }
                             let _ = events.send(AgentEvent::SecretRequest { session_id: session, id, name, reason, replace, state: "failed".into() });
                             false
                         }

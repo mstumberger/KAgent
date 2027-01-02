@@ -126,7 +126,7 @@ async def checks(env, results, theme, w, h):
     await asyncio.sleep(0.3)
     shown = await page.js("[document.querySelectorAll('.secret-card').length, document.querySelector('.approvals').innerText]")
     results[f"{t}: one card at a time, and the page says that another waits"] = shown[0] == 1 and "1 more secret is asked for" in shown[1]
-    # Longer ago than "just now" since the owner's last Store or Dismiss, and he is typing nowhere.
+    # The card goes away by itself, long after it came, while the owner types nowhere else.
     await asyncio.sleep(3.2)
     await page.js("document.activeElement && document.activeElement.blur()")
     await emit(page, card("q5", state="failed"))
@@ -135,6 +135,18 @@ async def checks(env, results, theme, w, h):
     results[f"{t}: a card that takes the place of one that went away by itself does not take the focus"] = await page.js("document.querySelectorAll('.secret-card').length === 1 && document.activeElement !== document.querySelector('.secret-card input')")
     results[f"{t}: a value the keyring refused after it was taken is said, and the next card shows"] = await page.js("document.querySelectorAll('.secret-card').length === 1") and SECRET not in await page.js("document.body.innerText")
     await emit(page, card("q6", state="closed"))
+    # Much later the agent asks under another name: the owner may still be typing the first secret, so this card takes no focus
+    # either, until he puts it there himself.
+    await asyncio.sleep(3.3)
+    await emit(page, card("q7"))
+    await page.until("document.querySelectorAll('.secret-card').length === 1", "the later card")
+    await asyncio.sleep(0.2)
+    results[f"{t}: a card that comes long after one went away by itself takes no focus until the owner puts it there"] = await page.js("document.activeElement !== document.querySelector('.secret-card input')")
+    await page.js("document.querySelector('.secret-card input').focus()")
+    await emit(page, card("q7", state="closed"))
+    await emit(page, card("q8"))
+    await page.until("document.querySelectorAll('.secret-card').length === 1", "the card after his own focus")
+    await emit(page, card("q8", state="closed"))
     await page.js("history.pushState(null, '', '/settings/agent-secrets'); window.dispatchEvent(new PopStateEvent('popstate'))")
     await page.until("!!document.querySelector('[data-testid=agent-secrets]')", "the list again")
     await page.js("document.querySelector('[aria-label=\"Delete db_pass\"]').click()")

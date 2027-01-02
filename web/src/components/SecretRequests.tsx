@@ -29,13 +29,18 @@ export default function SecretRequests() {
   );
 }
 
-// When a card of this page last went away, and when the owner last pressed Store or Dismiss on one.
-let goneAt = 0;
-let actedAt = 0;
-const SOON_MS = 3000;
+// A card went away without the owner's Store or Dismiss (its time ran out, the list was loaded again). He may have been typing a
+// secret into it, so the next card does not take the focus, however much later it comes: the rest of what he types must not land
+// under another name. It holds until he puts the focus into a card himself or presses Store or Dismiss.
+let leftAlone = false;
 
 function SecretCard({ card }: { card: Card }) {
   const field = useRef<HTMLInputElement>(null);
+  const acted = useRef(false);
+  const act = () => {
+    acted.current = true;
+    leftAlone = false;
+  };
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const path = `/api/secret-request/${encodeURIComponent(card.id)}`;
@@ -49,13 +54,9 @@ function SecretCard({ card }: { card: Card }) {
         at.tagName === "TEXTAREA" ||
         at.tagName === "SELECT" ||
         at.isContentEditable);
-    // Nor a card that takes the place of one that just went away by itself (its time ran out, the list was loaded again): the
-    // owner may be in the middle of typing the other secret, and the rest of it must not land under this name.
-    const now = Date.now();
-    const follows = now - goneAt < SOON_MS && now - actedAt > SOON_MS;
-    if (!typing && !follows) field.current?.focus();
+    if (!typing && !leftAlone) field.current?.focus();
     return () => {
-      goneAt = Date.now();
+      if (!acted.current) leftAlone = true;
     };
   }, []);
   const fail = (e: unknown, words: string) => {
@@ -72,7 +73,7 @@ function SecretCard({ card }: { card: Card }) {
       return;
     }
     setBusy(true);
-    actedAt = Date.now();
+    act();
     try {
       await api.postText(path, value);
     } catch (e) {
@@ -82,7 +83,7 @@ function SecretCard({ card }: { card: Card }) {
   const dismiss = async () => {
     if (field.current) field.current.value = "";
     setBusy(true);
-    actedAt = Date.now();
+    act();
     try {
       await api.del(path);
     } catch (e) {
@@ -121,6 +122,9 @@ function SecretCard({ card }: { card: Card }) {
         spellCheck={false}
         aria-label="Secret"
         disabled={busy}
+        onFocus={() => {
+          leftAlone = false;
+        }}
       />
       {error && <div className="password-wrong">{error}</div>}
       <div className="approval-actions">

@@ -43,14 +43,19 @@ in a request, a result, an event, the transcript, a log, the audit log or a comm
   restore. **The stored value is read back** and compared: every agent secret has the same label, and whether every keyring
   (KWallet) replaces by the attributes alone is not known, so an entry that does not hold what was typed ends as `failed`.
   **Storing has 120 seconds**: a keyring that waits to be unlocked does not hold the typed value for ever; after that the
-  value is dropped and the state is `failed`.
+  daemon drops its copy and the state is `failed`. When the keyring was told to store and the read-back then failed, differed
+  or ran out of time, **the keyring may hold the new value**: the model hears "not stored: the keyring refused it or did not
+  confirm it", and the audit log gets `stored, not confirmed` with the name. The call's own limit is the wait for the owner,
+  these 120 seconds and 30 more, so the call is not cut while a store runs. The keyring's label holds the name
+  (`KAgent secret for the agent: <name>`), so a keyring that replaced by label could not put one secret over another.
 - **One card a conversation, in the daemon.** `secret_request` is a reading tool, so two calls of one answer of the model run
   side by side. While a card of a conversation waits, a second request of that conversation is refused with a fixed sentence
   (also one for the same name, whose card would not say "replace"): what the owner types for one secret can never go under
   another's name. The cards are listed in the order they were asked (`pending`), so a window that connects again shows the same
-  card. The window shows one card. The field takes the focus only when the owner is not typing somewhere else, and not when
-  the card takes the place of one that went away by itself in the last three seconds (its time ran out, the list was loaded
-  again); after his own Store or Dismiss the next card has it.
+  card. The window shows one card. The field takes the focus only when the owner is not typing somewhere else. After a card went away
+  without his Store or Dismiss (its time ran out, the list was loaded again) no later card takes the focus, however much later
+  it comes, until he puts the focus into a card himself or presses Store or Dismiss: he may have been typing a secret, and the
+  rest of it must not land under another name. A name that waits is not asked for a second time, in whatever conversation.
 - **Two cards are possible, and stay so.** `secret_request` asks no approval by itself. Where the owner made it ask (a tool override
   `ask`, a hook, a project rule), that approval card comes first and the masked card after it: the owner's rule is not skipped. The
   five minutes count from the masked card.
@@ -61,9 +66,12 @@ Telegram, a mail watch's reader, a turn a paired phone started, an outside agent
 owner can go on in a chat from Telegram, and a captured page, a search from the desktop (KRunner) and a comment on a diff start a
 turn in a chat with text he did not write. So both tools keep, for each call, what the agent says when it assesses it
 (`Tool::assess_for`: where the words came from, and what started the turn) and run only a call of a turn the owner typed at the
-machine (`SecretRequests::owners_own`); a call the agent never assessed is refused. Known and accepted: what is queued into
-a running turn the owner typed (a Telegram message, a comment on a diff) is read by that turn, which stays his; and a Retry in
-the window of a turn that Telegram started counts as typed at the machine, because he pressed it there.
+machine (`SecretRequests::owners_own`); a call the agent never assessed is refused. **A typed turn that reads a message the owner
+did not type at the machine is no longer such a turn**: a message from Telegram, from a paired phone, by voice, or a comment on a
+diff that is queued into the running turn is read at the next request (`agent/mod.rs`), and from then on the turn gets no
+secret card and no `secret_run` card (`Agent::took_in`). A card that was already up when the message came stays: nothing is
+stored or used until the owner types or clicks at the machine. Known and accepted: a Retry in the window of a turn that
+Telegram started counts as typed at the machine, because he pressed it there.
 
 ## 4. The card and the value's way
 
